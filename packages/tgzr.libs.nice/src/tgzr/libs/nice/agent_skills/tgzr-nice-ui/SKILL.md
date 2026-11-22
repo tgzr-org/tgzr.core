@@ -1,0 +1,208 @@
+---
+name: tgzr-nice-ui
+description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon) and Sortable (drag-and-drop lists). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
+---
+
+# tgzr.libs.nice: NiceGUI elements and tools
+
+NiceGUI is **not** a dependency: the application brings it (NiceGUI ≥ 3.19;
+the tgzr desktop client does). Importing `tgzr.libs.nice` alone does not
+import NiceGUI; importing an element module does. Add it to a NiceApp's
+runtime dependencies: `uv add tgzr.libs.nice`.
+
+To see every element with a live demo and its help, install the demo extra
+and run it: `uv run --with "tgzr.libs.nice[demo]" tgzr.libs.nice.demo`
+(http://127.0.0.1:8081).
+
+## pydantic_ui: UI generated from pydantic models
+
+```python
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+from tgzr.libs.nice.controls.pydantic_ui import (
+    UI,
+    PydanticCard,
+    PydanticDialog,
+    PydanticForm,
+    PydanticTable,
+    SliderField,
+)
+
+
+class Shot(BaseModel):
+    code: Annotated[str, UI(label="Shot code")]
+    frames: Annotated[int, SliderField.Options(step=10), Field(ge=1, le=500)] = 100
+
+
+def save(shot: Shot) -> None: ...
+
+
+PydanticForm(Shot, on_submit=save)  # save() gets a new, validated Shot
+```
+
+- A `FieldFactory` picks a `FieldUI` per field. Built-ins cover str, numbers,
+  bool, Enum/Literal, dates, lists, nested models, lists of models, and JSON
+  as a fallback.
+- Options go in `Annotated`: `UI(...)` for any field, or a typed
+  `<FieldUI>.Options(...)`, which also selects that FieldUI. Pydantic's
+  `title`, `description`, bounds and `examples` are used too.
+- Your own FieldUI: subclass it and register it in a copy of the factory,
+  `FieldFactory.default().copy().register(MyField)`.
+- Forms show each pydantic error on its field, nested fields included. A
+  `list[Model]` is edited as a table with dialogs.
+
+Prefer these over hand-written forms for any pydantic model: validation then
+stays in one place, the model.
+
+## remote_ui: UI as data
+
+A backend builds a document with `RemoteUI`, which mimics `nicegui.ui` but
+needs no NiceGUI, and `dump()`s it as JSON. A NiceGUI frontend renders it
+with `RemoteRenderer`. This is how org modules ship pages to clients.
+
+```python
+from tgzr.libs.nice.tools.remote_ui import RemoteUI
+
+ui = RemoteUI()
+with ui.card():
+    ui.input("Name").mark("name")
+    ui.button("Save", on_click=ui.actions.post("/api/save", values=["name"], target="result"))
+    ui.column().mark("result")
+doc = ui.dump()
+```
+
+```python
+from tgzr.libs.nice.tools.remote_ui import RemoteRenderer
+
+RemoteRenderer(base_url="https://backend").render(doc)  # in a NiceGUI page
+```
+
+- Events carry **actions, never code**: `navigate`, `get`, `post`, `notify`,
+  `set_value`, `open`, `close`, `reload`, `custom` (in `ui.actions`). `values`
+  sends the values of the marked inputs.
+- A `get`/`post` response is either a document, which replaces the children
+  of the `target` container, or `{"actions": [...]}`, which is run.
+- The renderer validates each document before building it: only catalog
+  elements and parameters, no `:prop` (JavaScript) props, no unsafe URLs, no
+  `sanitize`. Requests go only to `base_url`'s origin and `allowed_origins`.
+  `custom` actions run handlers the renderer was given (`actions={name: handler}`).
+
+## themes
+
+```python
+from nicegui import ui
+from tgzr.libs.nice.tools.themes import ThemeManager, ThemeSwitcher
+
+themes = ThemeManager(None, on_change=lambda config: None)  # restore your saved JSON config; save it on change
+
+
+@ui.page("/")
+def page() -> None:
+    themes.apply()  # theme + light/dark mode on this page, kept up to date
+    with ui.header():
+        ThemeSwitcher(themes)
+```
+
+`ThemeManager.per_browser()` keeps the config in NiceGUI's per-browser
+storage. `ThemeEditor` and `ThemePreview` edit and show themes.
+
+- A new manager shows the first built-in theme, **TGZR**, in **dark** mode
+  (`DEFAULT_MODE`); the user picks another theme or mode (auto / light /
+  dark) with the `ThemeSwitcher`. Other built-ins: Ocean, Forest, Ember,
+  Graphite, Matrix, Winter, Hell and Default (plain Quasar).
+- `ThemeManager(config)` raises `ThemeError` on an invalid or outdated
+  config (e.g. it names a theme that no longer exists): catch it and start
+  again from `ThemeManager(on_change=...)`.
+- The theme's **chrome** (the header, footer and drawers: the palette's
+  `chrome` and `chrome_text` colors, and the chrome pattern) also styles any
+  element with the class `tgzr-chrome` (give it a position, e.g. `relative`
+  or `absolute`, so the pattern stays inside it). Without a chrome color it
+  looks like Quasar's header (the primary color). Rounded corners that follow
+  the theme's radius: the class `rounded-borders`.
+- A theme sets Quasar's brand colors for both modes. Style with them
+  (`color="primary"`, `bg-primary`, `text-negative`, `bg-info`...) and not
+  with fixed colors (`color=white`, `bg-orange-100`), which are unreadable
+  in one mode or the other.
+- In a NiceApp the client owns the page layout and applies the user's theme
+  on every page: apply themes only in standalone apps, never in a plugin's
+  pages.
+
+## branding
+
+```python
+from nicegui import ui
+from tgzr.libs.nice.branding import get_branding
+
+branding = get_branding()  # once per process, before ui.run(): static routes, CSS links
+ui.run(root, favicon=branding.favicon())  # None: NiceGUI's favicon
+
+
+def root() -> None:
+    branding.apply()  # on every page: content padding, logo hover
+    themes.apply()  # colors, fonts, light/dark mode: the theme's (see themes)
+    branding.side_logo()
+```
+
+`get_branding()` (D67) returns the installed branding with the highest
+`branding_weight` (a class attribute: the others are never built), or
+`TGZRBranding` when none is installed. Two at the highest weight raise
+`BrandingConflict`; an entry point that fails to load, or is not a
+`Branding` subclass, is logged and skipped. `Branding.get()` gives one
+instance per branding class. The TGZR client calls `get_branding()`; the
+launcher keeps `TGZRBranding`.
+
+A branding package subclasses `Branding` and declares it as an entry point:
+
+```toml
+[project.entry-points."tgzr.libs.nice.branding"]
+acme = "acme_branding:AcmeBranding"
+```
+
+```python
+from pathlib import Path
+from nicegui import ui
+from tgzr.libs.nice.branding import Branding
+
+HERE = Path(__file__).parent
+
+
+class AcmeBranding(Branding):
+    branding_weight = 10  # beats a lower one installed alongside
+    name = "acme"  # its files are served at /branding/acme/
+    static_folder = HERE / "static"
+
+    def favicon(self) -> Path:  # the page favicon and the native window icon
+        return HERE / "static" / "favicon.png"
+
+    def _install(self) -> None:  # once per process: shared head HTML
+        ui.add_head_html(f'<link rel="stylesheet" href="{self.static_url("acme.css")}">', shared=True)
+
+    def logo(self, classes="w-12"):
+        ui.image(self.static_url("logo.svg")).classes(classes)
+```
+
+Override the logo methods the application uses (`logo`, `side_logo`,
+`front_logo`, ...): the base ones draw placeholders. Process-wide setup
+goes in `_install()`, per-page setup in `apply()`. A branding never deals
+with fonts: colors, fonts and dark mode come from the theme, which also
+loads the fonts it names (D68: Lato and Advent Pro are bundled in
+`tgzr.libs.nice` and always loaded locally; other families come from Google
+Fonts when the theme's `google_fonts` is on). Call a branding in standalone
+apps (the launcher), not in a plugin's pages: the client applies its own.
+
+## Sortable
+
+```python
+from nicegui import ui
+from tgzr.libs.nice.data.sortable import Sortable
+
+with Sortable(on_change=lambda e: print(e.old_index, e.new_index), group="shots"):
+    for name in ("sh010", "sh020", "sh030"):
+        ui.label(name)
+```
+
+Each direct child can be dragged to another position, or into another
+`Sortable` with the same `group`. The item is moved on the server side first,
+then `on_change` runs (on a move between two containers, the source and then
+the target are notified).

@@ -1,0 +1,12 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Emoji message of the day"
+tagline = "Messages of the day, in emojis"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["examples"]
+provides = ["Emoji messages of the day, instead of words"]
+description = """
+Replaces the messages of the day with emojis, wherever they are shown.
+
+An example for developers: an app replacing another app's service.
+"""

@@ -1,0 +1,78 @@
+[project]
+name = "tgzr-core-workspace"
+version = "0.0.0"
+description = "The tgzr.core monorepo: every platform package, released in lockstep (V3-D1, V3-D3)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []                 # the workspace installs members through [tool.uv.workspace]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "ruff",
+    "pyright",
+    "pip-audit>=2.7",
+    "tomlkit>=0.13",              # tools/release.py
+    "packaging>=24",              # tools/release.py
+    "nicegui>=3.19,<4",           # NiceGUI user simulation in the UI packages' tests
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+# one line per member: { workspace = true }, generated and checked by tools/release.py
+"tgzr.edge.home_manager" = {workspace = true}
+"tgzr.edge.nice_apps.example" = {workspace = true}
+"tgzr.edge.nice_apps.example_motd" = {workspace = true}
+"tgzr.edge.nice_apps.example_motd_emoji" = {workspace = true}
+"tgzr.edge.nice_apps.example_motd_widget" = {workspace = true}
+"tgzr.edge.nice_brandings.example" = {workspace = true}
+"tgzr.libs.nice" = {workspace = true}
+"tgzr.libs.package_management" = {workspace = true}
+"tgzr.tools.devops" = {workspace = true}
+
+[tool.pytest.ini_options]
+# Tests always run from the root (repo-layout.md). importlib mode lets every
+# package keep a tests/ folder of its own.
+addopts = "--import-mode=importlib -p nicegui.testing.user_plugin"
+testpaths = ["packages", "tools"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+main_file = ""                    # NiceGUI user simulation with pages built by the tests
+markers = [
+    "slow: real uv environments, real subprocesses or wheel builds (CI: test-slow job)",
+    "postgres: needs PostgreSQL (TGZR_REQUIRE_PG=1 makes a missing server an error)",
+    "blender: needs Blender 5.3",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["**/_version.py", ".claude", ".agents"]  # synced skill copies are written by skills sync
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E501",   # line length is the formatter's job
+    "UP046",  # PEP 695 generics: optional style, kept as in V2
+    "UP047",
+]
+
+[tool.pyright]
+typeCheckingMode = "basic"        # strict for the new core packages below (repo-layout.md, CI "types")
+pythonVersion = "3.12"
+include = ["packages/*/src", "tools"]
+exclude = [
+    "**/__pycache__", "**/.venv", "**/_version.py",
+    # NiceGUI-based packages ported from V2 carry ~56 errors from NiceGUI's
+    # dynamic API; they are typed when they are adapted in M5 (handoff M0).
+    "packages/tgzr.libs.nice",
+    "packages/tgzr.edge.nice_apps.*",
+    "packages/tgzr.edge.nice_brandings.*",
+]
+strict = ["packages/tgzr.orgs.eventstore/src", "packages/tgzr.orgs.contract/src"]

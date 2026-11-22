@@ -1,0 +1,282 @@
+"""The hub's catalog (D70): hub data, fallbacks, crawling, the cache."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import zipfile
+from pathlib import Path
+
+import httpx
+import pytest
+from tgzr.libs.package_management.catalog import (
+    Catalog,
+    HubDataError,
+    Kind,
+    build_entry,
+    humanize,
+    list_projects,
+    parse_hub_data,
+    read_distribution,
+    read_wheel,
+)
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+STAGE = "https://pi.test/acme/beta"
+
+
+def wheel(
+    name: str = "acme.notes",
+    version: str = "1.0",
+    *,
+    summary: str = "Notes for the team",
+    readme: str = "",
+    urls: tuple[str, ...] = (),
+    author: str = "",
+    entry_points: str = '[tgzr.edge.nice_client.plugins]\nnotes = "acme.notes:Plugin"\n',
+    hub: str | None = None,
+    files: dict[str, bytes] | None = None,
+) -> bytes:
+    dist = name.replace("-", "_").replace(".", "_")
+    info = f"{dist}-{version}.dist-info"
+    meta = f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\nSummary: {summary}\n"
+    meta += "".join(f"Project-URL: {u}\n" for u in urls)
+    if author:
+        meta += f"Author-email: {author}\n"
+    meta += f"Description-Content-Type: text/markdown\n\n{readme}"
+    pkg = name.replace(".", "/").replace("-", "_")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"{pkg}/__init__.py", "")
+        z.writestr(f"{info}/METADATA", meta)
+        if entry_points:
+            z.writestr(f"{info}/entry_points.txt", entry_points.replace('"', ""))
+        if hub is not None:
+            z.writestr(f"{pkg}/tgzr_hub_data.toml", hub)
+        for rel, data in (files or {}).items():
+            z.writestr(f"{pkg}/{rel}", data)
+    return buf.getvalue()
+
+
+# -- hub data -----------------------------------------------------------------------------
+
+
+def test_hub_data_is_strict():
+    with pytest.raises(HubDataError, match="tittle"):
+        parse_hub_data('tittle = "Notes"')
+    with pytest.raises(HubDataError, match="unknown topics"):
+        parse_hub_data('topics = ["gaming"]')
+    with pytest.raises(HubDataError, match="http"):
+        parse_hub_data('[links]\nwebsite = "javascript:alert(1)"')
+    with pytest.raises(HubDataError, match="relative"):
+        parse_hub_data('icon = "../../etc/passwd"')
+    with pytest.raises(HubDataError, match="not valid TOML"):
+        parse_hub_data("title = ")
+
+
+def test_the_hub_data_wins():
+    data = wheel(
+        hub='title = "Notes"\ntagline = "Write it down"\npublisher = "Acme"\nicon = "hub/icon.png"\n'
+        'screenshots = ["hub/one.png"]\ntopics = ["productivity"]\nprovides = ["A notes page"]\n'
+        '[links]\ncommunity = "https://forum.acme.test"\n',
+        files={"hub/icon.png": PNG, "hub/one.png": PNG},
+        urls=("Homepage, https://acme.test", "Issues, https://acme.test/issues"),
+    )
+    info = read_wheel(data)
+    assert info.hub_data_error == "" and set(info.assets) == {"hub/icon.png", "hub/one.png"}
+    e = build_entry(info, key="k", assets_prefix="k")
+    assert (e.title, e.tagline, e.publisher, e.topics, e.provides) == (
+        "Notes",
+        "Write it down",
+        "Acme",
+        ["productivity"],
+        ["A notes page"],
+    )
+    assert e.icon == "k/hub/icon.png" and e.screenshots == ["k/hub/one.png"]
+    assert e.links.community == "https://forum.acme.test"
+    assert e.links.website == "https://acme.test"  # from project_urls
+    assert e.links.report_problem == "https://acme.test/issues"
+    assert e.kinds == [Kind.APP] and e.apps == ["notes"] and e.is_product and e.has_hub_data
+
+
+def test_fallbacks_without_hub_data():
+    readme = "# Team Notes\n\nShared notes.\n\n## Install\n\npip install acme.notes\n"
+    e = build_entry(read_wheel(wheel(readme=readme, author='"Ada Lovelace" <ada@acme.test>')), key="k")
+    assert e.title == "Team Notes"
+    assert e.tagline == "Notes for the team"
+    assert e.description.startswith("Shared notes.")  # the H1 is the title: not repeated
+    assert e.publisher == "Ada Lovelace"  # never the address
+    assert e.topics == ["other"] and e.icon is None and not e.has_hub_data
+    assert e.initials == "TN"
+
+
+def test_the_readme_title_is_skipped_when_it_is_the_package_name():
+    e = build_entry(read_wheel(wheel(name="acme.team_notes", readme="# acme.team_notes\n\nHi")), key="k")
+    assert e.title == "Team Notes"
+    assert humanize("tgzr.edge.nice-apps.example-motd") == "Example Motd"
+
+
+def test_a_marked_readme_section_is_the_description():
+    readme = "# Notes\n\nFor developers.\n<!-- hub:start -->\nFor users.\n<!-- hub:end -->\nMore dev."
+    assert build_entry(read_wheel(wheel(readme=readme)), key="k").description == "For users."
+
+
+def test_bad_assets_are_reported_not_fatal():
+    info = read_wheel(wheel(hub='icon = "icon.bmp"\nscreenshots = ["gone.png"]\ntitle = "Notes"'))
+    assert "icon.bmp" in info.hub_data_error and "gone.png is not in the package" in info.hub_data_error
+    e = build_entry(info, key="k")
+    assert e.title == "Notes" and e.icon is None and e.problem
+
+
+def test_libraries_are_not_products():
+    e = build_entry(read_wheel(wheel(entry_points="")), key="k")
+    assert e.kinds == [] and not e.is_product
+    brand = build_entry(read_wheel(wheel(entry_points="[tgzr.libs.nice.branding]\nacme = acme.notes:B\n")), key="k")
+    assert brand.kinds == [Kind.LOOK_AND_FEEL] and brand.is_product
+
+
+def test_an_installed_distribution(tmp_path: Path):
+    from importlib.metadata import PathDistribution
+
+    site = tmp_path / "site"
+    with zipfile.ZipFile(io.BytesIO(wheel(hub='title = "Notes"\nicon = "icon.png"', files={"icon.png": PNG}))) as z:
+        z.extractall(site)
+    info_dir = next(site.glob("*.dist-info"))
+    (info_dir / "RECORD").write_text("acme/notes/tgzr_hub_data.toml,,\nacme/notes/icon.png,,\n")
+    info = read_distribution(PathDistribution(info_dir))
+    assert info.hub_data is not None and info.hub_data.title == "Notes" and info.assets == {"icon.png": PNG}
+
+
+# -- crawling -----------------------------------------------------------------------------
+
+
+class FakeIndex:
+    """A devpi stage with a base: its own projects are acme-notes and acme-lib."""
+
+    def __init__(self) -> None:
+        self.wheels: dict[str, bytes] = {
+            "acme_notes-1.0-py3-none-any.whl": wheel(version="1.0"),
+            "acme_lib-2.0-py3-none-any.whl": wheel(name="acme.lib", version="2.0", entry_points=""),
+        }
+        self.calls: list[str] = []
+
+    def add(self, filename: str, data: bytes) -> None:
+        self.wheels[filename] = data
+
+    def handler(self, req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        self.calls.append(url)
+        if url == STAGE and "application/json" in req.headers.get("accept", ""):
+            return httpx.Response(
+                200,
+                json={
+                    "type": "indexconfig",
+                    "result": {"type": "stage", "bases": ["root/pypi"], "projects": ["acme-notes", "acme.lib"]},
+                },
+            )
+        if url.startswith(STAGE + "/+simple/"):
+            project = url.removeprefix(STAGE + "/+simple/").strip("/")
+            prefix = project.replace("-", "_") + "-"
+            files = [
+                {"filename": f, "url": f"../../+f/{f}", "hashes": {"sha256": hashlib.sha256(d).hexdigest()}}
+                for f, d in self.wheels.items()
+                if f.startswith(prefix)
+            ]
+            if not files:
+                return httpx.Response(404)
+            return httpx.Response(
+                200,
+                json={"meta": {"api-version": "1.0"}, "files": files},
+                headers={"content-type": "application/vnd.pypi.simple.v1+json"},
+            )
+        if "/+f/" in url:
+            return httpx.Response(200, content=self.wheels[url.rsplit("/", 1)[1]])
+        return httpx.Response(404)
+
+    def client(self) -> httpx.Client:
+        return httpx.Client(transport=httpx.MockTransport(self.handler))
+
+
+def test_a_devpi_stage_lists_its_own_projects():
+    listing = list_projects(STAGE, FakeIndex().client())
+    assert listing.names == ["acme-lib", "acme-notes"] and listing.simple_url == STAGE + "/+simple"
+
+
+def test_a_plain_simple_index():
+    def handler(req: httpx.Request) -> httpx.Response:
+        if str(req.url) == "https://pkgs.test/simple/":
+            return httpx.Response(
+                200,
+                json={"projects": [{"name": "A.B"}, {"name": "c"}]},
+                headers={"content-type": "application/vnd.pypi.simple.v1+json"},
+            )
+        return httpx.Response(404)
+
+    listing = list_projects("https://pkgs.test/simple", httpx.Client(transport=httpx.MockTransport(handler)), limit=1)
+    assert listing.names == ["a-b"] and listing.simple_url == "https://pkgs.test/simple"
+
+
+def test_refresh_reads_each_release_once(tmp_path: Path):
+    index = FakeIndex()
+    catalog = Catalog(tmp_path)
+    report = catalog.refresh(STAGE, index.client())
+    assert (report.projects, report.read, report.problems) == (2, 2, {})
+    [notes] = catalog.entries([STAGE])
+    assert notes.name == "acme-notes" and notes.index_url == STAGE
+    assert [e.name for e in catalog.entries([STAGE], products_only=False)] == ["acme-lib", "acme-notes"]
+
+    index.calls.clear()
+    assert catalog.refresh(STAGE, index.client()).read == 0  # nothing new: no download
+    assert not any("/+f/" in c for c in index.calls)
+
+    index.add("acme_notes-1.1-py3-none-any.whl", wheel(version="1.1", hub='title = "Notes"'))
+    index.add("acme_notes-2.0rc1-py3-none-any.whl", wheel(version="2.0rc1"))
+    assert catalog.refresh(STAGE, index.client()).read == 1
+    [notes] = catalog.entries([STAGE])
+    assert (notes.version, notes.title) == ("1.1", "Notes")  # the pre-release is skipped
+
+    reopened = Catalog(tmp_path)  # from disk
+    assert [e.version for e in reopened.entries([STAGE])] == ["1.1"]
+
+
+def test_an_unreachable_index_keeps_the_cache(tmp_path: Path):
+    catalog = Catalog(tmp_path)
+    catalog.refresh(STAGE, FakeIndex().client())
+    down = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(503)))
+    report = catalog.refresh(STAGE, down)
+    assert report.error and len(catalog.entries([STAGE])) == 1
+    assert catalog.status(STAGE).error == report.error
+
+
+def test_assets_are_cached_and_confined(tmp_path: Path):
+    index = FakeIndex()
+    index.wheels["acme_notes-1.0-py3-none-any.whl"] = wheel(hub='icon = "icon.png"', files={"icon.png": PNG})
+    catalog = Catalog(tmp_path)
+    catalog.refresh(STAGE, index.client())
+    [notes] = catalog.entries([STAGE])
+    path = catalog.asset(notes.icon)
+    assert path is not None and path.read_bytes() == PNG
+    assert catalog.asset("../catalog.json") is None
+
+
+def test_big_wheels_are_skipped_once(tmp_path: Path):
+    index = FakeIndex()
+    catalog = Catalog(tmp_path, max_wheel_bytes=10)
+    report = catalog.refresh(STAGE, index.client())
+    assert set(report.problems) == {"acme-lib", "acme-notes"} and catalog.entries([STAGE]) == []
+    index.calls.clear()
+    catalog.refresh(STAGE, index.client())
+    assert not any("/+f/" in c for c in index.calls)
+
+
+def test_the_first_index_wins(tmp_path: Path):
+    index = FakeIndex()
+    catalog = Catalog(tmp_path)
+    catalog.refresh(STAGE, index.client())
+    other = STAGE.replace("acme", "zed")
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return index.handler(httpx.Request(req.method, str(req.url).replace(other, STAGE), headers=req.headers))
+
+    catalog.refresh(other, httpx.Client(transport=httpx.MockTransport(handler)))
+    assert [e.index_url for e in catalog.entries([other, STAGE])] == [other]

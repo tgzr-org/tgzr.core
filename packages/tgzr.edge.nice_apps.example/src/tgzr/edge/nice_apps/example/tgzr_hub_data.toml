@@ -1,0 +1,17 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Example notes"
+tagline = "A small notes app that shows what a TGZR app can do"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["examples", "productivity"]
+provides = [
+    "A notes page, kept for you in your organization",
+    "Three home screen widgets: a clock, a note counter and the latest notes",
+    "A note counter in the header and a panel with your latest notes",
+]
+description = """
+Write short notes and find them on every page: in the header, in a side panel and
+on your home screen.
+
+This app is also the example developers copy to start their own TGZR app.
+"""

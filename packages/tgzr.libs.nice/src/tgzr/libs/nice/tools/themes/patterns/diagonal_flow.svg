@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">
+  <path d="M-24 12L12-24M-12 12L12-12M-12 24L24-12M0 24L24 0"
+        stroke="#000" stroke-width="1.5">
+    <animateTransform attributeName="transform" type="translate"
+                      from="0 0" to="12 0" dur="5s" repeatCount="indefinite"/>
+  </path>
+</svg>

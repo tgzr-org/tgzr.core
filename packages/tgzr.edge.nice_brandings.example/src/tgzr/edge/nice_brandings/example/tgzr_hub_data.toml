@@ -1,0 +1,13 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "My Studio look"
+tagline = "An example look for your TGZR desktop: a studio's own logo and icons"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["customization", "examples"]
+provides = ["The MyStudio logo in the header, the window and the browser tab"]
+description = """
+Shows the MyStudio logo instead of TGZR's: in the header, as the window icon and
+as the browser tab icon.
+
+An example for developers: a studio's own branding.
+"""

@@ -1,0 +1,163 @@
+"""The app as the client loads it, with NiceGUI's user simulation.
+
+The test page stands in for the client's shell: it mounts the app's routes in
+``ui.sub_pages`` and renders the header items, the menu and the right panel
+above them.
+"""
+
+from __future__ import annotations
+
+from importlib.metadata import EntryPoint, entry_points
+
+import pytest
+from nicegui import ui
+from nicegui.testing import User
+from tgzr.edge.nice_apps.example import app as example_app
+from tgzr.edge.nice_apps.example.app import Settings, settings, state
+from tgzr.edge.nice_client.app_manager import NiceAppManager, call
+from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP, load_plugins
+
+EP = EntryPoint("example", "tgzr.edge.nice_apps.example:ExamplePlugin", ENTRY_POINT_GROUP)
+
+
+def test_the_entry_point_is_declared():
+    """Only when the package is installed (it is, in the dev workspace)."""
+    declared = [ep.value for ep in entry_points(group=ENTRY_POINT_GROUP) if ep.name == "example"]
+    assert declared == ["tgzr.edge.nice_apps.example:ExamplePlugin"]
+
+
+def test_the_client_accepts_it():
+    report = load_plugins([EP])
+    assert report.refused == []
+    [loaded] = report.loaded
+    assert loaded.app is example_app
+    assert list(example_app.pages) == ["/", "/notes", "/notes/{index}", "/widgets", "/settings"]
+    assert example_app.documents == {"settings": settings}
+    assert sorted(example_app.widgets) == ["clock", "latest_notes", "note_count"]
+
+
+@pytest.fixture
+async def manager(tmp_path) -> NiceAppManager:
+    manager = NiceAppManager(load_plugins([EP]))
+    manager.setup(home=None, org_url="https://org.test")
+    await manager.startup()
+
+    @ui.page("/")
+    @ui.page("/{_:path}")
+    async def root() -> None:
+        async def enter(app) -> bool:
+            header.clear()
+            menu.clear()
+            panel.clear()
+            tab.clear()
+            with header:  # only the example's: the builtin apps need a running client
+                for handler in example_app.header_handlers:
+                    await call(handler, app, "/test")
+            with menu:
+                await manager.render_header_menu(app)
+            with panel:
+                await manager.render_right_panel(example_app, tab, app, "/test")
+            return True
+
+        header = ui.row().mark("header")
+        menu = ui.column().mark("menu")
+        with ui.tabs():
+            tab = ui.tab("example")
+        panel = ui.column().mark("right-panel")
+        ui.sub_pages(manager.routes(enter))
+        await manager.connect()
+
+    return manager
+
+
+async def test_main_page(user: User, manager):
+    await user.open("/apps/example")
+    await user.should_see(marker="example-title")
+    await user.should_see("Signed in as: no session")
+    await user.should_see("0 note(s) in the example app")
+    await user.should_see(marker="example-header")
+    await user.should_see("New note", marker="example-menu-new")
+    await user.should_see("Latest notes")
+    await user.should_see("0", marker="example-tab-badge")
+    assert state.ready_at is not None and state.connections >= 1
+
+
+async def test_notes_pages(user: User, manager):
+    await user.open("/apps/example/notes")
+    await user.should_see(marker="example-no-notes")
+    user.find(marker="example-new-text").type("buy milk")
+    user.find(marker="example-add").click()
+    await user.should_see(marker="example-note-0")
+    await user.should_see("1 note", marker="example-header")
+    await user.should_see("1", marker="example-tab-badge")
+    await user.open("/apps/example/notes/0")
+    await user.should_see("buy milk", marker="example-note-text")
+    await user.open("/apps/example/notes/7")
+    await user.should_see(marker="example-unknown-note")
+    await user.open("/apps/example/notes")
+    user.find(marker="example-remove-0").click()
+    await user.should_see(marker="example-no-notes")
+
+
+async def test_widgets_page(user: User, manager):
+    await user.open("/apps/example/widgets")
+    await user.should_see("widget:example:clock")
+    await user.should_see(marker="example-clock")
+    await user.should_see(marker="example-latest-notes")
+    await user.should_see(marker="example-missing-widget")
+
+
+async def test_settings_page_saves_a_user_document_and_reverts_to_the_defaults(user: User, manager):
+    assert settings.load() == Settings() and not settings.exists()
+    await user.open("/apps/example/settings")
+    await user.should_see("The default settings.", marker="example-settings-state")
+    assert not user.find(marker="example-settings-revert").elements.pop().enabled
+    # Saving (here through the form's Save button, with the values shown).
+    user.find("Save").click()
+    await user.should_see("Your own settings.", marker="example-settings-state")
+    assert settings.exists() and settings.load() == Settings()
+    # A change made elsewhere (another page, or another machine through the org) shows up.
+    settings.save(Settings(panel_notes=2, newest_first=True))
+    state.settings_changes += 1
+    await user.should_see("Your own settings.", marker="example-settings-state")
+    user.find(marker="example-settings-revert").click()
+    await user.should_see("The default settings.", marker="example-settings-state")
+    assert settings.load() == Settings() and not settings.exists()
+    assert manager.documents.keys() == []  # never synced: nothing left behind
+
+
+async def test_settings_are_used_by_the_pages(user: User, manager):
+    for text in ("one", "two", "three"):
+        state.notes.add(text)
+    settings.save(Settings(panel_notes=2, newest_first=True))
+    await user.open("/apps/example/notes")
+    await user.should_see(marker="example-note-2")
+    panel = user.find(marker="example-latest-notes").elements.pop()
+    assert [c.text for c in panel.default_slot.children] == ["• three", "• two"]  # 2 of the 3
+    rows = sorted(user.find(kind=ui.row).elements, key=lambda e: e.id)
+    marked = [m for r in rows for m in r._markers if m.startswith("example-note-")]
+    assert marked == ["example-note-2", "example-note-1", "example-note-0"]  # newest first
+    for i in (2, 1, 0):  # leave no note for the other tests
+        state.notes.remove(i)
+
+
+async def test_unusable_settings_show_why_and_revert_fixes_them(user: User, manager):
+    from tgzr.edge.nice_client.user_documents import Stored
+
+    manager.documents.write(settings.key, Stored({"panel_notes": "many"}))
+    await user.open("/apps/example/settings")
+    await user.should_see(marker="example-settings-invalid")
+    user.find(marker="example-settings-revert").click()
+    await user.should_see("The default settings.", marker="example-settings-state")
+
+
+async def test_the_header_counter_follows_the_settings(user: User, manager):
+    assert state.header_counter  # on by default
+    await user.open("/apps/example")
+    await user.should_see(marker="example-header")
+    settings.save(Settings(header_counter=False))
+    state.settings_changed()  # what the Settings page and a sync from the org do
+    await user.should_not_see(marker="example-header")
+    settings.delete()
+    state.settings_changed()
+    await user.should_see(marker="example-header")

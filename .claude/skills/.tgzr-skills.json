@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "written_by": "tgzr.tools.devops",
+  "note": "The skills listed here are copies from installed packages; edit them in their package, then run `tgzr.tools.devops skills sync`.",
+  "skills": {
+    "tgzr-getting-started": {
+      "distribution": "tgzr.tools.devops",
+      "version": "3.0.0.dev0+d20261122",
+      "digest": "20af11a29fa83e8c387bbc3e83be05bc9fd8d14bd0100526202ecba68b7e1a7e"
+    },
+    "tgzr-nice-ui": {
+      "distribution": "tgzr.libs.nice",
+      "version": "3.0.0.dev0+d20261122",
+      "digest": "d54e16733c44ace94e08f526332a010355293bbdbfaba652e223f4b0e15e2c9a"
+    },
+    "tgzr-overview": {
+      "distribution": "tgzr.tools.devops",
+      "version": "3.0.0.dev0+d20261122",
+      "digest": "a40e9a62e26f89b5628e70f9da706b93b86d788ef4524b6aeee797cde62f70b6"
+    },
+    "tgzr-packaging-release": {
+      "distribution": "tgzr.tools.devops",
+      "version": "3.0.0.dev0+d20261122",
+      "digest": "0275ad677335906723844f8ebd6ce4e8be89a6af95944cefabac71af640fe05c"
+    }
+  }
+}

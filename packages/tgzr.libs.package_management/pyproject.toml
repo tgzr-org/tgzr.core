@@ -1,0 +1,43 @@
+[project]
+name = "tgzr.libs.package_management"
+dynamic = ["version"]
+description = "Package management through uv for tgzr: project snapshots, index reading, per-platform resolution"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+
+dependencies = [
+    # UVProject reads uv's preview JSON output (``uv sync --output-format json``),
+    # checked on 0.9 and 0.13; a changed schema degrades to the text output.
+    "uv>=0.9",
+    "httpx>=0.27",
+    "packaging>=24",
+    "pydantic>=2.7",
+    "tomlkit>=0.13",
+]
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/libs/package_management/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+

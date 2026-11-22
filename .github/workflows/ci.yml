@@ -1,0 +1,138 @@
+# CI for tgzr.core (repo-layout.md, "CI"). Jobs for later milestones skip
+# themselves until the package they test exists (milestones.md, M0).
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+  schedule:
+    - cron: "23 3 * * *"   # nightly: test-slow
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON: "3.12"
+  PYTHONUTF8: "1"
+
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked
+      - run: uv run python tools/release.py check
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uvx ruff check
+      - run: uvx ruff format --check
+
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked
+      - run: uv run pyright
+
+  test-sqlite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked
+      - run: uv run pytest -m "not slow" -q
+
+  test-postgres:
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('packages/tgzr.orgs.eventstore/pyproject.toml') != '' }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: tgzr
+          POSTGRES_DB: tgzr
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TGZR_REQUIRE_PG: "1"
+      TGZR_TEST_PG_URL: postgresql+psycopg://postgres:tgzr@localhost:5432/tgzr
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked
+      - run: uv run pytest -q -m "postgres and not slow" packages/tgzr.orgs.eventstore packages/tgzr.orgs.org
+
+  test-slow:
+    runs-on: ubuntu-latest
+    if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'schedule' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked
+      - run: uv run pytest -m slow -q
+
+  skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked
+      - run: uv run tgzr.tools.devops skills check
+      - name: synced copies at the root are not stale
+        run: uv run tgzr.tools.devops skills sync --project-dir . --check
+
+  schemas:
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('packages/tgzr.orgs.org/pyproject.toml') != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --all-packages --locked
+      - run: uv run tgzr.orgs.org schemas check
+
+  contracts:
+    runs-on: ubuntu-latest
+    if: ${{ hashFiles('packages/tgzr.orgs.contract/pyproject.toml') != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - name: every module contract imports without its [org] extra
+        run: uv run python tools/check_contracts.py
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-project python tools/check_links.py
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv export --all-packages --locked --no-emit-workspace --no-hashes -o requirements-audit.txt
+      - run: uvx pip-audit --strict -r requirements-audit.txt

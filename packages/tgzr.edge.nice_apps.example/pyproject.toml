@@ -1,0 +1,39 @@
+[project]
+name = "tgzr.edge.nice_apps.example"
+dynamic = ["version"]
+description = "Example app plugin for tgzr.edge.nice_client: pages, header items, header menu, widgets and lifecycle handlers"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+# No dependency on tgzr.edge.nice_client or nicegui: the client venv provides
+# them, and the org's resolution of plugins never involves the client (D48, D51).
+dependencies = []
+
+[project.entry-points."tgzr.edge.nice_client.plugins"]
+example = "tgzr.edge.nice_apps.example:ExamplePlugin"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/nice_apps/example/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+

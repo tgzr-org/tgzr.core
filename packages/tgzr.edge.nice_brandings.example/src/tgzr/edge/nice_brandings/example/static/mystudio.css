@@ -1,0 +1,59 @@
+/* MyStudio: loaded once per process by MyStudioBranding._install(). */
+
+.mystudio-logo svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+/* The tools move a little when the logo is hovered. `translate` adds to the
+   SVG transform attribute; never set transform-box or transform-origin here:
+   they change the origin of the attribute's rotation. */
+.mystudio-logo .ms-brush,
+.mystudio-logo .ms-pen {
+    transition: translate 0.25s ease;
+}
+
+.mystudio-logo:hover .ms-brush {
+    translate: 6px -4px;
+}
+
+.mystudio-logo:hover .ms-pen {
+    translate: -6px -4px;
+}
+
+.mystudio-logo .ms-paint,
+.mystudio-logo .ms-pixels {
+    transition: opacity 0.25s ease;
+}
+
+.mystudio-logo:hover .ms-paint,
+.mystudio-logo:hover .ms-pixels {
+    opacity: 0.6;
+}
+
+/* The wordmark: the paint color fading into the pen's. */
+.mystudio-wordmark {
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    white-space: nowrap;
+    background: linear-gradient(90deg, #ff4f6d 0%, #ff4f6d 35%, #38bdf8 65%, #38bdf8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.mystudio-tagline {
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    opacity: 0.7;
+}
+
+.mystudio-banner {
+    background:
+        radial-gradient(circle at 15% 50%, rgba(255, 79, 109, 0.25), transparent 45%),
+        radial-gradient(circle at 85% 50%, rgba(56, 189, 248, 0.25), transparent 45%);
+    border-radius: 1rem;
+}

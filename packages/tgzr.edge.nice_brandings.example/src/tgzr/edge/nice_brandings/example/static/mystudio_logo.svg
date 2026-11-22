@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" class="mystudio-logo-svg">
+  <!-- MyStudio: a paint brush and a tablet pen crossed over a canvas badge.
+       The brush leaves a paint stroke, the pen a trail of pixels: they meet in the middle.
+       No ids: the logo may be inlined several times in one page. -->
+  <circle cx="256" cy="256" r="244" fill="#fdf6ec" stroke="#1d1f3a" stroke-width="14"/>
+
+  <!-- the strokes the tools leave -->
+  <path class="ms-paint" d="M 392 424 C 350 455 318 402 262 438" fill="none"
+        stroke="#ff4f6d" stroke-width="24" stroke-linecap="round"/>
+  <path class="ms-pixels" d="M 120 424 C 160 452 200 404 250 438" fill="none"
+        stroke="#38bdf8" stroke-width="12" stroke-dasharray="10 9"/>
+
+  <!-- the tablet pen: tip bottom-left -->
+  <g class="ms-pen" transform="translate(256 248) rotate(40)">
+    <rect x="-15" y="-212" width="30" height="40" rx="12" fill="#4b5563"/>
+    <rect x="-17" y="-182" width="34" height="306" rx="6" fill="#23262f"/>
+    <rect x="-17" y="-180" width="34" height="9" fill="#38bdf8"/>
+    <rect x="-18" y="56" width="36" height="66" rx="9" fill="#3b3f4c"/>
+    <rect x="13" y="-4" width="8" height="34" rx="3" fill="#38bdf8"/>
+    <rect x="-9" y="-150" width="5" height="190" rx="2.5" fill="#ffffff" opacity="0.18"/>
+    <path d="M -17 122 L 17 122 L 5 196 L -5 196 Z" fill="#2f333d"/>
+    <path d="M -5 196 L 5 196 L 0 218 Z" fill="#e5e7eb"/>
+  </g>
+
+  <!-- the paint brush: tip bottom-right -->
+  <g class="ms-brush" transform="translate(256 248) rotate(-40)">
+    <path d="M -8 -210 Q 0 -224 8 -210 L 17 30 L -17 30 Z" fill="#c8693a"/>
+    <path d="M -3 -200 L -8 20" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.3"/>
+    <rect x="-19" y="28" width="38" height="62" rx="4" fill="#cfd6e0"/>
+    <path d="M -19 44 H 19 M -19 74 H 19" stroke="#8b95a5" stroke-width="3"/>
+    <path d="M -19 88 C -25 138 -14 184 0 218 C 14 184 25 138 19 88 Z" fill="#3a2a1f"/>
+    <path d="M -18 150 C -14 186 -6 204 0 218 C 6 204 14 186 18 150 C 8 160 -8 160 -18 150 Z" fill="#ff4f6d"/>
+  </g>
+</svg>

@@ -1,0 +1,41 @@
+[project]
+name = "tgzr.edge.nice_brandings.example"
+dynamic = ["version"]
+description = "Example branding plugin (D67) for TGZR NiceGUI applications: the look of a studio named MyStudio (a paint brush and a tablet pen)"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+# No dependency on tgzr.libs.nice or nicegui: the client venv provides them
+# (the branding needs tgzr.libs.nice>=0.205: get_branding, D67, and the themes
+# loading their own fonts, D68).
+dependencies = []
+
+# The client picks the installed branding with the highest branding_weight.
+[project.entry-points."tgzr.libs.nice.branding"]
+mystudio = "tgzr.edge.nice_brandings.example:MyStudioBranding"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/nice_brandings/example/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+

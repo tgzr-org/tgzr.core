@@ -1,0 +1,12 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Message of the day widget"
+tagline = "The message of the day on your home screen"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["examples"]
+provides = ["A home screen widget showing the message of the day"]
+description = """
+Adds a widget to your home screen: press it to read the message of the day.
+
+An example for developers: an app using another app's service.
+"""

@@ -1,0 +1,47 @@
+[project]
+name = "tgzr.tools.devops"
+dynamic = ["version"]
+description = "Developer tools for the tgzr ecosystem: agent skills shipped by the tgzr packages, synced into your project"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.16",
+    "pyyaml>=6",
+    "tgzr.libs.package_management",  # hub-data: the hub's catalog (D70)
+]
+
+[project.scripts]
+# Same name as the distribution, so `uvx tgzr.tools.devops ...` works.
+"tgzr.tools.devops" = "tgzr.tools.devops.cli:main"
+
+[project.entry-points."tgzr.agent_skills"]
+devops = "tgzr.tools.devops.agent_skills"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/tools/devops/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+

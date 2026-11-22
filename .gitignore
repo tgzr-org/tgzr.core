@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.env
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.nicegui/
+.idea/
+.vscode/
+.DS_Store
+# hatch-vcs writes the version files at build/install time (V3-D3)
+packages/*/src/**/_version.py
+# local tools downloaded for tests (Blender, PostgreSQL data)
+.tools/

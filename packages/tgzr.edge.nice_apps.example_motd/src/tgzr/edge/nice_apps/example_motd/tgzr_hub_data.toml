@@ -1,0 +1,13 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Message of the day"
+tagline = "A short message to start the day"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["examples"]
+provides = ["Messages of the day, for other apps to show"]
+description = """
+Gives a short message of the day to the apps that show one, such as the
+*Message of the day widget*. Install *Emoji message of the day* for emojis instead.
+
+An example for developers: an app offering a service to other apps.
+"""
