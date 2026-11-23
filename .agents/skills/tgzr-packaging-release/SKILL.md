@@ -205,6 +205,20 @@ member's hatch-vcs settings, `version-file`, `cache-keys` and
 
 Push the tag only after the upload succeeded, as for your own packages.
 
+**How a platform release is made** (by hand, not by CI):
+1. `git tag -a v<version>` on the release commit (versions follow the index:
+   V3 is `0.3xx`, for example `0.300`).
+2. `uv run python tools/release.py build --version <version> --out <dir>`.
+3. Upload the wheels with twine to `https://pi.alpha.tgzr.net/tgzr/beta/`
+   (https; the password from the owner's token file through `TWINE_PASSWORD`,
+   never on the command line).
+4. Third-party dependencies come from `pypi/allowed`, which `tgzr/beta`
+   inherits: a dependency missing there (for Linux and Windows, Python 3.12
+   to 3.14) is downloaded from PyPI and uploaded to
+   `https://pi.alpha.tgzr.net/pypi/allowed/`.
+5. Push the tag, then publish a GitHub release on it: the `executables`
+   workflow builds the Linux and Windows `tgzr` executables and attaches them.
+
 ## Tests for your skills
 
 If your package ships agent skills for other developers (a module others

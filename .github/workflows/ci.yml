@@ -1,5 +1,5 @@
-# CI for tgzr.core (repo-layout.md, "CI"). Jobs for later milestones skip
-# themselves until the package they test exists (milestones.md, M0).
+# CI for tgzr.core (repo-layout.md, "CI"). Releases are built and uploaded by hand
+# (WORKLOG "Releases"); the tgzr executables are built by executables.yml.
 name: ci
 
 on:
@@ -60,7 +60,6 @@ jobs:
 
   test-postgres:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('packages/tgzr.orgs.eventstore/pyproject.toml') != '' }}
     services:
       postgres:
         image: postgres:17
@@ -103,7 +102,6 @@ jobs:
 
   schemas:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('packages/tgzr.orgs.org/pyproject.toml') != '' }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -113,7 +111,6 @@ jobs:
 
   contracts:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('packages/tgzr.orgs.contract/pyproject.toml') != '' }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

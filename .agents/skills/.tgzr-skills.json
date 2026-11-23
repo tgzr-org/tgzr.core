@@ -55,8 +55,8 @@
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev5+g3212de1ed.d20261123",
-      "digest": "930260359e84ed9408eb49eab4e55062b223d9d2c2537be4f539e6bcd7bfed07"
+      "version": "3.0.0.dev12+g6d0b70727",
+      "digest": "e8ca8f0392b2b6561d9b3a44e7ed8a376d8379f44a93a66339337fa90ebc6d28"
     }
   }
 }

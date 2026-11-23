@@ -31,7 +31,6 @@ env:
 
 jobs:
   blender:
-    if: ${{ hashFiles('packages/tgzr.dcc.blender/pyproject.toml') != '' }}
     strategy:
       fail-fast: false
       matrix:
