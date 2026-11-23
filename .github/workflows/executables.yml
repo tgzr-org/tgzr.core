@@ -1,0 +1,113 @@
+# The `tgzr` executables (desktop.md, V3-D21): PyApp stubs built with packaging/pyapp/build.py.
+#
+# - On a published GitHub release (tag v<version>, for example v0.300), the Linux and Windows
+#   executables are built for that version and attached to the release.
+# - By hand (workflow_dispatch), for any version: the executables are kept as artifacts only.
+#
+# The packages are released by hand to the index (WORKLOG "Releases"); this workflow only builds
+# the stubs. A stub installs tgzr.edge.desktop==<version> from the index on its first run, so the
+# version must be on the index first: the workflow checks it and refuses otherwise.
+#
+# Linux is built in a manylinux_2_28 container so the stub runs on glibc 2.28 and newer
+# (Rocky/RHEL 8, Ubuntu 20.04+); built on a newer system it would need that system's glibc.
+name: executables
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "tgzr.edge.desktop version on the index (for example 0.300)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  INDEX: https://pi.alpha.tgzr.net/tgzr/beta
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - name: version from the release tag or the input
+        id: v
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = "release" ]; then v="${TAG#v}"; else v="${INPUT#v}"; fi
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.dev[0-9]+)?$'; then
+            echo "::error::'$v' is not a version (the release tag must be v<version>, for example v0.300)"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: the version is on the index
+        shell: bash
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          page="$(curl -fsS "$INDEX/+simple/tgzr-edge-desktop/")"
+          if ! printf '%s' "$page" | grep -q "tgzr_edge_desktop-$VERSION-"; then
+            echo "::error::tgzr.edge.desktop $VERSION is not on $INDEX: upload the packages first (WORKLOG \"Releases\")"
+            exit 1
+          fi
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - name: build the executable
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: /opt/python/cp312-cp312/bin/python packaging/pyapp/build.py --version "$VERSION" --index-url "$INDEX" --cargo "$HOME/.cargo/bin/cargo" --out dist/pyapp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tgzr-linux
+          path: dist/pyapp/
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: build the executable (MSVC and Rust come with the runner)
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: python packaging/pyapp/build.py --version "$VERSION" --index-url "$INDEX" --out dist/pyapp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tgzr-windows
+          path: dist/pyapp/
+          if-no-files-found: error
+
+  attach:
+    needs: [version, linux, windows]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # upload to the release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: attach the executables to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
