@@ -127,6 +127,8 @@ class MeResponse(BaseModel):
     app: str
     roles: list[str]
     permissions: list[str]
+    groups: list[str] = Field(default_factory=list[str])  # access groups (roles act as groups in M3)
+    relations: list[str] = Field(default_factory=list[str])  # relations held on org:self
 
 
 class EventTypeDetail(BaseModel):
@@ -274,7 +276,7 @@ def _error_handlers(app: FastAPI) -> None:
         return problem_response(
             Problem.of(
                 ProblemCode.PERMISSION_DENIED,
-                f"{permission} is needed on {obj}",
+                getattr(exc, "reason", None) or f"{permission} is needed on {obj}",
                 permission=permission,
                 object=obj,
             )
@@ -389,6 +391,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
             "app": p.app,
             "roles": sorted(p.roles),
             "permissions": sorted(p.permissions),
+            **org.access_summary(p),
         }
 
     def _detail(p: Principal, namespace: str) -> dict[str, Any]:

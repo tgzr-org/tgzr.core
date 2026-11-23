@@ -47,7 +47,7 @@ ENTRY_POINT_GROUP = "tgzr.orgs.modules"
 # Namespaces of the modules built into tgzr.orgs.org itself (D46). They are
 # always loaded, skip the publisher and provenance checks, and no other module
 # may claim them.
-RESERVED_NAMESPACES = frozenset({"org", "edge_requirements", "user_documents"})
+RESERVED_NAMESPACES = frozenset({"org", "edge_requirements", "user_documents", "entities", "access"})
 
 
 class ModuleLoadError(Exception):
@@ -91,7 +91,7 @@ class ModuleRegistry:
 
     def permissions(self) -> set[str]:
         """Every permission declared by the loaded modules."""
-        return {p for lm in self.modules.values() for p in lm.module.permissions()}
+        return {p for lm in self.modules.values() for p in lm.module.used_permissions()}
 
     def owner_of(self, aggregate_type: str) -> str | None:
         spec = self.aggregates.get(aggregate_type)

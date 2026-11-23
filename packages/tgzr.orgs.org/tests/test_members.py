@@ -42,7 +42,11 @@ def test_invite_then_first_sign_in_activates(client, org, issuer):
     bob = issuer.token(sub="bob")  # email bob@test.example, verified
     got = me(client, bob)
     assert got.status_code == 200, got.text
-    assert got.json()["roles"] == ["reader"] and got.json()["permissions"] == ["directory:read", "tasks:read"]
+    assert got.json()["roles"] == ["reader"] and got.json()["permissions"] == [
+        "directory:read",
+        "entities:read",
+        "tasks:read",
+    ]
     (act,) = events(org, "org.Member.Activated")[1:]  # [0] is alice's
     assert act.data == {"issuer": ISSUER, "subject": "bob", "name": "bob@test.example", "email": "bob@test.example"}
     assert act.actor == f"org|{MEMBERS_ACTOR}"

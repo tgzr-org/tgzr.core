@@ -15,47 +15,48 @@ from tgzr.orgs.contract import ProblemCode, ProblemError
 from tgzr.orgs.reactors.example.cli import load_reactor, notes
 from tgzr.orgs.reactors.example.config import Settings
 from tgzr.orgs.reactors.sdk import Fatal
-from tgzr.orgs.reactors.sdk.cli import check
+from tgzr.orgs.reactors.sdk.cli import check, load_settings
 
 PERSON = "11111111-1111-1111-1111-111111111111"
 TRIAGE = "22222222-2222-2222-2222-222222222222"
+PROJECT = "33333333-3333-3333-3333-333333333333"
 
 
 class FakeTasks:
-    """The tasks module's commands and board query, on a FakeOrg."""
+    """The entities builtin's create, the tasks.Assignment commands and the board query, on a FakeOrg."""
 
     def __init__(self, org: FakeOrg) -> None:
         self.people: set[str] = set()
+        self.projects: set[str] = {PROJECT}
         self.tasks: dict[str, dict[str, Any]] = {}
-        org.commands["tasks.Task.create"] = self.create
-        org.commands["tasks.Task.assign"] = self.assign
+        org.commands["entities.Entity.create"] = self.create
+        org.commands["tasks.Assignment.assign"] = self.assign
         org.queries["tasks.board"] = self.board
 
-    def add(self, title: str, assignee_id: str | None = None, done: bool = False) -> str:
+    def add(self, code: str, assignee_id: str | None = None, done: bool = False, name: str = "") -> str:
         tid = str(uuid.uuid4())
         self.tasks[tid] = {
             "id": tid,
-            "title": title,
+            "code": code,
+            "name": name or code,
+            "parent_id": PROJECT,
             "done": done,
             "assignee_id": assignee_id,
             "assignee_name": None,
-            "version": 1,
         }
         return tid
 
-    def _known(self, person_id: str) -> None:
-        if person_id not in self.people:
-            raise ProblemError.of(ProblemCode.REJECTED, f"unknown person {person_id}")
-
     def create(self, envelope: dict[str, Any]) -> str:
         payload = envelope["payload"]
-        if payload.get("assignee_id"):
-            self._known(payload["assignee_id"])
-        return self.add(payload["title"], payload.get("assignee_id"))
+        assert payload["type"] == "task"
+        if payload["parent_id"] not in self.projects:
+            raise ProblemError.of(ProblemCode.NOT_FOUND, f"no entity {payload['parent_id']}")
+        return self.add(payload["code"], name=payload["name"])
 
     def assign(self, envelope: dict[str, Any]) -> str:
         tid = envelope["aggregate_id"]
-        self._known(envelope["payload"]["person_id"])
+        if envelope["payload"]["person_id"] not in self.people:
+            raise ProblemError.of(ProblemCode.REJECTED, f"unknown person {envelope['payload']['person_id']}")
         self.tasks[tid]["assignee_id"] = envelope["payload"]["person_id"]
         return tid
 
@@ -79,6 +80,7 @@ def settings(tmp_path) -> Settings:
     return Settings(  # type: ignore[call-arg]
         _env_file=None,
         org_url=ORG,
+        onboarding_project=PROJECT,
         state_file=tmp_path / "state.json",
         dead_letter_file=tmp_path / "dead.json",
         backoff_start=0.001,
@@ -103,8 +105,10 @@ def registered(position=1, person=PERSON, name="Ada", event_id=None):
     )
 
 
-def created(tasks: FakeTasks, task_id: str, actor="https://issuer.test|bob"):
-    return make_event(5, "tasks.Task.Created", task_id, {"title": tasks.tasks[task_id]["title"]}, actor=actor)
+def created(tasks: FakeTasks, task_id: str, actor="https://issuer.test|bob", type_="task"):
+    t = tasks.tasks[task_id]
+    data = {"type": type_, "code": t["code"], "name": t["name"], "parent_id": t["parent_id"]}
+    return make_event(5, "entities.Entity.Created", task_id, data, actor=actor)
 
 
 # -- 1. onboarding --------------------------------------------------------------------
@@ -114,7 +118,7 @@ def test_onboarding_creates_an_assigned_task(tasks, runner):
     tasks.people.add(PERSON)
     assert runner.handle(registered())
     (task,) = tasks.tasks.values()
-    assert task["title"] == "Onboard Ada" and task["assignee_id"] == PERSON
+    assert task["name"] == "Onboard Ada" and task["assignee_id"] == PERSON and task["parent_id"] == PROJECT
 
 
 def test_a_duplicated_event_creates_the_task_once(org, tasks, runner, caplog):
@@ -123,8 +127,10 @@ def test_a_duplicated_event_creates_the_task_once(org, tasks, runner, caplog):
         runner.handle(registered())
         runner.handle(registered())  # e.g. redelivered after a reconnect or a crash before the checkpoint
     assert len(tasks.tasks) == 1
-    assert org.applied_names() == ["tasks.Task.create"]
-    assert len(org.received_keys) == 2 and len(set(org.received_keys)) == 1
+    assert org.applied_names() == ["entities.Entity.create", "tasks.Assignment.assign"]
+    # two commands per run, the same two keys on the replay
+    assert len(org.received_keys) == 4 and org.received_keys[:2] == org.received_keys[2:]
+    assert len(set(org.received_keys)) == 2
     assert "was already created" in caplog.text
 
 
@@ -146,17 +152,43 @@ def test_onboarding_rejected_is_skipped(tasks, runner, caplog):
     # The tasks module does not know this person (e.g. archived): skip, don't block.
     with caplog.at_level(logging.INFO):
         assert runner.handle(registered())
-    assert not tasks.tasks and "tasks refused" in caplog.text
+    (task,) = tasks.tasks.values()  # created, but the assignment was refused
+    assert task["assignee_id"] is None and "refused" in caplog.text
     assert len(runner.dead_letters) == 0
+
+
+def test_onboarding_under_an_unknown_project_is_skipped(tasks, runner, caplog):
+    tasks.people.add(PERSON)
+    runner.settings.onboarding_project = "44444444-4444-4444-4444-444444444444"
+    with caplog.at_level(logging.INFO):
+        assert runner.handle(registered())
+    assert not tasks.tasks and "refused" in caplog.text
+    assert len(runner.dead_letters) == 0
+
+
+def test_the_project_setting_is_required(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # no .env here
+    monkeypatch.setenv("TGZR_REACTOR_ORG_URL", ORG)
+    monkeypatch.delenv("TGZR_REACTOR_ONBOARDING_PROJECT", raising=False)
+    with pytest.raises(SystemExit, match="TGZR_REACTOR_ONBOARDING_PROJECT"):
+        load_settings(Settings)
 
 
 def test_erased_name(tasks, runner):
     tasks.people.add(PERSON)
     runner.handle(registered(name=None))
-    assert [t["title"] for t in tasks.tasks.values()] == ["Onboard new person"]
+    assert [t["name"] for t in tasks.tasks.values()] == ["Onboard new person"]
 
 
 # -- 2. triage ------------------------------------------------------------------------------
+
+
+def test_triage_ignores_other_entity_types(org, tasks, runner):
+    runner.settings.triage_assignee_id = TRIAGE
+    tasks.people.add(TRIAGE)
+    tid = tasks.add("p")
+    runner.handle(created(tasks, tid, type_="project"))
+    assert tasks.tasks[tid]["assignee_id"] is None and not org.received_keys
 
 
 def test_triage_off_without_assignee(org, tasks, runner):
@@ -176,7 +208,7 @@ def test_triage_assigns_unassigned_tasks(tasks, runner):
 def test_triage_leaves_assigned_done_and_own_tasks(org, tasks, runner):
     runner.settings.triage_assignee_id = TRIAGE
     tasks.people.add(TRIAGE)
-    assigned = tasks.add("a", assignee_id=PERSON)  # 'Created' then 'Assigned' in one command
+    assigned = tasks.add("a", assignee_id=PERSON)  # assigned right after it was created
     done = tasks.add("d", done=True)
     own = tasks.add("o")
     for ev in (created(tasks, assigned), created(tasks, done), created(tasks, own, actor=ACTOR)):
@@ -198,7 +230,7 @@ def test_triage_with_an_unknown_person_is_skipped(tasks, runner, caplog):
 
 def test_completion_is_logged_only(org, runner, caplog):
     with caplog.at_level(logging.INFO, logger="tgzr.orgs.reactors.example"):
-        runner.handle(make_event(9, "tasks.Task.Completed", "t-1", actor="https://issuer.test|bob"))
+        runner.handle(make_event(9, "tasks.Assignment.Completed", "t-1", actor="https://issuer.test|bob"))
     assert "task t-1 completed by https://issuer.test|bob" in caplog.text and not org.received_keys
 
 
@@ -209,7 +241,7 @@ def test_run_checkpoints_resumes_and_replays_once(org, tasks, settings, reactor)
     tasks.people.add(PERSON)
     org.stream_head = 2
     org.add(registered(3))
-    org.add(make_event(4, "tasks.Task.Completed", "t-1"))
+    org.add(make_event(4, "tasks.Assignment.Completed", "t-1"))
 
     def run() -> None:
         org.idle.clear()
@@ -223,7 +255,8 @@ def test_run_checkpoints_resumes_and_replays_once(org, tasks, settings, reactor)
     assert org.stream_requests[-1]["last_event_id"] == "4"  # resumed: nothing handled twice
     settings.state_file.write_text(json.dumps({"org": ORG, "position": 0}))  # a replay
     run()
-    assert len(tasks.tasks) == 1 and org.applied_names() == ["tasks.Task.create"]
+    assert len(tasks.tasks) == 1
+    assert org.applied_names() == ["entities.Entity.create", "tasks.Assignment.assign"]
 
 
 def test_forbidden_command_is_fatal(org, tasks, runner):
@@ -234,7 +267,7 @@ def test_forbidden_command_is_fatal(org, tasks, runner):
 
 
 def test_check(org, settings, reactor, capsys):
-    org.event_types = ["directory.Person.Registered", "tasks.Task.Created", "tasks.Task.Completed"]
+    org.event_types = ["directory.Person.Registered", "entities.Entity.Created", "tasks.Assignment.Completed"]
     with org.session() as session:
         assert check(reactor, settings, session=session, notes=notes)
         assert "TRIAGE_ASSIGNEE_ID is not set" in capsys.readouterr().out
@@ -242,3 +275,4 @@ def test_check(org, settings, reactor, capsys):
         assert not check(reactor, settings, session=session, notes=notes)
     out = capsys.readouterr().out
     assert "MISSING  directory:read" in out and "MISSING  tasks:write" in out and "not ready" in out
+    assert "MISSING  entities:write" in out and "MISSING  entities:read" in out

@@ -49,11 +49,11 @@ def org() -> FakeOrg:
     created: dict[str, str] = {}
 
     def create(envelope: dict) -> str:
-        created[envelope["payload"]["title"]] = aid = f"t-{len(created) + 1}"
+        created[envelope["payload"]["code"]] = aid = f"t-{len(created) + 1}"
         return aid
 
-    fake.commands["tasks.Task.create"] = create
-    fake.commands["tasks.Task.complete"] = lambda env: env["aggregate_id"]
+    fake.commands["entities.Entity.create"] = create
+    fake.commands["tasks.Assignment.complete"] = lambda env: env["aggregate_id"]
     return fake
 
 
@@ -61,9 +61,9 @@ def org() -> FakeOrg:
 def reactor() -> Reactor[Settings]:
     r: Reactor[Settings] = Reactor("acme.reactor")
 
-    @r.on("a.B.Created", needs=["a:read", "tasks:write"])
+    @r.on("a.B.Created", needs=["a:read", "entities:write"])
     def make_task(ctx: Context[Settings], event) -> None:
-        ctx.command("tasks.Task.create", {"title": f"{ctx.settings.greeting} {event.stream_id}"})
+        ctx.command("entities.Entity.create", {"type": "task", "code": f"{ctx.settings.greeting}_{event.stream_id}"})
 
     return r
 
@@ -143,13 +143,13 @@ def test_run_checkpoints_and_resumes(reactor, settings, org):
     run(reactor, settings, org)
     assert json.loads(settings.state_file.read_text()) == {"org": ORG, "position": 3}
     assert org.stream_requests[0] == {"last_event_id": None, "after": None}  # first run: the head
-    assert org.applied_names() == ["tasks.Task.create"]
+    assert org.applied_names() == ["entities.Entity.create"]
 
     org.add(make_event(4, "a.B.Created", "y"))
     run(reactor, settings, org)
     resumed = [r for r in org.stream_requests[1:] if r["last_event_id"] == "3"]
     assert resumed, org.stream_requests  # resumed after the saved position
-    assert [c["payload"]["title"] for c in org.applied] == ["hello x", "hello y"]
+    assert [c["payload"]["code"] for c in org.applied] == ["hello_x", "hello_y"]
     assert json.loads(settings.state_file.read_text())["position"] == 4
 
 
@@ -181,8 +181,8 @@ def test_keys_are_derived_from_reactor_rule_event_and_call_index(reactor, settin
 
     @r.on("a.B.Created")
     def two_calls(ctx: Context[Settings], event) -> None:
-        ctx.command("tasks.Task.create", {"title": "one"})
-        ctx.command("tasks.Task.complete", {}, aggregate_id="t-1")
+        ctx.command("entities.Entity.create", {"type": "task", "code": "one"})
+        ctx.command("tasks.Assignment.complete", {}, aggregate_id="t-1")
 
     with org.session() as session:
         r.runner(settings, session).handle(make_event(1, "a.B.Created", event_id="E1"))
@@ -200,13 +200,13 @@ def test_a_duplicated_event_applies_once(reactor, settings, org, caplog):
 
     @reactor.on("a.B.Created", name="spy")
     def spy(ctx: Context[Settings], ev) -> None:
-        results.append(ctx.command("tasks.Task.complete", {}, aggregate_id="t-9").replayed)
+        results.append(ctx.command("tasks.Assignment.complete", {}, aggregate_id="t-9").replayed)
 
     with org.session() as session:
         runner = reactor.runner(settings, session)
         assert runner.handle(event) and runner.handle(event)
     assert org.received_keys[0] == org.received_keys[2] and org.received_keys[1] == org.received_keys[3]
-    assert org.applied_names() == ["tasks.Task.create", "tasks.Task.complete"]  # each applied once
+    assert org.applied_names() == ["entities.Entity.create", "tasks.Assignment.complete"]  # each applied once
     assert results == [False, True]
 
 
@@ -217,15 +217,15 @@ def test_a_replay_from_an_older_position_applies_once(reactor, settings, org):
     settings.state_file.write_text(json.dumps({"org": ORG, "position": 0}))  # as after a crash or a restore
     run(reactor, settings, org)
     assert len(org.received_keys) == 2 and len(set(org.received_keys)) == 1
-    assert org.applied_names() == ["tasks.Task.create"]
+    assert org.applied_names() == ["entities.Entity.create"]
 
 
 def test_a_lost_response_is_retried_with_the_same_key(reactor, settings, org):
-    org.lose_response_once.add("tasks.Task.create")  # applied, but the answer never arrives
+    org.lose_response_once.add("entities.Entity.create")  # applied, but the answer never arrives
     with org.session() as session:
         assert reactor.runner(settings, session).handle(make_event(3, "a.B.Created", "x"))
     assert len(org.received_keys) == 2 and len(set(org.received_keys)) == 1
-    assert org.applied_names() == ["tasks.Task.create"]
+    assert org.applied_names() == ["entities.Entity.create"]
 
 
 # -- outcomes, retries, dead letters -------------------------------------------------------
@@ -303,7 +303,7 @@ def test_dead_letters_list_retry_and_drop(settings, org, capsys):
     def sometimes(ctx: Context[Settings], event) -> None:
         if broken["yes"]:
             raise RuntimeError("bug")
-        ctx.command("tasks.Task.create", {"title": event.event_id})
+        ctx.command("entities.Entity.create", {"type": "task", "code": event.event_id})
 
     letters = DeadLetters(settings.dead_letter_file, ORG)
     letters.park("sometimes", make_event(1, "a.B.Created", event_id="E1"), "RuntimeError: bug", 3)
@@ -360,7 +360,7 @@ def test_check_reports_missing_permissions_and_event_types(reactor, settings, or
         org.event_types = []
         assert not check(reactor, settings, session=session)
     out = capsys.readouterr().out
-    assert "MISSING  tasks:write" in out and "MISSING  event type a.B.Created" in out and "not ready" in out
+    assert "MISSING  entities:write" in out and "MISSING  event type a.B.Created" in out and "not ready" in out
 
 
 # -- traces --------------------------------------------------------------------------------

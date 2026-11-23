@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "EntityRestored",
+  "type": "object",
+  "x-tgzr-event-type": "entities.Entity.Restored",
+  "x-tgzr-schema-version": 1
+}

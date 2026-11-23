@@ -3,6 +3,6 @@
   "properties": {},
   "title": "TaskCompleted",
   "type": "object",
-  "x-tgzr-event-type": "tasks.Task.Completed",
+  "x-tgzr-event-type": "tasks.Assignment.Completed",
   "x-tgzr-schema-version": 1
 }

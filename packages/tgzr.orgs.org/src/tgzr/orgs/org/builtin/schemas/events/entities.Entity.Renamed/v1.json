@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "title": "Code",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "name"
+  ],
+  "title": "EntityRenamed",
+  "type": "object",
+  "x-tgzr-event-type": "entities.Entity.Renamed",
+  "x-tgzr-schema-version": 1
+}

@@ -8,9 +8,9 @@ Write rules as plain functions and register them for event types::
 
     reactor: Reactor[Settings] = Reactor("acme.onboarding")
 
-    @reactor.on("directory.Person.Registered", needs=["tasks:write"])
+    @reactor.on("directory.Person.Registered", needs=["entities:write"])
     def welcome(ctx: Context[Settings], event: StoredEvent) -> None:
-        ctx.command("tasks.Task.create", {"title": ctx.settings.welcome_title.format(name=...)})
+        ctx.command("entities.Entity.create", {"type": "task", "code": ..., "name": ctx.settings.welcome_title.format(name=...)})
 
 **Automatic idempotency keys (V3-D7).** Every ``ctx.command(...)`` carries an
 ``Idempotency-Key`` derived from (reactor name, rule name, event id, index of
@@ -135,7 +135,7 @@ class Context(Generic[S]):
         true when the org had already run it for this event and rule).
 
         ``ref`` is a module contract's ``CommandRef`` or the envelope's command
-        name (``"tasks.Task.assign"``)."""
+        name (``"tasks.Assignment.assign"``)."""
         key = self.idempotency_key(self.calls)
         self.calls += 1
         if isinstance(ref, CommandRef):

@@ -1,18 +1,20 @@
 """tasks, org side (needs ``tgzr.orgs.modules.tasks[org]``).
 
-Builds on ``directory`` the way the spec intends (rule 1): it never commands
-directory aggregates; it reads directory events into its own projection
-(assignee names) and reacts to ``directory.Person.Archived`` by unassigning
-that person's open tasks with its own commands. Commands and queries are
-bound to the contract's handles (module API 2), so their names and models
-cannot drift.
+Tasks are ``task`` entities. This module owns the ``tasks.Assignment`` entity
+extension (V3-D15): an aggregate keyed by the task entity's id, holding the
+assignee and whether the task is done. It never commands entities or directory
+aggregates (D25): it reads their public events and tables, and reacts to
+``directory.Person.Archived`` by unassigning that person's open tasks with its
+own commands. Permissions are checked on the task entity (``on=entity_on``).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, delete, insert, select, update
+from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, and_, delete, insert, select, update
+from tgzr.orgs.org.builtin.entities import entity_on
+from tgzr.orgs.org.builtin.entities import tree as entities_tree
 from tgzr.orgs.org.modules import (
     CommandCtx,
     CommandRejected,
@@ -28,37 +30,40 @@ from tgzr.orgs.org.modules import (
 
 from . import contract
 from ._version import __version__
-from .contract import AssignTask, BoardParams, CreateTask, RenameTask, TaskRow, UnassignTask
+from .contract import AssignTask, BoardParams, TaskRow, UnassignTask
+
+TASK_TYPE = "task"
 
 module = Module(
     namespace="tasks",
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
     org_api=">=2,<3",
-    description="Tasks assigned to directory people",
+    description="Assignments of task entities to directory people",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),
+    permissions={
+        "tasks:read": {"entity": "viewer", "org": "member"},
+        "tasks:write": {"entity": "contributor", "org": "admin"},
+    },
 )
 
 
-class Task(OrgAggregate):
-    TOPIC = "tasks.Task"
+class Assignment(OrgAggregate):
+    """The ``tasks`` extension of a ``task`` entity (stream id = the entity's id)."""
 
-    Created = contract.TaskCreated
-    Renamed = contract.TaskRenamed
+    TOPIC = "tasks.Assignment"
+    # Defaults of an extension that has no events yet (OrgAggregate.blank).
+    assignee: str | None = None
+    done: bool = False
+
     Assigned = contract.TaskAssigned
     Unassigned = contract.TaskUnassigned
     Completed = contract.TaskCompleted
+    Reopened = contract.TaskReopened
 
-    @event(Created)
-    def __init__(self, title: str) -> None:
-        self.title = title
-        self.assignee: str | None = None
-        self.done = False
-
-    @event(Renamed)
-    def _rename(self, title: str) -> None:
-        self.title = title
+    def access_object(self) -> str:
+        return f"entity:{self.id}"
 
     @event(Assigned)
     def _assign(self, person_id: str) -> None:
@@ -72,8 +77,12 @@ class Task(OrgAggregate):
     def _complete(self) -> None:
         self.done = True
 
+    @event(Reopened)
+    def _reopen(self) -> None:
+        self.done = False
 
-module.aggregate(Task, read_permission="tasks:read")
+
+module.aggregate(Assignment, read_permission="tasks:read")
 
 
 # -- commands ---------------------------------------------------------------------
@@ -89,25 +98,9 @@ def _check_assignable(ctx: CommandCtx, person_id: str) -> None:
         raise CommandRejected(f"person {person_id} is archived")
 
 
-@module.command(contract.create_task, aggregate=Task, permission="tasks:write")
-def create(ctx: CommandCtx, payload: CreateTask) -> Task:
-    """Create a task, optionally assigned."""
-    if payload.assignee_id:
-        _check_assignable(ctx, payload.assignee_id)
-    task = Task(title=payload.title)
-    if payload.assignee_id:
-        task._assign(person_id=payload.assignee_id)
-    return task
-
-
-@module.command(contract.rename_task, aggregate=Task, permission="tasks:write")
-def rename(ctx: CommandCtx, task: Task, payload: RenameTask) -> None:
-    if payload.title != task.title:
-        task._rename(title=payload.title)
-
-
-@module.command(contract.assign_task, aggregate=Task, permission="tasks:write")
-def assign(ctx: CommandCtx, task: Task, payload: AssignTask) -> None:
+@module.command(contract.assign_task, aggregate=Assignment, permission="tasks:write", on=entity_on, extends=TASK_TYPE)
+def assign(ctx: CommandCtx, task: Assignment, payload: AssignTask) -> None:
+    """Assign a task entity to a person."""
     if task.done:
         raise CommandRejected("task is done")
     _check_assignable(ctx, payload.person_id)
@@ -115,28 +108,33 @@ def assign(ctx: CommandCtx, task: Task, payload: AssignTask) -> None:
         task._assign(person_id=payload.person_id)
 
 
-@module.command(contract.unassign_task, aggregate=Task, permission="tasks:write")
-def unassign(ctx: CommandCtx, task: Task, payload: UnassignTask) -> None:
+@module.command(contract.unassign_task, aggregate=Assignment, permission="tasks:write", on=entity_on, extends=TASK_TYPE)
+def unassign(ctx: CommandCtx, task: Assignment, payload: UnassignTask) -> None:
     if task.assignee is not None:  # idempotent
         task._unassign(reason=payload.reason)
 
 
-@module.command(contract.complete_task, aggregate=Task, permission="tasks:write")
-def complete(ctx: CommandCtx, task: Task, payload: NoPayload) -> None:
+@module.command(contract.complete_task, aggregate=Assignment, permission="tasks:write", on=entity_on, extends=TASK_TYPE)
+def complete(ctx: CommandCtx, task: Assignment, payload: NoPayload) -> None:
     if not task.done:
         task._complete()
 
 
-# -- projection: tasks + our own view of directory people -------------------------
+@module.command(contract.reopen_task, aggregate=Assignment, permission="tasks:write", on=entity_on, extends=TASK_TYPE)
+def reopen(ctx: CommandCtx, task: Assignment, payload: NoPayload) -> None:
+    if task.done:
+        task._reopen()
+
+
+# -- projection: assignments + our own view of directory people --------------------------
 
 metadata = MetaData()
-tasks_table = Table(
-    "tasks_tasks",
+assignments = Table(
+    "tasks_assignments",
     metadata,
-    Column("id", String(36), primary_key=True),
-    Column("title", String, nullable=False),
+    Column("task_id", String(36), primary_key=True),
     Column("done", Boolean, nullable=False),
-    Column("assignee_id", String(36), nullable=True),
+    Column("assignee_id", String(36), nullable=True, index=True),
     Column("version", Integer, nullable=False),
 )
 task_people = Table(
@@ -154,11 +152,10 @@ class BoardProjection(Projection):
     holds_personal_data = True  # copies people's names
     event_types = frozenset(
         {
-            "tasks.Task.Created",
-            "tasks.Task.Renamed",
-            "tasks.Task.Assigned",
-            "tasks.Task.Unassigned",
-            "tasks.Task.Completed",
+            "tasks.Assignment.Assigned",
+            "tasks.Assignment.Unassigned",
+            "tasks.Assignment.Completed",
+            "tasks.Assignment.Reopened",
             "directory.Person.Registered",
             "directory.Person.Renamed",
             "directory.Person.Archived",
@@ -166,19 +163,20 @@ class BoardProjection(Projection):
     )
 
     def handle(self, conn, ev: StoredEvent) -> None:
-        t, p = tasks_table, task_people
-        v = {"version": ev.aggregate_version}
+        a, p = assignments, task_people
+        v = ev.aggregate_version
+        if ev.event_type.startswith("tasks.Assignment.") and v == 1:
+            conn.execute(insert(a).values(task_id=ev.aggregate_id, done=False, assignee_id=None, version=0))
+        row = a.c.task_id == ev.aggregate_id
         match ev.event_type:
-            case "tasks.Task.Created":
-                conn.execute(insert(t).values(id=ev.aggregate_id, title=ev.data["title"], done=False, **v))
-            case "tasks.Task.Renamed":
-                conn.execute(update(t).where(t.c.id == ev.aggregate_id).values(title=ev.data["title"], **v))
-            case "tasks.Task.Assigned":
-                conn.execute(update(t).where(t.c.id == ev.aggregate_id).values(assignee_id=ev.data["person_id"], **v))
-            case "tasks.Task.Unassigned":
-                conn.execute(update(t).where(t.c.id == ev.aggregate_id).values(assignee_id=None, **v))
-            case "tasks.Task.Completed":
-                conn.execute(update(t).where(t.c.id == ev.aggregate_id).values(done=True, **v))
+            case "tasks.Assignment.Assigned":
+                conn.execute(update(a).where(row).values(assignee_id=ev.data["person_id"], version=v))
+            case "tasks.Assignment.Unassigned":
+                conn.execute(update(a).where(row).values(assignee_id=None, version=v))
+            case "tasks.Assignment.Completed":
+                conn.execute(update(a).where(row).values(done=True, version=v))
+            case "tasks.Assignment.Reopened":
+                conn.execute(update(a).where(row).values(done=False, version=v))
             # Building on the directory module's public events:
             case "directory.Person.Registered":
                 conn.execute(delete(p).where(p.c.person_id == ev.aggregate_id))
@@ -192,20 +190,37 @@ class BoardProjection(Projection):
 module.projection(BoardProjection())
 
 
-@module.query(contract.board, permission="tasks:read")
+@module.query(contract.board, permission="tasks:read", projections=("tasks.board", "entities.tree"))
 def board(ctx: QueryCtx, params: BoardParams) -> list[TaskRow]:
-    """Tasks with their assignee's name (null if unassigned or erased)."""
-    t, p = tasks_table, task_people
+    """Task entities with their assignment (the tasks the caller may read)."""
+    t, a, p = entities_tree, assignments, task_people
     q = (
-        select(t, p.c.name.label("assignee_name"))
-        .select_from(t.outerjoin(p, t.c.assignee_id == p.c.person_id))
-        .order_by(t.c.title, t.c.id)
+        select(
+            t.c.id,
+            t.c.code,
+            t.c.name,
+            t.c.parent_id,
+            a.c.done,
+            a.c.assignee_id,
+            p.c.name.label("assignee_name"),
+        )
+        .select_from(t.outerjoin(a, a.c.task_id == t.c.id).outerjoin(p, p.c.person_id == a.c.assignee_id))
+        .where(and_(t.c.type == TASK_TYPE, t.c.archived.is_(False)))
+        .order_by(t.c.code, t.c.id)
     )
+    q = q.where(ctx.visible(t.c.id, "tasks:read"))
+    if params.parent_id:
+        q = q.where(t.c.parent_id == params.parent_id)
     if params.assignee_id:
-        q = q.where(t.c.assignee_id == params.assignee_id)
+        q = q.where(a.c.assignee_id == params.assignee_id)
     if not params.include_done:
-        q = q.where(t.c.done.is_(False))
-    return [TaskRow.model_validate(r._mapping) for r in ctx.conn.execute(q)]
+        q = q.where(a.c.done.is_not(True))
+    rows = []
+    for r in ctx.conn.execute(q):
+        d = dict(r._mapping)
+        d["done"] = bool(d["done"])
+        rows.append(TaskRow.model_validate(d))
+    return rows
 
 
 # -- reaction ---------------------------------------------------------------------
@@ -218,12 +233,12 @@ def unassign_archived_person(ctx: ReactionCtx, ev: StoredEvent) -> None:
         raise TimeoutError("tasks.board did not catch up")  # retried, then parked
     with ctx.module.read_connection() as conn:
         ids = [
-            r.id
+            r.task_id
             for r in conn.execute(
-                select(tasks_table.c.id).where(
-                    tasks_table.c.assignee_id == ev.aggregate_id, tasks_table.c.done.is_(False)
+                select(assignments.c.task_id).where(
+                    assignments.c.assignee_id == ev.aggregate_id, assignments.c.done.is_(False)
                 )
             )
         ]
     for task_id in ids:
-        ctx.dispatch("tasks.Task", "unassign", {"reason": "assignee archived"}, aggregate_id=task_id)
+        ctx.dispatch("tasks.Assignment", "unassign", {"reason": "assignee archived"}, aggregate_id=task_id)

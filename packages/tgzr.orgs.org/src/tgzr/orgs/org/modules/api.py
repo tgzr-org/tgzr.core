@@ -23,7 +23,7 @@ so names and models cannot drift between the server and its clients::
     def board(ctx: QueryCtx, params: BoardParams) -> list[TaskRow]: ...
 
 ``on=`` names the object the permission is checked on: a string, or a
-callable ``(ctx, payload, aggregate | None) -> str``; default ``org:self``
+callable ``(ctx, payload, aggregate_id | None) -> str``; default ``org:self``
 (entities come in M3). The V1 form ``command(Task, "create", ...)`` is still
 accepted.
 
@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import re
 import typing
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -122,9 +122,12 @@ class CommandSpec:
     permission: str
     creates: bool
     description: str
-    # The object the permission is checked on (str, or callable(ctx, payload, aggregate)).
+    # The object the permission is checked on (str, or callable(ctx, payload, aggregate_id)).
     on: Any = "org:self"
     ref: CommandRef[Any] | None = None
+    # Entity extension (V3-D15): the entity type this aggregate extends; a missing
+    # stream is started on an existing entity of that type ("*": any type).
+    extends: str | None = None
 
     @property
     def command(self) -> str:
@@ -214,6 +217,11 @@ class Module:
     # packaging Requirements). A callable, so the answer can depend on the
     # edge version, its platform and the caller's roles.
     edge_requirements: Callable[[EdgeInfo], Iterable[Requirement | str]] | None = None
+    # Declared permission bindings (V3-D16): which relations grant each of the
+    # module's permissions, per object type, e.g. ``{"tasks:read": {"entity":
+    # "viewer", "org": "member"}}``. An org admin can override them
+    # (``access.Binding.Set``); ``org:self#admin`` grants everything regardless.
+    permissions: Mapping[str, Mapping[str, str | Sequence[str]]] = field(default_factory=dict)
 
     aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
     commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
@@ -233,6 +241,14 @@ class Module:
             raise ModuleDefinitionError(f"{self.namespace}: edge_requirements must be a callable taking an EdgeInfo")
         if self.migrations is not None:
             self.migrations = Path(self.migrations)
+        self.permissions = {p: dict(b) for p, b in self.permissions.items()}
+        for perm, bindings in self.permissions.items():
+            self._check_permission(perm)
+            for type_name, rels in bindings.items():
+                if not isinstance(type_name, str) or not (
+                    isinstance(rels, str) or all(isinstance(r, str) for r in rels)
+                ):
+                    raise ModuleDefinitionError(f"{perm}: bindings map an object type to relation names")
 
     # -- helpers -------------------------------------------------------
 
@@ -265,9 +281,12 @@ class Module:
         creates: bool | None = None,
         aggregate: type[OrgAggregate] | None = None,
         on: Any = "org:self",
+        extends: str | None = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         """Declare a command handler: ``command(contract_ref, aggregate=Agg, ...)``
-        (module API 2) or ``command(Agg, "name", ...)``."""
+        (module API 2) or ``command(Agg, "name", ...)``. ``extends="task"`` declares an
+        entity extension command: the aggregate's id is a ``task`` entity's id, and
+        the first command on an entity starts the extension's stream."""
         self._check_permission(permission)
         ref: CommandRef[Any] | None = None
         if isinstance(target, CommandRef):
@@ -318,6 +337,7 @@ class Module:
                 description=(fn.__doc__ or "").strip(),
                 on=on,
                 ref=ref,
+                extends=extends,
             )
             return fn
 
@@ -369,8 +389,11 @@ class Module:
     def projection(self, projection: Projection) -> Projection:
         if not projection.name.startswith(self.namespace + "."):
             raise ModuleDefinitionError(f"Projection name {projection.name!r} must start with '{self.namespace}.'")
+        # Built-in modules may keep another built-in namespace's tables (the entities
+        # tree projection keeps the access closure index, V3-D17).
+        shared = tuple(getattr(projection, "shared_table_prefixes", ())) if self.publisher == "tgzr.orgs.org" else ()
         for table in projection.metadata.tables.values():
-            if not table.name.startswith(self.namespace + "_"):
+            if not table.name.startswith((self.namespace + "_", *shared)):
                 raise ModuleDefinitionError(f"Table {table.name!r} must start with '{self.namespace}_'")
         self.projections[projection.name] = projection
         return projection
@@ -402,7 +425,7 @@ class Module:
 
         return deco
 
-    def permissions(self) -> set[str]:
+    def used_permissions(self) -> set[str]:
         """Every permission this module's declarations use (not
         ``authenticated``, which is no permission)."""
         perms = {a.read_permission for a in self.aggregates.values()}

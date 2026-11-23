@@ -89,6 +89,26 @@ class QueryCtx:
     def config(self) -> dict[str, Any]:
         return self.module.config
 
+    def visible(self, col: Any, permission: str, object_type: str = "entity") -> Any:
+        """A WHERE clause keeping the rows whose ``col`` (object ids without the
+        ``<type>:`` prefix) names an object the caller may use ``permission`` on.
+
+        True for a caller whose org roles grant the permission (M3's transitional
+        rule, see ``Org.decide``) or who is an org admin; otherwise one indexed
+        probe of the closure index per row.
+        """
+        from sqlalchemy import false, true
+
+        org = getattr(self.module, "org", None) or getattr(self.module, "_org", None)
+        if self.principal.allows(permission):
+            return true()
+        if org is None or self.principal.kind == "system":
+            return false()
+        sets = org.subject_sets(self.conn, self.principal)
+        index = org.access_index
+        admin = index.is_admin(self.conn, sets)
+        return index.visible_filter(col, object_type, permission, sets, org.bindings(self.conn), admin=admin)
+
 
 class ReactionCtx:
     """Commands dispatched here are saved together with the reaction's

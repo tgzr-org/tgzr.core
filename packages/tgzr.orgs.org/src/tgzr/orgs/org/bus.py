@@ -17,9 +17,10 @@ from typing import Any
 from opentelemetry import metrics, trace
 from pydantic import BaseModel
 from sqlalchemy import Engine
-from tgzr.orgs.eventstore import AppendContext, ConcurrencyError, EventStore, Idempotency
+from tgzr.orgs.eventstore import AggregateNotFound, AppendContext, ConcurrencyError, EventStore, Idempotency
 from tgzr.orgs.org.auth import Principal
 from tgzr.orgs.org.domain import OrgAggregate
+from tgzr.orgs.org.modules.api import CommandRejected
 from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, OwnershipError, QueryCtx
 from tgzr.orgs.org.modules.loader import ModuleRegistry
 from tgzr.orgs.org.projections import ProjectionManager
@@ -145,11 +146,11 @@ class CommandBus:
         )
         # The central policy check, on the command's object (on=, default org:self).
         cctx = CommandCtx(self._contexts[spec.module], principal)
-        if callable(spec.on) and not spec.creates:
-            loaded = self.store.load(self.registry.aggregates[aggregate_type].cls, aggregate_id)  # type: ignore[arg-type]
-            principal.require(spec.permission, str(spec.on(cctx, data, loaded)))
-        else:
-            principal.require(spec.permission, str(spec.on(cctx, data, None)) if callable(spec.on) else spec.on)
+        # A callable gets the aggregate id (None for a creating command), never the loaded
+        # aggregate: the permission is checked before anything is read, so a refusal does
+        # not tell whether the aggregate exists.
+        obj = spec.on(cctx, data, aggregate_id) if callable(spec.on) else spec.on
+        self.check(principal, spec.permission, str(obj))
         idem = None
         if idempotency_key:
             # Scoped to the principal; a replay answers the original result even
@@ -171,7 +172,15 @@ class CommandBus:
             if not isinstance(agg, agg_cls):
                 raise TypeError(f"{spec.handler.__qualname__} must return a new {aggregate_type}")
         else:
-            agg = self.store.load(agg_cls, aggregate_id)  # type: ignore[arg-type]
+            try:
+                agg = self.store.load(agg_cls, aggregate_id)  # type: ignore[arg-type]
+            except AggregateNotFound:
+                if spec.extends is None:
+                    raise
+                # An entity extension's stream starts with its first command, on an
+                # existing entity of the extended type (V3-D15).
+                self._check_extended(spec.extends, str(aggregate_id))
+                agg = agg_cls.blank(str(aggregate_id))
             if expected_version is not None and agg.version != expected_version:
                 raise ConcurrencyError(
                     f"{aggregate_type} {aggregate_id} is at version {agg.version}, not {expected_version}"
@@ -193,6 +202,29 @@ class CommandBus:
             result.event_ids,
             replayed=result.replayed,
         )
+
+    def check(self, principal: Principal, permission: str, obj: str) -> None:
+        """The central policy check (overridden by the org once the access index exists)."""
+        if self.access_check is not None:
+            self.access_check(principal, permission, obj)
+        else:
+            principal.require(permission, obj)
+
+    access_check: Any = None  # set by the Org: callable(principal, permission, object) raising Forbidden
+
+    def _check_extended(self, entity_type: str, entity_id: str) -> None:
+        """The entity exists and has the extended type (read from its public events)."""
+        from tgzr.orgs.eventstore import EventFilter
+
+        created = self.store.read(
+            after=0,
+            limit=1,
+            filter=EventFilter.of(event_types=["entities.Entity.Created"], stream_ids=[entity_id]),
+        )
+        if not created:
+            raise AggregateNotFound(f"no entity {entity_id}")
+        if entity_type != "*" and created[0].data.get("type") != entity_type:
+            raise CommandRejected(f"entity {entity_id} is a {created[0].data.get('type')}, not a {entity_type}")
 
     @staticmethod
     def _check_owned(agg: OrgAggregate, module: str) -> None:
@@ -231,7 +263,7 @@ class QueryBus:
         model = spec.params_model
         data = params if isinstance(params, model) else model.model_validate(params)
         obj = spec.on(None, data, None) if callable(spec.on) else spec.on
-        principal.require(spec.permission, str(obj))
+        self.commands.check(principal, spec.permission, str(obj))
         if min_position:
             names = spec.projections or tuple(self.registry.projections_of(namespace))
             if not self.projections.wait_for(names, min_position, self.timeout):

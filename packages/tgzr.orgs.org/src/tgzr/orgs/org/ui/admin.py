@@ -288,6 +288,8 @@ async def root() -> None:
                 "/": overview,
                 "/events": events,
                 "/followers": followers,
+                "/entities": entities_page,
+                "/access": access_page,
                 "/services": services,
                 "/roles": roles,
                 "/members": members,
@@ -322,6 +324,10 @@ class Shell:
                 ui.link("Overview", "/").mark("nav-overview")
                 if p.allows(PERM_EVENTS_READ):
                     ui.link("Events", "/events").mark("nav-events")
+                if p.allows("entities:read"):
+                    ui.link("Entities", "/entities").mark("nav-entities")
+                if p.allows("access:admin"):
+                    ui.link("Access", "/access").mark("nav-access")
                 if p.allows(PERM_FOLLOWERS_ADMIN):
                     ui.link("Followers", "/followers").mark("nav-followers")
                 if p.allows(PERM_SERVICES_ADMIN):
@@ -474,6 +480,234 @@ async def overview() -> None:
         ],
         row_key="name",
     ).classes("w-full").mark("status")
+
+
+async def entities_page() -> None:
+    """Entity types and the entity tree (V3-D15): browse, create, archive."""
+    from tgzr.orgs.org.builtin.entities import PERM_ADMIN as ENT_ADMIN
+    from tgzr.orgs.org.builtin.entities import PERM_READ as ENT_READ
+
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(ENT_READ):
+        ui.label(f"Forbidden: needs {ENT_READ}").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    state: dict[str, Any] = {"parent": None, "trail": []}
+    ui.label("Entities").classes("text-2xl")
+    error = ui.label("").classes("text-negative").mark("entity-error")
+
+    def run_query(name: str, params: dict[str, Any]) -> Any:
+        # Read your own writes: wait for the projections to reach the log's head.
+        return n.queries.run(p, "entities", name, params, n.store.max_position() or None)
+
+    async def execute(aggregate: str, command: str, payload: dict[str, Any], agg_id: str | None = None) -> bool:
+        error.set_text("")
+        q = await current_principal()
+        if q is None:
+            return False
+        try:
+            await run.io_bound(n.commands.execute, q, aggregate, command, payload, agg_id)
+        except (CommandRejected, Forbidden, ValidationError) as e:
+            error.set_text(str(e))
+            return False
+        return True
+
+    @ui.refreshable
+    async def types_list() -> None:
+        rows = await run.io_bound(run_query, "types", {})
+        ui.label("Entity types").classes("text-lg mt-2")
+        with ui.column().classes("gap-1").mark("entity-types"):
+            for t in rows:
+                parents = ", ".join(t.allowed_parents)
+                ui.label(f"{t.name}: {t.title} (under {parents})").mark(f"type-{t.name}")
+
+    @ui.refreshable
+    async def tree_view() -> None:
+        trail = " / ".join(code for _id, code in state["trail"]) or "(org)"
+        with ui.row().classes("items-center gap-2"):
+            ui.label(f"In: {trail}").classes("font-medium").mark("entity-trail")
+            if state["trail"]:
+                ui.button(
+                    "Up", on_click=lambda: go(state["trail"][-2][0] if len(state["trail"]) > 1 else None, up=True)
+                ).props("flat dense").mark("entity-up")
+        rows = await run.io_bound(run_query, "children", {"parent_id": state["parent"], "include_archived": True})
+        with ui.column().classes("w-full gap-1").mark("entity-children"):
+            for r in rows:
+                with ui.row().classes("items-center gap-3").mark(f"entity-{r.code}"):
+                    ui.button(f"{r.code}", on_click=lambda _, r=r: go(r.id, code=r.code)).props("flat dense no-caps")
+                    ui.label(f"{r.type} {r.name}" + (" (archived)" if r.archived else "")).classes("text-sm")
+                    if p.allows("entities:write") and not r.archived:
+
+                        async def archive(r: Any = r) -> None:
+                            if await execute("entities.Entity", "archive", {}, r.id):
+                                tree_view.refresh()
+
+                        ui.button("Archive", on_click=archive).props("flat dense color=negative").mark(
+                            f"archive-{r.code}"
+                        )
+
+    def go(entity_id: str | None, code: str | None = None, up: bool = False) -> None:
+        if up:
+            state["trail"] = state["trail"][:-1]
+        elif entity_id is not None and code is not None:
+            state["trail"] = [*state["trail"], (entity_id, code)]
+        state["parent"] = entity_id
+        tree_view.refresh()
+
+    await types_list()
+    ui.label("Tree").classes("text-lg mt-4")
+    await tree_view()
+    if p.allows("entities:write"):
+        ui.label("New entity here").classes("text-lg mt-4")
+        with ui.row().classes("items-end gap-2"):
+            etype = ui.input("Type").mark("new-entity-type")
+            code = ui.input("Code").mark("new-entity-code")
+            name = ui.input("Name").mark("new-entity-name")
+
+            async def create() -> None:
+                payload = {
+                    "type": etype.value or "",
+                    "code": code.value or "",
+                    "name": name.value or "",
+                    "parent_id": state["parent"],
+                }
+                if await execute("entities.Entity", "create", payload):
+                    code.value, name.value = "", ""
+                    tree_view.refresh()
+
+            ui.button("Create", on_click=create).mark("new-entity-create")
+    if p.allows(ENT_ADMIN):
+        ui.label("New entity type").classes("text-lg mt-4")
+        with ui.row().classes("items-end gap-2"):
+            tname = ui.input("Name").mark("new-type-name")
+            ttitle = ui.input("Title").mark("new-type-title")
+            tparents = ui.input("Allowed parents (comma separated; 'org' = top level)").mark("new-type-parents")
+
+            async def define() -> None:
+                parents = [x.strip() for x in (tparents.value or "").split(",") if x.strip()]
+                payload = {"name": tname.value or "", "title": ttitle.value or "", "allowed_parents": parents}
+                if await execute("entities.EntityType", "define", payload):
+                    tname.value, ttitle.value, tparents.value = "", "", ""
+                    types_list.refresh()
+
+            ui.button("Define", on_click=define).mark("new-type-define")
+
+
+async def access_page() -> None:
+    """Relation tuples and permission bindings (V3-D16): who holds what on an object,
+    grant, revoke, override a permission's bindings."""
+    import json
+
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows("access:admin"):
+        ui.label("Forbidden: needs access:admin").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    state: dict[str, Any] = {"object": "org:self"}
+    ui.label("Access").classes("text-2xl")
+    error = ui.label("").classes("text-negative").mark("access-error")
+
+    async def execute(aggregate: str, command: str, payload: dict[str, Any]) -> bool:
+        error.set_text("")
+        q = await current_principal()
+        if q is None:
+            return False
+        try:
+            await run.io_bound(n.commands.execute, q, aggregate, command, payload)
+            await run.io_bound(n.projections.wait_for, ["entities.tree"], n.store.max_position(), 5.0)
+        except (CommandRejected, Forbidden, ValidationError) as e:
+            error.set_text(str(e))
+            return False
+        return True
+
+    with ui.row().classes("items-end gap-2"):
+        obj = ui.input("Object", value="org:self").classes("w-96").mark("access-object")
+
+        def show() -> None:
+            state["object"] = (obj.value or "org:self").strip()
+            holders.refresh()
+
+        ui.button("Show", on_click=show).mark("access-show")
+
+    @ui.refreshable
+    async def holders() -> None:
+        error.set_text("")
+        try:
+            rows = await run.io_bound(n.queries.run, p, "access", "who", {"object": state["object"]})
+        except (Forbidden, ValidationError, ValueError) as e:
+            error.set_text(str(e))
+            rows = []
+        ui.label(f"Holders of {state['object']}").classes("text-lg mt-2")
+        with ui.column().classes("gap-1").mark("access-holders"):
+            for h in rows:
+                via = f" (from {h.inherited_from})" if h.inherited_from else ""
+                with ui.row().classes("items-center gap-3").mark(f"holder-{h.relation}-{h.subject}"):
+                    ui.label(f"{h.subject} {h.relation}{via}: {', '.join(h.relations)}").classes("text-sm")
+                    if not h.inherited_from:
+
+                        async def revoke(h: Any = h) -> None:
+                            payload = {"object": h.object, "relation": h.relation, "subject": h.subject}
+                            if await execute("access.Tuple", "revoke", payload):
+                                holders.refresh()
+
+                        ui.button("Revoke", on_click=revoke).props("flat dense color=negative").mark(
+                            f"revoke-{h.relation}-{h.subject}"
+                        )
+
+    await holders()
+    ui.label("Grant on this object").classes("text-lg mt-4")
+    with ui.row().classes("items-end gap-2"):
+        relation = ui.input("Relation").mark("grant-relation")
+        subject = (
+            ui.input("Subject (user:<iss>|<sub>, service:<id>, group:<name>#member)")
+            .classes("w-96")
+            .mark("grant-subject")
+        )
+
+        async def do_grant() -> None:
+            payload = {"object": state["object"], "relation": relation.value or "", "subject": subject.value or ""}
+            if await execute("access.Tuple", "grant", payload):
+                relation.value, subject.value = "", ""
+                holders.refresh()
+
+        ui.button("Grant", on_click=do_grant).mark("grant-submit")
+
+    @ui.refreshable
+    def bindings_view() -> None:
+        with n.read_engine.connect() as conn:
+            b = n.bindings(conn)
+        with ui.column().classes("gap-1").mark("access-bindings"):
+            for perm in b.permissions():
+                eff = {t: list(r) for t, r in b.effective(perm).items()}
+                ui.label(f"{perm}: {json.dumps(eff)}").classes("text-sm font-mono").mark(f"binding-{perm}")
+
+    ui.label("Permission bindings").classes("text-lg mt-4")
+    bindings_view()
+    with ui.row().classes("items-end gap-2"):
+        bperm = ui.input("Permission").mark("binding-permission")
+        bjson = (
+            ui.input('Bindings (JSON, e.g. {"entity": ["editor"]}; empty: reset)').classes("w-96").mark("binding-json")
+        )
+
+        async def set_binding() -> None:
+            text = (bjson.value or "").strip()
+            if not text:
+                ok = await execute("access.Binding", "reset", {"permission": bperm.value or ""})
+            else:
+                try:
+                    value = json.loads(text)
+                except ValueError as e:
+                    error.set_text(f"invalid JSON: {e}")
+                    return
+                ok = await execute("access.Binding", "set", {"permission": bperm.value or "", "bindings": value})
+            if ok:
+                bindings_view.refresh()
+
+        ui.button("Apply", on_click=set_binding).mark("binding-apply")
 
 
 async def followers() -> None:

@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "allowed_parents": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Allowed Parents",
+      "type": "array"
+    },
+    "attributes_schema": {
+      "additionalProperties": true,
+      "title": "Attributes Schema",
+      "type": "object"
+    },
+    "code_pattern": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Code Pattern"
+    },
+    "icon": {
+      "default": "",
+      "title": "Icon",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "allowed_parents"
+  ],
+  "title": "EntityTypeChanged",
+  "type": "object",
+  "x-tgzr-event-type": "entities.EntityType.Changed",
+  "x-tgzr-schema-version": 1
+}

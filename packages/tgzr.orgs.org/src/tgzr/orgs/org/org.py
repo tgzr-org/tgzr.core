@@ -11,7 +11,8 @@ from packaging.version import Version
 from sqlalchemy import Column, DateTime, MetaData, String, Table, delete, insert, select, update
 from tgzr.orgs.eventstore import EventFilter, EventStore, FollowerScheduler, SqlKeyStore
 from tgzr.orgs.org import CLIENT_API_VERSION, MODULE_API_VERSION, __version__, migrations
-from tgzr.orgs.org.auth import Authenticator, system_principal
+from tgzr.orgs.org.access import BUILTIN_MODEL, AccessIndex, Bindings, Decision, parse_object, principal_subjects
+from tgzr.orgs.org.auth import Authenticator, Forbidden, Principal, system_principal
 from tgzr.orgs.org.blobs import LocalBlobStore
 from tgzr.orgs.org.builtin import BUILTIN_MODULES
 from tgzr.orgs.org.builtin.edge_requirements import EdgeRequirementsService
@@ -83,6 +84,7 @@ class Org:
             mctx = self.commands.module_context(ns)
             mctx._projections = self.projections
             mctx._read_engine = self.read_engine
+            mctx._org = self  # QueryCtx.visible reads the access index through it
         # Effective org roles (D46), reloaded as soon as the roles projection moves.
         self.roles = RoleBook(settings.role_permissions, self.read_engine)
         self.projections.get(ROLES_PROJECTION).on_advance.append(self.roles.refresh)
@@ -108,6 +110,18 @@ class Org:
             roles=self.roles,
             members=self.members,
         )
+        # Relation-based access (V3-D16/17): the closure index is kept by the
+        # entities tree projection; the buses ask decide() (see there).
+        from tgzr.orgs.org.builtin.entities import ancestors as entities_ancestors
+
+        self.access_model = BUILTIN_MODEL
+        self.access_index = AccessIndex(self.access_model, ancestors=entities_ancestors)
+        self.declared_bindings: dict[str, dict[str, Any]] = {}
+        for lm in self.registry.modules.values():
+            self.declared_bindings.update(lm.module.permissions)
+        Bindings(self.declared_bindings).validate(self.access_model)
+        self._bindings: tuple[int, Bindings] | None = None
+        self.commands.access_check = self._access_check
         self.blobs = None
         if settings.blob_store == "local":
             self.blobs = LocalBlobStore(settings.blob_dir, settings.max_blob_bytes)
@@ -201,10 +215,111 @@ class Org:
 
         record_results(self)
         self.bootstrap_admin()
+        self.seed_entity_types()
+        self.seed_access()
         for name in obsolete_settings():
             log.warning("%s is ignored: %s", name, OBSOLETE_SETTINGS[name])
         self.followers.start()
         self._started = True
+
+    def seed_entity_types(self) -> list[str]:
+        """Define the template's entity types while the org has none (V3-D36)."""
+        from tgzr.orgs.org.builtin.entities import seed_template
+
+        defined = seed_template(self, self.settings.entity_template)
+        if defined:
+            log.info("entity types from the %r template: %s", self.settings.entity_template, ", ".join(defined))
+        return defined
+
+    def seed_access(self) -> bool:
+        """Write ``org:self#member@*`` (every active member is an org member) once."""
+        from tgzr.orgs.contract.builtins.access import tuple_stream_id
+        from tgzr.orgs.eventstore import EventFilter
+
+        if self.store.read(
+            after=0, limit=1, filter=EventFilter.of(stream_ids=[tuple_stream_id("org:self", "member", "*")])
+        ):
+            return False
+        self.commands.execute(
+            system_principal("access-seed"),
+            "access.Tuple",
+            "grant",
+            {"object": "org:self", "relation": "member", "subject": "*"},
+        )
+        return True
+
+    # -- access ----------------------------------------------------------
+
+    def bindings(self, conn: Any) -> Bindings:
+        """The permission bindings in force (declared, with admin overrides), cached per closure position."""
+        pos = self.access_index.position(conn)
+        cached = self._bindings
+        if cached is None or cached[0] != pos:
+            cached = self._bindings = (pos, self.access_index.bindings(conn, self.declared_bindings))
+        return cached[1]
+
+    def subjects_of(self, principal: Principal) -> list[str]:
+        """The principal's own access subjects (see :func:`principal_subjects`)."""
+        if principal.kind == "service":
+            return principal_subjects(service_id=principal.subject)
+        if principal.kind == "user":
+            own = principal_subjects(issuer=principal.issuer, subject=principal.subject, member=True)
+            # Roles act as groups (entities-and-access.md "Roles become groups"): a member
+            # with role R is in group:R, so relations can be granted to role groups.
+            return own + [f"group:{r}#member" for r in sorted(principal.roles)]
+        return []
+
+    def subject_sets(self, conn: Any, principal: Principal) -> frozenset[str]:
+        return self.access_index.subject_sets(conn, self.subjects_of(principal))
+
+    def access_summary(self, principal: Principal) -> dict[str, list[str]]:
+        """The principal's groups and relations on ``org:self`` (``GET /me``)."""
+        from sqlalchemy import select
+        from tgzr.orgs.org.access.closure import access_closure as c
+
+        with self.read_engine.connect() as conn:
+            sets = self.subject_sets(conn, principal)
+            rels = (
+                conn.execute(
+                    select(c.c.relation)
+                    .where(c.c.object_type == "org", c.c.object_id == "self", c.c.subject_set.in_(sorted(sets)))
+                    .distinct()
+                )
+                .scalars()
+                .all()
+                if sets
+                else []
+            )
+        groups = sorted({s.split("#", 1)[0].removeprefix("group:") for s in sets if s.startswith("group:")})
+        return {"groups": groups, "relations": sorted(rels)}
+
+    def decide(self, principal: Principal, permission: str, obj: str = "org:self", conn: Any = None) -> Decision:
+        """May ``principal`` use ``permission`` on ``obj``?
+
+        Transitional rule (M3, recorded in the handoff): a permission the principal's
+        org roles grant is granted on every object, as in M2; otherwise the relations
+        on the object decide (the closure index, with the permission's bindings).
+        System principals have only their role permissions.
+        """
+        if principal.allows(permission):
+            return Decision(True, f"{permission}: granted org-wide by role(s) {', '.join(sorted(principal.roles))}")
+        if principal.kind == "system":
+            return Decision(False, f"{permission} is not among this system principal's permissions")
+        try:
+            parse_object(obj)
+        except ValueError:
+            return Decision(False, f"{permission} is needed on {obj}")
+        if conn is None:
+            with self.read_engine.connect() as c:
+                return self.decide(principal, permission, obj, c)
+        return self.access_index.check(conn, self.subjects_of(principal), permission, obj, self.bindings(conn))
+
+    def _access_check(self, principal: Principal, permission: str, obj: str) -> None:
+        decision = self.decide(principal, permission, obj)
+        if not decision.allowed:
+            err = Forbidden(permission, obj)
+            err.reason = decision.reason  # type: ignore[attr-defined]
+            raise err
 
     def has_members(self) -> bool:
         """Whether anyone was ever invited (read from the log, not the projection)."""

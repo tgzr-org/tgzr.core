@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import httpx
 import pytest
 import tgzr.orgs.org.api.stream as stream_mod
-from org_conftest import add_member, bearer
+from org_conftest import add_member, bearer, new_project, new_task
 from tgzr.orgs.org.auth import system_principal
 
 ADMIN = system_principal("test")
@@ -73,7 +73,7 @@ def read_stream(url: str, headers: dict, params: dict | None = None, until=None,
 
 
 def create(org, title: str) -> int:
-    return org.commands.execute(ADMIN, "tasks.Task", "create", {"title": title}).position
+    return org.commands.execute(ADMIN, "entities.Entity", "create", {"type": "project", "code": title}).position
 
 
 def test_backlog_then_live_in_order(live_org, org, issuer):
@@ -82,25 +82,28 @@ def test_backlog_then_live_in_order(live_org, org, issuer):
     tok = bearer(issuer.token())
     threading.Timer(0.5, lambda: create(org, "live")).start()
     frames = read_stream(
-        live_org, tok, {"after": first - 1, "event_types": "tasks.Task.Created"}, until=lambda f: len(f.events) >= 3
+        live_org,
+        tok,
+        {"after": first - 1, "event_types": "entities.Entity.Created"},
+        until=lambda f: len(f.events) >= 3,
     )
     assert frames.status == 200 and frames.content_type.startswith("text/event-stream")
-    assert [e["data"]["title"] for e in frames.events] == ["a", "b", "live"]
+    assert [e["data"]["code"] for e in frames.events] == ["a", "b", "live"]
     assert frames.ids == sorted(frames.ids) and frames.ids[0] == first
-    assert frames.events[0]["stream_type"] == "tasks.Task" and "traceparent" in frames.events[0]
+    assert frames.events[0]["stream_type"] == "entities.Entity" and "traceparent" in frames.events[0]
 
 
 def test_resume_with_last_event_id_misses_and_duplicates_nothing(live_org, org, issuer):
     tok = bearer(issuer.token())
     positions = [create(org, f"t{i}") for i in range(5)]
     part = read_stream(
-        live_org, tok, {"after": 0, "event_types": "tasks.Task.Created"}, until=lambda f: len(f.events) >= 2
+        live_org, tok, {"after": 0, "event_types": "entities.Entity.Created"}, until=lambda f: len(f.events) >= 2
     )
     last = part.ids[-1]
     rest = read_stream(
         live_org,
         {**tok, "Last-Event-ID": str(last)},
-        {"event_types": "tasks.Task.Created"},
+        {"event_types": "entities.Entity.Created"},
         until=lambda f: len(f.events) >= 3,
     )
     assert part.ids[:2] + rest.ids == positions
@@ -110,8 +113,8 @@ def test_no_last_event_id_starts_at_the_head(live_org, org, issuer):
     create(org, "old")
     tok = bearer(issuer.token())
     threading.Timer(0.5, lambda: create(org, "new")).start()
-    frames = read_stream(live_org, tok, {"event_types": "tasks.Task.Created"}, until=lambda f: f.events)
-    assert [e["data"]["title"] for e in frames.events] == ["new"]
+    frames = read_stream(live_org, tok, {"event_types": "entities.Entity.Created"}, until=lambda f: f.events)
+    assert [e["data"]["code"] for e in frames.events] == ["new"]
 
 
 def test_checkpoint_comments_advance_past_filtered_events(live_org, org, issuer):
@@ -129,8 +132,9 @@ def test_checkpoint_comments_advance_past_filtered_events(live_org, org, issuer)
 
 def test_events_are_filtered_by_read_permission(live_org, org, issuer):
     add_member(org, "taskonly", "tasks_reader")
-    create(org, "visible")
-    org.commands.execute(ADMIN, "directory.Person", "register", {"name": "Ada", "email": "ada@x.io"})
+    ada = org.commands.execute(ADMIN, "directory.Person", "register", {"name": "Ada", "email": "ada@x.io"}).aggregate_id
+    org.catch_up()
+    new_task(org, "visible", new_project(org), assignee=ada)
     head = org.store.max_position()
     frames = read_stream(
         live_org,
@@ -139,13 +143,14 @@ def test_events_are_filtered_by_read_permission(live_org, org, issuer):
         until=lambda f: f.checkpoints and f.checkpoints[-1] >= head,
     )
     types = {e["stream_type"] for e in frames.events}
-    assert "tasks.Task" in types and "directory.Person" not in types and "org.Member" not in types
+    # directory:read is bound to org member: every member reads people (M3 bindings).
+    assert "tasks.Assignment" in types and "directory.Person" in types and "org.Member" not in types
 
 
 def test_filters_by_stream_id(live_org, org, issuer):
-    a = org.commands.execute(ADMIN, "tasks.Task", "create", {"title": "a"}).aggregate_id
-    org.commands.execute(ADMIN, "tasks.Task", "create", {"title": "b"})
-    org.commands.execute(ADMIN, "tasks.Task", "rename", {"title": "a2"}, a)
+    a = org.commands.execute(ADMIN, "entities.Entity", "create", {"type": "project", "code": "a"}).aggregate_id
+    org.commands.execute(ADMIN, "entities.Entity", "create", {"type": "project", "code": "b"})
+    org.commands.execute(ADMIN, "entities.Entity", "rename", {"code": "a2"}, a)
     head = org.store.max_position()
     frames = read_stream(
         live_org,
@@ -202,3 +207,42 @@ def test_user_documents_reach_their_owner_only(live_org, org, issuer, owner_read
     theirs = read_stream(live_org, carol, {"after": 0, "stream_types": "user_documents.Document"}, until=done)
     assert [e["event_type"] for e in mine.events] == ["user_documents.Document.Created"]
     assert theirs.events == []
+
+
+def test_a_member_of_shot_a_never_receives_shot_b_events(live_org, org, issuer):
+    """M3 acceptance: SSE filtered by the access closure."""
+    org.seed_entity_types()
+    org.commands.execute(
+        ADMIN, "entities.EntityType", "define", {"name": "shot", "title": "Shot", "allowed_parents": ["project"]}
+    )
+    p = new_project(org, "P")
+
+    def shot(code: str) -> str:
+        return org.commands.execute(
+            ADMIN, "entities.Entity", "create", {"type": "shot", "code": code, "parent_id": p}
+        ).aggregate_id
+
+    a, b = shot("A"), shot("B")
+    add_member(org, "bob")
+    org.commands.execute(
+        ADMIN,
+        "access.Tuple",
+        "grant",
+        {"object": f"entity:{a}", "relation": "viewer", "subject": "user:https://issuer.test|bob"},
+    )
+    org.catch_up()
+
+    def live() -> None:
+        org.commands.execute(ADMIN, "entities.Entity", "rename", {"code": "B2"}, b)
+        org.commands.execute(ADMIN, "entities.Entity", "rename", {"code": "A2"}, a)
+
+    threading.Timer(0.5, live).start()
+    frames = read_stream(
+        live_org,
+        bearer(issuer.token(sub="bob")),
+        {"after": 0, "stream_types": "entities.Entity"},
+        until=lambda f: any(e["data"].get("code") == "A2" for e in f.events),
+    )
+    assert frames.status == 200
+    assert {e["stream_id"] for e in frames.events} == {a}
+    assert [e["data"]["code"] for e in frames.events] == ["A", "A2"]

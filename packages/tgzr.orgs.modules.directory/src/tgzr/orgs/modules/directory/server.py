@@ -37,6 +37,11 @@ module = Module(
     org_api=">=2,<3",
     description="People directory",
     migrations=Path(__file__).parent / "migrations",
+    permissions={
+        "directory:read": {"org": "member"},
+        # directory:write and directory:admin: org roles (and org admins) only, until
+        # roles become groups (entities-and-access.md "Roles become groups").
+    },
 )
 
 

@@ -10,7 +10,7 @@ import os
 import pytest
 import tgzr.orgs.modules.directory.server
 from cryptography.exceptions import InvalidTag
-from org_conftest import bearer, make_org_settings, member_token, post_path
+from org_conftest import bearer, make_org_settings, member_token, new_project, new_task, post_path
 from sqlalchemy import select
 from tgzr.orgs.eventstore.schema import events
 from tgzr.orgs.modules.directory.server import people
@@ -55,7 +55,8 @@ def test_erasure_removes_personal_data_everywhere(client, org, issuer):
     ada = register(org, "Ada", "ada@x.io")
     bob = register(org, "Bob", "bob@x.io")
     org.catch_up()
-    org.commands.execute(ADMIN, "tasks.Task", "create", {"title": "engine", "assignee_id": ada})
+    org.catch_up()  # tasks.board learns about ada
+    new_task(org, "engine", new_project(org), assignee=ada)
     org.commands.execute(ADMIN, "directory.Person", "rename", {"name": "Ada L."}, ada)
     org.catch_up()
 

@@ -27,12 +27,12 @@ credentials for services); typed calls come from each module's contract.
 
 | Term | Meaning |
 |---|---|
-| module | A Python package that declares aggregates, commands, queries, projections, reactions and pages under one **namespace** (`tasks`): a **contract** (`contract.py`: event models, `CommandRef` / `QueryRef` handles, importable without the org) and a server side (`server.py`, the `[org]` extra). `org`, `edge_requirements` and `user_documents` are reserved for the built-in modules. |
-| aggregate | An event-sourced object type (`tasks.Task`). Its events are its only state. |
-| event | A fact (`tasks.Task.Created`), a pydantic model (`DomainEvent`) with a committed JSON Schema per version. Events are **public API**: change them additively, or version them with upcasters. |
+| module | A Python package that declares aggregates, commands, queries, projections, reactions and pages under one **namespace** (`tasks`): a **contract** (`contract.py`: event models, `CommandRef` / `QueryRef` handles, importable without the org) and a server side (`server.py`, the `[org]` extra). `org`, `entities`, `access`, `edge_requirements` and `user_documents` are reserved for the built-in modules. |
+| aggregate | An event-sourced object type (`entities.Entity`, `tasks.Assignment`). Its events are its only state. |
+| event | A fact (`entities.Entity.Created`), a pydantic model (`DomainEvent`) with a committed JSON Schema per version. Events are **public API**: change them additively, or version them with upcasters. |
 | event store | The append-only log of events, with positions, idempotency keys and per-person encryption (`tgzr.orgs.eventstore`). |
 | contract | A module's client-facing half (`contract.py`): event models, payload/params/result models, and `CommandRef` / `QueryRef` handles. Clients depend on the module's base package (without `[org]`) and call it typed. |
-| command | A write on one aggregate (`tasks.Task.create`, sent as an envelope to `POST /commands`), checked against one permission before the handler runs. An optional `Idempotency-Key` makes a retry return the original result. |
+| command | A write on one aggregate (`entities.Entity.create`, sent as an envelope to `POST /commands`), checked against one permission on one object (`on=`, default `org:self`) before the handler runs. An optional `Idempotency-Key` makes a retry return the original result. |
 | query | A read from the module's own projections (`tasks.board`, via `POST /queries` or `GET /queries/tasks/board`). |
 | projection | Tables (`tasks_*`) built from events, which can be rebuilt from the log at any time. A module reads other modules only through their events, into its own projections. |
 | follower | What reads the log in order and keeps a position: projections and reactions. A failing projection halts; admins manage followers with `tgzr.orgs.org followers`. |
@@ -40,7 +40,9 @@ credentials for services); typed calls come from each module's contract.
 | dead letter | An event a reaction (or reactor) failed on after its retries, parked for an admin to retry or resolve once the cause is fixed. |
 | page | A UI document (remote_ui JSON, no code) a module serves to clients. |
 | reactor | An external process authenticated as a service of the org (OAuth client credentials): it follows events over SSE and calls commands like any client, with automatic idempotency keys (at-least-once delivery, applied once). |
-| member | A person with an org membership and org **roles**. Roles grant **permissions** (`tasks:write`, `tasks:*`, `*`). |
+| member | A person with an org membership and org **roles**. Roles grant **permissions** (`tasks:write`, `tasks:*`, `*`) org-wide; a member with role `R` is also in `group:R`. |
+| entity | A node of the org's typed tree (`project`, `episode`, `shot`, `task`…), from the built-in `entities` module. Types are data; modules extend a type with their own aggregate (`tasks.Assignment` on `task`, `extends=`). See `tgzr-entities-access`. |
+| relation | Access granted by a tuple `object#relation@subject` (`entity:<id>#viewer@user:<iss>\|<sub>`), inherited down the entity tree. A module's `permissions=` binds each permission to the relations granting it; the closure index answers checks in one query. See `tgzr-entities-access`. |
 | service | A **service principal** (reactor, integration): an identity provider client registered on the org with `tgzr.orgs.org services create`, with roles. It signs in with OAuth **client credentials**; its secret is shown once. There are no org API tokens. |
 | actor | Who caused an event: `<issuer>\|<subject>` for people, `<issuer>\|<client subject>` for services. |
 | personal data | Event fields declared `PERSONAL_FIELDS`: encrypted and erasable per person. |

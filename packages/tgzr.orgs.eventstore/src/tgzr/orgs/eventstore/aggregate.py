@@ -251,6 +251,15 @@ class OrgAggregate:
         """Called by the store once the pending events are appended."""
         self._tgzr_pending = []
 
+    @classmethod
+    def blank(cls, aggregate_id: str) -> Self:
+        """An aggregate with no events yet (version 0), for entity extensions: the
+        first event of the stream is whatever the first command emits. Its
+        attributes come from class-level defaults."""
+        obj = cls.__new__(cls)
+        obj._start(aggregate_id)
+        return obj
+
     # -- replay -------------------------------------------------------------
 
     @classmethod

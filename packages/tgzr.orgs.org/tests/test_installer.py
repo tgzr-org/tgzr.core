@@ -81,7 +81,7 @@ def test_install_conflict_incompatible_and_uninstall(project, tmp_path):
     # "conflicting URLs for package tgzr.orgs.modules.directory" when paths were not editable).
     report = install(settings, str(MODULES_DIR / "tgzr.orgs.modules.tasks"))
     assert f"installed tasks {tgzr.orgs.modules.tasks.__version__}" in "\n".join(report.log)
-    assert "tasks_tasks" in inspect(db).get_table_names()
+    assert "tasks_assignments" in inspect(db).get_table_names()
 
     # 2. A conflicting requirement fails resolution; nothing changes.
     before = (project / "pyproject.toml").read_text(), (project / "uv.lock").read_text()

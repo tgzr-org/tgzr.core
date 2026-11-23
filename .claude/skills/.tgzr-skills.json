@@ -3,6 +3,11 @@
   "written_by": "tgzr.tools.devops",
   "note": "The skills listed here are copies from installed packages; edit them in their package, then run `tgzr.tools.devops skills sync`.",
   "skills": {
+    "tgzr-entities-access": {
+      "distribution": "tgzr.orgs.org",
+      "version": "3.0.0.dev2+g45a101407.d20261123",
+      "digest": "7864aa4b96a550a11a2eb7d6ea6aeac668be9fa517e9d70ca93c55b27efff3a5"
+    },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",
       "version": "3.0.0.dev2+g45a101407.d20261123",
@@ -16,17 +21,17 @@
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
       "version": "3.0.0.dev2+g45a101407.d20261123",
-      "digest": "4d9e751d0e3aaed42368e2988f25922fd695c671955b305253fac3d3ad8051fe"
+      "digest": "cd2414741d43819bdf9abe3b19485090437336bad1a05b88c716fe7b891bfbf2"
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",
       "version": "3.0.0.dev2+g45a101407.d20261123",
-      "digest": "f0ffb0b85b4ee6cc4bc23af458eeeccdb9f6d2f6d568ba29d7ae92566987fc30"
+      "digest": "cf3514b2d5546bfb067b70cc70fa1e3c3bc83fd62337470e7bd2c18149cccf0e"
     },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
       "version": "3.0.0.dev2+g45a101407.d20261123",
-      "digest": "ba94b784d94144fe6a0b4ceb129a57b3f36eca8112cb2659a0d6aee9334452c4"
+      "digest": "2200fc3258034b886aaede9a3ab6d160511dd0fd135895bc5a8899bcde2dbb1b"
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",

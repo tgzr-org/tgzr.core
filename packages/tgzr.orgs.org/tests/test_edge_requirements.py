@@ -203,7 +203,7 @@ def test_module_declaration_checks(org_settings):
     def everything(ctx: QueryCtx, params: NoPayload) -> list:
         return []
 
-    assert open_module.permissions() == set()
+    assert open_module.used_permissions() == set()
     with pytest.raises(ModuleLoadError, match="only built-in modules"):
         check_module(open_module, org_settings)
 

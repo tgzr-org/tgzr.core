@@ -250,7 +250,7 @@ def open_tickets(
 - **Query results are validated against the contract's result model** before
   they are sent, so a handler can return rows or mappings that fit it.
 - **`on=`** names the object the permission is checked on: a string, or a
-  callable `(ctx, payload, aggregate | None) -> str`; the default is
+  callable `(ctx, payload, aggregate_id | None) -> str`; the default is
   `"org:self"`. For a command on an existing aggregate the callable gets the
   loaded aggregate; for a creating command, and for a query (called as
   `(None, params, None)`), it gets `None`. Today the org checks the

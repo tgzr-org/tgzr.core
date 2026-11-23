@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "EntityTypeRemoved",
+  "type": "object",
+  "x-tgzr-event-type": "entities.EntityType.Removed",
+  "x-tgzr-schema-version": 1
+}

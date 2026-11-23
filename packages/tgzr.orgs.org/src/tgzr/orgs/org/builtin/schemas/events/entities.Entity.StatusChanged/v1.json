@@ -1,16 +1,16 @@
 {
   "additionalProperties": false,
   "properties": {
-    "title": {
-      "title": "Title",
+    "status": {
+      "title": "Status",
       "type": "string"
     }
   },
   "required": [
-    "title"
+    "status"
   ],
-  "title": "TaskCreated",
+  "title": "EntityStatusChanged",
   "type": "object",
-  "x-tgzr-event-type": "tasks.Task.Created",
+  "x-tgzr-event-type": "entities.Entity.StatusChanged",
   "x-tgzr-schema-version": 1
 }

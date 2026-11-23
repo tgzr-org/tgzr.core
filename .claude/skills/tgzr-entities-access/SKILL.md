@@ -1,0 +1,186 @@
+---
+name: tgzr-entities-access
+description: Work with the tgzr org's entity tree (projects, episodes, shots, tasks as typed entities) and its relation-based access control (tuples like entity:<id>#viewer@user:<iss>|<sub>, groups, permission bindings, the closure index). Use when a module extends an entity type, declares which relations grant its permissions, checks permissions on an entity with on=, filters query rows to what the caller may see, grants or revokes access, or explains why someone was refused (permission_denied).
+---
+
+# Entities and access in a tgzr org
+
+Two built-in modules of `tgzr.orgs.org` (namespaces reserved):
+
+- **`entities`**: the org's tree of typed entities (V3-D15).
+- **`access`**: relation tuples and permission bindings (V3-D16), read through
+  a closure index (V3-D17).
+
+## The entity tree
+
+- **Types** are data: `entities.EntityType.define {name, title, allowed_parents,
+  attributes_schema, code_pattern}`. `allowed_parents` lists type names, or
+  `"org"` for the top level. The `minimal` template (setting
+  `entity_template`) seeds `project` (top level) and `task` (under a project);
+  admins add `episode`, `shot`, `asset`… for their studio.
+- **Entities**: `entities.Entity.create {type, code, parent_id, name,
+  attributes}`, then `rename`, `move`, `change_attributes`, `change_status`,
+  `archive`, `restore`. The org refuses a parent the type does not allow, a
+  code that does not match the type's pattern, attributes that do not match its
+  JSON Schema, and a move under the entity's own subtree.
+- **Reading**: queries `entities.children`, `entities.get`, `entities.search`,
+  `entities.path` (root first) and `entities.types`. Rows are only the
+  entities the caller may read.
+- **Projections** you may join in your own queries: `entities_tree` (one row
+  per entity, with a materialized `path`) and `entities_ancestors` (closure
+  table: `ancestor_id`, `descendant_id`, `depth`, depth 0 is the entity itself).
+
+```python
+from tgzr.orgs.contract.builtins.entities import EntityRow, create_entity
+from tgzr.orgs.org.builtin.entities import tree as entities_tree
+```
+
+### Extending an entity type
+
+A module adds its own state to entities of one type with an **extension
+aggregate**: its stream id is the entity's id, and its commands declare
+`extends=` the entity type. The first command on an entity creates the
+extension (`OrgAggregate.blank(id)`) after the bus checked that the entity
+exists and has that type. `on=entity_on` checks the permission on the entity.
+
+```python
+from tgzr.orgs.org.builtin.entities import entity_on
+from tgzr.orgs.org.modules import CommandCtx, Module, OrgAggregate, event
+
+module = Module(
+    namespace="tasks",
+    version="1.0.0",
+    publisher="platform",
+    permissions={
+        "tasks:read": {"entity": "viewer", "org": "member"},
+        "tasks:write": {"entity": "contributor", "org": "admin"},
+    },
+)
+
+
+class Assignment(OrgAggregate):
+    TOPIC = "tasks.Assignment"
+    assignee: str | None = None
+
+    def access_object(self) -> str:
+        return f"entity:{self.id}"  # its events are readable by who may read the entity
+
+    ...
+
+
+@module.command(contract.assign_task, aggregate=Assignment, permission="tasks:write", on=entity_on, extends="task")
+def assign(ctx: CommandCtx, agg: Assignment, payload): ...
+```
+
+`tgzr.orgs.modules.tasks` is the worked example (contract, server, board query
+joining `entities_tree`).
+
+## Relations
+
+A **tuple** says a subject holds a relation on an object:
+`entity:8c0e#viewer@user:https://idp.example|alice`.
+
+- **Objects**: `entity:<id>`, `org:self`, `group:<name>`.
+- **Subjects**: `user:<issuer>|<subject>`, `service:<id>`, a userset
+  `group:<name>#member` (or `entity:<id>#editor`), and `*` (every member, only
+  on `org:self#member`).
+- **The built-in model**:
+  - `entity`: `owner` ⊂ `manager` ⊂ `editor` ⊂ `contributor` ⊂ `viewer`
+    (each includes the one before), and every relation but `owner` is
+    inherited from the parent: a viewer of a project views every shot and task
+    under it.
+  - `org`: `admin` (grants every permission on every object), `member`
+    (includes `admin`), `reactor`.
+  - `group`: `member` (groups nest: `group:leads#member@group:sups#member`).
+- **No deny tuples**: narrow access by granting lower in the tree, not at the
+  parent.
+
+Grant and revoke with the `access` module (permission `access:admin`, checked
+on the tuple's object: a project manager grants on their subtree only):
+
+```python
+from tgzr.orgs.contract.builtins.access import Grant, grant, revoke
+```
+
+`POST /commands {"command": "access.Tuple.grant", "payload": {"object":
+"entity:8c0e", "relation": "viewer", "subject": "group:layout#member"}}`.
+Granting twice or revoking a missing tuple is a no-op.
+
+## Permissions and bindings
+
+Modules keep declaring permissions as `ns:action` on commands, queries and
+aggregates. `Module(permissions=...)` **binds** each permission to the
+relations granting it, per object type (above). An org admin overrides a
+binding with `access.Binding.set {permission, bindings}` and goes back with
+`access.Binding.reset`. `org:self#admin` grants everything regardless.
+
+### The transitional rule (M3)
+
+Until org roles are fully replaced by groups:
+
+- a permission the caller's **org roles** grant is granted on **every object**
+  (as before M3);
+- otherwise the **relations on the object** decide;
+- a member with role `R` is in `group:R`, so relations can be granted to role
+  groups (`entity:<id>#editor@group:compositors#member`);
+- system principals (reactions, maintenance) have their own permissions only:
+  reactions keep `ns:*` on their module.
+
+## Checking: `on=` and row filters
+
+The buses check **one** permission on **one** object before the handler:
+`on=` names it (default `org:self`). A string, or a callable
+`(ctx, payload, aggregate_id) -> str` that must not load anything (the check
+runs before anything is read, so a refusal does not tell whether the aggregate
+exists). For a creating command, check on the parent:
+
+```python
+def _parent_on(ctx, payload, aggregate_id):
+    return f"entity:{payload.parent_id}" if payload.parent_id else "org:self"
+```
+
+**Handlers do not add their own checks.** Queries over many entities filter
+rows with `QueryCtx.visible(col, permission)`: a WHERE clause (true for role
+holders and org admins, otherwise one indexed probe of the closure per row):
+
+```python
+from sqlalchemy import select
+from tgzr.orgs.org.modules import QueryCtx
+
+
+@module.query(contract.board, permission="tasks:read", projections=("tasks.board", "entities.tree"))
+def board(ctx: QueryCtx, params):
+    t = entities_tree
+    q = select(t.c.id, t.c.code).where(t.c.type == "task", ctx.visible(t.c.id, "tasks:read"))
+    return [dict(r._mapping) for r in ctx.conn.execute(q)]
+```
+
+Declare `projections=` with `entities.tree` when you join the tree, so
+`min_position` waits for it too.
+
+## Events and SSE
+
+`GET /events` and `GET /events/stream` return an event when the caller may
+read its aggregate type through their roles, or, when relations grant the
+type's read permission, may use it on the event's access object
+(`entity:<id>`). Give extension aggregates `access_object() ->
+f"entity:{self.id}"`, so a member of shot A never receives shot B's events.
+
+## Explaining a refusal
+
+A refused command or query answers `403 permission_denied` with `permission`,
+`object` and a `detail` written for a person ("tasks:write is needed on
+entity:8c0e: it is granted by contributor on entity"). UIs ask before
+showing a control (`POST /queries {"query": "access.check", "params":
+{"permission": ..., "object": ...}}`) or try and show the refusal; they never
+guess. `access.who {object}` lists who holds what, direct and inherited.
+`GET /me` lists the caller's groups and relations on `org:self`.
+
+## Testing
+
+- Create entities with a system principal, grant tuples, then call
+  `org.catch_up()`: the closure index is a projection (kept with the tree, in
+  the same transaction).
+- Build a user principal with no role permissions to exercise relations:
+  `Principal(issuer=..., subject="bob", app="test")`.
+- Run on SQLite and PostgreSQL (the `config` fixture of the org tests).

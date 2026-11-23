@@ -32,7 +32,10 @@ is a complete reactor built on it.
 ```toml
 [project]
 name = "acme.onboarding_reactor"
-dependencies = ["tgzr.orgs.reactors.sdk"]   # brings tgzr.orgs.connect and tgzr.orgs.contract
+dependencies = [
+    "tgzr.orgs.reactors.sdk",   # brings tgzr.orgs.connect and tgzr.orgs.contract (with the entities builtin)
+    "tgzr.orgs.modules.tasks",  # the tasks contract only (no [org] extra)
+]
 
 [project.scripts]
 "acme.onboarding_reactor" = "acme_onboarding_reactor.cli:main"
@@ -46,12 +49,15 @@ from tgzr.orgs.reactors.sdk import ReactorSettings
 
 
 class Settings(ReactorSettings):  # ORG_URL, CLIENT_ID, CLIENT_SECRET, STATE_FILE... come from the base
+    onboarding_project: str  # required: the project entity the tasks go under
     onboarding_title: str = "Onboard {name}"
 ```
 
 ```python
 # rules.py
 from tgzr.orgs.contract import ProblemCode, ProblemError, StoredEvent
+from tgzr.orgs.contract.builtins import entities
+from tgzr.orgs.modules.tasks import contract as tasks
 from tgzr.orgs.reactors.sdk import Context, Reactor, Skip
 
 from acme_onboarding_reactor.config import Settings
@@ -60,15 +66,23 @@ from acme_onboarding_reactor.config import Settings
 reactor: Reactor[Settings] = Reactor("acme.onboarding_reactor")
 
 
-@reactor.on("directory.Person.Registered", needs=["directory:read", "tasks:read", "tasks:write"])
+@reactor.on("directory.Person.Registered", needs=["directory:read", "entities:write", "tasks:read", "tasks:write"])
 def onboarding_task(ctx: Context[Settings], event: StoredEvent) -> None:
+    person_id = event.stream_id
     title = ctx.settings.onboarding_title.format(name=event.data.get("name") or "new person")
     # Wait until the tasks projection has seen the event (read your writes).
-    ctx.query("tasks.board", {"assignee_id": event.stream_id}, min_position=event.position)
+    ctx.query(tasks.board, tasks.BoardParams(assignee_id=person_id), min_position=event.position)
+    # Tasks are `task` entities; the tasks module's `tasks.Assignment` extension
+    # (keyed by the entity id) holds the assignee. Two commands, two automatic keys:
+    # on a replay the create answers with the first entity's id.
+    task = entities.CreateEntity(
+        type="task", code=f"onboard-{person_id[:8]}", name=title, parent_id=ctx.settings.onboarding_project
+    )
     try:
-        result = ctx.command("tasks.Task.create", {"title": title, "assignee_id": event.stream_id})
+        result = ctx.command(entities.create_entity, task)
+        ctx.command(tasks.assign_task, tasks.AssignTask(person_id=person_id), aggregate_id=result.aggregate_id)
     except ProblemError as e:
-        if e.code == ProblemCode.REJECTED:
+        if e.code in (ProblemCode.REJECTED, ProblemCode.NOT_FOUND):
             raise Skip(f"refused: {e}") from e
         raise
     ctx.log.info("%s %r", "already created" if result.replayed else "created", title)
@@ -198,7 +212,7 @@ carry it to the org.
   CloudEvents form for systems outside the org.
 - `ctx.command(ref, payload, aggregate_id=..., expected_version=...)`: `ref` is
   a module contract's `CommandRef` (typed, validated before sending) or the
-  envelope's command name, `"<stream type>.<command>"` (`"tasks.Task.assign"`).
+  envelope's command name, `"<stream type>.<command>"` (`"tasks.Assignment.assign"`).
 - `ctx.query(ref, params, min_position=...)`: a `QueryRef` (typed result) or
   the query name `"<ns>.<name>"` (`"tasks.board"`, raw JSON result).
 - `ctx.session` is the `OrgSession` for anything else (`events()`, `page()`,

@@ -11,6 +11,6 @@
   ],
   "title": "TaskAssigned",
   "type": "object",
-  "x-tgzr-event-type": "tasks.Task.Assigned",
+  "x-tgzr-event-type": "tasks.Assignment.Assigned",
   "x-tgzr-schema-version": 1
 }

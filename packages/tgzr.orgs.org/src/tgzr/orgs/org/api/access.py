@@ -1,22 +1,25 @@
 """Which events a principal may read (``GET /events``, ``GET /events/stream``).
 
-M2 rule (module API 1/2 permissions, before the access closure of M3):
+M3 rule (transitional, see ``Org.decide``):
 
 - ``org:events:read`` reads everything;
-- otherwise an event is readable when the principal holds the read permission
-  of its aggregate type (``module.aggregate(..., read_permission=...)``);
+- an aggregate type whose read permission the principal's org roles grant is
+  readable whole (the M2 rule);
+- otherwise, when relations grant that read permission (the module's bindings),
+  each event is readable if the principal may use the permission on the event's
+  access object (``entity:<id>``: the access closure, V3-D17), one indexed probe
+  per distinct object, remembered for the scope's life;
 - an event whose access object is ``user:<member id>`` (user documents) is
-  readable by that member only, whatever the permissions say. This closes the
-  owner-filtering gap of D62.
+  readable by that member only, whatever the permissions say (D62).
 
-The stream type filter runs in SQL; the per-owner check runs on the page.
-M3 replaces both with a join on the access closure (V3-D17).
+The stream type filter runs in SQL; the per-object checks run on the page.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from tgzr.orgs.eventstore import EventFilter, StoredEvent
 from tgzr.orgs.org.auth import PERM_EVENTS_READ, Principal
@@ -31,11 +34,25 @@ class ReadScope:
     filter: EventFilter
     user_object: str | None  # "user:<member id>" for a member
     everything: bool
+    # Stream types readable through relations: stream type -> its read permission.
+    relational: dict[str, str] = field(default_factory=dict)
+    org: Any = None
+    principal: Principal | None = None
+    _seen: dict[tuple[str, str], bool] = field(default_factory=dict, compare=False)
 
     def allows(self, ev: StoredEvent) -> bool:
         if ev.access_object.startswith(USER_OBJECT_PREFIX):
             return ev.access_object == self.user_object
-        return True  # the SQL filter already restricted the stream types
+        perm = self.relational.get(ev.stream_type)
+        if perm is None:
+            return True  # the SQL filter already restricted the stream types
+        key = (perm, ev.access_object)
+        hit = self._seen.get(key)
+        if hit is None:
+            if len(self._seen) > 10_000:  # a long-lived stream: forget, the index may have moved
+                self._seen.clear()
+            hit = self._seen[key] = bool(self.org.decide(self.principal, perm, ev.access_object))
+        return hit
 
 
 def read_scope(org, principal: Principal, requested: EventFilter) -> ReadScope | None:
@@ -52,6 +69,14 @@ def read_scope(org, principal: Principal, requested: EventFilter) -> ReadScope |
         for t, spec in org.registry.aggregates.items()
         if principal.allows(spec.read_permission) or _owner_readable(spec.cls)
     }
+    relational: dict[str, str] = {}
+    if principal.kind != "system" and hasattr(org, "bindings"):
+        with org.read_engine.connect() as conn:
+            bindings = org.bindings(conn)
+        for t, spec in org.registry.aggregates.items():
+            if t not in readable and bindings.effective(spec.read_permission):
+                relational[t] = spec.read_permission
+        readable |= set(relational)
     types = readable & requested.stream_types if requested.stream_types else readable
     if requested.event_types:
         # Keep only event types of readable aggregates (an event type names its aggregate).
@@ -61,7 +86,7 @@ def read_scope(org, principal: Principal, requested: EventFilter) -> ReadScope |
         flt = EventFilter(
             allowed_events, frozenset(types), requested.stream_ids, requested.access_objects, requested.correlation_id
         )
-        return ReadScope(flt, user_object, False)
+        return ReadScope(flt, user_object, False, relational, org, principal)
     if not types:
         return None
     flt = EventFilter(
@@ -71,7 +96,7 @@ def read_scope(org, principal: Principal, requested: EventFilter) -> ReadScope |
         requested.access_objects,
         requested.correlation_id,
     )
-    return ReadScope(flt, user_object, False)
+    return ReadScope(flt, user_object, False, relational, org, principal)
 
 
 def _owner_readable(cls: type) -> bool:

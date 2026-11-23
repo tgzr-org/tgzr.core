@@ -7,8 +7,10 @@ The service token comes from the test issuer (``StaticToken``), which stands in
 for the identity provider's client credentials grant.
 
 Acceptance: "the example reactor processes a duplicated event once". The
-replay sends the same ``Idempotency-Key`` to ``POST /commands``, and the org
-answers with the first result (``replayed``) instead of creating a second task.
+onboarding rule creates a ``task`` entity under a project, then assigns it
+(``tasks.Assignment``). The replay sends the same ``Idempotency-Key``
+headers to ``POST /commands``, and the org answers with the first results (``replayed``)
+instead of creating a second task entity.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ import pytest
 
 pytest.importorskip("tgzr.orgs.reactors.example")
 
-from org_conftest import ISSUER, add_service, service_token  # noqa: E402
+from org_conftest import ISSUER, add_service, new_project, service_token  # noqa: E402
 from tgzr.orgs.connect import OrgSession, StaticToken  # noqa: E402
 from tgzr.orgs.org.auth import system_principal  # noqa: E402
 from tgzr.orgs.reactors.example.config import Settings  # noqa: E402
@@ -67,12 +69,24 @@ class Running:
         assert not self.errors, self.errors
 
 
+def _task_entities_created(org) -> list[Any]:
+    return [
+        e for e in org.store.read(after=0) if e.event_type == "entities.Entity.Created" and e.data.get("type") == "task"
+    ]
+
+
+def _assigned(org) -> list[Any]:
+    return [e for e in org.store.read(after=0) if e.event_type == "tasks.Assignment.Assigned"]
+
+
 def test_the_example_reactor_processes_a_duplicated_event_once(org, live_org, issuer, tmp_path, caplog):
-    add_service(org, CLIENT_ID, "member")
+    project = new_project(org, "ONBOARDING")
+    add_service(org, CLIENT_ID, "member")  # directory, entities and tasks: read and write
     session = OrgSession(live_org, StaticToken(service_token(issuer, CLIENT_ID, exp_in=600)))
     settings = Settings(  # type: ignore[call-arg]
         _env_file=None,
         org_url=live_org,
+        onboarding_project=project,
         state_file=tmp_path / "state.json",
         dead_letter_file=tmp_path / "dead.json",
         start="beginning",
@@ -94,13 +108,17 @@ def test_the_example_reactor_processes_a_duplicated_event_once(org, live_org, is
     # 1. a new person gets an onboarding task, created by the service
     with caplog.at_level(logging.INFO, logger="tgzr.orgs.reactors.example"):
         run = Running(settings, session)
-        rows = _until(lambda: [r for r in board() if r["title"] == "Onboard Ada"])
+        rows = _until(lambda: [r for r in board() if r["name"] == "Onboard Ada" and r["assignee_id"]])
         _until(lambda: checkpoint() >= ada.position)
         run.close()
-    assert rows[0]["assignee_id"] == ada.aggregate_id
-    created = [e for e in org.store.read(after=0) if e.event_type == "tasks.Task.Created"]
-    assert {e.actor for e in created} == {f"{ISSUER}|{CLIENT_ID}"}
-    first_titles = sorted(r["title"] for r in board())
+    assert rows[0]["assignee_id"] == ada.aggregate_id and rows[0]["parent_id"] == project
+    created = _task_entities_created(org)
+    assigned = _assigned(org)
+    # one task per registered person (the fixture's members are people too), each assigned once
+    assert [e.data["name"] for e in created].count("Onboard Ada") == 1
+    assert sorted(e.stream_id for e in assigned) == sorted(e.stream_id for e in created)
+    assert {e.actor for e in created + assigned} == {f"{ISSUER}|{CLIENT_ID}"}
+    first_board = sorted((r["id"], r["name"], r["assignee_id"]) for r in board())
     assert "was already created" not in caplog.text
 
     # 2. the same events again (a crash before the checkpoint was saved, a restore):
@@ -113,8 +131,9 @@ def test_the_example_reactor_processes_a_duplicated_event_once(org, live_org, is
         run = Running(settings, session)
         _until(lambda: checkpoint() >= last)
         run.close()
-    assert sorted(r["title"] for r in board()) == first_titles
-    assert len([e for e in org.store.read(after=0) if e.event_type == "tasks.Task.Created"]) == len(created)
+    assert sorted((r["id"], r["name"], r["assignee_id"]) for r in board()) == first_board
+    assert len(_task_entities_created(org)) == len(created)
+    assert len(_assigned(org)) == len(assigned)
     assert "Onboard Ada" in caplog.text and "was already created" in caplog.text
     assert not settings.dead_letter_file.exists()  # nothing was parked
     session.close()

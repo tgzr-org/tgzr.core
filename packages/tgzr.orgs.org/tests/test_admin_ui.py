@@ -102,6 +102,7 @@ async def admin_env(tmp_path, issuer, modules, monkeypatch, **overrides):
                 admin_ui_storage_secret="s" * 32,
                 admin_ui_storage_dir=str(tmp_path / "admin-ui"),
                 oidc_client_id="acme-desktop",
+                entity_template="empty",  # keeps the log to the events these tests count
                 **overrides,
             )
             org = Org(settings, modules=modules, jwks_fetch=issuer.jwks)
@@ -148,8 +149,10 @@ async def test_callback_signs_in_and_shows_overview(env):
     await env.user.should_see("Overview")
     modules = env.user.find(marker="modules").elements.pop()
     assert [r["namespace"] for r in modules.rows] == [
+        "access",
         "directory",
         "edge_requirements",
+        "entities",
         "org",
         "tasks",
         "user_documents",
@@ -214,21 +217,21 @@ async def test_events_need_org_events_read(env):
 
 async def test_admin_pages_through_events(env, monkeypatch):
     monkeypatch.setattr(admin, "EVENTS_PAGE", 3)
-    assert env.org.store.max_position() == 3  # alice: Invited, Activated, her directory Person
+    assert env.org.store.max_position() == 4  # alice: Invited, Activated, her directory Person; org:self#member@*
     for i in range(5):
-        env.org.commands.execute(ADMIN, "tasks.Task", "create", {"title": f"t{i}"})
+        env.org.commands.execute(ADMIN, "directory.Person", "register", {"name": f"p{i}", "email": f"p{i}@x.io"})
     await env.sign_in()
     await env.user.open("/adminui/events")
     await env.user.should_see(marker="events")
     table = env.user.find(marker="events").elements.pop()
     await _until(lambda: [r["position"] for r in table.rows] == [1, 2, 3])  # rows load asynchronously
+    first = env.org.store.read(after=0, limit=3)
+    assert [r["event_type"] for r in table.rows] == [e.event_type for e in first]
     assert table.rows[0]["event_type"] == "org.Member.Invited"
-    assert table.rows[2]["event_type"] == "directory.Person.Registered"
-    assert table.rows[2]["actor"] == "org|reaction:directory.register_member"
     env.user.find(marker="next").click()
     await _until(lambda: [r["position"] for r in table.rows] == [4, 5, 6])
     env.user.find(marker="next").click()
-    await _until(lambda: [r["position"] for r in table.rows] == [7, 8])
+    await _until(lambda: [r["position"] for r in table.rows] == [7, 8, 9])
     env.user.find(marker="prev").click()
     await _until(lambda: [r["position"] for r in table.rows] == [4, 5, 6])
 
@@ -444,3 +447,50 @@ async def test_modules_page_warns_about_home_plugin_conflicts(tmp_path, issuer, 
         await env.user.should_see("Conflict between acme, other on acme-plugin")
         await env.user.should_see(marker="edge-warning")  # now among the recent requests
         assert [r.roles for r in env.org.edge_requirements.recent()] == [["member"]]
+
+
+# -- Entities page (V3-D15) -------------------------------------------------------------
+
+
+async def test_entities_page_defines_a_type_and_creates_entities(env):
+    await env.sign_in()
+    await env.user.should_see(marker="nav-entities")
+    await env.user.open("/adminui/entities")
+    await env.user.should_see(marker="entity-types")
+    env.user.find(marker="new-type-name").type("project")
+    env.user.find(marker="new-type-title").type("Project")
+    env.user.find(marker="new-type-parents").type("org")
+    env.user.find(marker="new-type-define").click()
+    await env.user.should_see(marker="type-project", retries=50)
+    env.user.find(marker="new-entity-type").type("project")
+    env.user.find(marker="new-entity-code").type("ALPHA")
+    env.user.find(marker="new-entity-create").click()
+    await env.user.should_see(marker="entity-ALPHA", retries=50)
+    env.user.find(marker="new-entity-type").type("nope")
+    env.user.find(marker="new-entity-code").type("X")
+    env.user.find(marker="new-entity-create").click()
+    await _until(lambda: "unknown entity type" in env.user.find(marker="entity-error").elements.pop().text)
+
+
+# -- Access page (V3-D16) ---------------------------------------------------------------
+
+
+async def test_access_page_grants_revokes_and_overrides_bindings(env):
+    await env.sign_in()
+    await env.user.should_see(marker="nav-access")
+    await env.user.open("/adminui/access")
+    await env.user.should_see(marker="access-holders")
+    env.user.find(marker="grant-relation").type("member")
+    env.user.find(marker="grant-subject").type("group:layout#member")
+    env.user.find(marker="grant-submit").click()
+    await env.user.should_see(marker="holder-member-group:layout#member", retries=50)
+    env.user.find(marker="revoke-member-group:layout#member").click()
+    await env.user.should_not_see(marker="holder-member-group:layout#member", retries=50)
+    env.user.find(marker="grant-relation").type("boss")
+    env.user.find(marker="grant-subject").type("group:layout#member")
+    env.user.find(marker="grant-submit").click()
+    await _until(lambda: "boss" in env.user.find(marker="access-error").elements.pop().text)
+    env.user.find(marker="binding-permission").type("tasks:read")
+    env.user.find(marker="binding-json").type('{"entity": ["editor"]}')
+    env.user.find(marker="binding-apply").click()
+    await _until(lambda: '"editor"' in env.user.find(marker="binding-tasks:read").elements.pop().text)

@@ -158,8 +158,8 @@ ISSUER = "https://issuer.test"
 AUDIENCE = "tgzr.orgs.org"
 ROLE_PERMISSIONS = {
     "admin": ["*"],
-    "member": ["directory:read", "directory:write", "tasks:read", "tasks:write"],
-    "reader": ["directory:read", "tasks:read"],
+    "member": ["directory:read", "directory:write", "tasks:read", "tasks:write", "entities:read", "entities:write"],
+    "reader": ["directory:read", "tasks:read", "entities:read"],
     "tasks_reader": ["tasks:read"],
 }
 # Scopes do not grant anything (D37); tokens carry the identity scopes only.
@@ -547,3 +547,28 @@ def add_service(org: Org, client_id: str, *roles: str, iss: str = ISSUER) -> str
 def service_token(issuer, client_id: str, **kw) -> str:
     """A client-credentials token: no email or profile claims."""
     return issuer.token(sub=client_id, azp=client_id, extra={"email": None, "email_verified": None}, **kw)
+
+
+# -- tasks are entities with a tasks.Assignment extension (V3-D15) ------------------------------
+
+
+def new_project(org, code: str = "P") -> str:
+    from tgzr.orgs.org.auth import system_principal
+
+    org.seed_entity_types()
+    return org.commands.execute(
+        system_principal("test"), "entities.Entity", "create", {"type": "project", "code": code}
+    ).aggregate_id
+
+
+def new_task(org, code: str, project: str, assignee: str | None = None) -> str:
+    """A task entity under ``project``, assigned to ``assignee`` (a directory person id)."""
+    from tgzr.orgs.org.auth import system_principal
+
+    a = system_principal("test")
+    tid = org.commands.execute(
+        a, "entities.Entity", "create", {"type": "task", "code": code, "parent_id": project}
+    ).aggregate_id
+    if assignee is not None:
+        org.commands.execute(a, "tasks.Assignment", "assign", {"person_id": assignee}, tid)
+    return tid

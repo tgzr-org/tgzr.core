@@ -6,9 +6,9 @@ from __future__ import annotations
 import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.tasks.server
-from org_conftest import bearer, member_token, post_path
+from org_conftest import bearer, member_token, new_project, new_task, post_path
 from sqlalchemy import inspect, select
-from tgzr.orgs.modules.tasks.server import task_people, tasks_table
+from tgzr.orgs.modules.tasks.server import assignments, task_people
 from tgzr.orgs.org import migrations
 from tgzr.orgs.org.org import Org, OrgError
 
@@ -33,6 +33,8 @@ def test_health_and_info_are_public(client):
         "org": "1.1.0",  # built in (D46; members D52)
         "edge_requirements": "1.0.0",  # built in (D48)
         "user_documents": "1.0.0",  # built in (D62)
+        "entities": "1.0.0",  # built in (V3-D15)
+        "access": "1.0.0",  # built in (V3-D16)
         "tasks": tgzr.orgs.modules.tasks.__version__,
     }
     assert info["auth"]["issuer"] == "https://issuer.test"
@@ -97,10 +99,11 @@ def test_events_are_access_checked(client, issuer, org):
     ev = r.json()[0]
     assert ev["event_type"] == "directory.Person.Registered"
     assert ev["actor"] == "https://issuer.test|alice" and ev["app"] == "desktop-app"
-    # A member reads the events of the aggregates their roles may read, nothing else.
+    # A member reads the events of the aggregates their roles may read, and those whose read
+    # permission is bound to a relation they hold (directory:read: every org member), nothing else.
     taskonly = member_token(org, issuer, "bob", "tasks_reader")
     types = {e["stream_type"] for e in client.get("/events", params={"limit": 1000}, headers=bearer(taskonly)).json()}
-    assert "directory.Person" not in types and "org.Member" not in types
+    assert "directory.Person" in types and "org.Member" not in types and "org.Role" not in types
 
 
 def test_lagging_projection_returns_503(client, issuer, org):
@@ -115,7 +118,7 @@ def test_migrations_tracked_per_module(org):
     insp = inspect(org.engine)
     tables = set(insp.get_table_names())
     assert {"alembic_version_core", "alembic_version_directory", "alembic_version_tasks"} <= tables
-    assert {"directory_people", "tasks_tasks", "tasks_people", "followers", "events"} <= tables
+    assert {"directory_people", "tasks_assignments", "tasks_people", "followers", "events"} <= tables
     assert migrations.is_current(org.engine, "directory", org.registry.modules["directory"].module.migrations)
     assert org.pending_migrations() == []
     assert org.migrate() == []  # idempotent
@@ -134,29 +137,16 @@ def test_start_refuses_with_pending_migrations(org_settings, issuer, first_party
 def test_module_projection_rebuild_matches_incremental(client, issuer, org):
     tok = issuer.token()
     ids = [register(client, tok, f"P{i}", f"p{i}@x.io")["aggregate_id"] for i in range(4)]
+    org.catch_up()  # tasks.board learns about the people
+    project = new_project(org)
     for i in range(6):
-        r = post_path(
-            client,
-            "/aggregates/tasks.Task/commands/create",
-            json={"title": f"T{i}", "assignee_id": ids[i % 4]},
-            headers=bearer(tok),
-        )
-        # assignee must be visible to the tasks projection first: retry once caught up
-        if r.status_code == 400:
-            org.catch_up()
-            r = post_path(
-                client,
-                "/aggregates/tasks.Task/commands/create",
-                json={"title": f"T{i}", "assignee_id": ids[i % 4]},
-                headers=bearer(tok),
-            )
-        assert r.status_code == 200, r.text
+        new_task(org, f"T{i}", project, assignee=ids[i % 4])
     org.catch_up()
 
     def dump():
         with org.engine.connect() as c:
             return (
-                sorted(map(tuple, c.execute(select(tasks_table)))),
+                sorted(map(tuple, c.execute(select(assignments)))),
                 sorted(map(tuple, c.execute(select(task_people)))),
             )
 
@@ -180,14 +170,14 @@ def test_me_reflects_membership(client, org, issuer):
     me = client.get("/me", headers=bearer(member_token(org, issuer, "bob", "reader"))).json()
     assert me["subject"] == "bob" and me["issuer"] == "https://issuer.test" and me["app"] == "desktop-app"
     assert me["roles"] == ["reader"]
-    assert me["permissions"] == ["directory:read", "tasks:read"]
+    assert me["permissions"] == ["directory:read", "entities:read", "tasks:read"]
 
 
 def test_modules_describe_declarations_and_caller_permissions(client, issuer, org):
     assert client.get("/modules").status_code == 401
     reader = bearer(member_token(org, issuer, "bob", "reader"))
     mods = {m["namespace"]: m for m in client.get("/modules", headers=reader).json()}
-    assert set(mods) == {"directory", "edge_requirements", "org", "tasks", "user_documents"}
+    assert set(mods) == {"access", "directory", "edge_requirements", "entities", "org", "tasks", "user_documents"}
     assert mods["org"]["pages"] == [
         {
             "name": "admin",
@@ -217,8 +207,8 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
         "directory.Person.Registered",
         "directory.Person.Renamed",
     ]  # not the never-emitted placeholder 'directory.Person.Created'
-    task = next(a for a in mods["tasks"]["aggregates"] if a["type"] == "tasks.Task")
-    assert "tasks.Task.Created" in task["event_types"]  # a real creation event
+    task = next(a for a in mods["tasks"]["aggregates"] if a["type"] == "tasks.Assignment")
+    assert "tasks.Assignment.Assigned" in task["event_types"]  # the entity extension (V3-D15)
     register_cmd = next(c for c in d["commands"] if c["name"] == "register")
     assert register_cmd["path"] == "/commands" and register_cmd["command"] == "directory.Person.register"
     assert register_cmd["creates"] and register_cmd["method"] == "POST"

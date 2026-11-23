@@ -29,16 +29,25 @@ SAMPLE_PAYLOADS = {
     ("directory.Person", "change_email"): {"email": "x@y.io"},
     ("directory.Person", "archive"): {},
     ("directory.Person", "link_to_member"): {"member_id": "m-1"},
-    ("tasks.Task", "create"): {"title": "t"},
-    ("tasks.Task", "rename"): {"title": "u"},
-    ("tasks.Task", "assign"): {"person_id": str(uuid.uuid4())},
-    ("tasks.Task", "unassign"): {},
-    ("tasks.Task", "complete"): {},
+    ("tasks.Assignment", "assign"): {"person_id": str(uuid.uuid4())},
+    ("tasks.Assignment", "unassign"): {},
+    ("tasks.Assignment", "complete"): {},
+    ("tasks.Assignment", "reopen"): {},
     ("org.Role", "create"): {"name": "temp", "permissions": ["tasks:read"]},
     ("org.Role", "set_permissions"): {"permissions": ["tasks:read"]},
     ("org.Role", "delete"): {},
     ("org.ModuleChange", "request"): {"op": "install", "requirement": "acme.notes"},
     ("org.ModuleChange", "complete"): {"ok": True},
+    ("entities.EntityType", "define"): {"name": "shot", "title": "Shot", "allowed_parents": ["project"]},
+    ("entities.EntityType", "update"): {"title": "Shot", "allowed_parents": ["project"]},
+    ("entities.EntityType", "remove"): {},
+    ("entities.Entity", "create"): {"type": "project", "code": "P"},
+    ("entities.Entity", "rename"): {"code": "P2"},
+    ("entities.Entity", "move"): {"parent_id": None},
+    ("entities.Entity", "change_attributes"): {"attributes": {}},
+    ("entities.Entity", "change_status"): {"status": "wip"},
+    ("entities.Entity", "archive"): {},
+    ("entities.Entity", "restore"): {},
     ("org.Service", "register"): {"name": "svc", "issuer": "https://issuer.test", "client_id": "c1"},
     ("org.Service", "set_roles"): {"roles": ["member"]},
     ("org.Service", "rotate"): {"client_id": "c1"},
@@ -53,8 +62,17 @@ SAMPLE_PAYLOADS = {
     ("user_documents.Document", "create"): {"app": "x", "name": "x", "content": {}},
     ("user_documents.Document", "replace"): {"base_revision": 1, "content": {}},
     ("user_documents.Document", "delete"): {"base_revision": 1},
+    ("access.Tuple", "grant"): {"object": "org:self", "relation": "member", "subject": "group:x#member"},
+    ("access.Tuple", "revoke"): {"object": "org:self", "relation": "member", "subject": "group:x#member"},
+    ("access.Binding", "set"): {"permission": "tasks:read", "bindings": {"entity": ["viewer"]}},
+    ("access.Binding", "reset"): {"permission": "tasks:read"},
 }
 SAMPLE_PARAMS = {
+    ("entities", "get"): {"id": "x"},
+    ("entities", "path"): {"id": "x"},
+    ("entities", "search"): {"text": "x"},
+    ("access", "check"): {"permission": "tasks:read"},
+    ("access", "who"): {"object": "org:self"},
     ("edge_requirements", "edge_requirements"): {
         "client": "tgzr.edge.home==1.0.0",
         "python_version": "3.12",
@@ -92,11 +110,12 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 39  # 29 commands + 8 queries + 2 pages: update when modules change
+    assert len(routes) == 59  # 42 commands + 15 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command user_documents.Document.create",
         "command user_documents.Document.replace",
         "command user_documents.Document.delete",
+        "query access.check",
         "query edge_requirements.edge_requirements",
         "query user_documents.list",
         "query user_documents.get",
@@ -115,6 +134,13 @@ REFUSALS = {
 }
 
 
+def _member_bound(org, label: str) -> bool:
+    ns, name = label.removeprefix("query ").split(".", 1)
+    perm = org.registry.queries[(ns, name)].permission
+    with org.read_engine.connect() as conn:
+        return "member" in org.bindings(conn).relations_for(perm, "org")
+
+
 @pytest.mark.parametrize("case", list(REFUSALS))
 def test_every_command_and_query_refuses(case, client, org, issuer):
     add_member(org, "norole")
@@ -122,7 +148,9 @@ def test_every_command_and_query_refuses(case, client, org, issuer):
     headers = {} if kwargs is None else bearer(issuer.token(**kwargs))
     for label, call, open_to_all in all_routes(org):
         r = call(client, headers)
-        if open_to_all and case == "user without permission":
+        # Queries on org:self whose permission is bound to org member are open to every member (M3).
+        member_query = label.startswith("query ") and _member_bound(org, label)
+        if (open_to_all or member_query) and case == "user without permission":
             # Let through: a random id is a 404 and missing parameters a 422.
             assert r.status_code in (200, 201, 404, 422), f"{label} with {case}: {r.status_code} {r.text}"
             continue
@@ -146,14 +174,18 @@ def test_permissions_come_from_roles_not_scopes(client, org, issuer):
     reader = bearer(issuer.token(sub="r", scope="openid tasks:* directory:*"))
     assert client.get("/queries/tasks/board", headers=reader).status_code == 200
     assert (
-        post_path(client, "/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=reader).status_code
+        post_path(
+            client, "/aggregates/entities.Entity/commands/create", json={"type": "project", "code": "x"}, headers=reader
+        ).status_code
         == 403
     )
     # Admin user: the token's scopes do not narrow the role (D37).
     narrow = bearer(issuer.token(scope="openid"))
     assert client.get("/queries/directory/people", headers=narrow).status_code == 200
     assert (
-        post_path(client, "/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=narrow).status_code
+        post_path(
+            client, "/aggregates/entities.Entity/commands/create", json={"type": "project", "code": "x"}, headers=narrow
+        ).status_code
         == 200
     )
 
@@ -217,9 +249,14 @@ def test_identity_is_issuer_and_subject_not_email(client, org, issuer):
     a = issuer.token(sub="user-1", extra={"email": "same@example.com"})
     b = issuer.token(sub="user-2", extra={"email": "same@example.com"})
     for tok in (a, b):
-        r = post_path(client, "/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=bearer(tok))
+        r = post_path(
+            client,
+            "/aggregates/entities.Entity/commands/create",
+            json={"type": "project", "code": "x"},
+            headers=bearer(tok),
+        )
         assert r.status_code == 200
-    tasks = [e for e in org.store.read(after=0) if e.module == "tasks"]
+    tasks = [e for e in org.store.read(after=0) if e.module == "entities" and e.stream_type == "entities.Entity"]
     assert [e.actor for e in tasks] == ["https://issuer.test|user-1", "https://issuer.test|user-2"]
     assert all(e.app == "desktop-app" for e in tasks)
 
@@ -237,7 +274,10 @@ def test_request_size_limit(config, tmp_path, issuer, first_party_modules):
     n, c = _client(config, tmp_path, issuer, first_party_modules, max_request_bytes=200)
     with c:
         r = post_path(
-            c, "/aggregates/tasks.Task/commands/create", json={"title": "x" * 400}, headers=bearer(issuer.token())
+            c,
+            "/aggregates/entities.Entity/commands/create",
+            json={"type": "project", "code": "x" * 400},
+            headers=bearer(issuer.token()),
         )
         assert r.status_code == 413
     n.close()

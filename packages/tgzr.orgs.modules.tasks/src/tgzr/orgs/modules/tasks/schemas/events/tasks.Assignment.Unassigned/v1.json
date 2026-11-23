@@ -1,16 +1,16 @@
 {
   "additionalProperties": false,
   "properties": {
-    "title": {
-      "title": "Title",
+    "reason": {
+      "title": "Reason",
       "type": "string"
     }
   },
   "required": [
-    "title"
+    "reason"
   ],
-  "title": "TaskRenamed",
+  "title": "TaskUnassigned",
   "type": "object",
-  "x-tgzr-event-type": "tasks.Task.Renamed",
+  "x-tgzr-event-type": "tasks.Assignment.Unassigned",
   "x-tgzr-schema-version": 1
 }

@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attributes": {
+      "additionalProperties": true,
+      "title": "Attributes",
+      "type": "object"
+    }
+  },
+  "required": [
+    "attributes"
+  ],
+  "title": "EntityAttributesChanged",
+  "type": "object",
+  "x-tgzr-event-type": "entities.Entity.AttributesChanged",
+  "x-tgzr-schema-version": 1
+}

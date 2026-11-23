@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "TaskReopened",
+  "type": "object",
+  "x-tgzr-event-type": "tasks.Assignment.Reopened",
+  "x-tgzr-schema-version": 1
+}

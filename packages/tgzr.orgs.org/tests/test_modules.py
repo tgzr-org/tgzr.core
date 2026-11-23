@@ -12,11 +12,10 @@ from pathlib import Path
 import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.tasks.server
-from org_conftest import make_org_settings
-from org_testing import command_context
+from org_conftest import make_org_settings, new_project, new_task
 from sqlalchemy import Column, MetaData, String, Table, inspect, select
 from tgzr.orgs.eventstore import AppendContext, ConcurrencyError, FollowerScheduler, Tracking
-from tgzr.orgs.modules.tasks.server import Task
+from tgzr.orgs.modules.tasks.server import Assignment as Task
 from tgzr.orgs.org.auth import system_principal
 from tgzr.orgs.org.db import StoreConfig
 from tgzr.orgs.org.modules import Module, NoPayload, OrgAggregate, Projection, event
@@ -235,14 +234,15 @@ def test_discovery_through_entry_points(tmp_path):
 def test_reaction_unassigns_tasks_of_archived_person_exactly_once(org):
     pid = person(org)
     org.catch_up()  # tasks.board learns about the person
-    t1 = org.commands.execute(ADMIN, "tasks.Task", "create", {"title": "a", "assignee_id": pid}).aggregate_id
-    org.commands.execute(ADMIN, "tasks.Task", "create", {"title": "b", "assignee_id": pid})
+    project = new_project(org)
+    t1 = new_task(org, "a", project, assignee=pid)
+    new_task(org, "b", project, assignee=pid)
     org.commands.execute(ADMIN, "directory.Person", "archive", {}, pid)
     org.catch_up()
 
     rows = org.queries.run(ADMIN, "tasks", "board", {})
     assert [r.assignee_id for r in rows] == [None, None]
-    unassigned = [e for e in org.store.read(after=0, limit=1000) if e.event_type == "tasks.Task.Unassigned"]
+    unassigned = [e for e in org.store.read(after=0, limit=1000) if e.event_type == "tasks.Assignment.Unassigned"]
     assert len(unassigned) == 2
     assert all(e.module == "tasks" and e.actor == "org|reaction:tasks.unassign_archived_person" for e in unassigned)
 
@@ -251,17 +251,18 @@ def test_reaction_unassigns_tasks_of_archived_person_exactly_once(org):
     other = FollowerScheduler(org.store, [ReactionFollower(org.commands, spec)])
     other.setup()
     other.run_until_idle()
-    again = [e for e in org.store.read(after=0, limit=1000) if e.event_type == "tasks.Task.Unassigned"]
+    again = [e for e in org.store.read(after=0, limit=1000) if e.event_type == "tasks.Assignment.Unassigned"]
     assert len(again) == 2
     # Archived people cannot get new assignments.
     with pytest.raises(CommandRejected):
-        org.commands.execute(ADMIN, "tasks.Task", "assign", {"person_id": pid}, t1)
+        org.commands.execute(ADMIN, "tasks.Assignment", "assign", {"person_id": pid}, t1)
 
 
 def test_reaction_tracking_is_atomic_with_its_commands(org):
     """Duplicate tracking is refused even when the handler produced events."""
-    with command_context(AppendContext(actor="x", module="tasks")):
-        a, b = Task(title="a"), Task(title="b")
+    a, b = Task.blank("00000000-0000-0000-0000-00000000000a"), Task.blank("00000000-0000-0000-0000-00000000000b")
+    a._complete()
+    b._complete()
     org.store.ensure_follower("reaction:tasks.test", "reaction")
     org.store.append_aggregates(a, context=CTX_X, tracking=Tracking("reaction:tasks.test", 0, 1))
     head = org.store.max_position()
@@ -337,12 +338,13 @@ def test_downgrade_is_refused(org):
 
 def test_uninstall_drops_projections_but_keeps_events(org):
     pid = person(org)
-    org.commands.execute(ADMIN, "tasks.Task", "create", {"title": "kept"})
+    org.catch_up()  # tasks learns people from directory events
+    new_task(org, "kept", new_project(org), assignee=pid)
     org.catch_up()
     events_before = org.store.read(after=0, limit=1000)
     org.drop_module("tasks", org.registry.modules["tasks"].module.migrations)
     tables = set(inspect(org.engine).get_table_names())
-    assert "tasks_tasks" not in tables and "tasks_people" not in tables
+    assert "tasks_assignments" not in tables and "tasks_people" not in tables
     assert "directory_people" in tables
     assert org.store.read(after=0, limit=1000) == events_before  # rule 4: events stay
     with org.engine.connect() as c:
