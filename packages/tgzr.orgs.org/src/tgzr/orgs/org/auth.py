@@ -306,6 +306,28 @@ class Authenticator:
             return claims
         return {**claims, **self._userinfo(token, claims)}
 
+    def display_profile(self, token: str, claims: dict[str, Any]) -> dict[str, str | None]:
+        """What a UI shows for the person (``GET /me``): ``name``, ``display_name``,
+        ``preferred_username`` and ``picture``. From the access token's claims,
+        completed from UserInfo (cached) when the token lacks ``name``, ``picture``
+        or ``preferred_username``. Unlike the sign-in, a UserInfo failure is not an
+        error here: the display is poorer, nothing more."""
+        merged = dict(claims)
+        if not (merged.get("name") and merged.get("picture") and merged.get("preferred_username")):
+            try:
+                merged = {**claims, **self._userinfo(token, claims)}
+            except AuthError:
+                pass
+        name = str(merged.get("name") or "").strip()
+        email = str(merged.get("email") or "")
+        display_name = name or email.partition("@")[0] or str(claims.get("sub", "")).split("|")[-1]
+        return {
+            "name": name,
+            "display_name": display_name,
+            "preferred_username": str(merged.get("preferred_username") or "").strip() or display_name,
+            "picture": str(merged["picture"]) if merged.get("picture") else None,
+        }
+
     def principal_from_claims(
         self, claims: dict[str, Any], profile: Callable[[], dict[str, Any]] | None = None
     ) -> Principal:

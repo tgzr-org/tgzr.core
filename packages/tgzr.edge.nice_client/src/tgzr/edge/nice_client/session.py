@@ -97,10 +97,15 @@ class Profile:
     roles: tuple[str, ...] = ()
     groups: tuple[str, ...] = ()
     permissions: tuple[str, ...] = ()
+    name: str = ""
+    display_name_: str = ""  # the org's display_name; see display_name
+    preferred_username: str = ""
+    picture: str | None = None
 
     @property
     def display_name(self) -> str:
-        return self.subject.split("|")[-1] if self.subject else ""
+        """The org's ``display_name``; an older org (no profile in ``/me``) gives the subject's tail."""
+        return self.display_name_ or (self.subject.split("|")[-1] if self.subject else "")
 
     @classmethod
     def from_me(cls, me: dict[str, Any]) -> Profile:
@@ -110,6 +115,10 @@ class Profile:
             roles=tuple(me.get("roles", ())),
             groups=tuple(me.get("groups", ())),
             permissions=tuple(me.get("permissions", ())),
+            name=str(me.get("name") or ""),
+            display_name_=str(me.get("display_name") or ""),
+            preferred_username=str(me.get("preferred_username") or ""),
+            picture=me.get("picture") or None,
         )
 
 

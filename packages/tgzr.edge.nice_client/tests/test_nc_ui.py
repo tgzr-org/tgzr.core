@@ -74,6 +74,7 @@ async def test_context_picker_sets_the_context_and_apps_follow(user: User, start
 async def test_context_search(user: User, started):
     rt, ids, *_ = started
     await user.open("/apps/manage/context")
+    await user.should_see(marker="context-search")  # the page is built once the client is connected
     user.find(marker="context-search").type("T2").trigger("keydown.enter")
     await user.should_see(marker="context-result-T2")
     user.find(marker="context-result-T2").click()
@@ -84,6 +85,7 @@ async def test_open_in_blender_runs_the_dcc_in_the_current_context(user: User, s
     rt, ids, _app, _seen, agent = started
     rt.context.set(EntityRef(ids["T2"], "task", "T2", "PX / T2"))
     await user.open("/apps/manage/context")
+    await user.should_see(marker="context-run-blender")
     user.find(marker="context-run-blender").click()
     await user.should_see("Starting in PX / T2")
     [run] = agent.ops("/run")
@@ -95,6 +97,7 @@ async def test_open_in_blender_says_why_it_cannot_start(user: User, started):
     rt, ids, _app, _seen, agent = started
     agent.extra["/run"] = lambda _b: (409, {"error": "T2 needs Blender ~=5.3.0; installed: 5.2.1"})
     await user.open("/apps/manage/context")
+    await user.should_see(marker="context-run-blender")
     user.find(marker="context-run-blender").click()
     await user.should_see("Pick a context first")
     rt.context.set(EntityRef(ids["T2"], "task", "T2", "PX / T2"))

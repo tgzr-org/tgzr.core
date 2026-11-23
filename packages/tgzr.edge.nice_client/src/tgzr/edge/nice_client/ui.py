@@ -141,6 +141,10 @@ def build_ui(rt: ClientRuntime) -> None:
             rt.theme_manager.apply()
         view = ShellView(rt)
         ui.context.client.tgzr_shell = view  # type: ignore[attr-defined]
+        # Send the page (with its "Starting..." overlay) first: asking the agent for a token
+        # can take long (a sign-in waiting for the browser holds the org's token lock), and
+        # NiceGUI gives up on a page that is not built within its response_timeout (3 s).
+        await ui.context.client.connected()
         await view.refresh()
         with ui.column().classes("w-full p-4"):
             ui.sub_pages(
@@ -552,12 +556,18 @@ class ShellView:
         name = profile.display_name if profile else ""
         self.avatar_face.clear()
         with self.avatar_face:
-            ui.avatar((name[:1] or "?").upper(), text_color="primary", size="32px").mark("avatar-initial")
+            if profile is not None and profile.picture:
+                with ui.avatar(size="32px").mark("avatar-picture"):
+                    ui.image(profile.picture)
+            else:
+                ui.avatar((name[:1] or "?").upper(), text_color="primary", size="32px").mark("avatar-initial")
         self.user_card.clear()
         if org is not None:
             with self.user_card, ui.card().classes("gap-1 p-4 min-w-[16rem]"):
                 if profile is not None:
                     ui.label(name).classes("text-lg").mark("display-name")
+                    if profile.preferred_username and profile.preferred_username != name:
+                        ui.label(f"@{profile.preferred_username}").classes("text-sm opacity-70").mark("username")
                     ui.label(profile.subject).classes("text-sm opacity-70").mark("whoami")
                     ui.label(f"Groups: {', '.join(profile.groups) or 'none'}").classes("text-sm").mark("user-groups")
                 ui.label(f"{org['organization']} ({org['url']})").classes("text-sm opacity-70")

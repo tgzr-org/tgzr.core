@@ -405,3 +405,63 @@ def test_first_sign_in_reads_the_email_from_userinfo(config, tmp_path, issuer, f
             ("bob@test.example", "Bob", "bob", "active")
         }
     n.close()
+
+
+# -- /me: what a UI shows for the person ----------------------------------------------------
+
+
+def _me_org(config, tmp_path, issuer, first_party_modules, userinfo):
+    n = Org(
+        make_org_settings(config, tmp_path),
+        modules=first_party_modules,
+        jwks_fetch=issuer.jwks,
+        userinfo_fetch=userinfo,
+    )
+    n.migrate()
+    add_member(n, "alice", "admin")
+    return n
+
+
+def test_me_gives_name_username_and_picture_from_userinfo(config, tmp_path, issuer, first_party_modules):
+    calls = []
+
+    def userinfo(token):
+        calls.append(1)
+        return {
+            "sub": "alice",
+            "name": "Alice Liddell",
+            "preferred_username": "alice.l",
+            "picture": "https://img.example/alice.png",
+        }
+
+    n = _me_org(config, tmp_path, issuer, first_party_modules, userinfo)
+    with TestClient(create_app(n)) as c:
+        me = c.get("/me", headers=bearer(issuer.token())).json()
+        assert me["name"] == "Alice Liddell"
+        assert me["display_name"] == "Alice Liddell"
+        assert me["preferred_username"] == "alice.l"
+        assert me["picture"] == "https://img.example/alice.png"
+    n.close()
+
+
+def test_me_falls_back_when_the_provider_gives_less(config, tmp_path, issuer, first_party_modules):
+    # No name, no username, no picture: display_name is the email's local part, and
+    # preferred_username falls back to display_name.
+    n = _me_org(config, tmp_path, issuer, first_party_modules, lambda t: {"sub": "alice"})
+    with TestClient(create_app(n)) as c:
+        me = c.get("/me", headers=bearer(issuer.token(extra={"email": "Alice.L@test.example"}))).json()
+        assert me["name"] == "" and me["picture"] is None
+        assert me["display_name"] == "Alice.L" and me["preferred_username"] == "Alice.L"
+    n.close()
+
+
+def test_me_survives_a_userinfo_outage(config, tmp_path, issuer, first_party_modules):
+    def userinfo(token):
+        raise ConnectionError("provider down")
+
+    n = _me_org(config, tmp_path, issuer, first_party_modules, userinfo)
+    with TestClient(create_app(n)) as c:
+        r = c.get("/me", headers=bearer(issuer.token(extra={"name": "Alice"})))
+        assert r.status_code == 200
+        assert r.json()["display_name"] == "Alice" and r.json()["picture"] is None
+    n.close()

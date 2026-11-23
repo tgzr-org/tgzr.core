@@ -249,7 +249,16 @@ def test_init_admin_ui_and_guard_override(tmp_path):
     assert r.exit_code == 0, r.output
     pyproject = (proj / "pyproject.toml").read_text()
     assert '"tgzr.orgs.org[admin-ui]",' in pyproject and '"tgzr.orgs.connect" = { path = ' in pyproject
-    assert "ALLOW_LOCAL_MODULES" not in (proj / ".env").read_text()
+    env = (proj / ".env").read_text()
+    assert "ALLOW_LOCAL_MODULES" not in env
+    assert "\nTGZR_ORG_ADMIN_UI=true\n" in env  # --admin-ui also switches the UI on
+
+
+def test_init_without_admin_ui_leaves_it_off(tmp_path):
+    proj = tmp_path / "noui"
+    r = CliRunner().invoke(main, ["init", str(proj), "--organization", "NoUI", "--no-sync"])
+    assert r.exit_code == 0, r.output
+    assert "\nTGZR_ORG_ADMIN_UI=true\n" not in (proj / ".env").read_text()
 
 
 def test_init_refuses_a_packages_dir_without_checkouts(tmp_path):

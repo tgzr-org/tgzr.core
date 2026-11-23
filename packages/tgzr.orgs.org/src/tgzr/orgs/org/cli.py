@@ -89,7 +89,7 @@ TGZR_ORG_OIDC_CLIENT_ID={client_id}
 # TGZR_ORG_ROLE_PERMISSIONS={{"member": ["directory:read", "tasks:*"]}}
 # Admin UI at /adminui (needs 'tgzr.orgs.org[admin-ui]', see 'init --admin-ui'; register
 # <org URL>/adminui/callback as a redirect URI of the OIDC client):
-# TGZR_ORG_ADMIN_UI=true
+{admin_ui_line}
 # TGZR_ORG_PUBLIC_URL=https://org.example
 """
 
@@ -216,6 +216,7 @@ def init(
             admin_email_line=f"TGZR_ORG_ADMIN_EMAIL={admin_email.strip()}"
             if admin_email
             else "# TGZR_ORG_ADMIN_EMAIL=you@example.com",
+            admin_ui_line="TGZR_ORG_ADMIN_UI=true" if admin_ui else "# TGZR_ORG_ADMIN_UI=true",
         )
     )
     if allow_local_modules:

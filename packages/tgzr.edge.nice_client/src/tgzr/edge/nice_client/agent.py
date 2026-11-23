@@ -36,7 +36,7 @@ def host_target() -> dict[str, str]:
     """This computer's target, as the ``environments.context`` query takes it."""
     from tgzr.edge.agent.agent import host_target as agent_target
 
-    return {"python_version": f"{sys.version_info.major}.{sys.version_info.minor}", **agent_target()}
+    return {**agent_target(), "python_version": f"{sys.version_info.major}.{sys.version_info.minor}"}
 
 
 def _entity_id(entity: EntityRef | str | None) -> str | None:

@@ -538,6 +538,15 @@ async def entities_page() -> None:
                 with ui.row().classes("items-center gap-3").mark(f"entity-{r.code}"):
                     ui.button(f"{r.code}", on_click=lambda _, r=r: go(r.id, code=r.code)).props("flat dense no-caps")
                     ui.label(f"{r.type} {r.name}" + (" (archived)" if r.archived else "")).classes("text-sm")
+
+                    async def copy_id(r: Any = r) -> None:
+                        # The object the Access page takes: 'entity:<id>'.
+                        ui.clipboard.write(f"entity:{r.id}")
+                        ui.notify(f"Copied entity:{r.id}")
+
+                    ui.button("Copy ID", icon="content_copy", on_click=copy_id).props("flat dense").tooltip(
+                        f"Copies entity:{r.id}, the object to give the Access page"
+                    ).mark(f"copy-id-{r.code}")
                     if p.allows("entities:write") and not r.archived:
 
                         async def archive(r: Any = r) -> None:

@@ -65,7 +65,9 @@ def _now() -> str:
 
 
 def host_target() -> dict[str, str]:
-    """This computer's target (``python_platform`` as uv names it)."""
+    """This computer's target: ``python_platform`` as uv names it, and ``python_version``
+    (this interpreter's; for python and farm profiles the spec's interpreter wins, and a DCC's
+    own version replaces it)."""
     machine = platform.machine().lower()
     arch = {"amd64": "x86_64", "x86_64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}.get(machine, machine)
     if sys.platform == "win32":
@@ -74,7 +76,7 @@ def host_target() -> dict[str, str]:
         plat = f"{arch}-apple-darwin"
     else:
         plat = f"{arch}-unknown-linux-gnu"
-    return {"python_platform": plat}
+    return {"python_version": f"{sys.version_info.major}.{sys.version_info.minor}", "python_platform": plat}
 
 
 def traceparent() -> str:

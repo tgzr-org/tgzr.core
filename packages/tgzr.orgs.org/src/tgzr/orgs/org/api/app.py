@@ -130,6 +130,11 @@ class MeResponse(BaseModel):
     permissions: list[str]
     groups: list[str] = Field(default_factory=list[str])  # access groups (roles act as groups in M3)
     relations: list[str] = Field(default_factory=list[str])  # relations held on org:self
+    # What a UI shows, from the IdP's claims and UserInfo (empty/None when it knows nothing).
+    name: str = ""
+    display_name: str = ""  # name, else the email's local part, else the subject
+    preferred_username: str = ""  # the IdP's, else display_name
+    picture: str | None = None
 
 
 class EventTypeDetail(BaseModel):
@@ -383,9 +388,11 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     # -- client introspection (D39) -----------------------------------------
 
     @app.get("/me", tags=["org"], response_model=MeResponse, operation_id="me")
-    def me(p: Auth) -> dict[str, Any]:
+    def me(p: Auth, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> dict[str, Any]:
         """Who the token belongs to, and what the org's roles grant them."""
+        token = creds.credentials if creds is not None else ""
         return {
+            **org.authenticator.display_profile(token, p.claims),
             "kind": p.kind,
             "issuer": p.issuer,
             "subject": p.subject,

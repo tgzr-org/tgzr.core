@@ -494,6 +494,10 @@ def build_app() -> NiceApp:
                     ui.label("None: everything is inherited.").classes("opacity-60").mark("env-no-spec")
 
                 async def save(value: environments.EnvSpec) -> None:
+                    if not value.indexes:
+                        # The form gives an empty list for "not set", but [] means "no index at
+                        # all" and every resolution would fail; None inherits the org's indexes.
+                        value = value.model_copy(update={"indexes": None})
                     try:
                         await io(
                             s.c,

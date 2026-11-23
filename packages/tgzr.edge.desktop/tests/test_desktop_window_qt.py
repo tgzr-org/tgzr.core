@@ -134,3 +134,43 @@ def test_deep_link_selects_org_and_path(window):
     w, agent, app = window
     w.open_link("tgzr://b.example/context/e1?run=blender")
     assert w.current == "https://b.example"
+
+
+def test_window_and_tray_use_the_tgzr_icon(window):
+    from tgzr.edge.desktop.window import ICON_PATH
+
+    w, _agent, _app = window
+    assert ICON_PATH.is_file()
+    assert not w.windowIcon().isNull()
+    assert not w.tray.icon().isNull()
+
+
+def test_tray_click_hides_then_shows_and_raises(window):
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    w, _agent, _app = window
+    w.show()
+    assert w.isVisible()
+    w.on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert not w.isVisible()
+    w.on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert w.isVisible()
+    # a minimized window is shown again (not hidden) by the next click
+    w.showMinimized()
+    w.on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert w.isVisible() and not w.isMinimized()
+    # other clicks (double click, middle click) do nothing
+    w.on_tray_activated(QSystemTrayIcon.ActivationReason.MiddleClick)
+    assert w.isVisible()
+
+
+def test_tray_menu_label_follows_the_window_and_a_link_reveals_a_hidden_window(window):
+    w, _agent, _app = window
+    w.show()
+    w.update_toggle_action()
+    assert w.toggle_action.text() == "Hide TGZR"
+    w.hide()
+    w.update_toggle_action()
+    assert w.toggle_action.text() == "Show TGZR"
+    w.open_link("tgzr://b.example/context/e1")
+    assert w.isVisible()

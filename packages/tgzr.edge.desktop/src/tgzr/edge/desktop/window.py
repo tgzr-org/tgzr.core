@@ -36,7 +36,14 @@ from tgzr.edge.home_manager import Home, org_slug
 from .cli import DesktopOptions, orgs_to_open, remember_org, with_path
 from .deeplink import DeepLinkError, allowed_navigation, origin_of, parse_link
 
-__all__ = ["MainWindow", "OrgPage", "run_window"]
+__all__ = ["MainWindow", "OrgPage", "app_icon", "run_window"]
+
+ICON_PATH = Path(__file__).parent / "icons" / "tgzr.png"
+
+
+def app_icon() -> QIcon:
+    """The TGZR icon: the window's, the taskbar's and the tray's."""
+    return QIcon(str(ICON_PATH))
 
 
 class Invoker(QObject):
@@ -237,8 +244,15 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.rail.setVisible(not opts.single)
 
-        self.tray = QSystemTrayIcon(QApplication.windowIcon() or QIcon(), self)
+        self.setWindowIcon(app_icon())
+        self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip("TGZR")
+        menu = QMenu(self)
+        self.toggle_action = menu.addAction("Hide TGZR", self.toggle_visible)
+        menu.addAction("Quit", self.quit)
+        menu.aboutToShow.connect(self.update_toggle_action)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self.on_tray_activated)
         self.tray.show()
 
         self.events = AgentEvents(client)
@@ -346,6 +360,35 @@ class MainWindow(QMainWindow):
 
         self.invoker.run(lambda: self.client.start_client(org, **self.opts.start_options()), done)
 
+    # -- tray: hide, or show and raise ------------------------------------------------
+
+    def show_and_raise(self) -> None:
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def toggle_visible(self) -> None:
+        """Hide the window when it is shown; show and raise it when hidden or minimized."""
+        if self.isVisible() and not self.isMinimized():
+            self.hide()
+        else:
+            self.show_and_raise()
+
+    def update_toggle_action(self) -> None:
+        shown = self.isVisible() and not self.isMinimized()
+        self.toggle_action.setText("Hide TGZR" if shown else "Show TGZR")
+
+    def on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:  # a left click
+            self.toggle_visible()
+
+    def quit(self) -> None:
+        """Quit TGZR for good (closing a hidden window would not end the application)."""
+        self.close()
+        QApplication.quit()
+
     def show_manage(self, tab: int | None = None) -> None:
         self.stack.setCurrentWidget(self.manage)
         if tab is not None:
@@ -360,8 +403,7 @@ class MainWindow(QMainWindow):
         except DeepLinkError as e:
             self.statusBar().showMessage(str(e), 10000)
             return
-        self.raise_()
-        self.activateWindow()
+        self.show_and_raise()
         self.select(parsed.org_url(list(self.buttons)), parsed.client_path())
 
     def on_event(self, name: str, payload: dict[str, Any]) -> None:
@@ -449,6 +491,7 @@ def run_window(opts: DesktopOptions, client: Any) -> int:
     try:
         app = QApplication.instance() or QApplication(sys.argv[:1])
         app.setApplicationName("TGZR")
+        app.setWindowIcon(app_icon())  # also the icon of pop-out windows and dialogs
         window = MainWindow(opts, client)
         window.show()
         QTimer.singleShot(0, window.raise_)
