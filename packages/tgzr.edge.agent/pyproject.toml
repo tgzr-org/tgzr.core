@@ -1,0 +1,49 @@
+[project]
+name = "tgzr.edge.agent"
+dynamic = ["version"]
+description = "The local agent: environments by lock hash, run in an entity's context, the desktop token broker, its local API and the tgzr command"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "filelock>=3.12",
+    "httpx>=0.27",
+    "keyring>=25",
+    "starlette>=0.40",
+    "uvicorn>=0.30",
+    "tgzr.edge.home_manager",
+    "tgzr.libs.localserver",
+    "tgzr.libs.package_management",  # uv_executable
+    "tgzr.orgs.connect",
+]
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[project.scripts]
+# Provided here until tgzr.edge.desktop (M5) owns the tgzr command (V3-D21).
+tgzr = "tgzr.edge.agent.cli:main"
+tgzr-agent = "tgzr.edge.agent.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/agent/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+

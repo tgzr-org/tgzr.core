@@ -16,6 +16,12 @@ differently on each call, so problems are reported when the query runs:
 * ``conflicts``: the set does not resolve (uv's message), with the packages
   it names and the modules that declared them; versions are then ``None``.
 
+The answer also carries the **lock** (V3-D22): the merged plugins plus the
+client itself (its exact version), resolved with
+:func:`~tgzr.libs.package_management.compile_lock` into a requirements file
+with hashes (``lock_text``) named by its ``lock_hash``; the agent builds the
+org client's UI environment from it. Both are None on a conflict.
+
 Results are cached per (edge, platform, roles) for ``ttl`` seconds, and the
 latest result of each is kept in memory for the admin UI.
 """
@@ -34,12 +40,13 @@ from packaging.requirements import InvalidRequirement, Requirement
 from pydantic import BaseModel, Field, field_validator, model_validator
 from tgzr.libs.package_management import (
     Declared,
+    LockFile,
     Merged,
     ResolutionError,
     Target,
     UvNotFound,
+    compile_lock,
     merge,
-    resolve,
 )
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.modules import EdgeInfo, Module, QueryCtx
@@ -128,11 +135,15 @@ class EdgeRequirements(BaseModel):
     conflicts: list[EdgeConflict]
     errors: list[EdgeModuleError]
     resolved_at: float = Field(description="Unix time of the resolution (results are cached)")
+    lock_hash: str | None = Field(default=None, description="sha256 of the UI lock; None on conflict")
+    lock_text: str | None = Field(
+        default=None, description="The UI lock: the plugins and the client, pinned with hashes; None on conflict"
+    )
 
 
 # -- resolution -----------------------------------------------------------------
 
-Resolver = Callable[..., dict[str, str]]
+Resolver = Callable[..., LockFile]
 
 
 def _mentioned(name: str, message: str) -> bool:
@@ -169,7 +180,7 @@ class EdgeRequirementsService:
         settings: OrgSettings,
         registry: ModuleRegistry,
         *,
-        resolver: Resolver = resolve,
+        resolver: Resolver = compile_lock,
         ttl: float = 300.0,
         keep: int = 50,
     ):
@@ -219,9 +230,11 @@ class EdgeRequirementsService:
         merged = merge(declared, edge.target)
         conflicts: list[EdgeConflict] = []
         pins: dict[str, str] = {}
+        lock: LockFile | None = None
         if merged:
             try:
-                pins = self.resolver([m.requirement for m in merged], edge.target, indexes=self.indexes)
+                lock = self.resolver([edge.client, *(m.requirement for m in merged)], edge.target, indexes=self.indexes)
+                pins = lock.pins
             except ResolutionError as e:
                 conflicts.append(_conflict(merged, str(e)))
             except UvNotFound as e:
@@ -239,6 +252,8 @@ class EdgeRequirementsService:
             conflicts=conflicts,
             errors=errors,
             resolved_at=time.time(),
+            lock_hash=lock.lock_hash if lock else None,
+            lock_text=lock.text if lock else None,
         )
 
 

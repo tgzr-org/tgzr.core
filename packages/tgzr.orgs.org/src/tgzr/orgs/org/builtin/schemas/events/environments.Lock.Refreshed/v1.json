@@ -1,0 +1,23 @@
+{
+  "additionalProperties": false,
+  "description": "Someone asked to resolve a subtree's locks again (new versions only on request).",
+  "properties": {
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "scope": {
+      "additionalProperties": true,
+      "title": "Scope",
+      "type": "object"
+    }
+  },
+  "required": [
+    "scope",
+    "by"
+  ],
+  "title": "LockRefreshed",
+  "type": "object",
+  "x-tgzr-event-type": "environments.Lock.Refreshed",
+  "x-tgzr-schema-version": 1
+}

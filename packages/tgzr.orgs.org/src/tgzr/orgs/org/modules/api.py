@@ -95,6 +95,27 @@ class EdgeInfo:
         return Version(spec.version)
 
 
+@dataclass(frozen=True)
+class EnvContext:
+    """Where an environment is resolved (V3-D18), passed to
+    ``Module.environment_requirements``.
+
+    ``profile`` is ``python``, ``dcc:<name>`` or ``farm:<name>``; ``dcc_name``
+    and ``dcc_version`` are set for ``dcc:`` profiles (the version when the
+    caller gave it); ``target`` is the Python version and platform resolved
+    for; ``entity_type`` and ``entity_path`` (entity ids, root first) describe
+    the entity (None and ``()`` for the org root).
+    """
+
+    profile: str
+    target: Target
+    dcc_name: str | None = None
+    dcc_version: str | None = None
+    entity_id: str | None = None
+    entity_type: str | None = None
+    entity_path: tuple[str, ...] = ()
+
+
 class CommandRejected(Exception):
     """Raised by a command handler when domain rules refuse the command (HTTP 400)."""
 
@@ -217,6 +238,11 @@ class Module:
     # packaging Requirements). A callable, so the answer can depend on the
     # edge version, its platform and the caller's roles.
     edge_requirements: Callable[[EdgeInfo], Iterable[Requirement | str]] | None = None
+    # Python requirements this module adds to every environment it applies to
+    # (V3-D18): called with an EnvContext when an effective spec is computed,
+    # returns requirements (strings or packaging Requirements), merged as 'add'
+    # operations before the org root spec.
+    environment_requirements: Callable[[EnvContext], Iterable[Requirement | str]] | None = None
     # Declared permission bindings (V3-D16): which relations grant each of the
     # module's permissions, per object type, e.g. ``{"tasks:read": {"entity":
     # "viewer", "org": "member"}}``. An org admin can override them
@@ -239,6 +265,10 @@ class Module:
         self.requires = tuple(self.requires)
         if self.edge_requirements is not None and not callable(self.edge_requirements):
             raise ModuleDefinitionError(f"{self.namespace}: edge_requirements must be a callable taking an EdgeInfo")
+        if self.environment_requirements is not None and not callable(self.environment_requirements):
+            raise ModuleDefinitionError(
+                f"{self.namespace}: environment_requirements must be a callable taking an EnvContext"
+            )
         if self.migrations is not None:
             self.migrations = Path(self.migrations)
         self.permissions = {p: dict(b) for p, b in self.permissions.items()}
@@ -460,6 +490,7 @@ class Module:
         return self.info() | {
             "requires": list(self.requires),
             "edge_requirements": self.edge_requirements is not None,
+            "environment_requirements": self.environment_requirements is not None,
             "aggregates": [
                 {
                     "type": a.type,

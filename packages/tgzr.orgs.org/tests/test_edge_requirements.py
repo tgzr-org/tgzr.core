@@ -11,7 +11,7 @@ from org_conftest import add_member, bearer, member_token
 from packaging.requirements import Requirement
 from packaging.version import Version
 from pydantic import ValidationError
-from tgzr.libs.package_management import ResolutionError, Target
+from tgzr.libs.package_management import LockFile, ResolutionError, Target, lock_hash
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.builtin.edge_requirements import EdgeQuery, EdgeRequirementsService
@@ -41,7 +41,8 @@ class FakeResolver:
         self.calls.append(([str(r) for r in requirements], target, list(indexes)))
         if self.error:
             raise ResolutionError(self.error)
-        return {k: v for k, v in self.pins.items()}
+        text = "".join(f"{k}=={v} --hash=sha256:00\n" for k, v in sorted(self.pins.items()))
+        return LockFile(text=text, lock_hash=lock_hash(text), target=target, pins=dict(self.pins))
 
 
 def _registry(**fns) -> SimpleNamespace:
@@ -86,7 +87,14 @@ def test_merged_resolved_per_platform_and_role():
     assert (r.conflicts, r.errors) == ([], [])
     assert r.indexes == [INDEX, "https://b/simple"]
     assert (r.client, r.python_platform, r.roles) == ("tgzr.edge.home==1.2.0", LINUX.python_platform, ["member"])
-    assert resolver.calls[0] == (["acme-plugin<2,>=1.0", "acme-new-ui"], LINUX, [INDEX, "https://b/simple"])
+    # The lock holds the client itself and the plugins (V3-D22).
+    assert resolver.calls[0] == (
+        ["tgzr.edge.home==1.2.0", "acme-plugin<2,>=1.0", "acme-new-ui"],
+        LINUX,
+        [INDEX, "https://b/simple"],
+    )
+    assert r.lock_text and "acme-plugin==1.4.0" in r.lock_text
+    assert r.lock_hash == lock_hash(r.lock_text)
 
     names = [p.name for p in svc.get(edge(WINDOWS, roles=("editor",), client="tgzr.edge.home==1.1")).plugins]
     assert names == ["acme-plugin", "win-helper", "acme-editor"]
@@ -132,6 +140,7 @@ def test_conflict_names_packages_and_modules():
     r = svc.get(edge())
     assert [(c.packages, c.modules, c.message) for c in r.conflicts] == [(["acme-plugin"], ["notes", "tasks"], message)]
     assert [p.version for p in r.plugins] == [None, None]
+    assert (r.lock_hash, r.lock_text) == (None, None)
 
     # Nothing recognisable in uv's message: every declaring module is involved.
     svc.resolver = FakeResolver(error="network error")

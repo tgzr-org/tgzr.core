@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "entity_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Entity Id"
+    },
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    },
+    "spec": {
+      "additionalProperties": true,
+      "title": "Spec",
+      "type": "object"
+    }
+  },
+  "required": [
+    "entity_id",
+    "profile",
+    "spec"
+  ],
+  "title": "SpecChanged",
+  "type": "object",
+  "x-tgzr-event-type": "environments.Spec.Changed",
+  "x-tgzr-schema-version": 1
+}

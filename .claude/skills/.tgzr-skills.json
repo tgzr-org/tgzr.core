@@ -8,6 +8,11 @@
       "version": "3.0.0.dev2+g45a101407.d20261123",
       "digest": "7864aa4b96a550a11a2eb7d6ea6aeac668be9fa517e9d70ca93c55b27efff3a5"
     },
+    "tgzr-environments": {
+      "distribution": "tgzr.orgs.org",
+      "version": "3.0.0.dev4+gcf6784e75.d20261123",
+      "digest": "9abc3d8fccec625165d922f48ec9f452ba81a833f7d3b71a39712aa4ea04bffd"
+    },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",
       "version": "3.0.0.dev2+g45a101407.d20261123",

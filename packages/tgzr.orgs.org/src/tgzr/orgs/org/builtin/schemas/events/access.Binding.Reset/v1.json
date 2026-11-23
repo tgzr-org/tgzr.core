@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "description": "The override is removed: the declaring module's binding applies again.",
+  "properties": {
+    "permission": {
+      "title": "Permission",
+      "type": "string"
+    }
+  },
+  "required": [
+    "permission"
+  ],
+  "title": "BindingReset",
+  "type": "object",
+  "x-tgzr-event-type": "access.Binding.Reset",
+  "x-tgzr-schema-version": 1
+}

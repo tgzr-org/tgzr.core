@@ -1,0 +1,147 @@
+"""The local API behind the guard, the command line, and the running agent."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+
+import httpx
+import pytest
+from starlette.testclient import TestClient
+from tgzr.edge.agent import AgentClient, AgentError, BrokerTokenSource, cli
+from tgzr.edge.agent.server import build_server, instance, serve
+from tgzr.libs.localserver import Principal, user_secret
+
+H = "d4" + "2" * 62
+USER = "user-secret-for-tests"
+
+
+@pytest.fixture
+def api(agent):
+    server, _ = build_server(agent.home, agent=agent, port=45999, secret=USER)
+    http = TestClient(server.config.app, base_url="http://127.0.0.1:45999")
+    return AgentClient("http://127.0.0.1:45999", USER, http=http), http
+
+
+def test_the_api_needs_a_secret(api):
+    _, http = api
+    assert http.get("/environments").status_code == 403
+    assert http.get("/environments", headers={"authorization": "Bearer wrong"}).status_code == 403
+    assert http.get("/health").json() == {"ok": True}
+    assert http.get("/environments", headers={"host": "evil:1", "authorization": f"Bearer {USER}"}).status_code == 403
+
+
+def test_ensure_streams_progress_then_lists(api, fake_org, builder):
+    client, _ = api
+    fake_org.add_context("e", H)
+    messages: list[str] = []
+    result = client.ensure({"org": fake_org.url, "context": {"entity_id": "e"}}, messages.append)
+    assert result["status"] == "ready" and result["hash"] == H and result["spec_hash"] == "spec-" + H
+    assert any("fake build" in m for m in messages) and any(m.startswith("ready in") for m in messages)
+    by_hash = client.ensure({"org": fake_org.url, "lock_hash": H})  # plain JSON
+    assert by_hash["status"] == "ready" and builder.builds == [H]
+    [row] = client.environments()
+    assert row["hash"] == H and row["kind"] == "venv" and row["pinned"] is False and row["in_use"] is False
+    client.pin(H)
+    assert client.environments()[0]["pinned"] is True
+    client.pin(H, False)
+    assert client.gc(budget_gb=0, dry_run=True)["removed"] == []  # recent
+
+
+def test_ensure_errors_are_sentences(api, fake_org, builder):
+    client, _ = api
+    fake_org.add_context("e", H)
+    builder.fail = "No solution found when resolving"
+    with pytest.raises(AgentError, match="It does not work with what is already installed.") as e:
+        client.ensure({"org": fake_org.url, "context": {"entity_id": "e"}}, lambda _m: None)
+    assert e.value.payload["log"].endswith("build.log")
+    with pytest.raises(AgentError) as e:
+        client.ensure({"org": fake_org.url, "lock_hash": H})
+    assert e.value.status == 422
+    with pytest.raises(AgentError) as e:
+        client.ensure({"org": fake_org.url})
+    assert e.value.status == 400
+
+
+def test_tokens_for_the_command_line_and_for_spawned_processes(api, agent, fake_org):
+    client, http = api
+    assert client.token(fake_org.url) == "tok"
+    child = agent.secrets.add(Principal("process", "p", {"org": fake_org.url}))
+    assert BrokerTokenSource(AgentClient(client.url, child, http=http), fake_org.url).access_token() == "tok"
+    with pytest.raises(AgentError) as e:
+        AgentClient(client.url, child, http=http).token("https://other-org.example")
+    assert e.value.status == 403
+    with pytest.raises(AgentError) as e:  # a spawned process cannot pin, sign in, or get a run plan
+        AgentClient(client.url, child, http=http).pin(H)
+    assert e.value.status == 403
+    source = BrokerTokenSource(AgentClient(client.url, child, http=http), fake_org.url)
+    source.access_token()
+    source.invalidate()
+    assert source.access_token() == "access-1" and fake_org.refreshes == 1
+
+
+def test_run_and_processes(api, fake_org, tmp_path):
+    client, _ = api
+    fake_org.add_context("e", H)
+    out = tmp_path / "out.txt"
+    code = f"import os; open({str(out)!r}, 'w').write(os.environ['TGZR_CONTEXT'])"
+    record = client.run({"org": fake_org.url, "entity_id": "e", "argv": [sys.executable, "-c", code]})
+    assert record["lock_hash"] == H and record["pid"]
+    deadline = time.monotonic() + 30
+    while not out.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert out.read_text() == "e"
+    assert isinstance(client.processes(), list)
+
+
+def test_managed_clients_are_m5(api):
+    _, http = api
+    auth = {"authorization": f"Bearer {USER}"}
+    assert http.get("/clients", headers=auth).json() == {"clients": []}
+    assert http.post("/clients/https%3A%2F%2Forg/start", headers=auth).status_code == 501
+
+
+def test_cli_run_and_envs(api, fake_org, tmp_path, monkeypatch, capsys):
+    client, _ = api
+    monkeypatch.setattr(cli, "_client", lambda home: client)
+    fake_org.add_context("e", H)
+    out = tmp_path / "cli.txt"
+    code = f"import os; open({str(out)!r}, 'w').write(os.environ['TGZR_LOCK_HASH'])"
+    home = ["--home-dir", str(tmp_path / "home")]
+    assert cli.main([*home, "run", "--org", fake_org.url, "--context", "e", "--", sys.executable, "-c", code]) == 0
+    assert out.read_text() == H
+    assert "tgzr: fake build" in capsys.readouterr().err
+    assert cli.main([*home, "envs", "list"]) == 0
+    assert H[:16] in capsys.readouterr().out
+    assert cli.main([*home, "envs", "pin", H]) == 0
+    assert cli.main([*home, "envs", "gc", "--budget-gb", "0"]) == 0
+    assert "removed 0 environment(s)" in capsys.readouterr().out
+    assert cli.main([*home, "run", "--org", fake_org.url, "--context", "nope", "--", "x"]) == 1
+    assert "refused" in capsys.readouterr().err
+
+
+def test_the_agent_writes_only_port_and_pid(tmp_path, memory_keyring):
+    home = tmp_path / "home"
+    servers = []
+    t = threading.Thread(target=serve, args=(home,), kwargs={"on_server": servers.append}, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 15
+    while instance(home) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    inst = instance(home)
+    assert inst is not None
+    data = json.loads((home / "agent" / "instance.json").read_text())
+    assert set(data) == {"port", "pid"}
+    secret = user_secret(create=False)
+    assert secret and secret not in (home / "agent" / "instance.json").read_text()
+    r = httpx.get(inst.url + "/environments", headers={"authorization": f"Bearer {secret}"})
+    assert r.status_code == 200 and r.json() == {"environments": []}
+    from tgzr.edge.agent.server import AlreadyRunning
+
+    with pytest.raises(AlreadyRunning):
+        serve(home)
+    servers[0].should_exit = True
+    t.join(10)
+    assert not (home / "agent" / "instance.json").exists()

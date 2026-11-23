@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -508,6 +508,15 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         if doc is None:
             raise ProblemError.of(ProblemCode.NOT_FOUND, f"no schema for {event_type} v{version}")
         return doc
+
+    @app.get("/locks/{lock_hash}", tags=["org"], operation_id="environment_lock", response_class=PlainTextResponse)
+    def environment_lock(lock_hash: str, p: Auth) -> PlainTextResponse:
+        """An environment lock's text (V3-D19): a requirements file with hashes. Any
+        authenticated principal: locks hold package names and hashes, not data."""
+        text = org.environments.lock_text(lock_hash)
+        if text is None:
+            raise ProblemError.of(ProblemCode.NOT_FOUND, f"no lock {lock_hash}")
+        return PlainTextResponse(text, headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     @app.post(
         "/admin/subjects/{subject_id}/erase", tags=["org"], response_model=ErasureResponse, operation_id="erase_subject"

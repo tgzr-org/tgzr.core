@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "A relation tuple was written (``access.grant``).",
+  "properties": {
+    "object": {
+      "title": "Object",
+      "type": "string"
+    },
+    "relation": {
+      "title": "Relation",
+      "type": "string"
+    },
+    "subject": {
+      "title": "Subject",
+      "type": "string"
+    }
+  },
+  "required": [
+    "object",
+    "relation",
+    "subject"
+  ],
+  "title": "TupleWritten",
+  "type": "object",
+  "x-tgzr-event-type": "access.Tuple.Written",
+  "x-tgzr-schema-version": 1
+}

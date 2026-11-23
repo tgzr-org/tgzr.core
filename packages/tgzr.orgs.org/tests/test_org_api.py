@@ -33,6 +33,7 @@ def test_health_and_info_are_public(client):
         "org": "1.1.0",  # built in (D46; members D52)
         "edge_requirements": "1.0.0",  # built in (D48)
         "user_documents": "1.0.0",  # built in (D62)
+        "environments": "1.0.0",  # built in (V3-D18)
         "entities": "1.0.0",  # built in (V3-D15)
         "access": "1.0.0",  # built in (V3-D16)
         "tasks": tgzr.orgs.modules.tasks.__version__,
@@ -102,6 +103,9 @@ def test_events_are_access_checked(client, issuer, org):
     # A member reads the events of the aggregates their roles may read, and those whose read
     # permission is bound to a relation they hold (directory:read: every org member), nothing else.
     taskonly = member_token(org, issuer, "bob", "tasks_reader")
+    # org:self#member@* (seeded at start) must be in the access closure first: it is
+    # kept by the entities tree projection, which runs in the background here.
+    assert org.projections.get("entities.tree").wait_for(org.store.max_position(), 5.0)
     types = {e["stream_type"] for e in client.get("/events", params={"limit": 1000}, headers=bearer(taskonly)).json()}
     assert "directory.Person" in types and "org.Member" not in types and "org.Role" not in types
 
@@ -177,7 +181,16 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
     assert client.get("/modules").status_code == 401
     reader = bearer(member_token(org, issuer, "bob", "reader"))
     mods = {m["namespace"]: m for m in client.get("/modules", headers=reader).json()}
-    assert set(mods) == {"access", "directory", "edge_requirements", "entities", "org", "tasks", "user_documents"}
+    assert set(mods) == {
+        "access",
+        "directory",
+        "edge_requirements",
+        "entities",
+        "environments",
+        "org",
+        "tasks",
+        "user_documents",
+    }
     assert mods["org"]["pages"] == [
         {
             "name": "admin",

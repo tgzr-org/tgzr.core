@@ -5,12 +5,14 @@ requires-python = ">=3.12"
 [manifest]
 members = [
     "tgzr-core-workspace",
+    "tgzr-edge-agent",
     "tgzr-edge-home-manager",
     "tgzr-edge-nice-apps-example",
     "tgzr-edge-nice-apps-example-motd",
     "tgzr-edge-nice-apps-example-motd-emoji",
     "tgzr-edge-nice-apps-example-motd-widget",
     "tgzr-edge-nice-brandings-example",
+    "tgzr-libs-localserver",
     "tgzr-libs-nice",
     "tgzr-libs-package-management",
     "tgzr-libs-telemetry",
@@ -2660,6 +2662,34 @@ dev = [
 ]
 
 [[package]]
+name = "tgzr-edge-agent"
+source = { editable = "packages/tgzr.edge.agent" }
+dependencies = [
+    { name = "filelock" },
+    { name = "httpx" },
+    { name = "keyring" },
+    { name = "starlette" },
+    { name = "tgzr-edge-home-manager" },
+    { name = "tgzr-libs-localserver" },
+    { name = "tgzr-libs-package-management" },
+    { name = "tgzr-orgs-connect" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "filelock", specifier = ">=3.12" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "keyring", specifier = ">=25" },
+    { name = "starlette", specifier = ">=0.40" },
+    { name = "tgzr-edge-home-manager", editable = "packages/tgzr.edge.home_manager" },
+    { name = "tgzr-libs-localserver", editable = "packages/tgzr.libs.localserver" },
+    { name = "tgzr-libs-package-management", editable = "packages/tgzr.libs.package_management" },
+    { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
+    { name = "uvicorn", specifier = ">=0.30" },
+]
+
+[[package]]
 name = "tgzr-edge-home-manager"
 source = { editable = "packages/tgzr.edge.home_manager" }
 dependencies = [
@@ -2706,6 +2736,22 @@ requires-dist = [{ name = "tgzr-edge-nice-apps-example-motd", editable = "packag
 [[package]]
 name = "tgzr-edge-nice-brandings-example"
 source = { editable = "packages/tgzr.edge.nice_brandings.example" }
+
+[[package]]
+name = "tgzr-libs-localserver"
+source = { editable = "packages/tgzr.libs.localserver" }
+dependencies = [
+    { name = "keyring" },
+    { name = "uvicorn" },
+    { name = "watchfiles" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "keyring", specifier = ">=25" },
+    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "watchfiles", specifier = ">=0.21" },
+]
 
 [[package]]
 name = "tgzr-libs-nice"

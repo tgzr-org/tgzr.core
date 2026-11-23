@@ -1,0 +1,63 @@
+{
+  "additionalProperties": false,
+  "description": "Which lock serves a spec hash on a target. ``text`` is the lock itself\n(locks are content-addressed by ``lock_hash``; the store keeps one copy).",
+  "properties": {
+    "dcc_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Dcc Version"
+    },
+    "lock_hash": {
+      "title": "Lock Hash",
+      "type": "string"
+    },
+    "profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Profile"
+    },
+    "provided": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Provided",
+      "type": "object"
+    },
+    "spec_hash": {
+      "title": "Spec Hash",
+      "type": "string"
+    },
+    "target": {
+      "title": "Target",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "spec_hash",
+    "target",
+    "lock_hash",
+    "text"
+  ],
+  "title": "LockResolved",
+  "type": "object",
+  "x-tgzr-event-type": "environments.Lock.Resolved",
+  "x-tgzr-schema-version": 1
+}

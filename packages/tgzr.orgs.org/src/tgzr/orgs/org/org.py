@@ -91,6 +91,10 @@ class Org:
         for builtin in BUILTIN_MODULES:
             self.commands.module_context(builtin.namespace).org = self
         self.edge_requirements = EdgeRequirementsService(settings, self.registry)
+        # Environment specs and locks (V3-D18/D19); resolver injectable for tests.
+        from tgzr.orgs.org.builtin.environments import EnvironmentsService
+
+        self.environments = EnvironmentsService(self, settings, self.registry)
         # Org membership (D52), reloaded as soon as the members projection moves.
         self.member_book = MemberBook(self.read_engine)
         self.projections.get(MEMBERS_PROJECTION).on_advance.append(self.member_book.refresh)

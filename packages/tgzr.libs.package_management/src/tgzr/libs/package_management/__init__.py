@@ -36,11 +36,15 @@ from tgzr.libs.package_management.project import ProjectSnapshot
 from tgzr.libs.package_management.pyproject import Index, Project, PyProject, Source, UvSettings
 from tgzr.libs.package_management.resolve import (
     Declared,
+    LockFile,
     Merged,
     ResolutionError,
     Target,
     TargetError,
+    compile_lock,
+    lock_hash,
     merge,
+    normalize_lock,
     resolve,
 )
 from tgzr.libs.package_management.uv import (
@@ -69,6 +73,7 @@ __all__ = [
     "BrokenPlugin",
     "BrokenStage",
     "Declared",
+    "LockFile",
     "Index",
     "IndexUnavailable",
     "ManagerReport",
@@ -99,11 +104,14 @@ __all__ = [
     "UvResult",
     "UvSettings",
     "VenvError",
+    "compile_lock",
     "create_venv",
     "distributions_providing",
     "index_versions",
     "latest_version",
+    "lock_hash",
     "merge",
+    "normalize_lock",
     "pip_install",
     "pip_list",
     "resolve",

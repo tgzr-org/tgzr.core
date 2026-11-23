@@ -1,0 +1,137 @@
+"""Calling the agent: :class:`AgentClient`, and :class:`BrokerTokenSource`,
+the ``tgzr.orgs.connect`` token source of processes the agent started
+(``OrgSession(url, BrokerTokenSource.from_env())``)."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.parse
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any
+
+import httpx
+
+__all__ = ["AgentClient", "AgentError", "BrokerTokenSource"]
+
+
+class AgentError(Exception):
+    def __init__(self, message: str, status: int = 0, payload: Any = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.payload = payload
+
+
+class AgentClient:
+    def __init__(self, url: str, secret: str, http: httpx.Client | None = None, timeout: float = 3600) -> None:
+        self.url = url.rstrip("/")
+        self.secret = secret
+        self.http = http or httpx.Client(timeout=timeout)
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> AgentClient:
+        env = os.environ if environ is None else environ
+        url, secret = env.get("TGZR_AGENT_URL"), env.get("TGZR_AGENT_SECRET")
+        if not url or not secret:
+            raise AgentError("not started by the TGZR agent (TGZR_AGENT_URL / TGZR_AGENT_SECRET are not set)")
+        return cls(url, secret)
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.secret}"}
+
+    def _json(self, method: str, path: str, body: Any = None) -> Any:
+        r = self.http.request(method, self.url + path, json=body, headers=self._headers())
+        try:
+            payload = r.json()
+        except ValueError:
+            payload = {"error": r.text.strip()}
+        if r.status_code >= 400:
+            message = payload.get("error") if isinstance(payload, dict) else None
+            raise AgentError(str(message or r.text.strip() or r.status_code), r.status_code, payload)
+        return payload
+
+    def token(self, org: str, audience: str | None = None) -> str:
+        params = {"org": org, **({"audience": audience} if audience else {})}
+        slug = urllib.parse.quote(urllib.parse.urlparse(org).netloc or org, safe="")
+        return self._json("GET", f"/tokens/{slug}?{urllib.parse.urlencode(params)}")["access_token"]
+
+    def invalidate(self, org: str, token: str | None) -> None:
+        self._json("POST", "/tokens/invalidate", {"org": org, "token": token or ""})
+
+    def environments(self) -> list[dict[str, Any]]:
+        return self._json("GET", "/environments")["environments"]
+
+    def gc(self, budget_gb: float | None = None, dry_run: bool = False) -> dict[str, Any]:
+        return self._json("POST", "/environments/gc", {"budget_gb": budget_gb, "dry_run": dry_run})
+
+    def pin(self, lock_hash: str, pinned: bool = True) -> None:
+        self._json("POST" if pinned else "DELETE", f"/environments/{lock_hash}/pin")
+
+    def ensure(self, body: Mapping[str, Any], on_progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+        """``POST /environments/ensure``; with ``on_progress``, follows the SSE progress."""
+        if on_progress is None:
+            return self._json("POST", "/environments/ensure", dict(body))
+        headers = {**self._headers(), "Accept": "text/event-stream"}
+        with self.http.stream("POST", self.url + "/environments/ensure", json=dict(body), headers=headers) as r:
+            if r.status_code >= 400:
+                r.read()
+                raise AgentError(r.text, r.status_code)
+            for event, data in _sse(r.iter_lines()):
+                if event == "progress":
+                    on_progress(str(data.get("message", "")))
+                elif event == "result":
+                    return data
+                elif event == "error":
+                    raise AgentError(str(data.get("error")), 0, data)
+        raise AgentError("the agent closed the progress stream without a result")
+
+    def run(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        return self._json("POST", "/run", dict(body))
+
+    def attach(self, run_id: str, pid: int) -> dict[str, Any]:
+        return self._json("POST", f"/processes/{run_id}", {"pid": pid})
+
+    def processes(self) -> list[dict[str, Any]]:
+        return self._json("GET", "/processes")["processes"]
+
+    def sign_in(self, org: str) -> None:
+        self._json("POST", "/signin", {"org": org})
+
+    def sign_out(self, org: str) -> None:
+        self._json("POST", "/signout", {"org": org})
+
+
+def _sse(lines: Iterator[str]) -> Iterator[tuple[str, dict[str, Any]]]:
+    event, data = "message", ""
+    for line in lines:
+        if not line:
+            if data:
+                yield event, json.loads(data)
+            event, data = "message", ""
+        elif line.startswith("event:"):
+            event = line[6:].strip()
+        elif line.startswith("data:"):
+            data += line[5:].strip()
+
+
+class BrokerTokenSource:
+    """A :class:`tgzr.orgs.connect.TokenSource` asking the agent's broker."""
+
+    def __init__(self, client: AgentClient, org: str) -> None:
+        self.client = client
+        self.org = org
+        self._last: str | None = None
+
+    @classmethod
+    def from_env(cls, environ: Mapping[str, str] | None = None) -> BrokerTokenSource:
+        env = os.environ if environ is None else environ
+        return cls(AgentClient.from_env(env), env.get("TGZR_ORG", ""))
+
+    def access_token(self) -> str:
+        self._last = self.client.token(self.org)
+        return self._last
+
+    def invalidate(self) -> None:
+        """Tell the broker the org refused the last token: the next one is refreshed."""
+        self.client.invalidate(self.org, self._last)
+        self._last = None

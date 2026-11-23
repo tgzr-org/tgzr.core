@@ -6,6 +6,8 @@
   :mod:`.edge_requirements`).
 * ``entities``: the org's tree of typed entities (V3-D15, :mod:`.entities`).
 * ``access``: relation tuples and permission bindings (V3-D16, :mod:`.access`).
+* ``environments``: inherited Python requirements on entities and their
+  locks (V3-D18, V3-D19, :mod:`.environments`).
 * ``user_documents``: documents a member's edge apps keep, synced across
   their machines (D62, :mod:`.user_documents`).
 
@@ -18,9 +20,17 @@ from tgzr.orgs.org.builtin import services as _services  # noqa: F401  (register
 from tgzr.orgs.org.builtin.access import module as access_module
 from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_module
 from tgzr.orgs.org.builtin.entities import module as entities_module
+from tgzr.orgs.org.builtin.environments import module as environments_module
 from tgzr.orgs.org.builtin.roles import module as org_module
 from tgzr.orgs.org.builtin.user_documents import module as user_documents_module
 
-BUILTIN_MODULES = [org_module, entities_module, access_module, edge_requirements_module, user_documents_module]
+BUILTIN_MODULES = [
+    org_module,
+    entities_module,
+    access_module,
+    edge_requirements_module,
+    user_documents_module,
+    environments_module,
+]
 
 __all__ = ["BUILTIN_MODULES"]

@@ -66,6 +66,11 @@ SAMPLE_PAYLOADS = {
     ("access.Tuple", "revoke"): {"object": "org:self", "relation": "member", "subject": "group:x#member"},
     ("access.Binding", "set"): {"permission": "tasks:read", "bindings": {"entity": ["viewer"]}},
     ("access.Binding", "reset"): {"permission": "tasks:read"},
+    ("environments.Spec", "set"): {"profile": "python", "spec": {}},
+    ("environments.Spec", "clear"): {"profile": "python"},
+    ("environments.Lock", "refresh"): {"profile": "python"},
+    ("environments.Lock", "record_resolved"): {"spec_hash": "s", "target": "t", "lock_hash": "h", "text": ""},
+    ("environments.Lock", "record_failed"): {"spec_hash": "s", "target": "t", "error": "e"},
 }
 SAMPLE_PARAMS = {
     ("entities", "get"): {"id": "x"},
@@ -78,6 +83,7 @@ SAMPLE_PARAMS = {
         "python_version": "3.12",
         "python_platform": "x86_64-unknown-linux-gnu",
     },
+    ("environments", "context"): {"python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"},
 }
 
 
@@ -110,7 +116,7 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 59  # 42 commands + 15 queries + 2 pages: update when modules change
+    assert len(routes) == 66  # 47 commands + 17 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command user_documents.Document.create",
         "command user_documents.Document.replace",

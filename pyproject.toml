@@ -30,12 +30,14 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 # one line per member: { workspace = true }, generated and checked by tools/release.py
+"tgzr.edge.agent" = {workspace = true}
 "tgzr.edge.home_manager" = {workspace = true}
 "tgzr.edge.nice_apps.example" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd_emoji" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd_widget" = {workspace = true}
 "tgzr.edge.nice_brandings.example" = {workspace = true}
+"tgzr.libs.localserver" = {workspace = true}
 "tgzr.libs.nice" = {workspace = true}
 "tgzr.libs.package_management" = {workspace = true}
 "tgzr.libs.telemetry" = {workspace = true}
@@ -62,6 +64,7 @@ markers = [
     "slow: real uv environments, real subprocesses or wheel builds (CI: test-slow job)",
     "postgres: needs PostgreSQL (TGZR_REQUIRE_PG=1 makes a missing server an error)",
     "blender: needs Blender 5.3",
+    "network: needs the internet (PyPI)",
 ]
 
 [tool.ruff]

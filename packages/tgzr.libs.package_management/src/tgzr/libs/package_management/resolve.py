@@ -10,16 +10,20 @@ environment is not accepted: uv could not honour it.
   markers do not apply to the target.
 * :func:`resolve` runs ``uv pip compile`` for the target and returns every
   pinned version, transitive dependencies included.
+* :func:`compile_lock` resolves a set into a :class:`LockFile`: a requirements
+  file with hashes, content-addressed by its :func:`lock_hash` (V3-D19).
 """
 
 from __future__ import annotations
 
 import glob
+import hashlib
 import platform
 import re
+import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -256,3 +260,184 @@ def resolve(
         if len(specs) == 1 and specs[0].operator == "==":
             pins[canonicalize_name(req.name)] = specs[0].version
     return pins
+
+
+# -- locks (V3-D19) -------------------------------------------------------------------
+
+LOCK_FORMAT = "tgzr-lock/1"
+
+
+@dataclass(frozen=True)
+class LockFile:
+    """A pip-compatible requirements file with hashes, for one target.
+
+    ``text`` starts with a comment header (format, spec hash, target, indexes,
+    provided set, uv version), then one entry per package (``name==version``
+    and its ``--hash`` lines). ``lock_hash`` is the sha256 of
+    :func:`normalize_lock` of the text, which leaves out the header lines that
+    do not change what gets installed (spec hash, uv version): two specs
+    resolving to the same packages share one lock.
+    """
+
+    text: str
+    lock_hash: str
+    target: Target
+    pins: dict[str, str]  # canonical name -> version (provided packages excluded)
+    indexes: tuple[str, ...] = ()
+    provided: dict[str, str] = field(default_factory=dict)
+    spec_hash: str = ""
+    uv_version: str = ""
+
+
+# Header keys that do not change what gets installed: not part of the lock hash.
+_UNHASHED_HEADER = ("spec-hash", "uv-version")
+
+
+def _entries(text: str) -> list[str]:
+    """Logical lines: backslash continuations joined, whitespace collapsed, blanks dropped."""
+    out: list[str] = []
+    buf = ""
+    for raw in text.replace("\r\n", "\n").split("\n"):
+        line = raw.strip()
+        if buf:
+            line = buf + " " + line
+            buf = ""
+        if line.endswith("\\"):
+            buf = line[:-1].strip()
+            continue
+        if line:
+            out.append(" ".join(line.split()))
+    if buf:
+        out.append(buf)
+    return out
+
+
+def normalize_lock(text: str) -> str:
+    """The text a lock hash is computed from: logical lines (LF, continuations
+    joined, no blank lines), without the header lines that do not change the
+    environment (spec hash, uv version)."""
+    out: list[str] = []
+    for entry in _entries(text):
+        if entry.startswith("#"):
+            key = entry[1:].strip().split(":", 1)[0].strip()
+            if key in _UNHASHED_HEADER:
+                continue
+        out.append(entry)
+    return "\n".join(out) + "\n"
+
+
+def lock_hash(text: str) -> str:
+    """sha256 (hex) of :func:`normalize_lock` of ``text``."""
+    return hashlib.sha256(normalize_lock(text).encode()).hexdigest()
+
+
+def _uv_version() -> str:
+    res = run([uv_executable(), "--version"])
+    return res.stdout.strip().removeprefix("uv ").split(" ", 1)[0] if res.returncode == 0 else ""
+
+
+def compile_lock(
+    requirements: Sequence[Requirement | str],
+    target: Target,
+    *,
+    indexes: Sequence[str] = (),
+    constraints: Sequence[Requirement | str] = (),
+    provided: Mapping[str, str] | None = None,
+    spec_hash: str = "",
+    find_links: Sequence[str] = (),
+    timeout: float | None = 120.0,
+) -> LockFile:
+    """Resolve ``requirements`` for ``target`` with ``uv pip compile
+    --generate-hashes`` and return the lock.
+
+    * ``indexes`` are in priority order (the first is uv's default index);
+      ``find_links`` alone is for local wheel folders.
+    * ``constraints`` go to ``--constraint``: they narrow versions but never
+      add a package.
+    * ``provided`` (name -> version) are distributions the interpreter already
+      has (a DCC's bundled packages): pinned with ``--constraint`` at their
+      version, then removed from the lock, since they must never be installed.
+
+    Raises :class:`ResolutionError` with uv's message when the set does not
+    resolve (or uv fails or times out), :class:`UvNotFound` without uv.
+    """
+    provided = {canonicalize_name(k): v for k, v in (provided or {}).items()}
+    reqs = [r if isinstance(r, Requirement) else Requirement(r) for r in requirements]
+    for r in reqs:
+        if r.url:
+            raise ValueError(f"{r} is a URL requirement; only index packages are allowed")
+    if not indexes and not find_links:
+        raise ResolutionError("no package index to resolve against")
+    uv = uv_executable()
+    uv_version = _uv_version()
+    header = [
+        f"# {LOCK_FORMAT}",
+        f"# spec-hash: {spec_hash}",
+        f"# target: {target.python_version} {target.python_platform}",
+        f"# indexes: {' '.join(indexes)}",
+        "# provided: " + " ".join(f"{k}=={v}" for k, v in sorted(provided.items())),
+        f"# uv-version: {uv_version}",
+    ]
+    body: list[str] = []
+    pins: dict[str, str] = {}
+    if reqs:
+        cmd = [
+            uv,
+            "pip",
+            "compile",
+            "requirements.in",
+            "--generate-hashes",
+            "--python-version",
+            target.python_version,
+            "--python-platform",
+            target.python_platform,
+            "--no-header",
+            "--no-annotate",
+            "--quiet",
+            "--no-config",
+            "--no-progress",
+        ]
+        if indexes:
+            cmd += ["--default-index", indexes[0]]
+            for url in indexes[1:]:
+                cmd += ["--index", url]
+        else:
+            cmd.append("--no-index")
+        for fl in find_links:
+            cmd += ["--find-links", fl]
+        cons = [str(c) for c in constraints] + [f"{k}=={v}" for k, v in sorted(provided.items())]
+        with tempfile.TemporaryDirectory(prefix="tgzr-lock-") as tmp:
+            cwd = Path(tmp)
+            (cwd / "requirements.in").write_text("\n".join(str(r) for r in reqs) + "\n", encoding="utf-8")
+            if cons:
+                (cwd / "constraints.txt").write_text("\n".join(cons) + "\n", encoding="utf-8")
+                cmd += ["--constraint", "constraints.txt"]
+            try:
+                res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                raise ResolutionError(f"uv pip compile did not finish within {timeout:g} s") from None
+        if res.returncode != 0:
+            raise ResolutionError(res.stderr.strip() or res.stdout.strip() or f"uv exited with {res.returncode}")
+        for entry in _entries(res.stdout):
+            if entry.startswith(("#", "-")):
+                continue
+            parts = entry.split(" --hash=")
+            req = Requirement(parts[0])
+            name = canonicalize_name(req.name)
+            if name in provided:
+                continue  # already in the interpreter
+            specs = list(req.specifier)
+            if len(specs) == 1 and specs[0].operator == "==":
+                pins[name] = specs[0].version
+            body.append(" \\\n".join([parts[0]] + [f"    --hash={h}" for h in parts[1:]]))
+    text = "\n".join(header + body) + "\n"
+    return LockFile(
+        text=text,
+        lock_hash=lock_hash(text),
+        target=target,
+        pins=pins,
+        indexes=tuple(indexes),
+        provided=provided,
+        spec_hash=spec_hash,
+        uv_version=uv_version,
+    )

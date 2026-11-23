@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "description": "An admin override: ``permission`` is granted by these relations per object type\n(it replaces every binding the declaring module gave this permission).",
+  "properties": {
+    "bindings": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Bindings",
+      "type": "object"
+    },
+    "permission": {
+      "title": "Permission",
+      "type": "string"
+    }
+  },
+  "required": [
+    "permission",
+    "bindings"
+  ],
+  "title": "BindingSet",
+  "type": "object",
+  "x-tgzr-event-type": "access.Binding.Set",
+  "x-tgzr-schema-version": 1
+}

@@ -1,0 +1,57 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "dcc_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Dcc Version"
+    },
+    "error": {
+      "title": "Error",
+      "type": "string"
+    },
+    "profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Profile"
+    },
+    "provided": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Provided",
+      "type": "object"
+    },
+    "spec_hash": {
+      "title": "Spec Hash",
+      "type": "string"
+    },
+    "target": {
+      "title": "Target",
+      "type": "string"
+    }
+  },
+  "required": [
+    "spec_hash",
+    "target",
+    "error"
+  ],
+  "title": "LockFailed",
+  "type": "object",
+  "x-tgzr-event-type": "environments.Lock.Failed",
+  "x-tgzr-schema-version": 1
+}

@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "entity_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Entity Id"
+    },
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    }
+  },
+  "required": [
+    "entity_id",
+    "profile"
+  ],
+  "title": "SpecCleared",
+  "type": "object",
+  "x-tgzr-event-type": "environments.Spec.Cleared",
+  "x-tgzr-schema-version": 1
+}

@@ -153,6 +153,7 @@ async def test_callback_signs_in_and_shows_overview(env):
         "directory",
         "edge_requirements",
         "entities",
+        "environments",
         "org",
         "tasks",
         "user_documents",

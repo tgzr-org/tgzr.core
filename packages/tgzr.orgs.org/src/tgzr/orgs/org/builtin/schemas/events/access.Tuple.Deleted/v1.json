@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "A relation tuple was deleted (``access.revoke``).",
+  "properties": {
+    "object": {
+      "title": "Object",
+      "type": "string"
+    },
+    "relation": {
+      "title": "Relation",
+      "type": "string"
+    },
+    "subject": {
+      "title": "Subject",
+      "type": "string"
+    }
+  },
+  "required": [
+    "object",
+    "relation",
+    "subject"
+  ],
+  "title": "TupleDeleted",
+  "type": "object",
+  "x-tgzr-event-type": "access.Tuple.Deleted",
+  "x-tgzr-schema-version": 1
+}
