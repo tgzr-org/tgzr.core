@@ -59,6 +59,7 @@ SAMPLE_PAYLOADS = {
     ("org.Member", "remove"): {},
     ("org.Member", "activate"): {"issuer": "https://issuer.test", "subject": "x", "name": "x", "email": "x@x.io"},
     ("org.Member", "refresh_profile"): {"name": "x", "email": "x@x.io"},
+    ("org.Membership", "set_policy"): {"open": False},
     ("user_documents.Document", "create"): {"app": "x", "name": "x", "content": {}},
     ("user_documents.Document", "replace"): {"base_revision": 1, "content": {}},
     ("user_documents.Document", "delete"): {"base_revision": 1},
@@ -87,7 +88,6 @@ SAMPLE_PAYLOADS = {
     ("links.Link", "revoke"): {},
     ("links.Link", "record_established"): {"peer_subject": "org-b", "grants": {}},
     ("links.Link", "record_peer_revoked"): {},
-    ("links.Link", "sync_members"): {"remote_group": "g", "subjects": []},
     ("links.Policy", "set"): {},
     ("org.PublisherPolicy", "set"): {"accepted": {}},
     ("org.PublisherPolicy", "reset"): {},
@@ -144,12 +144,6 @@ def all_routes(org):
         "command user_documents.Document.delete",
         "query access.check",
         "query edge_requirements.edge_requirements",
-        # row-filtered (V3-D37): any principal asks, the rows are what it may read
-        "query entities.types",
-        "query entities.children",
-        "query entities.get",
-        "query entities.search",
-        "query entities.path",
         "query org.attention",
         "query org.publisher_policy",  # every member's agent reads its managing org's policy (V3-D26)
         "query user_documents.list",

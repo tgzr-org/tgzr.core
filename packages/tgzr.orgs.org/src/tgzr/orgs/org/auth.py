@@ -102,10 +102,6 @@ class Principal:
     kind: str = "user"
     # kind "link": the link (cross-org.md); its access subject is org:link:<id>.
     link_id: str | None = None
-    # A person's linked-org roles (org:link:<id>#<group>, derived membership).
-    link_roles: frozenset[str] = frozenset()
-    # How a person is a member: "invited" (D52) or "derived" (through a link, cross-org.md).
-    membership: str = "invited"
 
     @property
     def actor(self) -> str:
@@ -186,7 +182,7 @@ class Authenticator:
         self.roles = roles if roles is not None else RoleBook(settings.role_permissions)
         self.services = services  # ServiceBook: active service principals (V3-D12)
         self.members = members  # None: no org database, nobody is a member
-        self.links = links  # LinkBook: linked orgs' principals and derived members (cross-org.md)
+        self.links = links  # LinkBook: linked orgs' principals (cross-org.md)
         self._jwks = JWKSCache(jwks_fetch or self._fetch_jwks)
         self._userinfo_fetch = userinfo_fetch or self._fetch_userinfo
         self._meta: dict | None = None
@@ -358,31 +354,9 @@ class Authenticator:
             return Principal(issuer=issuer, subject=subject, app=app, claims=claims, kind="link", link_id=link)
         if self.links is not None and self.links.is_former_peer(issuer, subject):
             raise NotAMember("the link with this org was revoked")
-        link_roles = self.links.roles_of(issuer, subject) if self.links is not None else frozenset()
         if self.members is None:
             raise NotAMember("this org has no membership store")
-        try:
-            roles = self.members.roles_for(issuer, subject, profile or (lambda: claims))
-        except NotAMember:
-            if not link_roles:
-                raise
-            # Derived membership (cross-org.md): a linked org's group member signs in
-            # without an invitation, with the roles of the link and no org role.
-            return Principal(
-                issuer=issuer,
-                subject=subject,
-                app=app,
-                claims=claims,
-                link_roles=link_roles,
-                membership="derived",
-            )
+        # A person: an invited member, or one who joined through open membership (V3-D38).
+        roles = self.members.roles_for(issuer, subject, profile or (lambda: claims))
         perms = self.roles.permissions_for(roles)
-        return Principal(
-            issuer=issuer,
-            subject=subject,
-            app=app,
-            roles=roles,
-            permissions=perms,
-            claims=claims,
-            link_roles=link_roles,
-        )
+        return Principal(issuer=issuer, subject=subject, app=app, roles=roles, permissions=perms, claims=claims)

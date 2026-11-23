@@ -12,18 +12,12 @@ an org using another issuer is refused):
 - ``POST /links/requests`` (:class:`IncomingRequest`): a request for a link;
 - ``GET /links/{id}``: where the link stands here (:class:`LinkStatus`);
 - ``POST /links/{id}/accepted``: the target accepted (confirmed by asking it);
-- ``POST /links/{id}/revoked``: the peer unlinked;
-- ``GET /links/{id}/members`` and ``/members/stream`` (SSE): the members of the
-  groups this org agreed to share, for the target's derived membership.
+- ``POST /links/{id}/revoked``: the peer unlinked (or refused a pending request).
 """
 
-import time
-from collections.abc import Iterator
 from typing import Annotated, Any
 
-import anyio
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from tgzr.orgs.contract.builtins.links import (
@@ -34,7 +28,6 @@ from tgzr.orgs.contract.builtins.links import (
     RefuseLink,
     RequestLink,
     RevokeLink,
-    SharedMembers,
 )
 from tgzr.orgs.org.auth import AuthError, Forbidden, Principal
 from tgzr.orgs.org.builtin.links import PERM_ADMIN, LinkError, LinkRecord
@@ -70,7 +63,7 @@ def add_links_routes(app: FastAPI, org: Any, authenticate: Any) -> None:
 
     @app.post("/links", tags=["links"], response_model=LinkRow, operation_id="links_request")
     def request_link(body: RequestLink, p: Auth) -> LinkRow:
-        """Ask another org for a link. Sending it approves sharing ``shared_groups``' members."""
+        """Ask another org for a link (this org will act as an org there, V3-D38)."""
         try:
             return org.links.request(p, body)
         except LinkError as e:
@@ -141,38 +134,3 @@ def add_links_routes(app: FastAPI, org: Any, authenticate: Any) -> None:
         own_link(link_id, claims)
         org.links.peer_revoked(link_id, body.reason)
         return {"state": "revoked"}
-
-    def shared_link(link_id: str, claims: dict[str, Any]) -> LinkRecord:
-        link = own_link(link_id, claims)
-        if link.direction != "outgoing" or link.state != "established":
-            raise Forbidden("links:peer", f"org:link:{link_id}")
-        return link
-
-    @app.get("/links/{link_id}/members", tags=["links"], response_model=SharedMembers, operation_id="links_members")
-    def members(link_id: str, claims: Peer) -> SharedMembers:
-        """The members of the groups this org agreed to share (and the target derives)."""
-        return org.links.shared_members(shared_link(link_id, claims))
-
-    @app.get("/links/{link_id}/members/stream", tags=["links"], operation_id="links_members_stream")
-    async def members_stream(link_id: str, claims: Peer) -> StreamingResponse:
-        link = shared_link(link_id, claims)
-        expires = float(claims.get("exp", 0)) or None
-
-        def allowed() -> bool:
-            # The peer reconnects with a fresh token (and a full resync) once this one expires.
-            if expires is not None and time.time() >= expires:
-                return False
-            current = org.link_book.get(link_id)
-            return current is not None and current.state == "established"
-
-        async def frames() -> Any:
-            it: Iterator[str] = org.links.members_stream(link, allowed)
-            while True:
-                frame = await anyio.to_thread.run_sync(next, it, None)
-                if frame is None:
-                    return
-                yield frame
-
-        return StreamingResponse(
-            frames(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
-        )

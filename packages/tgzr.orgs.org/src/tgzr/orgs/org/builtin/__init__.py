@@ -8,7 +8,7 @@
 * ``access``: relation tuples and permission bindings (V3-D16, :mod:`.access`).
 * ``environments``: inherited Python requirements on entities and their
   locks (V3-D18, V3-D19, :mod:`.environments`).
-* ``links``: links between orgs, derived membership (V3-D25, :mod:`.links`);
+* ``links``: links between orgs, an org acting as an org (V3-D25, V3-D38, :mod:`.links`);
   the ``org`` module also keeps the publisher policy (V3-D26, :mod:`.publisher_policy`).
 * ``user_documents``: documents a member's edge apps keep, synced across
   their machines (D62, :mod:`.user_documents`).

@@ -14,6 +14,11 @@ from pydantic import BaseModel, Field, field_validator
 from tgzr.orgs.contract.refs import CommandRef, NoParams, NoPayload, QueryRef
 
 __all__ = [
+    "MEMBERSHIP_POLICY_STREAM_ID",
+    "MembershipPolicyRow",
+    "SetMembershipPolicy",
+    "membership_policy",
+    "set_membership_policy",
     "PUBLISHER_POLICY_STREAM_ID",
     "PublisherPolicyRow",
     "SetPublisherPolicy",
@@ -112,6 +117,27 @@ remove_member = CommandRef[NoPayload]("org.Member.remove")
 activate_member = CommandRef[ActivateMember]("org.Member.activate")  # the org itself only
 refresh_profile = CommandRef[RefreshProfile]("org.Member.refresh_profile")  # the org itself only
 list_members = QueryRef[MembersParams, list[MemberRow]]("org.members")
+
+# -- open membership (V3-D38) ---------------------------------------------------------------
+
+MEMBERSHIP_POLICY_STREAM_ID = "3d0b7c52-8e4f-5a19-b6c2-7f0e1d2a3b4c"
+
+
+class SetMembershipPolicy(_Roles):
+    """Open membership (V3-D38): with ``open``, any person of the org's issuer may sign in
+    without an invitation and becomes a member with ``roles`` (for example ``public``).
+    Off by default; a removed or suspended member stays refused."""
+
+    open: bool = False
+
+
+class MembershipPolicyRow(BaseModel):
+    open: bool
+    roles: list[str]
+
+
+set_membership_policy = CommandRef[SetMembershipPolicy]("org.Membership.set_policy", creates=True)
+membership_policy = QueryRef[NoParams, MembershipPolicyRow]("org.membership_policy")
 
 # -- roles (D46) ---------------------------------------------------------------------------
 

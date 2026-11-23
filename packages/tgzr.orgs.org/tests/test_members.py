@@ -376,3 +376,67 @@ def test_only_the_org_refreshes_a_profile(client, org, issuer):
         headers=bearer(issuer.token()),
     )
     assert r.status_code == 400 and "only the org refreshes" in r.text
+
+
+# -- open membership (V3-D38) -------------------------------------------------------------------
+
+POLICY = "/aggregates/org.Membership/commands/set_policy"
+
+
+def set_policy(client, issuer, sub="alice", **body):
+    return post_path(client, POLICY, json=body, headers=bearer(issuer.token(sub=sub)))
+
+
+def test_open_membership_is_off_by_default(client, issuer):
+    r = me(client, issuer.token(sub="stranger"))
+    assert r.status_code == 403 and "ask an org admin to invite" in r.json()["detail"]
+    policy = client.get("/queries/org/membership_policy", headers=bearer(issuer.token())).json()
+    assert policy == {"open": False, "roles": []}
+
+
+def test_open_membership_lets_a_verified_person_join_with_the_default_roles(client, org, issuer):
+    assert set_policy(client, issuer, open=True, roles=["reader"]).status_code == 200
+    r = me(client, issuer.token(sub="newcomer"))
+    assert r.status_code == 200, r.text
+    assert r.json()["roles"] == ["reader"]
+    # An ordinary member: invited and activated by the org, listed with the others.
+    (inv,) = [e for e in events(org, "org.Member.Invited") if e.data["email"] == "newcomer@test.example"]
+    assert inv.actor == f"org|{MEMBERS_ACTOR}" and inv.data["roles"] == ["reader"]
+    sync_members(org)
+    assert org.member_book.by_identity(ISSUER, "newcomer").state == "active"
+    # An unverified email is still refused.
+    r = me(client, issuer.token(sub="ghost", extra={"email_verified": False}))
+    assert r.status_code == 403 and "not verified" in r.json()["detail"]
+
+
+def test_open_membership_never_lets_a_removed_or_suspended_member_back(client, org, issuer):
+    assert set_policy(client, issuer, open=True, roles=["reader"]).status_code == 200
+    admin = bearer(issuer.token())
+    gone, paused = add_member(org, "gone", "member"), add_member(org, "paused", "member")
+    assert post_path(client, cmd(gone, "remove"), json={}, headers=admin).status_code == 200
+    assert post_path(client, cmd(paused, "suspend"), json={}, headers=admin).status_code == 200
+    sync_members(org)
+    r = me(client, issuer.token(sub="gone"))
+    assert r.status_code == 403 and "was removed from this org" in r.json()["detail"]
+    r = me(client, issuer.token(sub="paused"))
+    assert r.status_code == 403 and r.json()["detail"] == "membership suspended"
+    # An admin can still invite the removed person again.
+    assert invite(client, issuer, "gone@test.example", "reader").status_code == 200
+    sync_members(org)
+    assert me(client, issuer.token(sub="gone", extra={"jti": "again"})).status_code == 200
+
+
+def test_open_membership_policy_rules(client, org, issuer):
+    r = set_policy(client, issuer, open=True, roles=[])
+    assert r.status_code == 400 and "give the roles" in r.json()["detail"]
+    r = set_policy(client, issuer, open=True, roles=["nope"])
+    assert r.status_code == 400 and "unknown role" in r.json()["detail"]
+    # Only roles whose permissions the caller holds (as for invitations).
+    store_roles(org, {"members_admin": ["org:members:admin"], "member": ["directory:read", "directory:write"]})
+    add_member(org, "ma", "members_admin")
+    r = set_policy(client, issuer, sub="ma", open=True, roles=["member"])
+    assert r.status_code == 400 and "beyond your own permissions" in r.json()["detail"]
+    # Turned off again: strangers are refused.
+    assert set_policy(client, issuer, open=True, roles=["member"]).status_code == 200
+    assert set_policy(client, issuer, open=False).status_code == 200
+    assert me(client, issuer.token(sub="late")).status_code == 403

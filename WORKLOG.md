@@ -26,7 +26,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M4 Requirements, environments, agent | done (handoff-2026-11-23-M4) |
 | M5 Desktop and client API 3 | done (handoff-2026-11-23-M5); manual desktop check and PyApp exe open |
 | M6 Blender | done (handoff-2026-11-23-M6); desktop clicking check and blender.yml CI run open |
-| M7 Cross-org primitives | done (handoff-2026-11-23-M7); not committed until the owner confirms |
+| M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 
 ## M1 progress (2026-11-23)
 
@@ -52,8 +52,9 @@ Working status for whoever continues (human or agent). The binding plan is
 
 ## Decisions (M7)
 
-- V3-D37 (owner, 2026-11-23): a derived member is in its group only, not "every member";
-  the built-in entity read queries are open to any authenticated principal (rows filtered).
+- V3-D38 (owner, 2026-11-23, replaces V3-D37): links are between orgs only (the link
+  principal); derived membership and cross-org usersets are dropped; people from another org
+  are invited like any member; open membership for service and community orgs.
 - The link handshake is token-bound both ways (the target checks the requester's published
   `links.org_subject`, the requester verifies the target's `proof` token); a peer subject that
   is a member or service is refused; one established link per pair of orgs.
@@ -67,6 +68,6 @@ Working status for whoever continues (human or agent). The binding plan is
 
 ## Next step
 
-M8 (headless-and-farm.md), after the owner confirms the M7 commit. Open from M7: a module API
-way to declare row-filtered queries (V3-D37, `tasks.board` refuses derived members); revocation
-notices are retried while the org runs but not across a restart.
+M8 (headless-and-farm.md), after the owner confirms the M7b commit. Open from M7: no admin UI
+for links, the publisher policy or open membership; revocation notices are retried while the
+org runs but not across a restart.

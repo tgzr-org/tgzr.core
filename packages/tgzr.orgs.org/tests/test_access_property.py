@@ -7,7 +7,7 @@ of entity creations and moves, grants and revokes through the closure
 projection, then compares at the middle and at the end:
 
 - every closure row with the reference's ``holds``;
-- every user's subject sets (some with linked-org roles, plus a link principal) with the reference's (restricted to the usersets
+- every user's subject sets (plus a service and a link principal) with the reference's (restricted to the usersets
   the index keeps: non-tree objects' and entity usersets used as subjects);
 - ``check`` on random (permission, object) pairs, and ``visible`` per user.
 
@@ -35,9 +35,8 @@ CASES_OVERRIDE = os.environ.get("AC_CASES")
 USERS = [f"user:https://id.example.net|u{i}" for i in range(4)]
 SERVICE = "service:farm"
 GROUPS = ["g0", "g1", "g2"]
-# Cross-org subjects (M7): a link principal and linked-org roles (derived members).
+# Cross-org subject (M7): a link principal, a linked org acting as an org (V3-D38).
 LINK = "org:link:L1"
-LINK_ROLES = ["org:link:L1#compositors", "org:link:L2#production"]
 ENTITY_RELATIONS = BUILTIN_MODEL.relations_of("entity")
 
 BINDINGS = Bindings(
@@ -62,10 +61,8 @@ def _random_subject(rng: random.Random, entities: list[str]) -> str:
         return "org:self#member" if rng.random() < 0.5 else "org:self#admin"
     if roll < 0.9:
         return SERVICE
-    if roll < 0.93:
+    if roll < 0.95:
         return LINK
-    if roll < 0.97:
-        return rng.choice(LINK_ROLES)
     return "*"
 
 
@@ -123,8 +120,8 @@ def _compare(rng: random.Random, w: World, entities: list[str], seed: int) -> No
     for user in rng.sample([*USERS, SERVICE, LINK], 3):
         if user in (SERVICE, LINK):
             principal = [user]
-        else:  # some users are derived members of a linked org's group
-            principal = [user, "*", *LINK_ROLES[: USERS.index(user) % 3]]
+        else:
+            principal = [user, "*"]
         got = w.index.subject_sets(conn, principal)
         full = reference_subject_sets(conn, model, principal, entities_ancestors)
         ref = {s for s in full if not s.startswith("entity:") or s in referenced}

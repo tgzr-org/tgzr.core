@@ -1,17 +1,19 @@
 """The two cross-org goals' acceptance scenarios (cross-org.md), with stand-ins.
 
-Goal 1, the production org: studio A, vendor B and production org P.
-Goal 2, TGZR Points: the stand-in service org S (module :mod:`xorg_points`), A and B.
+Goal 1, the production org: a production org for a show, where the studio's and the
+vendor's people are invited members (V3-D38: people are never linked).
+Goal 2, TGZR Points: the stand-in service org (module :mod:`xorg_points`), with a studio
+org and a shop org linked to it, and open membership for people.
 
 The products are not built here (V3-D25): these tests prove the core's
 primitives make them possible. Goal 1's scenario 3 (publisher policy) is in
 ``tgzr.edge.agent``'s tests (``test_agent_xorg.py``); goal 2's scenario 3 is
-split: the org side (the declared connection) here, the broker in the agent's tests.
+split: the org side (the declared connection, the person's own access) here, the
+broker in the agent's tests.
 """
 
 from __future__ import annotations
 
-import json
 import threading
 
 import httpx
@@ -19,8 +21,8 @@ import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.tasks.server
 import xorg_points
-from org_conftest import ISSUER, add_member
-from xorg_helpers import derived_roles, link, put_in_group, settle, start_org, wait_until
+from org_conftest import ISSUER
+from xorg_helpers import link, put_in_group, settle, start_org, wait_until
 
 EDGE = "?client=tgzr.edge.nice_client==3.0.0&python_version=3.12&python_platform=x86_64-pc-windows-msvc"
 MODULES = [tgzr.orgs.modules.directory.server.module, tgzr.orgs.modules.tasks.server.module]
@@ -40,46 +42,41 @@ def orgs(tmp_path, issuer):
         live.stop()
 
 
+def invite(live, sub: str) -> str:
+    """The org's admin invites ``sub`` by email (D52), with no role; the first sign-in binds them."""
+    r = live.command("org.Member.invite", {"email": f"{sub}@test.example", "roles": []})
+    assert r.status_code == 200, r.text
+    assert live.get("/me", sub=sub).status_code == 200  # first sign-in: the invitation is claimed
+    return r.json()["aggregate_id"]
+
+
 # -- goal 1: the production org ---------------------------------------------------------------
 
 
 @pytest.fixture
 def production(orgs):
-    a, b, p = orgs("studio"), orgs("vendor"), orgs("prod", entity_template="empty")
+    prod = orgs("prod", entity_template="empty")
     for name, parents in (("project", ["org"]), ("episode", ["project"]), ("task", ["episode"])):
-        p.run("entities.EntityType", "define", {"name": name, "title": name, "allowed_parents": parents})
-    show = p.run("entities.Entity", "create", {"type": "project", "code": "SHOW"}).aggregate_id
+        prod.run("entities.EntityType", "define", {"name": name, "title": name, "allowed_parents": parents})
+    show = prod.run("entities.Entity", "create", {"type": "project", "code": "SHOW"}).aggregate_id
     ids = {"show": show}
     for ep in ("EP03", "EP04"):
-        ids[ep] = p.run("entities.Entity", "create", {"type": "episode", "code": ep, "parent_id": show}).aggregate_id
-        ids[f"{ep}/comp"] = p.run(
+        ids[ep] = prod.run("entities.Entity", "create", {"type": "episode", "code": ep, "parent_id": show}).aggregate_id
+        ids[f"{ep}/comp"] = prod.run(
             "entities.Entity", "create", {"type": "task", "code": "comp", "parent_id": ids[ep]}
         ).aggregate_id
-    put_in_group(a, "production", "sup")  # A's supervisor
-    put_in_group(b, "compositors", "bob")  # B's compositor
-    # A and B link to P, sharing one group each; P derives them into its own groups.
-    ab = {
-        "a": link(
-            a,
-            p,
-            shared_groups=["production"],
-            accept={"derived_membership": [{"remote_group": "production", "local_group": "studio-production"}]},
-        ),
-        "b": link(
-            b,
-            p,
-            shared_groups=["compositors"],
-            accept={"derived_membership": [{"remote_group": "compositors", "local_group": "vendor-compositors"}]},
-        ),
-    }
-    # P's own access rules: B's compositors contribute to episode 3; A's supervisors view everything.
-    p.run("access.Tuple", "grant", {"object": f"entity:{ids['EP03']}", "relation": "contributor",
-                                    "subject": "group:vendor-compositors#member"})  # fmt: skip
-    p.run("access.Tuple", "grant", {"object": f"entity:{show}", "relation": "viewer",
-                                    "subject": "group:studio-production#member"})  # fmt: skip
-    wait_until(lambda: derived_roles(p, "bob") and derived_roles(p, "sup"), what="derived members in P")
-    settle(p)
-    return a, b, p, ids, ab
+    # The studio's supervisor and the vendor's compositor are invited, into the production org's groups.
+    members = {"sup": invite(prod, "sup"), "bob": invite(prod, "bob")}
+    put_in_group(prod, "studio-production", "sup")
+    put_in_group(prod, "vendor-compositors", "bob")
+    # The production org's access rules: the vendor's compositors contribute to episode 3; the
+    # studio's supervisors view everything.
+    prod.run("access.Tuple", "grant", {"object": f"entity:{ids['EP03']}", "relation": "contributor",
+                                       "subject": "group:vendor-compositors#member"})  # fmt: skip
+    prod.run("access.Tuple", "grant", {"object": f"entity:{show}", "relation": "viewer",
+                                       "subject": "group:studio-production#member"})  # fmt: skip
+    settle(prod)
+    return prod, ids, members
 
 
 def codes(live, sub, parent=None):
@@ -88,45 +85,41 @@ def codes(live, sub, parent=None):
     return sorted(row["code"] for row in r.json()["result"])
 
 
-def test_goal1_compositor_signs_in_without_invitation_and_sees_episode_3_only(production):
-    a, b, p, ids, _ = production
-    me = p.get("/me", sub="bob")
-    assert me.status_code == 200, me.text
-    assert "vendor-compositors" in me.json()["groups"]
-    assert p.org.member_book.by_identity(ISSUER, "bob") is None  # never invited
-    assert codes(p, "bob", ids["show"]) == ["EP03"]
-    assert codes(p, "bob", ids["EP03"]) == ["comp"]
-    assert codes(p, "bob", ids["EP04"]) == []
-    # A derived member is in its group only, not "every member" of P (V3-D37): P's member
-    # directory and access tuples stay closed to him.
-    for permission in ("directory:read", "access:read"):
-        r = p.query("access.check", {"permission": permission, "object": "org:self"}, sub="bob")
-        assert r.status_code == 200, r.text
-        assert r.json()["result"]["allowed"] is False, permission
-    # A's supervisor sees everything.
-    assert codes(p, "sup", ids["show"]) == ["EP03", "EP04"]
+def test_goal1_invited_compositor_sees_episode_3_only(production):
+    prod, ids, _ = production
+    me = prod.get("/me", sub="bob").json()
+    assert me["kind"] == "user" and "vendor-compositors" in me["groups"]
+    assert codes(prod, "bob", ids["show"]) == ["EP03"]
+    assert codes(prod, "bob", ids["EP03"]) == ["comp"]
+    assert codes(prod, "bob", ids["EP04"]) == []
+    # An ordinary member: the tasks board shows him episode 3's task, nothing else.
+    r = prod.query("tasks.board", {"include_done": True}, sub="bob")
+    assert r.status_code == 200, r.text
+    assert [row["id"] for row in r.json()["result"]] == [ids["EP03/comp"]]
+    # The studio's supervisor sees everything.
+    assert codes(prod, "sup", ids["show"]) == ["EP03", "EP04"]
 
 
 def test_goal1_compositor_completes_episode_3_task_and_is_refused_on_episode_4(production):
-    a, b, p, ids, _ = production
-    r = p.command("tasks.Assignment.complete", {}, ids["EP03/comp"], sub="bob")
+    prod, ids, _ = production
+    r = prod.command("tasks.Assignment.complete", {}, ids["EP03/comp"], sub="bob")
     assert r.status_code == 200, r.text
-    r = p.command("tasks.Assignment.complete", {}, ids["EP04/comp"], sub="bob")
+    r = prod.command("tasks.Assignment.complete", {}, ids["EP04/comp"], sub="bob")
     assert r.status_code == 403
     assert r.json()["object"] == f"entity:{ids['EP04/comp']}"
     # A supervisor (viewer) cannot complete either.
-    assert p.command("tasks.Assignment.complete", {}, ids["EP03/comp"], sub="sup").status_code == 403
+    assert prod.command("tasks.Assignment.complete", {}, ids["EP03/comp"], sub="sup").status_code == 403
 
 
-def test_goal1_revoking_the_link_ends_access_at_once_and_stops_open_streams(production):
-    a, b, p, ids, ab = production
+def test_goal1_removing_the_compositor_ends_access_at_once_and_stops_open_streams(production):
+    prod, ids, members = production
     frames: list[str] = []
     opened = threading.Event()
 
     def listen() -> None:
         with (
             httpx.Client(timeout=30) as http,
-            http.stream("GET", p.url + "/events/stream", headers=p.headers("bob")) as r,
+            http.stream("GET", prod.url + "/events/stream", headers=prod.headers("bob")) as r,
         ):
             for line in r.iter_lines():
                 opened.set()
@@ -137,15 +130,14 @@ def test_goal1_revoking_the_link_ends_access_at_once_and_stops_open_streams(prod
     t = threading.Thread(target=listen, daemon=True)
     t.start()
     assert opened.wait(10)
-    # B's own admin ends the contract (unlinking is an event on either side).
-    r = b.post(f"/links/{ab['b']}/revoke", {"reason": "contract ended"})
+    # The contract ends: the production org's admin removes the vendor's compositor.
+    r = prod.command("org.Member.remove", {}, members["bob"])
     assert r.status_code == 200, r.text
-    wait_until(lambda: p.org.link_book.get(ab["b"]).state == "revoked", what="revoked in P")
-    assert p.get("/me", sub="bob").status_code == 403
+    wait_until(lambda: prod.get("/me", sub="bob").status_code == 403, what="bob refused")
     t.join(timeout=10)
     assert any("tgzr.access_revoked" in f for f in frames), frames
-    # A's link is untouched.
-    assert codes(p, "sup", ids["show"]) == ["EP03", "EP04"]
+    # The studio's supervisor is untouched.
+    assert codes(prod, "sup", ids["show"]) == ["EP03", "EP04"]
 
 
 # -- goal 2: TGZR Points --------------------------------------------------------------------------
@@ -153,11 +145,11 @@ def test_goal1_revoking_the_link_ends_access_at_once_and_stops_open_streams(prod
 
 @pytest.fixture
 def points(orgs):
-    s = orgs("points", modules=[xorg_points.module], trusted_publishers={"tests": "https://pkgs.test/simple"})
-    a, b = orgs("studio"), orgs("shop")
-    pool = s.run("entities.Entity", "create", {"type": "project", "code": "POOL"}).aggregate_id
-    # The service org accepts any org at once, as an issuer and spender on its pool, with
-    # a service connection for the points client.
+    svc = orgs("points", modules=[xorg_points.module], trusted_publishers={"tests": "https://pkgs.test/simple"})
+    studio, shop = orgs("studio"), orgs("shop")
+    pool = svc.run("entities.Entity", "create", {"type": "project", "code": "POOL"}).aggregate_id
+    # The service org accepts any org at once (no manual action), as an issuer on its pool,
+    # with a service connection for the points client.
     policy = {
         "auto_accept": ["*"],
         "default_grants": {
@@ -165,15 +157,19 @@ def points(orgs):
             "connections": [{"for_app": "points_client"}],
         },
     }
-    assert s.command("links.Policy.set", policy).status_code == 200
-    wait_until(lambda: s.query("links.policy").json()["result"]["auto_accept"], what="policy")
+    assert svc.command("links.Policy.set", policy).status_code == 200
+    wait_until(lambda: svc.query("links.policy").json()["result"]["auto_accept"], what="policy")
+    # Open membership: any person of the issuer joins at first sign-in, with the role 'public'.
+    assert svc.command("org.Role.create", {"name": "public", "permissions": []}).status_code == 200
+    wait_until(lambda: "public" in svc.org.roles.snapshot(), what="the role 'public'")
+    r = svc.command("org.Membership.set_policy", {"open": True, "roles": ["public"]})
+    assert r.status_code == 200, r.text
     links = {
-        "a": link(a, s, connections=["points_client"]),
-        "b": link(b, s),
+        "studio": link(studio, svc, connections=["points_client"]),
+        "shop": link(shop, svc),
     }
-    s.run("points.Issuer", "set_quota", {"actor": f"{ISSUER}|org-studio", "quota": 100})
-    add_member(s.org, "mia", iss=ISSUER)  # one person, the same identity in every org
-    return s, a, b, pool, links
+    svc.run("points.Issuer", "set_quota", {"actor": f"{ISSUER}|org-studio", "quota": 100})
+    return svc, studio, shop, pool, links
 
 
 def as_org(org_live, target):
@@ -187,65 +183,70 @@ def org_command(org_live, target, name, payload, **headers):
 
 
 def test_goal2_issuer_quota_with_the_core_issuer_identity(points):
-    s, a, b, pool, _ = points
+    svc, studio, _shop, pool, _ = points
     mia = f"{ISSUER}|mia"
-    r = org_command(a, s, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 60})
+    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 60})
     assert r.status_code == 200, r.text
-    r = org_command(a, s, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 50})
+    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 50})
     assert r.status_code == 400 and "quota exceeded" in r.text
-    # The event records which org granted (the link principal's actor).
-    events = [e for e in s.org.store.read(after=0, limit=1000) if e.event_type == "points.Issuer.Granted"]
-    assert [e.actor for e in events] == [f"{ISSUER}|org-studio"]
+    # The event records which org granted (the link principal's actor), and names the person.
+    events = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "points.Issuer.Granted"]
+    assert [(e.actor, e.data["member"]) for e in events] == [(f"{ISSUER}|org-studio", mia)]
 
 
-def test_goal2_spend_with_the_same_idempotency_key_charges_once(points):
-    s, a, b, pool, _ = points
+def test_goal2_a_person_spends_their_own_points_once_per_idempotency_key(points):
+    svc, _studio, shop, pool, _ = points
     mia = f"{ISSUER}|mia"
     payload = {"pool": pool, "member": mia, "amount": 30}
-    first = org_command(b, s, "points.Wallet.spend", payload, **{"Idempotency-Key": "purchase-42"})
-    again = org_command(b, s, "points.Wallet.spend", payload, **{"Idempotency-Key": "purchase-42"})
-    assert first.status_code == again.status_code == 200
+    # Mia was never invited: open membership lets her in, with her own identity.
+    first = svc.command("points.Wallet.spend", payload, sub="mia", headers={"Idempotency-Key": "purchase-42"})
+    again = svc.command("points.Wallet.spend", payload, sub="mia", headers={"Idempotency-Key": "purchase-42"})
+    assert first.status_code == again.status_code == 200, first.text
     assert again.headers.get("Idempotent-Replayed") == "true"
     assert again.json()["events"] == first.json()["events"]
-    spent = [e for e in s.org.store.read(after=0, limit=1000) if e.event_type == "points.Wallet.Spent"]
-    assert len(spent) == 1 and spent[0].data["charged_by"] == f"{ISSUER}|org-shop"
-    # Balances may go negative; the member reads hers in S with her own identity.
+    spent = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "points.Wallet.Spent"]
+    assert len(spent) == 1 and spent[0].data["charged_by"] == mia
+    member = svc.org.member_book.by_identity(ISSUER, "mia")
+    assert member is not None and member.roles == ("public",)
+    # Balances may go negative; she reads hers with her own identity.
     wait_until(
-        lambda: s.query("points.balance", {"member": mia}, sub="mia").json()["result"]["balance"] == -30,
+        lambda: svc.query("points.balance", {"member": mia}, sub="mia").json()["result"]["balance"] == -30,
         what="the balance",
     )
+    # Nobody spends another person's points: not another person, not a linked org.
+    assert svc.command("points.Wallet.spend", payload, sub="tom").status_code == 400
+    assert org_command(shop, svc, "points.Wallet.spend", payload).status_code == 403
 
 
-def test_goal2_the_connection_is_declared_in_a_edge_requirements(points):
-    s, a, b, pool, links = points
-    # A member of A asks (the answer is the same for any member).
-    add_member(a.org, "mia", iss=ISSUER)
-    r = a.http.get(a.url + "/queries/edge_requirements/edge_requirements" + EDGE, headers=a.headers("mia"))
+def test_goal2_the_connection_is_declared_and_the_person_reads_their_balance(points):
+    svc, studio, shop, pool, links = points
+    # A member of the studio asks (the answer is the same for any member).
+    r = studio.http.get(studio.url + "/queries/edge_requirements/edge_requirements" + EDGE, headers=studio.headers())
     assert r.status_code == 200, r.text
     body = r.json()
-    body = body.get("result", body)
-    assert body["connections"] == [{"org": s.url, "for_app": "points_client"}]
-    # B asked for no connection: none declared.
-    add_member(b.org, "mia", iss=ISSUER)
-    r = b.http.get(b.url + "/queries/edge_requirements/edge_requirements" + EDGE, headers=b.headers("mia"))
+    assert body.get("result", body)["connections"] == [{"org": svc.url, "for_app": "points_client"}]
+    # The shop asked for no connection: none declared.
+    r = shop.http.get(shop.url + "/queries/edge_requirements/edge_requirements" + EDGE, headers=shop.headers())
     rb = r.json()
     assert rb.get("result", rb)["connections"] == []
-    # With the token the broker hands out (the user's own identity at S), the app reads her balance.
-    r = s.query("points.balance", {"member": f"{ISSUER}|mia"}, sub="mia")
-    assert r.status_code == 200 and json.loads(r.text)["result"]["balance"] == 0
+    # With the token the broker hands out (the person's own identity at the service org), the
+    # app reads her balance: open membership lets her in without an invitation.
+    r = svc.query("points.balance", {"member": f"{ISSUER}|mia"}, sub="mia")
+    assert r.status_code == 200, r.text
+    assert r.json()["result"]["balance"] == 0
 
 
 def test_goal2_unlinking_stops_grants_at_once(points):
-    s, a, b, pool, links = points
+    svc, studio, _shop, pool, links = points
     mia = f"{ISSUER}|mia"
-    assert org_command(a, s, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 10}).status_code == 200
-    r = a.post(f"/links/{links['a']}/revoke", {"reason": "left"})
+    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 10})
     assert r.status_code == 200, r.text
-    wait_until(lambda: s.org.link_book.get(links["a"]).state == "revoked", what="revoked in S")
-    r = org_command(a, s, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 10})
+    r = studio.post(f"/links/{links['studio']}/revoke", {"reason": "left"})
+    assert r.status_code == 200, r.text
+    wait_until(lambda: svc.org.link_book.get(links["studio"]).state == "revoked", what="revoked in the service org")
+    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 10})
     assert r.status_code == 403, r.text
     # The connection is no longer declared either.
-    add_member(a.org, "mia", iss=ISSUER)
-    r = a.http.get(a.url + "/queries/edge_requirements/edge_requirements" + EDGE, headers=a.headers("mia"))
+    r = studio.http.get(studio.url + "/queries/edge_requirements/edge_requirements" + EDGE, headers=studio.headers())
     body = r.json()
     assert body.get("result", body)["connections"] == []

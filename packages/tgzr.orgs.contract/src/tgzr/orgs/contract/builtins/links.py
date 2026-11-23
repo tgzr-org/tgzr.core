@@ -1,37 +1,36 @@
-"""The ``links`` builtin's contract: links between orgs (cross-org.md, V3-D25).
+"""The ``links`` builtin's contract: links between orgs (cross-org.md, V3-D25, V3-D38).
 
-Orgs stay isolated and connect only through **links**. Both orgs use the same
-OIDC issuer (linking orgs with different issuers is refused); each calls the
-other with its own **org identity** (client credentials at that issuer).
+Orgs stay isolated and connect only through **links**, which let an org act **as an
+org** in another org. Both orgs use the same OIDC issuer (linking orgs with different
+issuers is refused); each calls the other with its own **org identity** (client
+credentials at that issuer), whose subject its ``/info`` publishes.
 
-The handshake, A requesting a link to B::
+The handshake, the requesting org asking the target org for a link::
 
-    A: links request  -- A's token -->  B: POST /links/requests     (B checks: same issuer)
-       Link.Requested (outgoing)            Link.Requested (incoming, pending)
-                                         B's admin accepts (or B's auto-accept policy):
-                                            Link.Accepted {grants, tuples}
-                      <-- B's token --   POST /links/{id}/accepted
+    requesting org -- own token -->  target org: POST /links/requests
+       Link.Requested (outgoing)          checks the same issuer and the requester's published subject
+                                          Link.Requested (incoming, pending)
+                                       the target's admin accepts (or its auto-accept policy):
+                                          Link.Accepted {grants, tuples}
+                   <-- target's token --  POST /links/{id}/accepted
        Link.Established
 
-- **B decides what A gets** (:class:`Grants`): relations to the link principal
-  ``org:link:<id>``, derived membership (A's members of a group A agreed to
-  share become members of a group of B), and service connections for A's apps.
-- **A agrees to share** the member lists of ``shared_groups`` when its admin
-  sends the request; B can derive membership from those groups only.
-- **Unlinking** (``Link.Revoked``) on either side removes, in that event's
-  transaction, the link principal's tuples, the derived memberships and the
-  service connections.
+- **The target decides what the requesting org gets** (:class:`Grants`): relations to
+  the link principal ``org:link:<id>``, and service connections for its apps.
+- **Unlinking** (``Link.Revoked``) on either side removes, in that event's transaction,
+  the link principal's tuples and the service connections.
+- **People are not linked** (V3-D38): a person from another org is invited like any member,
+  or joins an org with open membership.
 
-Both sides use the same link id (A's). The link principal and the derived
-roles are access subjects: ``org:link:<id>`` and ``org:link:<id>#<group>``.
+Both sides use the same link id (the requesting org's). The link principal is the access
+subject ``org:link:<id>``.
 
-``Link.Accepted`` and ``Link.Revoked`` carry ``tuples``: the relation tuples
-the link writes (or removes) in the target org (``object#relation@subject``),
-applied by the access closure index in the same transaction.
+``Link.Accepted`` and ``Link.Revoked`` carry ``tuples``: the relation tuples the link
+writes (or removes) in the target org (``object#relation@subject``), applied by the
+access closure index in the same transaction.
 
-Admins act through the org's ``/links`` routes (or ``tgzr.orgs.org links``),
-which run these commands and call the peer org. The ``record_*`` and
-``sync_members`` commands are the org's own (system principal).
+Admins act through the org's ``/links`` routes, which run these commands and call the
+peer org. The ``record_*`` commands are the org's own (system principal).
 """
 
 from __future__ import annotations
@@ -45,20 +44,16 @@ from tgzr.orgs.contract.events import DomainEvent
 from tgzr.orgs.contract.refs import CommandRef, NoParams, QueryRef
 
 __all__ = [
-    "GROUP_PATTERN",
     "LINK_TUPLE_EVENTS",
     "LINK_UNTUPLE_EVENTS",
     "POLICY_STREAM_ID",
     "AcceptLink",
     "ConnectionGrant",
-    "DerivedGroup",
-    "DerivedMemberRow",
     "Grants",
     "IncomingRequest",
     "LinkAccepted",
     "LinkEstablished",
     "LinkGrant",
-    "LinkMembersSynced",
     "LinkRefused",
     "LinkRequested",
     "LinkRevoked",
@@ -73,10 +68,7 @@ __all__ = [
     "RequestLink",
     "RevokeLink",
     "SetLinkPolicy",
-    "SharedMembers",
-    "SyncMembers",
     "accept",
-    "derived_members",
     "link_tuples",
     "links",
     "policy",
@@ -87,14 +79,10 @@ __all__ = [
     "refuse",
     "revoke",
     "set_policy",
-    "sync_members",
 ]
 
-# A group name (``compositors``, ``vendor-compositors``): what follows ``group:``.
-GROUP_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 APP_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 LINK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9-]*$"  # a uuid in practice: never '/' or '#' (it lands in tuples)
-GroupName = Annotated[str, Field(pattern=GROUP_PATTERN, max_length=100)]
 AppName = Annotated[str, Field(pattern=APP_PATTERN, max_length=100)]
 POLICY_STREAM_ID = str(uuid.uuid5(uuid.UUID("0b6f1f62-52a4-4f0e-8d55-6c1e2f3a4b5c"), "links.Policy"))
 
@@ -113,32 +101,21 @@ class LinkGrant(BaseModel):
     relation: str = Field(pattern=RELATION_PATTERN, max_length=100, examples=["contributor"])
 
 
-class DerivedGroup(BaseModel):
-    """A's members in A's group ``remote_group`` become members of this org's group ``local_group``."""
-
-    remote_group: str = Field(pattern=GROUP_PATTERN, max_length=100, examples=["compositors"])
-    local_group: str = Field(pattern=GROUP_PATTERN, max_length=100, examples=["vendor-compositors"])
-
-
 class ConnectionGrant(BaseModel):
-    """A's app ``for_app`` may get this org's tokens for A's members (service connections)."""
+    """The requesting org's app ``for_app`` may get this org's tokens for its users (service connections)."""
 
     for_app: str = Field(pattern=APP_PATTERN, max_length=100, examples=["points_client"])
 
 
 class Grants(BaseModel):
     relations: list[LinkGrant] = Field(default_factory=list[LinkGrant])
-    derived_membership: list[DerivedGroup] = Field(default_factory=list[DerivedGroup])
     connections: list[ConnectionGrant] = Field(default_factory=list[ConnectionGrant])
 
 
 def link_tuples(link_id: str, grants: Grants) -> list[str]:
-    """The tuples a link writes in the target org: its relations to ``org:link:<id>``,
-    and ``group:<local>#member@org:link:<id>#<remote>`` for each derived group."""
+    """The tuples a link writes in the target org: its relations to ``org:link:<id>``."""
     principal = f"org:link:{link_id}"
-    out = [f"{g.object}#{g.relation}@{principal}" for g in grants.relations]
-    out += [f"group:{d.local_group}#member@{principal}#{d.remote_group}" for d in grants.derived_membership]
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(f"{g.object}#{g.relation}@{principal}" for g in grants.relations))
 
 
 # -- events ---------------------------------------------------------------------------------
@@ -147,10 +124,9 @@ def link_tuples(link_id: str, grants: Grants) -> list[str]:
 class LinkRequested(DomainEvent):
     """A link request: sent by this org (``outgoing``) or received (``incoming``).
 
-    ``shared_groups``: the requesting org's groups whose member lists its admin
-    agreed to share. ``connections``: the requesting org's apps asking for
-    service connections. ``peer_subject``: for an incoming request, the
-    requesting org's client subject (from its token)."""
+    ``connections``: the requesting org's apps asking for service connections.
+    ``peer_subject``: for an incoming request, the requesting org's client subject
+    (from its token, checked against what its ``/info`` publishes)."""
 
     TOPIC = "links.Link.Requested"
     direction: str  # outgoing, incoming
@@ -159,7 +135,6 @@ class LinkRequested(DomainEvent):
     peer_issuer: str
     peer_subject: str | None = None
     message: str = ""
-    shared_groups: list[str] = Field(default_factory=list[str])
     connections: list[str] = Field(default_factory=list[str])
     requested_by: str = ""
 
@@ -197,14 +172,6 @@ class LinkRevoked(DomainEvent):
     tuples: list[str] = Field(default_factory=list[str])
 
 
-class LinkMembersSynced(DomainEvent):
-    """The current members of a shared group of the linked org (a full set, written when it changes)."""
-
-    TOPIC = "links.Link.MembersSynced"
-    remote_group: str
-    subjects: list[str]  # ``<issuer>|<subject>``
-
-
 class PolicySet(DomainEvent):
     """Which incoming requests are accepted at once, and with what (cross-org.md "Auto-accept policy")."""
 
@@ -221,26 +188,19 @@ LINK_UNTUPLE_EVENTS = frozenset({LinkRevoked.TOPIC})
 
 
 class RequestLink(BaseModel):
-    """An admin of the requesting org asks ``target_url`` for a link. Sending it is
-    the admin's approval to share the member lists of ``shared_groups``."""
+    """An admin of the requesting org asks ``target_url`` for a link."""
 
     target_url: str = Field(min_length=8, max_length=500, examples=["https://p.tgzr.net"])
     message: str = Field(default="", max_length=2000)
-    shared_groups: list[GroupName] = Field(default_factory=list, max_length=100)
     connections: list[AppName] = Field(
         default_factory=list, max_length=100, description="Apps asking for service connections"
     )
 
     _url = field_validator("target_url", mode="before")(_norm_url)
 
-    @field_validator("shared_groups", "connections")
+    @field_validator("connections")
     @classmethod
     def _names(cls, value: list[str]) -> list[str]:
-        import re
-
-        for v in value:
-            if not re.match(GROUP_PATTERN, v):
-                raise ValueError(f"invalid name {v!r}")
         return sorted(set(value))
 
 
@@ -259,7 +219,6 @@ class IncomingRequest(BaseModel):
     requester_url: str = Field(min_length=8, max_length=500)
     requester_name: str = Field(default="", max_length=200)
     message: str = Field(default="", max_length=2000)
-    shared_groups: list[GroupName] = Field(default_factory=list, max_length=100)
     connections: list[AppName] = Field(default_factory=list, max_length=100)
 
     _url = field_validator("requester_url", mode="before")(_norm_url)
@@ -292,11 +251,6 @@ class RecordPeerRevoked(BaseModel):
     reason: str = ""
 
 
-class SyncMembers(BaseModel):
-    remote_group: str = Field(pattern=GROUP_PATTERN)
-    subjects: list[str]
-
-
 class SetLinkPolicy(BaseModel):
     auto_accept: list[str] = Field(default_factory=list[str], description="Org URLs, client subjects, or '*'")
     default_grants: Grants = Field(default_factory=Grants)
@@ -309,7 +263,6 @@ refuse = CommandRef[RefuseLink]("links.Link.refuse")
 revoke = CommandRef[RevokeLink]("links.Link.revoke")
 record_established = CommandRef[RecordEstablished]("links.Link.record_established")
 record_peer_revoked = CommandRef[RecordPeerRevoked]("links.Link.record_peer_revoked")
-sync_members = CommandRef[SyncMembers]("links.Link.sync_members")
 set_policy = CommandRef[SetLinkPolicy]("links.Policy.set", creates=True)
 
 # -- queries ---------------------------------------------------------------------------------
@@ -324,7 +277,6 @@ class LinkRow(BaseModel):
     peer_issuer: str
     peer_subject: str | None = None
     message: str = ""
-    shared_groups: list[str] = Field(default_factory=list[str])
     connections: list[str] = Field(default_factory=list[str])
     grants: Grants = Field(default_factory=Grants)
     reason: str = ""
@@ -343,18 +295,5 @@ class LinkStatus(BaseModel):
     proof: str | None = None
 
 
-class SharedMembers(BaseModel):
-    """``GET /links/{id}/members``: the members of the groups this org agreed to share."""
-
-    groups: dict[str, list[str]]  # group -> ``<issuer>|<subject>``
-
-
-class DerivedMemberRow(BaseModel):
-    link_id: str
-    remote_group: str
-    subject: str
-
-
 links = QueryRef[NoParams, list[LinkRow]]("links.links")
 policy = QueryRef[NoParams, SetLinkPolicy]("links.policy")
-derived_members = QueryRef[NoParams, list[DerivedMemberRow]]("links.derived_members")

@@ -106,7 +106,7 @@ class Org:
 
         self.service_book = ServiceBook(self.read_engine)
         self.projections.get(SERVICES_PROJECTION).on_advance.append(self.service_book.refresh)
-        # Links between orgs (cross-org.md): linked orgs' principals, derived members.
+        # Links between orgs (cross-org.md): linked orgs' principals.
         from tgzr.orgs.org.builtin.links import LINKS_PROJECTION, LinkBook, LinkService
 
         self.link_book = LinkBook(self.read_engine)
@@ -232,7 +232,7 @@ class Org:
             log.warning("%s is ignored: %s", name, OBSOLETE_SETTINGS[name])
         self.followers.start()
         self._started = True
-        self.links.start()  # follow linked orgs' shared members
+        self.links.start()
 
     def seed_entity_types(self) -> list[str]:
         """Define the template's entity types while the org has none (V3-D36)."""
@@ -277,14 +277,7 @@ class Org:
         if principal.kind == "link":
             return principal_subjects(link_id=principal.link_id)
         if principal.kind == "user":
-            # A derived member (through a link) is in its local groups only: what the org grants
-            # "every member" on org:self does not apply to them (V3-D37).
-            own = principal_subjects(
-                issuer=principal.issuer,
-                subject=principal.subject,
-                member=principal.membership != "derived",
-                link_roles=principal.link_roles,
-            )
+            own = principal_subjects(issuer=principal.issuer, subject=principal.subject, member=True)
             # Roles act as groups (entities-and-access.md "Roles become groups"): a member
             # with role R is in group:R, so relations can be granted to role groups.
             return own + [f"group:{r}#member" for r in sorted(principal.roles)]

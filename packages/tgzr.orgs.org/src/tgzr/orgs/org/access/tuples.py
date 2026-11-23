@@ -29,7 +29,6 @@ __all__ = [
     "parse_subject",
     "make_tuple",
     "parse_tuple",
-    "link_role_subject",
     "link_subject",
     "service_subject",
     "user_subject",
@@ -118,8 +117,7 @@ def parse_object(text: str) -> ObjectRef:
 
 def parse_subject(text: str) -> Subject:
     """``user:<iss>|<sub>``, ``service:<id>``, ``*``, a linked org ``org:link:<id>``
-    (cross-org.md) or a userset ``<object>#<relation>`` (``org:link:<id>#<group>``:
-    the members of a linked org's group)."""
+    (cross-org.md: an org acting as an org) or a userset ``<object>#<relation>``."""
     if text == EVERY_MEMBER:
         return Subject("everyone", EVERY_MEMBER)
     if text.startswith("user:"):
@@ -179,8 +177,3 @@ def service_subject(service_id: str) -> str:
 def link_subject(link_id: str) -> str:
     """``org:link:<id>``: a linked org acting as an org (cross-org.md, the link principal)."""
     return f"{LINK_PREFIX}{link_id}"
-
-
-def link_role_subject(link_id: str, remote_group: str) -> str:
-    """``org:link:<id>#<group>``: the members of the linked org's group ``group`` (derived membership)."""
-    return f"{LINK_PREFIX}{link_id}#{remote_group}"

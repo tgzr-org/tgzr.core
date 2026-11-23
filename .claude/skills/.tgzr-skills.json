@@ -10,8 +10,8 @@
     },
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",
-      "version": "3.0.0.dev9+g0b4be3643.d20261123",
-      "digest": "caaead454b86c22dbf63949294f2ac2bc38a33f9bb1c31d27768926cb2fc8f67"
+      "version": "3.0.0.dev10+gc2ecacdac",
+      "digest": "f774bda7b9048cf276aa64d85dd5189550f909057f8e4d1e7f9b2ecdaf2d42b2"
     },
     "tgzr-environments": {
       "distribution": "tgzr.orgs.org",
@@ -50,8 +50,8 @@
     },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev6+g22af8f91d.d20261123",
-      "digest": "d97e06c615d944980bc71e1f7486870973a1b1e4326eb7c9a2df74f477919143"
+      "version": "3.0.0.dev10+gc2ecacdac",
+      "digest": "e722de2dd40d61592ca953d0b20596f751ecfdb5e0b228997a2b3a4af4435de5"
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",

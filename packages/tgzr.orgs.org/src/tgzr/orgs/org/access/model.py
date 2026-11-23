@@ -241,7 +241,10 @@ class AuthorizationModel(BaseModel):
             assert t.subject.userset is not None and t.subject.relation is not None
             us = t.subject.userset
             if us.type == "org" and us.id.startswith("link:"):
-                return  # a linked org's role (cross-org.md): its relations are the linked org's
+                raise AccessModelError(
+                    f"{t}: a linked org has no members in this org (V3-D38): invite the people, or grant "
+                    "the linked org itself (org:link:<id>)"
+                )
             self.relation(us.type, t.subject.relation)
             if t.subject.relation == PARENT:
                 raise AccessModelError(f"{t}: a userset cannot name the parent relation")

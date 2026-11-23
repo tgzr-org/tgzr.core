@@ -53,7 +53,7 @@ def test_bad_subjects():
 def test_contract_patterns_accept_the_spec_examples():
     contract.Grant(object="entity:8c0e", relation="editor", subject=ALICE)
     contract.Grant(object="org:self", relation="admin", subject="group:admins#member")
-    contract.Grant(object="entity:proj42", relation="contributor", subject="org:link:vendorB#artist")
+    contract.Grant(object="entity:proj42", relation="contributor", subject="org:link:vendorB")
     contract.Grant(object="org:self", relation="member", subject="*")
     with pytest.raises(ValueError):
         contract.Grant(object="entity 8c0e", relation="editor", subject=ALICE)
@@ -128,7 +128,7 @@ def test_validate_tuple():
     v(parse_tuple(f"entity:x#editor@{ALICE}"))
     v(parse_tuple("org:self#member@*"))
     v(parse_tuple("group:a#member@group:b#member"))
-    v(parse_tuple("entity:x#viewer@org:link:vendorB#artist"))
+    v(parse_tuple("entity:x#viewer@org:link:vendorB"))
     for bad, why in [
         ("group:a#member@*", "only allowed on org:self#member"),
         ("org:self#reactor@" + ALICE, "takes subjects of type"),
@@ -136,6 +136,7 @@ def test_validate_tuple():
         ("entity:x#boss@" + ALICE, "no relation 'boss'"),
         ("widgets:w:1#x@" + ALICE, "unknown object type"),
         ("entity:x#viewer@group:a#owner", "no relation 'owner'"),
+        ("entity:x#viewer@org:link:vendorB#artist", "a linked org has no members in this org"),
     ]:
         with pytest.raises(AccessModelError, match=why):
             v(parse_tuple(bad))

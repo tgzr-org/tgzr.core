@@ -161,16 +161,12 @@ def link(
     requester: LiveOrg,
     target: LiveOrg,
     *,
-    shared_groups: Iterable[str] = (),
     connections: Iterable[str] = (),
     accept: dict | None = None,
 ) -> str:
-    """``requester`` asks ``target`` for a link (its admin approving ``shared_groups``);
-    ``target``'s admin accepts with ``accept`` (unless its policy already did). The link id."""
-    r = requester.post(
-        "/links",
-        {"target_url": target.url, "shared_groups": list(shared_groups), "connections": list(connections)},
-    )
+    """``requester`` asks ``target`` for a link; ``target``'s admin accepts with ``accept``
+    (unless its policy already did). The link id."""
+    r = requester.post("/links", {"target_url": target.url, "connections": list(connections)})
     assert r.status_code == 200, r.text
     link_id = r.json()["id"]
     if accept is not None:
@@ -184,12 +180,6 @@ def link(
         what="the link to be established on the requesting side",
     )
     return link_id
-
-
-def derived_roles(live: LiveOrg, sub: str) -> frozenset[str]:
-    live.org.link_book._checked_at = 0.0
-    live.org.link_book.refresh()
-    return live.org.link_book.roles_of(ISSUER, sub)
 
 
 def settle(*lives: LiveOrg) -> None:

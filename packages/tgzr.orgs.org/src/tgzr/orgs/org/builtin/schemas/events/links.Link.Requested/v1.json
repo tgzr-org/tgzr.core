@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "A link request: sent by this org (``outgoing``) or received (``incoming``).\n\n``shared_groups``: the requesting org's groups whose member lists its admin\nagreed to share. ``connections``: the requesting org's apps asking for\nservice connections. ``peer_subject``: for an incoming request, the\nrequesting org's client subject (from its token).",
+  "description": "A link request: sent by this org (``outgoing``) or received (``incoming``).\n\n``connections``: the requesting org's apps asking for service connections.\n``peer_subject``: for an incoming request, the requesting org's client subject\n(from its token, checked against what its ``/info`` publishes).",
   "properties": {
     "connections": {
       "items": {
@@ -47,13 +47,6 @@
       "default": "",
       "title": "Requested By",
       "type": "string"
-    },
-    "shared_groups": {
-      "items": {
-        "type": "string"
-      },
-      "title": "Shared Groups",
-      "type": "array"
     }
   },
   "required": [

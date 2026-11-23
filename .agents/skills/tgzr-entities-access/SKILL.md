@@ -83,9 +83,9 @@ A **tuple** says a subject holds a relation on an object:
 - **Objects**: `entity:<id>`, `org:self`, `group:<name>`.
 - **Subjects**: `user:<issuer>|<subject>`, `service:<id>`, a userset
   `group:<name>#member` (or `entity:<id>#editor`), and `*` (every member, only
-  on `org:self#member`). Cross-org (links, below): `org:link:<id>` (a linked
-  org acting as an org) and the userset `org:link:<id>#<group>` (the members
-  of the linked org's group).
+  on `org:self#member`). Cross-org (links, below): `org:link:<id>`, a linked
+  org acting as an org. There are no cross-org usersets (V3-D38): the model
+  refuses `org:link:<id>#<group>`.
 - **The built-in model**:
   - `entity`: `owner` ⊂ `manager` ⊂ `editor` ⊂ `contributor` ⊂ `viewer`
     (each includes the one before), and every relation but `owner` is
@@ -111,39 +111,44 @@ Granting twice or revoking a missing tuple is a no-op.
 ## Linked orgs (cross-org)
 
 Orgs connect only through **links** (built-in module `links`, reserved
-namespace). Both orgs must use the same OIDC issuer; linking orgs with
-different issuers is refused.
+namespace). A link lets an org act **as an org** in another org; people are
+never linked (V3-D38). Both orgs must use the same OIDC issuer; linking orgs
+with different issuers is refused.
 
-- **Handshake:** an admin of A sends `POST /links {target_url, shared_groups,
-  connections}` (sending it is A's approval to share the members of
-  `shared_groups`); B's admin answers `POST /links/{id}/accept {relations,
-  derived_membership, connections}` (or `/refuse`), or B's
-  `links.Policy.set {auto_accept: [urls, client subjects or "*"],
-  default_grants}` accepts at once. Each org calls the other with its org
-  identity (`ORG_CLIENT_ID`, `secrets/org_client_secret`), which its `/info`
-  publishes (`links.org_subject`): B accepts a request only from the client A
-  publishes, and A records B's subject only from B's own token (`proof`). A
-  peer subject that is a member or service is refused, and two orgs have at
-  most one established link.
-- **What B grants**, written as tuples by `links.Link.Accepted` in B:
+- **Handshake:** an admin of the requesting org sends `POST /links {target_url,
+  connections}`; the target's admin answers `POST /links/{id}/accept
+  {relations, connections}` (or `/refuse`), or the target's `links.Policy.set
+  {auto_accept: [urls, client subjects or "*"], default_grants}` accepts at
+  once (a service org such as the Points org uses `"*"`: no manual action).
+  Each org calls the other with its org identity (`ORG_CLIENT_ID`,
+  `secrets/org_client_secret`), which its `/info` publishes
+  (`links.org_subject`): the target accepts a request only from the client
+  the requester publishes, and the requester records the target's subject
+  only from the target's own token (`proof`). A peer subject that is a member
+  or service is refused, and two orgs have at most one established link.
+- **What the target grants**, written as tuples by `links.Link.Accepted`:
   `relations` to the link principal (`entity:<id>#contributor@org:link:<id>`),
-  and `derived_membership` (`group:<local>#member@org:link:<id>#<remote>`).
-  B can only derive groups A shared.
-- **Derived members** sign in to B without an invitation (`GET /me` works, no
-  org role); B keeps `links_derived_members` from A's
-  `GET /links/{id}/members/stream`. When A removes someone from the group, B
-  drops them at the next event. They are in their groups only, **not** "every
-  member" (V3-D37): grants to `org:self#member` do not reach them. A query
-  gated on `org:self` refuses them unless it filters rows and is open (the
-  built-in entity queries are); grant their group what they need.
-- **The link principal:** A's org token at B resolves to a principal of kind
-  `link` whose only subject is `org:link:<id>`; the events it writes have A's
-  client as actor.
+  and service connections for the requester's apps.
+- **The link principal:** the requesting org's token resolves to a principal
+  of kind `link` whose only subject is `org:link:<id>`; the events it writes
+  have that org's client as actor. When it acts for a person, it names them by
+  `<issuer>|<subject>` in the payload (trusted for org-level actions only).
 - **Unlinking** (`POST /links/{id}/revoke`, either side) removes the link's
-  tuples and derived members in one transaction; open SSE streams of derived
-  members end with `tgzr.access_revoked`.
-- Grant to the link's groups like any group: `entity:<ep3>#contributor@
-  group:vendor-compositors#member`.
+  tuples and connections in one transaction; the linked org is refused at once.
+
+## People from another org, open membership
+
+- **Invite them** (D52): every org uses the same identity provider, so a
+  person from another org is invited by email and is an ordinary member
+  (groups, relations, directory, assignments, removal). For a partner who
+  should see only one project, create a dedicated org for it.
+- **Open membership** (`org.Membership.set_policy {open, roles}`, needs
+  `org:members:admin` and the permissions of `roles`): any person of the
+  org's issuer who signs in with a verified email becomes a member with
+  `roles`, through the same `invite` and `activate` events. A removed or
+  suspended member stays refused. For service and community orgs.
+- Removing or suspending a member ends their access at once, open SSE streams
+  included (`tgzr.access_revoked`).
 
 ## Permissions and bindings
 

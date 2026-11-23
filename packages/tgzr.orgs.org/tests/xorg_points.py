@@ -8,8 +8,10 @@ Not the product: just enough to prove the core provides what it needs.
 - ``points.Wallet`` (stream: uuid5 of the member): ``Spent`` (may go negative).
 - ``points.balance``: a member's balance (grants minus spends).
 
-``points:issue`` and ``points:spend`` are granted by ``contributor`` on the
-pool entity, which the service org gives linked orgs' link principals.
+``points:issue`` is granted by ``contributor`` on the pool entity, which the
+service org gives linked orgs' link principals (a studio acting as an org).
+``points:spend`` is a member's (V3-D38): a person spends their own points with
+their own token (open membership), never another person's.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ module = Module(
     description="Points stand-in (tests)",
     permissions={
         "points:issue": {"entity": "contributor"},
-        "points:spend": {"entity": "contributor"},
+        "points:spend": {"org": "member"},
         "points:admin": {"org": "admin"},
         "points:read": {"org": "member"},
     },
@@ -133,8 +135,11 @@ def grant(ctx: CommandCtx, payload: Grant) -> Issuer:
     return issuer
 
 
-@module.command(Wallet, "spend", permission="points:spend", creates=True, on=_pool)
+@module.command(Wallet, "spend", permission="points:spend", creates=True)
 def spend(ctx: CommandCtx, payload: Spend) -> Wallet:
+    """A person spends their own points (their own identity, V3-D38)."""
+    if payload.member != ctx.principal.actor:
+        raise CommandRejected("a person spends their own points only")
     wallet = _load(ctx, Wallet, wallet_stream(payload.member))
     wallet._spent(member=payload.member, amount=payload.amount, charged_by=ctx.principal.actor)
     return wallet

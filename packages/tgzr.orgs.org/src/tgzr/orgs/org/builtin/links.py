@@ -1,31 +1,29 @@
-"""Built-in ``links`` module: links between orgs (cross-org.md, V3-D25).
+"""Built-in ``links`` module: links between orgs (cross-org.md, V3-D25, V3-D38).
+
+A link lets an org act **as an org** in another org (the link principal
+``org:link:<id>``). People are never linked: a person from another org is invited
+like any member, or joins an org with open membership (V3-D38).
 
 - ``links.Link`` (stream id = the link id, the same on both sides): Requested
   (outgoing or incoming), Accepted (target side, with the grants and the
-  tuples they write), Established (requesting side), Refused, Revoked,
-  MembersSynced (target side: a shared group's current members).
+  tuples they write), Established (requesting side), Refused, Revoked.
 - ``links.Policy`` (one stream): the auto-accept policy.
-- Projection ``links.links``: ``links_links`` (one row per link) and
-  ``links_derived_members (link_id, remote_group, subject)``, updated in one
-  transaction, so a revocation drops the derived members with the link.
-- The link's tuples (relations to ``org:link:<id>`` and the derived groups'
-  ``group:<local>#member@org:link:<id>#<remote>``) are applied by the access
+- Projection ``links.links``: ``links_links`` (one row per link) and ``links_policy``.
+- The link's tuples (relations to ``org:link:<id>``) are applied by the access
   closure index from ``Link.Accepted`` / ``Link.Revoked`` (the same events).
 
 Peer calls (HTTP, :class:`LinkService`) are made by the org's ``/links``
 routes, never inside a command. :class:`LinkBook` is what authentication reads:
-established links by the peer's client subject (the linked org's principal)
-and derived members by identity.
+established links by the peer's client subject (the linked org's principal).
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -37,7 +35,6 @@ from tgzr.orgs.contract.builtins import links as contract
 from tgzr.orgs.contract.builtins.links import (
     POLICY_STREAM_ID,
     AcceptLink,
-    DerivedMemberRow,
     Grants,
     IncomingRequest,
     LinkRow,
@@ -50,8 +47,6 @@ from tgzr.orgs.contract.builtins.links import (
     RequestLink,
     RevokeLink,
     SetLinkPolicy,
-    SharedMembers,
-    SyncMembers,
     link_tuples,
 )
 from tgzr.orgs.eventstore import AggregateNotFound
@@ -71,7 +66,7 @@ module = Module(
     namespace=NAMESPACE,
     version="1.0.0",
     publisher="tgzr.orgs.org",
-    description="Links between orgs: handshake, derived membership, revocation (built in)",
+    description="Links between orgs: handshake, the link principal, revocation (built in)",
     permissions={
         PERM_ADMIN: {"org": "admin"},
         PERM_READ: {"org": "admin"},
@@ -88,18 +83,15 @@ class Link(OrgAggregate):
     peer_url: str = ""
     peer_issuer: str = ""
     peer_subject: str | None = None
-    shared_groups: list[str] = []  # noqa: RUF012 - replaced, never mutated
-    connections: list[str] = []  # noqa: RUF012
+    connections: list[str] = []  # noqa: RUF012 - replaced, never mutated
     grants: dict[str, Any] = {}  # noqa: RUF012
     tuples: list[str] = []  # noqa: RUF012
-    members: dict[str, list[str]] = {}  # noqa: RUF012
 
     Requested = contract.LinkRequested
     Accepted = contract.LinkAccepted
     Established = contract.LinkEstablished
     Refused = contract.LinkRefused
     Revoked = contract.LinkRevoked
-    MembersSynced = contract.LinkMembersSynced
 
     @event(Requested)
     def _requested(
@@ -110,7 +102,6 @@ class Link(OrgAggregate):
         peer_name: str = "",
         peer_subject: str | None = None,
         message: str = "",
-        shared_groups: list[str] | None = None,
         connections: list[str] | None = None,
         requested_by: str = "",
     ) -> None:
@@ -119,9 +110,8 @@ class Link(OrgAggregate):
         self.peer_url = peer_url
         self.peer_issuer = peer_issuer
         self.peer_subject = peer_subject
-        self.shared_groups = list(shared_groups or [])
         self.connections = list(connections or [])
-        self.grants, self.tuples, self.members = {}, [], {}
+        self.grants, self.tuples = {}, []
 
     @event(Accepted)
     def _accepted(self, grants: Any, tuples: list[str], auto: bool = False) -> None:
@@ -143,11 +133,6 @@ class Link(OrgAggregate):
     def _revoked(self, by: str, reason: str = "", tuples: list[str] | None = None) -> None:
         self.state = "revoked"
         self.tuples = []
-        self.members = {}
-
-    @event(MembersSynced)
-    def _synced(self, remote_group: str, subjects: list[str]) -> None:
-        self.members = {**self.members, remote_group: sorted(subjects)}
 
 
 class Policy(OrgAggregate):
@@ -175,16 +160,12 @@ def _load(ctx: CommandCtx, cls: Any, stream_id: str) -> Any:
         return cls.blank(stream_id)
 
 
-def _remote_groups(grants: dict[str, Any]) -> set[str]:
-    return {d["remote_group"] for d in grants.get("derived_membership") or []}
-
-
 # -- commands ------------------------------------------------------------------------------------
 
 
 @module.command(contract.record_outgoing, aggregate=Link, permission=PERM_SYSTEM)
 def record_outgoing(ctx: CommandCtx, payload: RecordOutgoing) -> Link:
-    """Record this org's request before it is sent (its admin approved the shared groups)."""
+    """Record this org's request before it is sent."""
     link = _load(ctx, Link, payload.link_id)
     if link.state:
         raise CommandRejected(f"link {payload.link_id} already exists")
@@ -194,7 +175,6 @@ def record_outgoing(ctx: CommandCtx, payload: RecordOutgoing) -> Link:
         peer_issuer=payload.peer_issuer,
         peer_name=payload.peer_name,
         message=payload.message,
-        shared_groups=payload.shared_groups,
         connections=payload.connections,
         requested_by=ctx.principal.actor,
     )
@@ -216,7 +196,6 @@ def record_incoming(ctx: CommandCtx, payload: RecordIncoming) -> Link:
         peer_name=payload.requester_name,
         peer_subject=payload.peer_subject,
         message=payload.message,
-        shared_groups=payload.shared_groups,
         connections=payload.connections,
     )
     return link
@@ -224,12 +203,6 @@ def record_incoming(ctx: CommandCtx, payload: RecordIncoming) -> Link:
 
 def check_grants(ctx: CommandCtx, link: Link, grants: Grants) -> list[str]:
     """Refuse grants the request does not allow; the link's tuples."""
-    for d in grants.derived_membership:
-        if d.remote_group not in link.shared_groups:
-            raise CommandRejected(
-                f"{link.peer_url} did not agree to share the members of its group {d.remote_group!r} "
-                f"(shared: {', '.join(link.shared_groups) or 'none'})"
-            )
     for c in grants.connections:
         if c.for_app not in link.connections:
             raise CommandRejected(f"{link.peer_url} did not ask for a service connection for {c.for_app!r}")
@@ -265,7 +238,7 @@ def refuse(ctx: CommandCtx, link: Link, payload: RefuseLink) -> None:
 
 @module.command(contract.revoke, aggregate=Link, permission=PERM_ADMIN)
 def revoke(ctx: CommandCtx, link: Link, payload: RevokeLink) -> None:
-    """Unlink: the link's tuples, derived members and connections go in this event's transaction."""
+    """Unlink: the link's tuples and connections go in this event's transaction."""
     if link.state in ("revoked", "refused"):
         return
     link._revoked(by="local", reason=payload.reason, tuples=list(link.tuples))
@@ -290,18 +263,6 @@ def record_peer_revoked(ctx: CommandCtx, link: Link, payload: RecordPeerRevoked)
     link._revoked(by="peer", reason=payload.reason, tuples=list(link.tuples))
 
 
-@module.command(contract.sync_members, aggregate=Link, permission=PERM_SYSTEM)
-def sync_members(ctx: CommandCtx, link: Link, payload: SyncMembers) -> None:
-    """Record a shared group's members (only when they changed)."""
-    if link.direction != "incoming" or link.state != "established":
-        raise CommandRejected("members are synced for an established incoming link only")
-    if payload.remote_group not in _remote_groups(link.grants):
-        raise CommandRejected(f"group {payload.remote_group!r} is not derived by this link")
-    subjects = sorted(set(payload.subjects))
-    if link.members.get(payload.remote_group) != subjects:
-        link._synced(remote_group=payload.remote_group, subjects=subjects)
-
-
 @module.command(contract.set_policy, aggregate=Policy, permission=PERM_ADMIN)
 def set_policy(ctx: CommandCtx, payload: SetLinkPolicy) -> Policy:
     """Which orgs' requests are accepted at once, and with which grants."""
@@ -324,20 +285,11 @@ links_links = Table(
     Column("peer_issuer", String(500), nullable=False),
     Column("peer_subject", String(255), nullable=True),
     Column("message", String(2000), nullable=False),
-    Column("shared_groups", JSON, nullable=False),
     Column("connections", JSON, nullable=False),
     Column("grants", JSON, nullable=False),
     Column("reason", String(2000), nullable=False),
     Column("version", Integer, nullable=False),
     Index("ix_links_links_peer", "peer_issuer", "peer_subject"),
-)
-links_derived_members = Table(
-    "links_derived_members",
-    links_md,
-    Column("link_id", String(64), primary_key=True),
-    Column("remote_group", String(100), primary_key=True),
-    Column("subject", String(600), primary_key=True),  # <issuer>|<subject>
-    Index("ix_links_derived_members_subject", "subject"),
 )
 links_policy = Table(
     "links_policy",
@@ -358,13 +310,12 @@ class LinksProjection(Projection):
             Link.Established.TOPIC,
             Link.Refused.TOPIC,
             Link.Revoked.TOPIC,
-            Link.MembersSynced.TOPIC,
             Policy.Set.TOPIC,
         }
     )
 
     def handle(self, conn, ev) -> None:
-        t, m = links_links, links_derived_members
+        t = links_links
         lid, d, v = ev.aggregate_id, ev.data, ev.aggregate_version
         row = t.c.id == lid
         match ev.event_type:
@@ -379,7 +330,6 @@ class LinksProjection(Projection):
                         peer_issuer=d["peer_issuer"],
                         peer_subject=d.get("peer_subject"),
                         message=d.get("message") or "",
-                        shared_groups=list(d.get("shared_groups") or []),
                         connections=list(d.get("connections") or []),
                         grants=Grants().model_dump(mode="json"),
                         reason="",
@@ -402,14 +352,6 @@ class LinksProjection(Projection):
                 conn.execute(update(t).where(row).values(state="refused", reason=d.get("reason") or "", version=v))
             case "links.Link.Revoked":
                 conn.execute(update(t).where(row).values(state="revoked", reason=d.get("reason") or "", version=v))
-                conn.execute(delete(m).where(m.c.link_id == lid))
-            case "links.Link.MembersSynced":
-                group = d["remote_group"]
-                conn.execute(delete(m).where(m.c.link_id == lid, m.c.remote_group == group))
-                subjects = sorted(set(d.get("subjects") or []))
-                if subjects:
-                    conn.execute(insert(m), [{"link_id": lid, "remote_group": group, "subject": s} for s in subjects])
-                conn.execute(update(t).where(row).values(version=v))
             case "links.Policy.Set":
                 p = links_policy
                 conn.execute(delete(p))
@@ -433,7 +375,6 @@ def _row(r: Any) -> LinkRow:
         peer_issuer=r.peer_issuer,
         peer_subject=r.peer_subject,
         message=r.message,
-        shared_groups=list(r.shared_groups or []),
         connections=list(r.connections or []),
         grants=Grants.model_validate(r.grants or {}),
         reason=r.reason,
@@ -454,13 +395,6 @@ def policy_query(ctx: QueryCtx, params: NoParams) -> SetLinkPolicy:
     return SetLinkPolicy(auto_accept=list(r.auto_accept), default_grants=Grants.model_validate(r.default_grants))
 
 
-@module.query(contract.derived_members, permission=PERM_READ, projections=(LINKS_PROJECTION,))
-def derived_members_query(ctx: QueryCtx, params: NoParams) -> list[DerivedMemberRow]:
-    m = links_derived_members
-    rows = ctx.conn.execute(select(m).order_by(m.c.link_id, m.c.remote_group, m.c.subject)).all()
-    return [DerivedMemberRow(link_id=r.link_id, remote_group=r.remote_group, subject=r.subject) for r in rows]
-
-
 # -- what authentication reads ------------------------------------------------------------------
 
 
@@ -473,14 +407,13 @@ class LinkRecord:
     peer_issuer: str
     peer_subject: str | None
     state: str
-    shared_groups: tuple[str, ...]
     connections: tuple[str, ...]
     grants: Grants
 
 
 class LinkBook:
     """Links by id, established links by the peer's ``(issuer, client subject)``, and
-    derived members' linked-org roles by identity. Reloaded when the projection moves."""
+    Reloaded when the projection moves."""
 
     def __init__(self, engine: Engine | None = None, ttl: float = 1.0) -> None:
         self._engine = engine
@@ -490,7 +423,6 @@ class LinkBook:
         self._position = -1
         self._links: dict[str, LinkRecord] = {}
         self._by_peer: dict[tuple[str, str], str] = {}
-        self._roles: dict[str, frozenset[str]] = {}
         # Bumped when the snapshot changes: subscriptions re-check their principal.
         self.epoch = 0
 
@@ -521,11 +453,6 @@ class LinkBook:
             r.peer_issuer == issuer and r.peer_subject == subject and r.state == "revoked" for r in self._links.values()
         )
 
-    def roles_of(self, issuer: str, subject: str) -> frozenset[str]:
-        """A person's linked-org roles (``org:link:<id>#<group>``) on established links."""
-        self._maybe_refresh()
-        return self._roles.get(f"{issuer}|{subject}", frozenset())
-
     def refresh(self, *_: Any, blocking: bool = False) -> None:
         if self._engine is None or not self._lock.acquire(blocking=blocking):
             return
@@ -538,7 +465,6 @@ class LinkBook:
                 if pos is None or pos <= self._position:
                     return
                 rows = conn.execute(select(links_links)).all()
-                members = conn.execute(select(links_derived_members)).all()
             records = {
                 r.id: LinkRecord(
                     r.id,
@@ -548,7 +474,6 @@ class LinkBook:
                     r.peer_issuer,
                     r.peer_subject,
                     r.state,
-                    tuple(r.shared_groups or ()),
                     tuple(r.connections or ()),
                     Grants.model_validate(r.grants or {}),
                 )
@@ -560,12 +485,6 @@ class LinkBook:
                 for r in records.values()
                 if r.state == "established" and r.peer_subject
             }
-            roles: dict[str, set[str]] = {}
-            for m in members:
-                rec = records.get(m.link_id)
-                if rec is not None and rec.state == "established":
-                    roles.setdefault(m.subject, set()).add(f"org:link:{m.link_id}#{m.remote_group}")
-            self._roles = {k: frozenset(v) for k, v in roles.items()}
             self._position = int(pos)
             self.epoch += 1
         except SQLAlchemyError:
@@ -591,33 +510,6 @@ class LinkError(Exception):
     """A link operation failed; the message is for the admin."""
 
 
-def group_members(org: Any, group: str) -> set[str]:
-    """The people (``<issuer>|<subject>``) in this org's group ``group``: members
-    with the role of that name (roles act as groups) and the users the access
-    tuples put in it, through nested groups."""
-    from tgzr.orgs.org.access.closure import access_memberships as am
-
-    out: set[str] = set()
-    seen: set[str] = set()
-    frontier = [f"group:{group}#member"]
-    records = [r for r in org.member_book.records() if r.state == "active"]
-    with org.read_engine.connect() as conn:
-        while frontier:
-            userset = frontier.pop()
-            if userset in seen:
-                continue
-            seen.add(userset)
-            if userset.startswith("group:"):
-                role = userset[len("group:") :].rpartition("#")[0]
-                out |= {f"{r.issuer}|{r.subject}" for r in records if role in r.roles}
-            for member in conn.execute(select(am.c.member).where(am.c.userset == userset)).scalars():
-                if member.startswith("user:"):
-                    out.add(member[len("user:") :])
-                elif "#" in member:
-                    frontier.append(member)
-    return out
-
-
 class LinkService:
     """The org's side of the handshake: runs the ``links`` commands and calls the peer.
 
@@ -637,7 +529,6 @@ class LinkService:
         self.system = system_principal("links", ("links:*",))
         self._token_cache: dict[str, tuple[float, str]] = {}
         self._audiences: dict[str, str] = {}
-        self._syncers: dict[str, LinkSyncer] = {}
         self._guard = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -727,7 +618,7 @@ class LinkService:
     # -- requesting side ------------------------------------------------------------
 
     def request(self, principal: Any, payload: RequestLink) -> LinkRow:
-        """Ask ``payload.target_url`` for a link (the admin's approval of the shared groups)."""
+        """Ask ``payload.target_url`` for a link."""
         self.org._access_check(principal, PERM_ADMIN, "org:self")
         info = self.info(payload.target_url)
         issuer = str((info.get("auth") or {}).get("issuer") or "")
@@ -751,7 +642,6 @@ class LinkService:
             requester_url=self.own_url,
             requester_name=self.org.settings.name,
             message=payload.message,
-            shared_groups=payload.shared_groups,
             connections=payload.connections,
         )
         r = self._call("POST", payload.target_url, "/links/requests", json=body.model_dump())
@@ -876,14 +766,12 @@ class LinkService:
             grants = policy.default_grants
             grants = Grants(
                 relations=grants.relations,
-                derived_membership=[d for d in grants.derived_membership if d.remote_group in link.shared_groups],
                 connections=[c for c in grants.connections if c.for_app in link.connections],
             )
             res = self.org.commands.execute(
                 self.system, "links.Link", "accept", AcceptLink(**grants.model_dump()), body.link_id
             )
             self._wait(res.position)
-            self.start_sync(body.link_id)
         return self.status(body.link_id)
 
     def _policy(self) -> SetLinkPolicy | None:
@@ -907,7 +795,6 @@ class LinkService:
             self._call("POST", link.peer_url, f"/links/{link_id}/accepted", json={})
         except LinkError as e:  # the requester asks again later (refresh)
             log.warning("link %s: could not tell %s it was accepted: %s", link_id, link.peer_url, e)
-        self.start_sync(link_id)
         return self.get(link_id)
 
     def refuse(self, principal: Any, link_id: str, reason: str = "") -> LinkRow:
@@ -945,7 +832,6 @@ class LinkService:
             raise LinkError("unknown link")
         res = self.org.commands.execute(principal, "links.Link", "revoke", {"reason": reason}, link_id)
         self._wait(res.position)
-        self.stop_sync(link_id)
         self._notify(link, f"/links/{link_id}/revoked", {"reason": reason})
         return self.get(link_id)
 
@@ -976,7 +862,6 @@ class LinkService:
     def peer_revoked(self, link_id: str, reason: str = "") -> None:
         res = self._run("record_peer_revoked", RecordPeerRevoked(reason=reason), link_id)
         self._wait(res.position)
-        self.stop_sync(link_id)
 
     def get(self, link_id: str) -> LinkRow:
         with self.org.read_engine.connect() as conn:
@@ -994,143 +879,11 @@ class LinkService:
             raise Forbidden("links:peer", f"org:link:{link_id}")
         return link
 
-    # -- shared members (requesting side) --------------------------------------------------
-
-    def shared_members(self, link: LinkRecord) -> SharedMembers:
-        """The members of the groups this org agreed to share on ``link`` (only those)."""
-        if link.direction != "outgoing" or link.state != "established":
-            return SharedMembers(groups={})
-        asked = _remote_groups(link.grants.model_dump()) & set(link.shared_groups)
-        return SharedMembers(groups={g: sorted(group_members(self.org, g)) for g in sorted(asked)})
-
-    def members_stream(self, link: LinkRecord, still_allowed: Callable[[], bool]) -> Iterator[str]:
-        """SSE frames: the shared members at once, then again whenever they change."""
-        last: dict[str, list[str]] | None = None
-        position = self.org.store.max_position()
-        last_frame = time.monotonic()
-        while still_allowed():
-            current = self.shared_members(self.org.link_book.get(link.id) or link).groups
-            if current != last:
-                last = current
-                yield f"event: links.members\ndata: {json.dumps({'groups': current}, separators=(',', ':'))}\n\n"
-                last_frame = time.monotonic()
-            elif time.monotonic() - last_frame >= 15:
-                yield ": keep-alive\n\n"
-                last_frame = time.monotonic()
-            self.org.store.wait_for_new(position, 1.0)
-            position = self.org.store.max_position()
-
-    # -- derived membership sync (target side) ---------------------------------------------
-
-    def sync_once(self, link_id: str) -> bool:
-        """Full resync: read the requesting org's shared members and record changes."""
-        link = self.org.link_book.get(link_id)
-        if link is None or link.direction != "incoming" or link.state != "established":
-            return False
-        body = SharedMembers.model_validate(self._call("GET", link.peer_url, f"/links/{link_id}/members").json())
-        return self.record_members(link_id, body.groups)
-
-    def record_members(self, link_id: str, groups: dict[str, list[str]]) -> bool:
-        link = self.org.link_book.get(link_id)
-        if link is None or link.state != "established":
-            return False
-        changed = False
-        for group in sorted(_remote_groups(link.grants.model_dump())):
-            res = self.org.commands.execute(
-                self.system,
-                "links.Link",
-                "sync_members",
-                SyncMembers(remote_group=group, subjects=groups.get(group, [])),
-                link_id,
-            )
-            if res.events:
-                changed = True
-                self._wait(res.position)
-        return changed
-
-    def start_sync(self, link_id: str) -> None:
-        """Follow the requesting org's shared members (SSE), when the org runs."""
-        link = self.org.link_book.get(link_id)
-        if (
-            not self.org.followers.running
-            or link is None
-            or link.direction != "incoming"
-            or not link.grants.derived_membership
-        ):
-            return
-        with self._guard:
-            if link_id in self._syncers:
-                return
-            syncer = self._syncers[link_id] = LinkSyncer(self, link_id)
-        syncer.start()
-
-    def stop_sync(self, link_id: str) -> None:
-        with self._guard:
-            syncer = self._syncers.pop(link_id, None)
-        if syncer is not None:
-            syncer.stop()
+    # -- lifecycle ---------------------------------------------------------------------
 
     def start(self) -> None:
-        for link in self.org.link_book.all():
-            if link.state == "established":
-                self.start_sync(link.id)
+        """Nothing to follow (V3-D38: people are not linked); kept for the org's lifecycle."""
+        self._stop.clear()
 
     def stop(self) -> None:
-        self._stop.set()  # ends the notice retries too
-        with self._guard:
-            syncers, self._syncers = list(self._syncers.values()), {}
-        for s in syncers:
-            s.stop()
-
-
-class LinkSyncer:
-    """One thread per established incoming link with derived membership: follows
-    ``GET /links/{id}/members/stream`` on the requesting org; reconnects with a full
-    resync (and at least every ``resync_every`` seconds: the daily resync)."""
-
-    def __init__(self, service: LinkService, link_id: str, resync_every: float = 86400) -> None:
-        self.service = service
-        self.link_id = link_id
-        self.resync_every = resync_every
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, name=f"link-sync-{link_id[:8]}", daemon=True)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-
-    def _run(self) -> None:
-        backoff = 1.0
-        while not self._stop.is_set():
-            link = self.service.org.link_book.get(self.link_id)
-            if link is None or link.state != "established":
-                return
-            started = time.monotonic()
-            try:
-                url = f"{link.peer_url}/links/{self.link_id}/members/stream"
-                token = self.service.peer_token(link.peer_url)
-                headers = {"Authorization": f"Bearer {token}", "Accept": "text/event-stream"}
-                with self.service.http.stream("GET", url, headers=headers, timeout=None) as r:
-                    if r.status_code in (403, 404):
-                        # The requesting org no longer shares: ask where the link stands (a
-                        # revocation whose notice was lost ends the link here too).
-                        self.service.refresh(self.link_id)
-                    if r.status_code >= 400:
-                        raise LinkError(f"{url} refused ({r.status_code})")
-                    backoff = 1.0
-                    data = ""
-                    for line in r.iter_lines():
-                        if self._stop.is_set() or time.monotonic() - started > self.resync_every:
-                            break
-                        if line.startswith("data:"):
-                            data += line[5:].strip()
-                        elif line == "" and data:
-                            groups = json.loads(data).get("groups") or {}
-                            self.service.record_members(self.link_id, groups)
-                            data = ""
-            except Exception as e:  # noqa: BLE001 - reconnect on anything
-                log.info("link %s: member sync interrupted: %s", self.link_id, e)
-                self._stop.wait(backoff)
-                backoff = min(backoff * 2, 60.0)
+        self._stop.set()  # ends the notice retries

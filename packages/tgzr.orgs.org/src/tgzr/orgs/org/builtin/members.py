@@ -12,6 +12,10 @@ activated by their first sign-in, which binds (issuer, subject). See
   itself: the first sign-in binds the member, and later sign-ins keep the
   name and the (verified) email in step with the identity provider.
 * Emails and names are personal data (data subject: the member).
+* ``org.Membership`` (one stream): the open-membership policy (V3-D38). With it
+  open, a person of the org's issuer who has no invitation becomes a member at
+  their first sign-in, with the policy's roles (``set_policy`` needs
+  ``org:members:admin`` and the permissions of those roles).
 """
 
 from __future__ import annotations
@@ -19,17 +23,22 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import JSON, Boolean, Column, MetaData, String, Table, delete, insert, select, update
 from tgzr.libs.nice.tools.remote_ui import RemoteUI
+from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import org as contract
 from tgzr.orgs.contract.builtins.org import (
+    MEMBERSHIP_POLICY_STREAM_ID,
     ActivateMember,
     InviteMember,
     MemberRow,
+    MembershipPolicyRow,
     MembersParams,
     RefreshProfile,
     SetMemberRoles,
+    SetMembershipPolicy,
 )
+from tgzr.orgs.eventstore import AggregateNotFound
 from tgzr.orgs.org.auth import _grants
 from tgzr.orgs.org.builtin.roles import _check_cap, module
 from tgzr.orgs.org.members import (
@@ -127,7 +136,24 @@ class Member(OrgAggregate):
         self.state = "removed"
 
 
+class MembershipPolicy(OrgAggregate):
+    """Open membership (V3-D38), on one fixed stream."""
+
+    TOPIC = "org.Membership"
+
+    class PolicySet(OrgAggregate.Event):
+        TOPIC = "org.Membership.PolicySet"
+        open: bool
+        roles: list[str]
+
+    @event(PolicySet)
+    def _set(self, open: bool, roles: list[str]) -> None:  # noqa: A002 - the setting's name
+        self.open = open
+        self.roles = list(roles)
+
+
 module.aggregate(Member, read_permission=PERM_MEMBERS_READ)
+module.aggregate(MembershipPolicy, read_permission=PERM_MEMBERS_READ)
 
 
 # -- commands ---------------------------------------------------------------------
@@ -192,6 +218,20 @@ def invite(ctx: CommandCtx, payload: InviteMember) -> Member:
     if email in live_emails(ctx):
         raise CommandRejected(f"{email} is already a member (or invited)")
     return Member(email=email, roles=roles)
+
+
+@module.command(contract.set_membership_policy, aggregate=MembershipPolicy, permission=PERM_MEMBERS_ADMIN)
+def set_membership_policy(ctx: CommandCtx, payload: SetMembershipPolicy) -> MembershipPolicy:
+    """Open membership on or off, and the roles people who join this way get (V3-D38)."""
+    roles = _check_roles(ctx, payload.roles)
+    if payload.open and not roles:
+        raise CommandRejected("give the roles people get when they join without an invitation (for example 'public')")
+    try:
+        policy = ctx.load(MembershipPolicy, MEMBERSHIP_POLICY_STREAM_ID)
+    except AggregateNotFound:
+        policy = MembershipPolicy.blank(MEMBERSHIP_POLICY_STREAM_ID)
+    policy._set(open=payload.open, roles=roles)
+    return policy
 
 
 @module.command(contract.set_member_roles, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
@@ -318,6 +358,32 @@ class MembersProjection(Projection):
 
 module.projection(MembersProjection())
 
+MEMBERSHIP_POLICY_PROJECTION = "org.membership_policy"
+org_membership_policy = Table(
+    "org_membership_policy",
+    MetaData(),
+    Column("id", String(64), primary_key=True),
+    Column("open", Boolean, nullable=False),
+    Column("roles", JSON, nullable=False),
+)
+
+
+class MembershipPolicyProjection(Projection):
+    name = MEMBERSHIP_POLICY_PROJECTION
+    metadata = org_membership_policy.metadata
+    event_types = frozenset({MembershipPolicy.PolicySet.TOPIC})
+
+    def handle(self, conn, ev: StoredEvent) -> None:
+        conn.execute(delete(org_membership_policy))
+        conn.execute(
+            insert(org_membership_policy).values(
+                id=ev.aggregate_id, open=bool(ev.data["open"]), roles=list(ev.data["roles"])
+            )
+        )
+
+
+module.projection(MembershipPolicyProjection())
+
 
 # -- query ------------------------------------------------------------------------
 
@@ -327,6 +393,15 @@ def _member_rows(conn, include_removed: bool = False) -> list[MemberRow]:
     if not include_removed:
         q = q.where(org_members.c.state != "removed")
     return [MemberRow.model_validate(dict(r._mapping)) for r in conn.execute(q)]
+
+
+@module.query(contract.membership_policy, permission=PERM_MEMBERS_READ, projections=(MEMBERSHIP_POLICY_PROJECTION,))
+def membership_policy(ctx: QueryCtx, params: NoParams) -> MembershipPolicyRow:
+    """Open membership (V3-D38): off unless an admin set it."""
+    row = ctx.conn.execute(select(org_membership_policy)).first()
+    if row is None:
+        return MembershipPolicyRow(open=False, roles=[])
+    return MembershipPolicyRow(open=bool(row.open), roles=list(row.roles))
 
 
 @module.query(contract.list_members, permission=PERM_MEMBERS_READ)

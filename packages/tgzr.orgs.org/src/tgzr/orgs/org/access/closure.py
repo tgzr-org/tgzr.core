@@ -197,13 +197,11 @@ def principal_subjects(
     service_id: str | None = None,
     member: bool = False,
     link_id: str | None = None,
-    link_roles: Iterable[str] = (),
 ) -> list[str]:
     """A principal's own subjects: ``user:<iss>|<sub>`` for a person, ``service:<id>``
     for a service principal, ``org:link:<id>`` for a linked org acting as an org,
     ``*`` when the principal is an active member (``org:self#member@*`` is
-    "every member"), and the linked-org roles a derived member holds
-    (``org:link:<id>#<group>``, cross-org.md "Derived membership")."""
+    "every member")."""
     out: list[str] = []
     if issuer is not None and subject is not None:
         out.append(f"user:{issuer}|{subject}")
@@ -213,7 +211,6 @@ def principal_subjects(
         out.append(f"org:link:{link_id}")
     if member:
         out.append(EVERY_MEMBER)
-    out.extend(sorted(set(link_roles)))
     return out
 
 
@@ -283,8 +280,8 @@ class AccessClosure:
         elif et == BindingReset.TOPIC:
             self.reset_binding(conn, d["permission"])
         elif et in LINK_TUPLE_EVENTS:
-            # A link's grants (cross-org.md): tuples to the link principal and the
-            # derived-membership usersets, written in the event's own transaction.
+            # A link's grants (cross-org.md): tuples to the link principal, written in
+            # the event's own transaction.
             for text in d.get("tuples") or ():
                 self.write_tuple(conn, parse_tuple(text))
         elif et in LINK_UNTUPLE_EVENTS:

@@ -10,6 +10,10 @@ the member's roles:
 * The first sign-in claims an invitation by email, only when the provider
   says the email is verified. That sign-in binds (issuer, subject) through
   the ``activate`` command, dispatched as the org itself.
+* With **open membership** (V3-D38, ``org.Membership``), a person with no
+  invitation becomes a member at their first verified sign-in: the org runs
+  ``invite`` (with the policy's roles) then ``activate``, as for an invitation.
+  A removed member is not let in again this way: an admin invites them.
 * Suspended members, removed members and strangers get :class:`NotAMember`
   (403, with the reason).
 * An active member's name and verified email are re-read from the provider
@@ -97,6 +101,14 @@ class MemberBook:
         self._checked_at = 0.0
         self._by_identity: dict[tuple[str, str], MemberRecord] = {}
         self._by_email: dict[str, MemberRecord] = {}
+        # Bumped when a member record changes (not on every projection move): open SSE
+        # streams re-check their principal at once (a removed member stops receiving).
+        self.epoch = 0
+
+    def changes(self) -> int:
+        """The current :attr:`epoch` (refreshed first, at most every ``ttl`` seconds)."""
+        self._maybe_refresh()
+        return self.epoch
 
     # -- reading ------------------------------------------------------------
 
@@ -154,6 +166,8 @@ class MemberBook:
                 by_identity[(r.issuer, r.subject)] = rec
             if r.email:
                 by_email[r.email] = rec
+        if by_identity != self._by_identity or by_email != self._by_email:
+            self.epoch += 1
         self._by_identity, self._by_email = by_identity, by_email
         self._position = pos
 
@@ -246,7 +260,7 @@ class Membership:
             raise NotAMember(f"email {email} is not verified by the identity provider")
         member_id = self._invitation(email)
         if member_id is None:
-            raise NotAMember(f"{email} is not a member of this org: ask an org admin to invite {email}")
+            member_id = self._join(issuer, subject, email)
         name = info.get("name") if isinstance(info.get("name"), str) and info.get("name") else email
         who = system_principal(MEMBERS_ACTOR, (PERM_MEMBERS_ADMIN,))
         for _attempt in range(2):
@@ -270,6 +284,42 @@ class Membership:
             log.info("member %s activated by %s|%s", member_id, issuer, subject)
             return frozenset(member.roles)
         raise NotAMember("membership could not be activated, retry")
+
+    def _open_policy(self) -> tuple[bool, list[str]]:
+        """The open-membership policy, read from the log (never stale)."""
+        from tgzr.orgs.contract.builtins.org import MEMBERSHIP_POLICY_STREAM_ID
+        from tgzr.orgs.eventstore import AggregateNotFound
+        from tgzr.orgs.org.builtin.members import MembershipPolicy
+
+        try:
+            policy = self._commands.store.load(MembershipPolicy, MEMBERSHIP_POLICY_STREAM_ID)
+        except AggregateNotFound:
+            return False, []
+        return bool(policy.open), list(policy.roles)
+
+    def _join(self, issuer: str, subject: str, email: str) -> str:
+        """Open membership (V3-D38): invite ``email`` with the policy's roles, as the org.
+        Refused when the org is not open, or for a removed member (an admin invites them)."""
+        from tgzr.orgs.contract.builtins.org import InviteMember
+        from tgzr.orgs.org.modules.api import CommandRejected
+
+        open_, roles = self._open_policy()
+        if not open_:
+            raise NotAMember(f"{email} is not a member of this org: ask an org admin to invite {email}")
+        for rec in (self.book.by_identity(issuer, subject), self.book.by_email(email)):
+            if rec is not None and rec.state == "removed":
+                raise NotAMember(f"{email} was removed from this org: ask an org admin to invite {email} again")
+        who = system_principal(MEMBERS_ACTOR, ("*",))  # the roles were capped when the policy was set
+        try:
+            res = self._commands.execute(who, MEMBER_TOPIC, "invite", InviteMember(email=email, roles=roles))
+        except CommandRejected:
+            # A concurrent first request invited them meanwhile: claim that invitation.
+            found = self._invitation(email)
+            if found is None:
+                raise NotAMember("membership could not be created, retry") from None
+            return found
+        log.info("open membership: %s joined with roles %s", email, ", ".join(roles))
+        return str(res.aggregate_id)
 
     def _invitation(self, email: str) -> str | None:
         """Id of the member invited with ``email`` (or bound already). From

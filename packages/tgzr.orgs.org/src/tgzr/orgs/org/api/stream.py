@@ -104,6 +104,7 @@ def add_stream_route(app: FastAPI, org: Any, authenticate: Any) -> None:
             p = principal
             current = scope
             links_epoch = org.link_book.epoch
+            members_epoch = org.member_book.changes()
             try:
                 yield f": stream from {position}\n\n"
                 while True:
@@ -112,10 +113,12 @@ def add_stream_route(app: FastAPI, org: Any, authenticate: Any) -> None:
                     if expires is not None and time.time() >= expires:
                         yield "event: tgzr.token_expired\ndata: {}\n\n"
                         return
-                    # A link change (revocation, derived members) re-checks at once (cross-org.md).
-                    relinked = org.link_book.epoch != links_epoch
+                    # A link change (a revocation) or a member change (a removal, a suspension)
+                    # re-checks at once; anything else at least every RECHECK_EVERY seconds.
+                    members_now = org.member_book.changes()
+                    relinked = org.link_book.epoch != links_epoch or members_now != members_epoch
                     if (relinked or time.monotonic() - last_check >= RECHECK_EVERY) and token:
-                        links_epoch = org.link_book.epoch
+                        links_epoch, members_epoch = org.link_book.epoch, members_now
                         try:
                             p = await anyio.to_thread.run_sync(org.authenticator.authenticate, token)
                         except (AuthError, Forbidden):
