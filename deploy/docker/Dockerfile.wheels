@@ -1,0 +1,51 @@
+# tgzr.orgs.org image built from wheels of local checkouts (development and
+# unreleased code): scripts/docker_build.sh builds the wheels, then this file
+# with 'docker build -f docker/Dockerfile.wheels .'. The root Dockerfile
+# installs a released version from the package index instead.
+#
+# The org project (pyproject.toml, uv.lock, .env, secrets/, data/, the
+# environment with installed modules) lives in the /org volume, so module
+# installs and upgrades persist and stay pinned by the lockfile:
+#
+#   docker volume create acme-org
+#   docker run --rm -it -v acme-org:/org tgzr.orgs.org init --organization "Acme"
+#   docker run --rm -v acme-org:/org tgzr.orgs.org migrate
+#   docker run -d -p 127.0.0.1:8080:8080 -v acme-org:/org tgzr.orgs.org run
+#
+# TLS is terminated by a reverse proxy in front (docs/deployment.md).
+FROM python:3.12-slim-bookworm
+
+COPY --from=ghcr.io/astral-sh/uv:0.9.29 /uv /uvx /usr/local/bin/
+
+ENV UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PYTHON=/usr/local/bin/python3.12 \
+    UV_CACHE_DIR=/org/.uv-cache \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# The org, tgzr.orgs.connect, tgzr.libs.nice and tgzr.libs.package_management (direct dependencies of every
+# org project, D43) come in as wheels, built on the host by scripts/docker_build.sh (each
+# checkout has its .git there, so hatch-vcs knows the versions). The
+# entrypoint's 'init' pins the org project to them (--wheels-dir). Modules
+# are installed from an index, or from a mounted wheel or path.
+COPY build/docker-wheels/ /opt/wheels/
+COPY docker/entrypoint.sh /usr/local/bin/tgzr-org-entrypoint
+
+# Bootstrap environment used for 'init' (before the /org project exists).
+RUN UV_CACHE_DIR=/tmp/uv-cache uv venv /opt/venv \
+ && UV_CACHE_DIR=/tmp/uv-cache uv pip install --python /opt/venv/bin/python /opt/wheels/*.whl \
+ && /opt/venv/bin/python -c "import importlib.metadata as m; print(m.version('tgzr.orgs.org'))" > /opt/tgzr-org-version \
+ && rm -rf /tmp/uv-cache \
+ && chmod 0755 /usr/local/bin/tgzr-org-entrypoint \
+ && useradd --create-home --uid 10001 org \
+ && mkdir /org && chown org:org /org
+
+USER org
+WORKDIR /org
+VOLUME ["/org"]
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+  CMD python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health').status == 200 else 1)"
+ENTRYPOINT ["tgzr-org-entrypoint"]
+CMD ["run"]

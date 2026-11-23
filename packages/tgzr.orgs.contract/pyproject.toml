@@ -1,0 +1,35 @@
+[project]
+name = "tgzr.orgs.contract"
+dynamic = ["version"]
+description = "The light contract of tgzr orgs: event base, stored events, envelopes and problem types. Importable without the org server (V3-D10)"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "pydantic>=2.7",
+]
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = { root = "../.." }
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/orgs/contract/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

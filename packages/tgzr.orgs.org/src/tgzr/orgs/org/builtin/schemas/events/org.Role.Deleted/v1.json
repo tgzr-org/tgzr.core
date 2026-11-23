@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "Deleted",
+  "type": "object",
+  "x-tgzr-event-type": "org.Role.Deleted",
+  "x-tgzr-schema-version": 1
+}

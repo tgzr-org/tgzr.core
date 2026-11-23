@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "Archived",
+  "type": "object",
+  "x-tgzr-event-type": "directory.Person.Archived",
+  "x-tgzr-schema-version": 1
+}

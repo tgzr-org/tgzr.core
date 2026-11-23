@@ -1,0 +1,347 @@
+"""Milestone 3: authentication and authorization (spec: Testing requirements).
+
+For EVERY command and query of the installed modules: a user without the
+permission, a token from the wrong issuer or audience, and an expired token
+are all refused. Built-in routes open to any valid token (``authenticated``,
+D48) are refused without a valid token and accepted without any role. Permissions come from the user's roles only (D37),
+and roles from the org membership (D52): a valid token without one is refused (403).
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+from org_conftest import add_member, bearer, make_org_settings, sync_members
+from tgzr.orgs.org.api.app import create_app
+from tgzr.orgs.org.auth import AUTHENTICATED, Authenticator, AuthError
+from tgzr.orgs.org.org import Org
+from tgzr.orgs.org.settings import OrgSettings
+
+SAMPLE_PAYLOADS = {
+    ("directory.Person", "register"): {"name": "A", "email": "a@b.io"},
+    ("directory.Person", "rename"): {"name": "B"},
+    ("directory.Person", "change_email"): {"email": "x@y.io"},
+    ("directory.Person", "archive"): {},
+    ("directory.Person", "link_to_member"): {"member_id": "m-1"},
+    ("tasks.Task", "create"): {"title": "t"},
+    ("tasks.Task", "rename"): {"title": "u"},
+    ("tasks.Task", "assign"): {"person_id": str(uuid.uuid4())},
+    ("tasks.Task", "unassign"): {},
+    ("tasks.Task", "complete"): {},
+    ("org.Role", "create"): {"name": "temp", "permissions": ["tasks:read"]},
+    ("org.Role", "set_permissions"): {"permissions": ["tasks:read"]},
+    ("org.Role", "delete"): {},
+    ("org.ModuleChange", "request"): {"op": "install", "requirement": "acme.notes"},
+    ("org.ModuleChange", "complete"): {"ok": True},
+    ("org.Member", "invite"): {"email": "new@test.example", "roles": ["member"]},
+    ("org.Member", "set_roles"): {"roles": ["member"]},
+    ("org.Member", "suspend"): {},
+    ("org.Member", "reactivate"): {},
+    ("org.Member", "remove"): {},
+    ("org.Member", "activate"): {"issuer": "https://issuer.test", "subject": "x", "name": "x", "email": "x@x.io"},
+    ("org.Member", "refresh_profile"): {"name": "x", "email": "x@x.io"},
+    ("user_documents.Document", "create"): {"app": "x", "name": "x", "content": {}},
+    ("user_documents.Document", "replace"): {"base_revision": 1, "content": {}},
+    ("user_documents.Document", "delete"): {"base_revision": 1},
+}
+SAMPLE_PARAMS = {
+    ("edge_requirements", "edge_requirements"): {
+        "client": "tgzr.edge.home==1.0.0",
+        "python_version": "3.12",
+        "python_platform": "x86_64-unknown-linux-gnu",
+    },
+}
+
+
+def all_routes(org):
+    """(kind, call, open to any valid token) for every declared command, query and page."""
+    routes = []
+    for (agg, name), spec in org.registry.commands.items():
+        payload = SAMPLE_PAYLOADS[(agg, name)]
+        if spec.creates:
+            path = f"/aggregates/{agg}/commands/{name}"
+        else:
+            path = f"/aggregates/{agg}/{uuid.uuid4()}/commands/{name}"
+        routes.append(
+            (
+                f"command {agg}.{name}",
+                lambda c, h, p=path, b=payload: c.post(p, json=b, headers=h),
+                spec.permission == AUTHENTICATED,
+            )
+        )
+    for (ns, name), spec in org.registry.queries.items():
+        path = f"/queries/{ns}/{name}"
+        params = SAMPLE_PARAMS.get((ns, name), {})
+        routes.append(
+            (
+                f"query {ns}.{name}",
+                lambda c, h, p=path, q=params: c.get(p, params=q, headers=h),
+                spec.permission == AUTHENTICATED,
+            )
+        )
+    for (ns, name), spec in org.registry.pages.items():
+        path = f"/pages/{ns}/{name}"
+        routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
+    assert len(routes) == 34  # 25 commands + 7 queries + 2 pages: update when modules change
+    assert [label for label, _, open_ in routes if open_] == [
+        "command user_documents.Document.create",
+        "command user_documents.Document.replace",
+        "command user_documents.Document.delete",
+        "query edge_requirements.edge_requirements",
+        "query user_documents.list",
+        "query user_documents.get",
+    ]
+    return routes
+
+
+REFUSALS = {
+    "no token": (None, 401),
+    "wrong issuer": (dict(iss="https://evil.test"), 401),
+    "wrong audience": (dict(aud="another-service"), 401),
+    "expired": (dict(exp_in=-120), 401),  # beyond the 30 s leeway
+    "not yet valid": (dict(nbf_in=600), 401),
+    "user without permission": (dict(sub="norole"), 403),  # a member without roles
+    "not a member": (dict(sub="stranger"), 403),
+}
+
+
+@pytest.mark.parametrize("case", list(REFUSALS))
+def test_every_command_and_query_refuses(case, client, org, issuer):
+    add_member(org, "norole")
+    kwargs, expected = REFUSALS[case]
+    headers = {} if kwargs is None else bearer(issuer.token(**kwargs))
+    for label, call, open_to_all in all_routes(org):
+        r = call(client, headers)
+        if open_to_all and case == "user without permission":
+            # Let through: a random id is a 404 and missing parameters a 422.
+            assert r.status_code in (200, 201, 404, 422), f"{label} with {case}: {r.status_code} {r.text}"
+            continue
+        assert r.status_code == expected, f"{label} with {case}: {r.status_code} {r.text}"
+        if expected == 401:
+            assert r.headers.get("www-authenticate") == "Bearer"
+
+
+def test_every_command_and_query_accepts_a_permitted_call(client, org, issuer):
+    headers = bearer(issuer.token())
+    for label, call, _ in all_routes(org):
+        r = call(client, headers)
+        # Change commands target a random id (404) and assign may be rejected
+        # (400): what matters is that authorization let them through.
+        assert r.status_code not in (401, 403), f"{label}: {r.status_code} {r.text}"
+
+
+def test_permissions_come_from_roles_not_scopes(client, org, issuer):
+    add_member(org, "r", "reader")
+    # Reader role: may read, may not write, whatever scopes the token carries.
+    reader = bearer(issuer.token(sub="r", scope="openid tasks:* directory:*"))
+    assert client.get("/queries/tasks/board", headers=reader).status_code == 200
+    assert client.post("/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=reader).status_code == 403
+    # Admin user: the token's scopes do not narrow the role (D37).
+    narrow = bearer(issuer.token(scope="openid"))
+    assert client.get("/queries/directory/people", headers=narrow).status_code == 200
+    assert client.post("/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=narrow).status_code == 201
+
+
+def test_groups_claims_grant_nothing(client, issuer):
+    """Group mapping is gone (D52): a stranger's groups claim is ignored."""
+    stranger = bearer(issuer.token(sub="eve", extra={"groups": ["admins"], "roles": ["admin"]}))
+    r = client.get("/queries/directory/people", headers=stranger)
+    assert r.status_code == 403 and "eve@test.example is not a member" in r.json()["detail"]
+
+
+def test_forged_and_malformed_tokens(client, issuer):
+    path = "/queries/directory/people"
+    now = int(time.time())
+    claims = {
+        "iss": "https://issuer.test",
+        "aud": "tgzr.orgs.org",
+        "sub": "alice",
+        "exp": now + 300,
+        "groups": ["admins"],
+    }
+    # HMAC with a guessed secret: algorithm not allowed.
+    hs = jwt.encode(claims, "secret", algorithm="HS256", headers={"kid": issuer.current})
+    # Unsigned.
+    none = jwt.encode(claims, None, algorithm="none", headers={"kid": issuer.current})
+    # Right kid, attacker's key.
+    attacker = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    forged = jwt.encode(claims, attacker, algorithm="RS256", headers={"kid": issuer.current})
+    for tok in (hs, none, forged, "not-a-jwt", ""):
+        assert client.get(path, headers={"Authorization": f"Bearer {tok}"}).status_code == 401, tok[:20]
+    # Missing required claim (sub).
+    nosub = issuer.token(extra={"sub": None})
+    assert client.get(path, headers=bearer(nosub)).status_code == 401
+
+
+def test_key_rotation_refetches_jwks_but_rate_limits_unknown_kids(client, org, issuer):
+    path = "/queries/directory/people"
+    assert client.get(path, headers=bearer(issuer.token())).status_code == 200
+    fetches = issuer.jwks_fetches
+    # Unknown kid right after a fetch: no refetch storm, refused.
+    bogus = issuer.token(kid=issuer.current, extra={})
+    bad_kid = jwt.encode(
+        jwt.decode(bogus, options={"verify_signature": False}),
+        issuer.keys[issuer.current],
+        algorithm="RS256",
+        headers={"kid": "nope"},
+    )
+    assert client.get(path, headers=bearer(bad_kid)).status_code == 401
+    assert issuer.jwks_fetches == fetches
+    # Rotation: allow the refresh window to pass, then a new kid triggers one refetch.
+    org.authenticator._jwks._fetched_at -= 60
+    issuer.rotate()
+    assert client.get(path, headers=bearer(issuer.token())).status_code == 200
+    assert issuer.jwks_fetches == fetches + 1
+
+
+def test_identity_is_issuer_and_subject_not_email(client, org, issuer):
+    add_member(org, "user-1", "member", email="one@example.com")
+    add_member(org, "user-2", "member", email="two@example.com")
+    # Both now claim the same email: each is still their own (issuer, subject).
+    a = issuer.token(sub="user-1", extra={"email": "same@example.com"})
+    b = issuer.token(sub="user-2", extra={"email": "same@example.com"})
+    for tok in (a, b):
+        r = client.post("/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=bearer(tok))
+        assert r.status_code == 201
+    tasks = [e for e in org.store.read(after=0) if e.module == "tasks"]
+    assert [e.actor for e in tasks] == ["https://issuer.test|user-1", "https://issuer.test|user-2"]
+    assert all(e.app == "desktop-app" for e in tasks)
+
+
+def _client(config, tmp_path, issuer, first_party_modules, *, members=True, **overrides):
+    settings = make_org_settings(config, tmp_path, **overrides)
+    n = Org(settings, modules=first_party_modules, jwks_fetch=issuer.jwks)
+    n.migrate()
+    if members:
+        add_member(n, "alice", "admin")
+    return n, TestClient(create_app(n))
+
+
+def test_request_size_limit(config, tmp_path, issuer, first_party_modules):
+    n, c = _client(config, tmp_path, issuer, first_party_modules, max_request_bytes=200)
+    with c:
+        r = c.post("/aggregates/tasks.Task/commands/create", json={"title": "x" * 400}, headers=bearer(issuer.token()))
+        assert r.status_code == 413
+    n.close()
+
+
+def test_rate_limit(config, tmp_path, issuer, first_party_modules):
+    n, c = _client(config, tmp_path, issuer, first_party_modules, rate_limit_per_minute=5)
+    with c:
+        h = bearer(issuer.token())
+        codes = [c.get("/queries/tasks/board", headers=h).status_code for _ in range(8)]
+        assert codes[:5] == [200] * 5 and codes[-1] == 429
+        assert c.get("/health").status_code == 200  # health is exempt
+        # A new garbage token per request does not evade the limit: the
+        # per-address bucket (4x) still applies.
+        codes = [c.get("/queries/tasks/board", headers=bearer(f"junk{i}")).status_code for i in range(25)]
+        assert 429 in codes and set(codes) <= {401, 429}
+    n.close()
+
+
+def test_cors_off_by_default_and_configurable(client, config, tmp_path, issuer, first_party_modules):
+    pre = {"Origin": "https://app.example", "Access-Control-Request-Method": "GET"}
+    r = client.options("/queries/tasks/board", headers=pre)
+    assert "access-control-allow-origin" not in r.headers
+    # Same database as 'client': same master key, members already there.
+    n, c = _client(
+        config,
+        tmp_path / "c",
+        issuer,
+        first_party_modules,
+        members=False,
+        master_key=client.app.state.org.settings.master_key,
+        cors_origins=["https://app.example"],
+    )
+    with c:
+        r = c.options("/queries/tasks/board", headers=pre)
+        assert r.headers.get("access-control-allow-origin") == "https://app.example"
+    n.close()
+
+
+def test_issuer_discovery_mismatch_explains_both_values(monkeypatch):
+    """Regression: a trailing slash in OIDC_ISSUER gave an opaque error."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"issuer": "https://id.example", "jwks_uri": "https://id.example/jwks"})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler)))
+    auth = Authenticator(OrgSettings(_env_file=None, oidc_issuer="https://id.example/"))
+    with pytest.raises(AuthError) as exc:
+        auth._fetch_jwks()
+    assert "'https://id.example/'" in str(exc.value) and "'https://id.example'" in str(exc.value)
+    assert "trailing slash" in str(exc.value)
+
+
+# -- email claims from UserInfo (providers that keep them out of access tokens) --------
+
+NO_EMAIL = {"email": None, "email_verified": None}
+
+
+def test_first_sign_in_reads_the_email_from_userinfo(config, tmp_path, issuer, first_party_modules):
+    calls = []
+    mode = {"fail": False, "wrong_sub": False}
+
+    def userinfo(token):
+        calls.append(token)
+        if mode["fail"]:
+            raise ConnectionError("provider down")
+        sub = jwt.decode(token, options={"verify_signature": False})["sub"]
+        return {
+            "sub": "someone-else" if mode["wrong_sub"] else sub,
+            "email": f"{sub.upper()}@Test.Example",  # matched case-insensitively
+            "email_verified": True,
+            "name": sub.title(),
+        }
+
+    settings = make_org_settings(config, tmp_path)
+    n = Org(settings, modules=first_party_modules, jwks_fetch=issuer.jwks, userinfo_fetch=userinfo)
+    n.migrate()
+    with TestClient(create_app(n)) as c:
+        n.bootstrap_admin()  # nothing to do: no admin_email
+        assert not n.has_members()
+        add_member(n, "alice", "admin")
+        # A bound member: UserInfo is only asked for the profile refresh, at most
+        # once per interval, and its name is kept in step.
+        assert c.get("/queries/tasks/board", headers=bearer(issuer.token(extra=NO_EMAIL))).status_code == 200
+        assert len(calls) == 1
+        assert (
+            c.get("/queries/tasks/board", headers=bearer(issuer.token(extra=NO_EMAIL | {"jti": "w"}))).status_code
+            == 200
+        )
+        assert len(calls) == 1
+        sync_members(n)
+        assert n.member_book.by_identity("https://issuer.test", "alice").name == "Alice"
+        calls.clear()
+        # UserInfo answering for another subject: refused.
+        c.post(
+            "/aggregates/org.Member/commands/invite",
+            json={"email": "bob@test.example", "roles": ["reader"]},
+            headers=bearer(issuer.token()),
+        )
+        mode["wrong_sub"] = True
+        r = c.get("/queries/tasks/board", headers=bearer(issuer.token(sub="bob", extra=NO_EMAIL | {"jti": "x"})))
+        assert r.status_code == 401 and "sub" in r.json()["detail"]
+        # UserInfo unreachable: refused (fail closed).
+        mode.update(wrong_sub=False, fail=True)
+        r = c.get("/queries/tasks/board", headers=bearer(issuer.token(sub="bob", extra=NO_EMAIL | {"jti": "y"})))
+        assert r.status_code == 401 and "UserInfo unavailable" in r.json()["detail"]
+        # Email only in UserInfo: the first sign-in claims the invitation.
+        mode["fail"] = False
+        bob = bearer(issuer.token(sub="bob", extra=NO_EMAIL))
+        assert c.get("/queries/tasks/board", headers=bob).status_code == 200
+        me = c.get("/me", headers=bob).json()
+        assert me["roles"] == ["reader"]
+        sync_members(n)
+        rows = c.get("/queries/org/members", headers=bearer(issuer.token())).json()
+        assert {(m["email"], m["name"], m["subject"], m["state"]) for m in rows} >= {
+            ("bob@test.example", "Bob", "bob", "active")
+        }
+    n.close()

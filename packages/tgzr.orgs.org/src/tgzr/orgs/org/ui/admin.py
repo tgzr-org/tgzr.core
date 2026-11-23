@@ -1,0 +1,1111 @@
+"""Admin UI (D38): NiceGUI mounted at ``/adminui`` when ``ADMIN_UI=true``.
+
+* One ``root()`` page holds the header, the drawer and ``ui.sub_pages``.
+* Sign-in is the OIDC authorization code flow with PKCE (S256) through the
+  org's public client (``ADMIN_OIDC_CLIENT_ID``, default ``OIDC_CLIENT_ID``).
+  The provider redirects to ``<org>/adminui/callback``.
+* Tokens stay on the server, in ``app.storage.user`` (keyed by a signed
+  browser-id cookie). Every page build re-validates the access token with the
+  org's own :class:`~tgzr.orgs.org.auth.Authenticator`, so the UI applies exactly
+  the API's checks and permissions (fail closed).
+* Pages: Overview (any member with an org role), Events
+  (``org:events:read``), Tokens (``org:tokens:admin``, D40), Roles
+  (``org:roles:admin``, D46), Members (``org:members:admin``, D52) and
+  Modules (``org:modules:admin``, D47).
+* A valid sign-in without an active membership (D52) is refused with the
+  reason, on the sign-in page.
+  Only what operating the org needs.
+* Modules requests changes through the built-in ``org`` module's
+  ``org.ModuleChange`` command; the supervisor applies them while the org is
+  stopped, so the page loses its connection and reloads once the org is back.
+* Roles and Members are the built-in ``org`` module's pages: a remote_ui document fetched
+  from ``/pages/org/admin`` and rendered by ``RemoteRenderer``. The document
+  and its actions go through the org's HTTP API in-process, with the signed-in
+  user's access token, so the API's checks apply unchanged.
+
+NiceGUI keeps one UI app per process, so one org per process.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import secrets
+import time
+import urllib.parse
+from datetime import timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+from pydantic import ValidationError
+from tgzr.orgs.connect import discover, pkce_pair, token_request
+
+try:
+    from nicegui import app as nicegui_app
+    from nicegui import run, ui
+    from nicegui.storage import Storage
+except ImportError as e:  # pragma: no cover - depends on the environment
+    raise ImportError("ADMIN_UI=true needs NiceGUI: install 'tgzr.orgs.org[admin-ui]'") from e
+
+from tgzr.orgs.org.auth import (
+    PERM_EVENTS_READ,
+    PERM_FOLLOWERS_ADMIN,
+    PERM_TOKENS_ADMIN,
+    AuthError,
+    Forbidden,
+    NotAMember,
+    Principal,
+)
+from tgzr.orgs.org.builtin.edge_requirements import EdgeQuery, EdgeRequirements
+from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN, ModuleChange
+from tgzr.orgs.org.builtin.roles import PERM_ROLES_ADMIN
+from tgzr.orgs.org.members import PERM_MEMBERS_ADMIN
+from tgzr.orgs.org.module_ops import ModuleOps, OpResult, supervisor_pid
+from tgzr.orgs.org.modules.api import CommandRejected
+from tgzr.orgs.org.modules.catalog import UpdateChecker, UpdateInfo
+from tgzr.orgs.org.settings import OIDC_SCOPES
+from tgzr.orgs.org.tokens import TokenError, UnknownToken
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from tgzr.orgs.org.org import Org
+
+log = logging.getLogger("tgzr.orgs.org.ui.admin")
+
+MOUNT_PATH = "/adminui"
+EVENTS_PAGE = 100
+_ORG: Org | None = None
+_APP: FastAPI | None = None
+_API: httpx.AsyncClient | None = None
+_OIDC_META: dict[str, Any] | None = None
+
+
+class AdminUIError(RuntimeError):
+    pass
+
+
+# -- mounting -------------------------------------------------------------------
+
+
+def mount(app: FastAPI, org: Org) -> None:
+    """Attach the admin UI to the org's FastAPI app."""
+    global _ORG, _APP, _API, _OIDC_META
+    s = org.settings
+    if s.admin_ui_storage_secret is None:
+        raise AdminUIError(
+            "ADMIN_UI=true needs secrets/admin_ui_storage_secret "
+            "(any long random string, e.g. 'python -c \"import secrets; print(secrets.token_urlsafe(32))\"')"
+        )
+    _ORG = org
+    _APP = app
+    _API = None
+    _OIDC_META = None
+    storage = Path(s.admin_ui_storage_dir)
+    storage.mkdir(parents=True, exist_ok=True, mode=0o700)
+    Storage.path = storage.resolve()
+    ui.run_with(
+        app,
+        root=root,
+        mount_path=MOUNT_PATH,
+        title=f"{s.name} org",
+        storage_secret=s.admin_ui_storage_secret.get_secret_value(),
+        show_welcome_message=False,
+    )
+    log.info("admin UI mounted at %s", MOUNT_PATH)
+
+
+def org() -> Org:
+    if _ORG is None:  # pragma: no cover
+        raise AdminUIError("admin UI is not mounted")
+    return _ORG
+
+
+# -- OIDC -------------------------------------------------------------------------
+
+
+def _http() -> httpx.Client:
+    """HTTP client for the identity provider (tests replace it)."""
+    return httpx.Client(timeout=10)
+
+
+def _redirect(url: str) -> None:
+    """Send the browser to the provider (tests replace it)."""
+    ui.navigate.to(url)
+
+
+def _client_id() -> str:
+    s = org().settings
+    return s.admin_oidc_client_id or s.oidc_client_id
+
+
+def _oidc_meta() -> dict[str, Any]:
+    global _OIDC_META
+    if _OIDC_META is None:
+        with _http() as http:
+            _OIDC_META = discover(org().settings.oidc_issuer, http)
+    return _OIDC_META
+
+
+def _token_request(form: dict[str, str]) -> dict[str, Any]:
+    with _http() as http:
+        t = token_request(_oidc_meta(), form, http)
+    return {"access": t.access_token, "refresh": t.refresh_token, "expires_at": t.expires_at}
+
+
+def _redirect_uri() -> str:
+    s = org().settings
+    base = s.public_url or str(ui.context.client.request.base_url)
+    return base.rstrip("/") + MOUNT_PATH + "/callback"
+
+
+def authorization_url() -> str:
+    """Start a sign-in: remember PKCE verifier and state, return the provider URL."""
+    s = org().settings
+    verifier, challenge = pkce_pair()
+    state = secrets.token_urlsafe(24)
+    redirect_uri = _redirect_uri()
+    nicegui_app.storage.user["login"] = {"state": state, "verifier": verifier, "redirect_uri": redirect_uri}
+    params = {
+        "response_type": "code",
+        "client_id": _client_id(),
+        "redirect_uri": redirect_uri,
+        "scope": " ".join(OIDC_SCOPES),
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    if s.oidc_audience:
+        params["audience"] = s.oidc_audience
+    return f"{_oidc_meta()['authorization_endpoint']}?{urllib.parse.urlencode(params)}"
+
+
+# -- the org's own API (remote_ui pages) ----------------------------------------------
+
+
+async def _raise_with_detail(response: httpx.Response) -> None:
+    """Show the API's ``detail`` (e.g. why a command was rejected), not just the status."""
+    if response.is_error:
+        await response.aread()
+        try:
+            detail = response.json().get("detail", response.text)
+        except ValueError:
+            detail = response.text
+        raise AdminUIError(f"{response.status_code}: {detail}")
+
+
+def _api() -> httpx.AsyncClient:
+    """The org's HTTP API, in-process."""
+    global _API
+    if _API is None:
+        if _APP is None:  # pragma: no cover
+            raise AdminUIError("admin UI is not mounted")
+        _API = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=_APP),
+            base_url="http://org",
+            event_hooks={"response": [_raise_with_detail]},
+        )
+    return _API
+
+
+async def _bearer() -> dict[str, str]:
+    """The signed-in user's access token, refreshed when needed."""
+    if await current_principal() is None:
+        raise AdminUIError("your session ended: sign in again")
+    return {"Authorization": f"Bearer {_session()['access']}"}
+
+
+# -- session ----------------------------------------------------------------------
+
+
+def _session() -> dict[str, Any]:
+    return nicegui_app.storage.user  # type: ignore[return-value]
+
+
+def clear_session() -> None:
+    s = _session()
+    for k in ("access", "refresh", "expires_at", "login"):
+        s.pop(k, None)
+
+
+async def _authenticate(token: str) -> Principal:
+    return await run.io_bound(org().authenticator.authenticate, token)
+
+
+async def current_principal() -> Principal | None:
+    """The signed-in user, re-validated on every call; None if not signed in."""
+    s = _session()
+    if not s.get("access"):
+        return None
+    if float(s.get("expires_at", 0)) - 30 < time.time():
+        if not s.get("refresh"):
+            clear_session()
+            return None
+        try:
+            s.update(
+                await run.io_bound(
+                    _token_request,
+                    {
+                        "grant_type": "refresh_token",
+                        "refresh_token": s["refresh"],
+                        "client_id": _client_id(),
+                    },
+                )
+            )
+        except Exception as e:
+            log.info("admin UI: refresh failed: %s", e)
+            clear_session()
+            return None
+    try:
+        return await _authenticate(s["access"])
+    except AuthError as e:
+        log.info("admin UI: token refused: %s", e)
+        clear_session()
+        return None
+    except NotAMember as e:  # suspended or removed since sign-in (D52)
+        log.info("admin UI: not a member: %s", e)
+        clear_session()
+        s["refused"] = _not_a_member(e)
+        return None
+
+
+def _not_a_member(e: NotAMember) -> str:
+    return f"This org refused your sign-in: {e}."
+
+
+# -- pages ------------------------------------------------------------------------
+
+
+async def root() -> None:
+    shell = Shell()
+    ui.context.client.tgzr_shell = shell  # type: ignore[attr-defined]
+    shell.show(await current_principal())
+    with ui.column().classes("w-full p-4"):
+        # Routes are relative to the mount path (NiceGUI strips it).
+        ui.sub_pages(
+            {
+                "/": overview,
+                "/events": events,
+                "/followers": followers,
+                "/tokens": tokens,
+                "/roles": roles,
+                "/members": members,
+                "/modules": modules,
+                "/login": login,
+                "/callback": callback,
+            }
+        )
+
+
+class Shell:
+    """Header and drawer, built once per page load and updated on sign-in/out."""
+
+    def __init__(self) -> None:
+        with ui.header().classes("items-center justify-between px-4 py-2") as self.header:
+            with ui.row().classes("items-center gap-2"):
+                ui.button(icon="menu", on_click=lambda: self.drawer.toggle()).props("flat round dense color=white")
+                ui.label(f"{org().settings.name} org").classes("text-lg font-medium")
+            with ui.row().classes("items-center gap-2"):
+                self.whoami = ui.label("").mark("whoami")
+                ui.button("Sign out", on_click=self.sign_out).props("flat color=white").mark("sign-out")
+        with ui.left_drawer(value=False) as self.drawer:
+            self.nav = ui.column().classes("w-full")
+
+    def show(self, p: Principal | None) -> None:
+        self.header.set_visibility(p is not None)
+        self.drawer.value = p is not None
+        self.whoami.set_text(f"signed in as {p.subject}" if p else "")
+        self.nav.clear()
+        if p is not None:
+            with self.nav:
+                ui.link("Overview", "/").mark("nav-overview")
+                if p.allows(PERM_EVENTS_READ):
+                    ui.link("Events", "/events").mark("nav-events")
+                if p.allows(PERM_FOLLOWERS_ADMIN):
+                    ui.link("Followers", "/followers").mark("nav-followers")
+                if p.allows(PERM_TOKENS_ADMIN):
+                    ui.link("Tokens", "/tokens").mark("nav-tokens")
+                if p.allows(PERM_ROLES_ADMIN):
+                    ui.link("Roles", "/roles").mark("nav-roles")
+                if p.allows(PERM_MEMBERS_ADMIN):
+                    ui.link("Members", "/members").mark("nav-members")
+                if p.allows(PERM_MODULES_ADMIN):
+                    ui.link("Modules", "/modules").mark("nav-modules")
+
+    def sign_out(self) -> None:
+        clear_session()
+        self.show(None)
+        end = (_OIDC_META or {}).get("end_session_endpoint")
+        if end:
+            _redirect(f"{end}?{urllib.parse.urlencode({'client_id': _client_id()})}")
+        else:
+            ui.navigate.to("/login")
+
+
+def _shell() -> Shell | None:
+    return getattr(ui.context.client, "tgzr_shell", None)
+
+
+async def _guard() -> Principal | None:
+    """Principal with an org role, else render why not (or go to login)."""
+    p = await current_principal()
+    if p is None:
+        ui.navigate.to("/login")
+        return None
+    if not p.roles:
+        ui.label(
+            f"Signed in as {p.subject}, but your membership has no org role. Ask an org admin to give you one."
+        ).classes("text-negative").mark("no-role")
+        return None
+    return p
+
+
+async def login() -> None:
+    if await current_principal() is not None:
+        ui.navigate.to("/")
+        return
+    with ui.column().classes("w-full items-center justify-center min-h-[60vh]"):
+        with ui.card().classes("w-96 p-6 gap-4 items-center"):
+            ui.label(f"{org().settings.name} org").classes("text-xl")
+            ui.label("Administration").classes("opacity-70")
+            error = ui.label(_session().pop("refused", "")).classes("text-negative").mark("login-error")
+
+            async def start() -> None:
+                try:
+                    await run.io_bound(_oidc_meta)  # discovery may do I/O
+                    url = authorization_url()
+                except Exception as e:
+                    error.set_text(f"Identity provider unavailable: {e}")
+                    return
+                _redirect(url)
+
+            ui.button("Sign in", on_click=start).classes("w-full").mark("sign-in")
+
+
+async def callback(code: str = "", state: str = "", error: str = "", error_description: str = "") -> None:
+    s = _session()
+    pending = s.pop("login", None)
+    problem = ""
+    if error:
+        problem = f"{error}: {error_description}"
+    elif not pending or not state or not secrets.compare_digest(state, pending.get("state", "")):
+        problem = "state mismatch (possible CSRF); sign-in aborted"
+    elif not code:
+        problem = "no authorization code"
+    if not problem:
+        try:
+            tokens = await run.io_bound(
+                _token_request,
+                {
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": pending["redirect_uri"],
+                    "client_id": _client_id(),
+                    "code_verifier": pending["verifier"],
+                },
+            )
+            await _authenticate(tokens["access"])
+        except AuthError as e:
+            problem = f"this org refused the token: {e}"
+        except NotAMember as e:
+            problem = _not_a_member(e)
+        except Exception as e:
+            problem = f"sign-in failed: {e}"
+        else:
+            s.update(tokens)
+            shell = _shell()
+            if shell is not None:
+                shell.show(await current_principal())
+            ui.navigate.to("/")
+            return
+    with ui.card().classes("w-96 p-6 mx-auto mt-16 gap-3"):
+        ui.label("Sign-in failed").classes("text-xl")
+        ui.label(problem).classes("text-negative").mark("login-error")
+        ui.link("Try again", "/login")
+
+
+async def overview() -> None:
+    p = await _guard()
+    if p is None:
+        return
+    n = org()
+    info = n.info()
+    health = await run.io_bound(n.health)
+    head = await run.io_bound(n.store.max_position)
+    degraded = health["status"] != "ok"
+    ui.label("Overview").classes("text-2xl")
+    with ui.row().classes("gap-8"):
+        with ui.column().classes("gap-1"):
+            ui.label(f"Organization: {info['organization']}")
+            ui.label(f"tgzr.orgs.org {info['version']} (module API {info['module_api']})")
+            ui.label(f"Log position: {head}").mark("log-position")
+            ui.label(f"Health: {'degraded' if degraded else 'ok'}").classes(
+                "text-negative" if degraded else "text-positive"
+            ).mark("health")
+        with ui.column().classes("gap-1"):
+            auth = info["auth"]
+            ui.label(f"Issuer: {auth['issuer']}")
+            ui.label(f"Audience: {auth['audience']}")
+            ui.label(f"Client id: {auth['client_id']}")
+    ui.label("Modules").classes("text-lg mt-4")
+    ui.table(
+        columns=[
+            {"name": c, "label": c.capitalize(), "field": c, "align": "left"}
+            for c in ("namespace", "version", "publisher")
+        ],
+        rows=[{k: m.get(k, "") for k in ("namespace", "version", "publisher")} for m in info["modules"]],
+        row_key="namespace",
+    ).classes("w-full").mark("modules")
+    ui.label("Followers (projections and reactions)").classes("text-lg mt-4")
+    ui.table(
+        columns=[
+            {"name": "name", "label": "Name", "field": "name", "align": "left"},
+            {"name": "position", "label": "Position", "field": "position"},
+            {"name": "error", "label": "Error", "field": "error", "align": "left"},
+        ],
+        rows=[
+            {
+                "name": k,
+                "position": v["position"],
+                "error": v["last_error"] or ("halted" if v["status"] == "halted" else ""),
+            }
+            for k, v in health["followers"].items()
+        ],
+        row_key="name",
+    ).classes("w-full").mark("status")
+
+
+async def followers() -> None:
+    """Followers of the log and dead letters (V3-D6): retry, skip, resume, rebuild."""
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_FOLLOWERS_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_FOLLOWERS_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    by = p.actor
+    ui.label("Followers").classes("text-2xl")
+
+    async def act(fn: Any, *args: Any, done: str) -> None:
+        try:
+            await run.io_bound(fn, *args)
+        except Exception as e:  # shown, never swallowed
+            ui.notify(f"{type(e).__name__}: {e}", type="negative")
+        else:
+            ui.notify(done, type="positive")
+        follower_table.refresh()
+        dead_letter_table.refresh()
+
+    @ui.refreshable
+    def follower_table() -> None:
+        n.store.notifier.refresh()
+        for name, st in sorted(n.followers.status().items()):
+            with ui.row().classes("items-center gap-4 w-full").mark(f"follower-{name}"):
+                ui.label(name).classes("font-mono w-96")
+                ui.label(st["kind"]).classes("w-24")
+                ui.label(f"position {st['position']}, lag {st['lag']}").classes("w-56")
+                ui.label(st["status"]).classes("text-negative" if st["status"] == "halted" else "")
+                if st["last_error"]:
+                    ui.label(st["last_error"]).classes("text-negative text-sm")
+                if st["status"] == "halted":
+                    ui.button(
+                        "Skip", on_click=lambda _, nm=name: act(n.followers.skip, nm, by, done=f"{nm}: skipped")
+                    ).props("dense outline")
+                    ui.button(
+                        "Resume", on_click=lambda _, nm=name: act(n.followers.resume, nm, done=f"{nm}: resumed")
+                    ).props("dense outline")
+                if st["kind"] == "projection":
+                    ui.button(
+                        "Rebuild", on_click=lambda _, nm=name: act(n.followers.rebuild, nm, done=f"{nm}: rebuilt")
+                    ).props("dense flat")
+
+    @ui.refreshable
+    def dead_letter_table() -> None:
+        letters = n.followers.dead_letters()
+        ui.label(f"Dead letters ({len(letters)} waiting)").classes("text-lg mt-4").mark("dead-letters")
+        for dl in letters:
+            with ui.row().classes("items-center gap-4").mark(f"dead-letter-{dl.id}"):
+                ui.label(f"#{dl.id} {dl.follower} at position {dl.position} ({dl.attempts} attempts)")
+                ui.label(dl.error).classes("text-negative text-sm")
+                ui.button(
+                    "Retry", on_click=lambda _, i=dl.id: act(n.followers.retry, i, by, done=f"#{i} retried")
+                ).props("dense outline")
+                ui.button(
+                    "Resolve", on_click=lambda _, i=dl.id: act(n.followers.resolve, i, by, done=f"#{i} resolved")
+                ).props("dense flat")
+
+    follower_table()
+    dead_letter_table()
+
+
+async def events() -> None:
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_EVENTS_READ):
+        ui.label(f"Forbidden: needs {PERM_EVENTS_READ}").classes("text-negative").mark("forbidden")
+        return
+    store = org().store
+    history: list[int] = []
+    state = {"after": 0}
+    ui.label("Events").classes("text-2xl")
+    with ui.row().classes("items-center gap-2"):
+        start = ui.number("From position", value=0, min=0, format="%d").mark("from-position")
+        ui.button("Go", on_click=lambda: load(int(start.value or 0), reset=True)).mark("go")
+        prev = ui.button("Previous", on_click=lambda: back()).mark("prev")
+        nxt = ui.button("Next", on_click=lambda: forward()).mark("next")
+    columns = [
+        {"name": "position", "label": "Position", "field": "position", "align": "left"},
+        {"name": "timestamp", "label": "Time", "field": "timestamp", "align": "left"},
+        {"name": "event_type", "label": "Event", "field": "event_type", "align": "left"},
+        {"name": "aggregate", "label": "Aggregate", "field": "aggregate", "align": "left"},
+        {"name": "actor", "label": "Actor", "field": "actor", "align": "left"},
+        {"name": "app", "label": "App", "field": "app", "align": "left"},
+    ]
+    table = ui.table(columns=columns, rows=[], row_key="position").classes("w-full").mark("events")
+    table.add_slot(
+        "body",
+        r"""
+        <q-tr :props="props" @click="props.expand = !props.expand" class="cursor-pointer">
+            <q-td v-for="col in props.cols" :key="col.name" :props="props">{{ col.value }}</q-td>
+        </q-tr>
+        <q-tr v-show="props.expand" :props="props">
+            <q-td colspan="100%"><pre class="text-xs whitespace-pre-wrap">{{ props.row.data }}</pre></q-td>
+        </q-tr>
+    """,
+    )
+    page: dict[str, list[Any]] = {"rows": []}
+
+    async def load(after: int, reset: bool = False) -> None:
+        if reset:
+            history.clear()
+        batch = await run.io_bound(lambda: list(store.read(after=after, limit=EVENTS_PAGE)))
+        state["after"] = after
+        page["rows"] = batch
+        table.rows = [
+            {
+                "position": e.position,
+                "timestamp": e.timestamp.isoformat(timespec="seconds"),
+                "event_type": e.event_type,
+                "aggregate": f"{e.aggregate_type} {e.aggregate_id} v{e.aggregate_version}",
+                "actor": e.actor,
+                "app": e.app,
+                "data": json.dumps(e.data, indent=2, default=str),
+            }
+            for e in batch
+        ]
+        table.update()
+        prev.set_enabled(bool(history))
+        nxt.set_enabled(len(batch) == EVENTS_PAGE)
+
+    async def forward() -> None:
+        if page["rows"]:
+            history.append(state["after"])
+            await load(page["rows"][-1].position)
+
+    async def back() -> None:
+        if history:
+            await load(history.pop())
+
+    await load(0)
+
+
+async def roles() -> None:
+    """Org roles (D46): the built-in 'org' module's remote_ui page."""
+    from tgzr.libs.nice.tools.remote_ui import RemoteRenderer
+
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_ROLES_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_ROLES_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    renderer = RemoteRenderer(client=_api(), headers=_bearer)
+    try:
+        await renderer.render_url("/pages/org/admin", ui.column().classes("w-full").mark("roles-page"))
+    except Exception as e:  # HTTP error (with the API's detail), invalid document
+        log.warning("admin UI: roles page: %s", e)
+        ui.label(f"Cannot load the roles page: {e}").classes("text-negative").mark("roles-error")
+
+
+async def members() -> None:
+    """Org members (D52): the built-in 'org' module's remote_ui page."""
+    from tgzr.libs.nice.tools.remote_ui import RemoteRenderer
+
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_MEMBERS_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_MEMBERS_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    renderer = RemoteRenderer(client=_api(), headers=_bearer)
+    try:
+        await renderer.render_url("/pages/org/members", ui.column().classes("w-full").mark("members-page"))
+    except Exception as e:  # HTTP error (with the API's detail), invalid document
+        log.warning("admin UI: members page: %s", e)
+        ui.label(f"Cannot load the members page: {e}").classes("text-negative").mark("members-error")
+
+
+async def tokens() -> None:
+    """Org API tokens (D40): list, create (shown once), revoke."""
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_TOKENS_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_TOKENS_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    svc = org().tokens
+    ui.label("API tokens").classes("text-2xl")
+    ui.label(
+        "Tokens let headless processes (reactors, scripts) call this org with the org roles you give them."
+    ).classes("opacity-70")
+
+    async def fresh_principal() -> Principal | None:
+        # Re-validate before every action (fail closed, like a page build).
+        q = await current_principal()
+        if q is None or not q.allows(PERM_TOKENS_ADMIN):
+            ui.notify("Your session ended or lost org:tokens:admin", type="negative")
+            return None
+        return q
+
+    @ui.refreshable
+    async def token_list() -> None:
+        rows = await run.io_bound(svc.list)
+        if not rows:
+            ui.label("No tokens yet.").classes("opacity-70").mark("no-tokens")
+            return
+        with ui.column().classes("w-full gap-1").mark("tokens"):
+            for t in rows:
+                with ui.row().classes("w-full items-center gap-4 border-b py-1").mark(f"token-{t.id}"):
+                    ui.label(t.name).classes("font-medium min-w-40")
+                    ui.label(t.id).classes("font-mono text-xs")
+                    ui.label(", ".join(t.roles)).classes("min-w-32")
+                    ui.label(t.status).classes("text-positive" if t.status == "active" else "text-negative").mark(
+                        f"status-{t.id}"
+                    )
+                    ui.label(f"created {t.created_at:%Y-%m-%d %H:%M} by {t.created_by}").classes("text-xs opacity-70")
+                    ui.label(f"expires {t.expires_at:%Y-%m-%d %H:%M}" if t.expires_at else "no expiry").classes(
+                        "text-xs opacity-70"
+                    )
+                    if t.status == "active":
+                        ui.button("Revoke", on_click=lambda t=t: confirm_revoke(t.id, t.name)).props(
+                            "flat dense color=negative"
+                        ).mark(f"revoke-{t.id}")
+
+    def confirm_revoke(token_id: str, name: str) -> None:
+        with ui.dialog() as dialog, ui.card():
+            ui.label(f"Revoke {name} ({token_id})? Processes using it lose access within 30 s.")
+            with ui.row():
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+
+                async def do_revoke() -> None:
+                    dialog.close()
+                    if await fresh_principal() is None:
+                        return
+                    try:
+                        await run.io_bound(svc.revoke, token_id)
+                    except UnknownToken as e:
+                        ui.notify(str(e), type="negative")
+                    token_list.refresh()
+
+                ui.button("Revoke", on_click=do_revoke).props("color=negative").mark("confirm-revoke")
+        dialog.open()
+
+    ui.label("New token").classes("text-lg mt-4")
+    with ui.row().classes("items-end gap-2"):
+        name = ui.input("Name").mark("token-name")
+        roles = ui.select(svc.grantable_roles(p), multiple=True, label="Roles").classes("min-w-48").mark("token-roles")
+        days = ui.number("Expires in days (empty: never)", min=1, max=3650, format="%d").mark("token-expiry")
+        create_btn = ui.button("Create").mark("token-create")
+    error = ui.label("").classes("text-negative").mark("token-error")
+
+    async def create() -> None:
+        error.set_text("")
+        q = await fresh_principal()
+        if q is None:
+            return
+        expires = timedelta(days=int(days.value)) if days.value else None
+        try:
+            tok, plaintext = await run.io_bound(
+                lambda: svc.create(
+                    name.value or "", list(roles.value or []), created_by=q.actor, expires_in=expires, grantor=q
+                )
+            )
+        except (TokenError, Forbidden) as e:
+            error.set_text(str(e))
+            return
+        name.value, roles.value, days.value = "", [], None
+        token_list.refresh()
+        with ui.dialog().props("persistent") as dialog, ui.card().classes("gap-2"):
+            ui.label(f"Token {tok.name} created").classes("text-lg")
+            ui.label("Copy it now: it will not be shown again.").classes("text-warning")
+            ui.input(value=plaintext).props("readonly").classes("w-[36rem] font-mono").mark("new-token")
+            with ui.row():
+                ui.button("Copy", icon="content_copy", on_click=lambda: ui.clipboard.write(plaintext)).mark(
+                    "copy-token"
+                )
+                ui.button("Close", on_click=dialog.close).props("flat").mark("close-token")
+        dialog.open()
+
+    create_btn.on_click(create)
+    ui.label("Tokens").classes("text-lg mt-4")
+    await token_list()
+
+
+# -- modules (D47) ----------------------------------------------------------------
+
+
+def _updates() -> UpdateChecker:
+    checker = getattr(_APP.state, "module_updates", None) if _APP is not None else None
+    if checker is None:  # pragma: no cover - create_app always sets it
+        raise AdminUIError("the update checker is not available")
+    return checker
+
+
+def _distribution_version(dist: str | None) -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    if not dist:
+        return ""
+    try:
+        return version(dist)
+    except PackageNotFoundError:
+        return ""
+
+
+def _result_card(r: OpResult) -> None:
+    req = r.request
+    what = f"{req.get('op')} {req.get('requirement') or req.get('namespace') or ''}".strip()
+    ok_cls = "bg-green-100 dark:bg-green-900" if r.ok else "bg-red-100 dark:bg-red-900"
+    with ui.card().classes(f"w-full {ok_cls}").mark("last-result"):
+        ui.label(f"Last change: {what}: {'done' if r.ok else 'failed'}").classes("font-medium").mark(
+            "result-ok" if r.ok else "result-failed"
+        )
+        ui.label(
+            f"requested by {req.get('actor', '?')} at {req.get('requested_at', '?')}, finished at {r.finished_at}"
+        ).classes("text-xs opacity-70")
+        if r.error:
+            ui.code(r.error).classes("w-full text-xs").mark("result-error")
+        if r.backup:
+            ui.label(f"Database backup: {r.backup}").classes("text-xs")
+        if r.log:
+            with ui.expansion("Log").classes("w-full"):
+                ui.code("\n".join(r.log)).classes("w-full text-xs")
+
+
+EDGE_PLATFORMS = (
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+)
+
+
+def _edge_result(r: EdgeRequirements, *, mark: str) -> None:
+    """One edge_requirements answer (D48): its problems first, then the plugins."""
+    bad = bool(r.conflicts or r.errors)
+    cls = "bg-amber-100 dark:bg-amber-900" if bad else ""
+    roles = ", ".join(r.roles) or "no role"
+    with ui.card().classes(f"w-full {cls}").mark(mark):
+        ui.label(f"{r.client} on {r.python_platform}, Python {r.python_version} ({roles})").classes("font-medium")
+        for c in r.conflicts:
+            ui.label(f"Conflict between {', '.join(c.modules)} on {', '.join(c.packages)}").classes(
+                "text-negative"
+            ).mark("edge-conflict")
+            ui.code(c.message).classes("w-full text-xs")
+        for e in r.errors:
+            ui.label(f"Module {e.module}: {e.message}").classes("text-negative").mark("edge-error")
+        if not r.plugins:
+            ui.label("No home plugins").classes("text-xs opacity-70")
+        for pl in r.plugins:
+            ui.label(
+                f"{pl.name} {pl.version or '(unresolved)'}: {pl.requirement or 'any version'}, "
+                f"from {', '.join(pl.declared_by)}"
+            ).classes("text-sm").mark(f"edge-plugin-{pl.name}")
+
+
+async def modules() -> None:
+    """Installed modules (D47): details, update check, install, upgrade,
+    uninstall; the home plugins they declare (D48)."""
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_MODULES_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_MODULES_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    ops = ModuleOps(n.settings.project_dir)
+    supervised = supervisor_pid() is not None
+    updates: dict[str, UpdateInfo] = {}
+
+    ui.label("Modules").classes("text-2xl")
+    ui.label(
+        "Installing, upgrading or uninstalling a module restarts the org: it is stopped, the database is "
+        "backed up, the change is resolved, checked and migrated (or rolled back), then the org starts again. "
+        "This page reconnects when the org is back."
+    ).classes("opacity-70")
+
+    async def fresh_principal() -> Principal | None:
+        q = await current_principal()
+        if q is None or not q.allows(PERM_MODULES_ADMIN):
+            ui.notify(f"Your session ended or lost {PERM_MODULES_ADMIN}", type="negative")
+            return None
+        return q
+
+    async def request(payload: dict[str, Any]) -> bool:
+        q = await fresh_principal()
+        if q is None:
+            return False
+        try:
+            await run.io_bound(n.commands.execute, q, ModuleChange.TOPIC, "request", payload)
+        except (CommandRejected, Forbidden) as e:
+            ui.notify(str(e), type="negative", multi_line=True)
+            return False
+        ui.notify("Change requested: the org restarts to apply it", type="positive")
+        status.refresh()
+        return True
+
+    def confirm(text: str, label: str, payload: dict[str, Any], color: str = "primary") -> None:
+        with ui.dialog() as dialog, ui.card():
+            ui.label(text)
+            ui.label("The org is unavailable while the change is applied.").classes("text-xs opacity-70")
+            with ui.row():
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+
+                async def go() -> None:
+                    dialog.close()
+                    await request(payload)
+
+                ui.button(label, on_click=go).props(f"color={color}").mark("confirm-change")
+        dialog.open()
+
+    @ui.refreshable
+    def status() -> None:
+        if not supervised:
+            with ui.card().classes("w-full bg-amber-100 dark:bg-amber-900").mark("unsupervised"):
+                ui.markdown(
+                    "This org runs **without its supervisor** (`tgzr.orgs.org run --no-supervisor`), so it cannot "
+                    "change its own modules. Use `tgzr.orgs.org modules install/uninstall` on the server."
+                )
+        pending = ops.pending()
+        if pending is not None:
+            with ui.card().classes("w-full").mark("pending"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.spinner()
+                    ui.label(f"Applying: {pending.describe()} (requested by {pending.actor})")
+        history = ops.history(1)
+        if history:
+            _result_card(history[0])
+
+    @ui.refreshable
+    def module_list() -> None:
+        busy = ops.pending() is not None
+        can_change = supervised and not busy
+        with ui.column().classes("w-full gap-0").mark("modules-list"):
+            for ns, lm in n.registry.modules.items():
+                m = lm.module
+                d = m.describe()
+                u = updates.get(ns)
+                local = lm.source.startswith("local:")
+                builtin = lm.source in ("core", "builtin") or lm.distribution is None
+                with ui.row().classes("w-full items-center gap-4 border-b py-1 no-wrap").mark(f"module-{ns}"):
+                    with ui.expansion(ns).classes("grow").props("dense"):
+                        _module_details(lm, d)
+                    ui.label(_distribution_version(lm.distribution) or m.version).classes("min-w-20")
+                    ui.label(m.publisher).classes("min-w-28")
+                    ui.label("built in" if builtin else ("local" if local else "registry")).classes(
+                        "min-w-20 text-xs opacity-70"
+                    ).tooltip(lm.source)
+                    if u is None:
+                        ui.label("").classes("min-w-36")
+                    elif u.available:
+                        ui.button(
+                            f"Update to {u.latest}",
+                            icon="upgrade",
+                            on_click=lambda ns=ns, u=u: confirm(
+                                f"Upgrade {ns} from {u.installed} to {u.latest}?",
+                                "Upgrade",
+                                {"op": "upgrade", "namespace": ns, "version": u.latest},
+                            ),
+                        ).props("dense" + ("" if can_change else " disable")).mark(f"upgrade-{ns}")
+                    else:
+                        ui.label(u.error or "up to date").classes("min-w-36 text-xs opacity-70").mark(f"update-{ns}")
+                    if builtin:
+                        continue
+                    dependents = sorted(o for o, x in n.registry.modules.items() if ns in x.module.requires)
+                    btn = (
+                        ui.button(
+                            icon="delete",
+                            color="negative",
+                            on_click=lambda ns=ns: confirm(
+                                f"Uninstall {ns}? Its projections are dropped; its events stay in the log.",
+                                "Uninstall",
+                                {"op": "uninstall", "namespace": ns},
+                                "negative",
+                            ),
+                        )
+                        .props("flat round" + ("" if can_change and not dependents else " disable"))
+                        .mark(f"uninstall-{ns}")
+                    )
+                    btn.tooltip(f"Required by {', '.join(dependents)}" if dependents else "Uninstall")
+
+    async def check_updates(refresh: bool) -> None:
+        check_btn.props("loading")
+        try:
+            found = await run.io_bound(lambda: _updates().check(n.registry, refresh=refresh))
+        except Exception as e:  # network etc.: the page still works
+            ui.notify(f"Update check failed: {e}", type="warning")
+            return
+        finally:
+            check_btn.props(remove="loading")
+        updates.clear()
+        updates.update({u.namespace: u for u in found})
+        module_list.refresh()
+
+    status()
+    with ui.row().classes("w-full items-center mt-4"):
+        ui.label("Installed").classes("text-lg grow")
+        check_btn = (
+            ui.button("Check for updates", icon="refresh", on_click=lambda: check_updates(True))
+            .props("flat")
+            .mark("check-updates")
+        )
+    module_list()
+
+    @ui.refreshable
+    def edge_recent() -> None:
+        recent = n.edge_requirements.recent()
+        problems = [r for r in recent if r.conflicts or r.errors]
+        if not recent:
+            ui.label("No desktop asked since the org started.").classes("text-xs opacity-70").mark("edge-none")
+        elif not problems:
+            ui.label(f"No conflict or module error in the {len(recent)} recent desktop request(s).").classes(
+                "text-xs opacity-70"
+            ).mark("edge-ok")
+        for r in problems:
+            _edge_result(r, mark="edge-warning")
+
+    with ui.card().classes("w-full mt-4").mark("edge-requirements"):
+        with ui.row().classes("w-full items-center"):
+            ui.label("Home plugins").classes("text-lg grow")
+            ui.button(icon="refresh", on_click=lambda: edge_recent.refresh()).props("flat round dense").tooltip(
+                "Reload recent requests"
+            )
+        ui.label(
+            "Desktops install the plugins the modules declare (edge_requirements), resolved for their platform "
+            "against the trusted indexes. Problems seen in recent desktop requests are listed here."
+        ).classes("text-xs opacity-70")
+        edge_recent()
+        with ui.row().classes("w-full items-end gap-4"):
+            edge_client = (
+                ui.input("Edge", value=f"tgzr.edge.home=={_distribution_version('tgzr.edge.home') or '0.1.0'}")
+                .classes("min-w-56")
+                .mark("edge-client")
+            )
+            edge_python = ui.input("Python", value="3.12").classes("w-20").mark("edge-python")
+            edge_platform = (
+                ui.select(list(EDGE_PLATFORMS), value=EDGE_PLATFORMS[0], label="Platform", new_value_mode="add-unique")
+                .classes("min-w-64")
+                .mark("edge-platform")
+            )
+            edge_roles = (
+                ui.input("Roles", placeholder="comma-separated, e.g. member, editor").classes("grow").mark("edge-roles")
+            )
+            edge_btn = ui.button("Check", icon="rule").mark("edge-check")
+        edge_out = ui.column().classes("w-full")
+
+        async def check_edge() -> None:
+            try:
+                query = EdgeQuery(
+                    client=edge_client.value or "",
+                    python_version=edge_python.value or "",
+                    python_platform=edge_platform.value or "",
+                )
+            except ValidationError as e:
+                ui.notify("; ".join(err["msg"] for err in e.errors()), type="warning", multi_line=True)
+                return
+            roles = frozenset(r for r in re.split(r"[\s,]+", edge_roles.value or "") if r)
+            edge_btn.props("loading")
+            try:
+                result = await run.io_bound(n.edge_requirements.get, query.edge_info(roles), refresh=True)
+            finally:
+                edge_btn.props(remove="loading")
+            edge_out.clear()
+            with edge_out:
+                _edge_result(result, mark="edge-check-result")
+            edge_recent.refresh()
+
+        edge_btn.on_click(check_edge)
+
+    with ui.card().classes("w-full mt-4").mark("install"):
+        ui.label("Install a module").classes("text-lg")
+        with ui.row().classes("w-full items-end gap-4 no-wrap"):
+            req = (
+                ui.input("Requirement", placeholder="e.g. tgzr.orgs.modules.tasks or tgzr.orgs.modules.tasks>=1.2")
+                .classes("grow")
+                .mark("install-requirement")
+            )
+            indexes = {"": "default (the org project's indexes)"} | {
+                url: f"{pub}: {url}" for pub, url in n.settings.trusted_publishers.items()
+            }
+            index = ui.select(indexes, value="", label="Index").classes("min-w-64").mark("install-index")
+
+            async def install() -> None:
+                text = (req.value or "").strip()
+                if not text:
+                    ui.notify("Enter a requirement", type="warning")
+                    return
+                if await request({"op": "install", "requirement": text, "index": index.value or None}):
+                    req.value = ""
+                    module_list.refresh()
+
+            ui.button("Install", icon="download", on_click=install).props("" if supervised else "disable").mark(
+                "install-button"
+            )
+        if n.settings.allow_local_modules:
+            ui.label("allow_local_modules is on: a local path is accepted (installed editable).").classes(
+                "text-xs opacity-70"
+            )
+
+    seen = {"pending": ops.pending() is not None}
+
+    def poll() -> None:
+        # While a change is pending (before the org stops), follow it.
+        now = ops.pending() is not None
+        if now != seen["pending"]:
+            seen["pending"] = now
+            status.refresh()
+            module_list.refresh()
+
+    ui.timer(2.0, poll)
+    ui.timer(0.1, lambda: check_updates(False), once=True)
+
+
+def _module_details(lm: Any, d: dict[str, Any]) -> None:
+    with ui.column().classes("gap-1 text-sm").mark(f"details-{d['namespace']}"):
+        if d.get("description"):
+            ui.label(d["description"])
+        ui.label(f"Module {d['version']}, org API {d['org_api']}, distribution {lm.distribution or '-'}").classes(
+            "text-xs opacity-70"
+        )
+        ui.label(f"Source: {lm.source}").classes("text-xs opacity-70")
+        if d["requires"]:
+            ui.label(f"Requires: {', '.join(d['requires'])}")
+        if d.get("edge_requirements"):
+            ui.label("Declares home plugins (edge_requirements)")
+        for a in d["aggregates"]:
+            ui.label(f"Aggregate {a['type']} (read: {a['read_permission']}): {', '.join(a['event_types'])}")
+        for c in d["commands"]:
+            ui.label(f"Command {c['aggregate_type']}/{c['name']} ({c['permission']})").tooltip(c["description"] or "")
+        for q in d["queries"]:
+            ui.label(f"Query {q['name']} ({q['permission']})").tooltip(q["description"] or "")
+        for pg in d["pages"]:
+            ui.label(f"Page {pg['name']} ({pg['permission']})").tooltip(pg["description"] or "")
+        for r in d["reactions"]:
+            ui.label(f"Reaction {r['name']}: {', '.join(r['event_types'])}")
+        if d["projections"]:
+            ui.label(f"Projections: {', '.join(d['projections'])}")

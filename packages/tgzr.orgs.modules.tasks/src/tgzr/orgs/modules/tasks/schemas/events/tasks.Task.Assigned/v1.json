@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "person_id": {
+      "title": "Person Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "person_id"
+  ],
+  "title": "Assigned",
+  "type": "object",
+  "x-tgzr-event-type": "tasks.Task.Assigned",
+  "x-tgzr-schema-version": 1
+}

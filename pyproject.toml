@@ -16,6 +16,10 @@ dev = [
     "tomlkit>=0.13",              # tools/release.py
     "packaging>=24",              # tools/release.py
     "nicegui>=3.19,<4",           # NiceGUI user simulation in the UI packages' tests
+    "tgzr.libs.telemetry[otlp,prometheus]",  # the extras' tests run in CI too
+    "pgserver>=0.1.4",
+    "psycopg[binary]>=3.2",
+    "opentelemetry-sdk>=1.45",
 ]
 
 [tool.uv]
@@ -34,6 +38,14 @@ members = ["packages/*"]
 "tgzr.edge.nice_brandings.example" = {workspace = true}
 "tgzr.libs.nice" = {workspace = true}
 "tgzr.libs.package_management" = {workspace = true}
+"tgzr.libs.telemetry" = {workspace = true}
+"tgzr.orgs.connect" = {workspace = true}
+"tgzr.orgs.contract" = {workspace = true}
+"tgzr.orgs.eventstore" = {workspace = true}
+"tgzr.orgs.modules.community" = {workspace = true}
+"tgzr.orgs.modules.directory" = {workspace = true}
+"tgzr.orgs.modules.tasks" = {workspace = true}
+"tgzr.orgs.org" = {workspace = true}
 "tgzr.tools.devops" = {workspace = true}
 
 [tool.pytest.ini_options]
@@ -63,6 +75,9 @@ ignore = [
     "UP047",
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"**/tests/*conftest*.py" = ["E402"]  # fixtures grouped by topic, with their imports
+
 [tool.pyright]
 typeCheckingMode = "basic"        # strict for the new core packages below (repo-layout.md, CI "types")
 pythonVersion = "3.12"
@@ -74,5 +89,9 @@ exclude = [
     "packages/tgzr.libs.nice",
     "packages/tgzr.edge.nice_apps.*",
     "packages/tgzr.edge.nice_brandings.*",
+    # V2 type debt carried by the port (~50 errors, mostly api/app.py and
+    # connect, both rewritten in M2): typed when they are adapted (handoff M1).
+    "packages/tgzr.orgs.org",
+    "packages/tgzr.orgs.connect",
 ]
 strict = ["packages/tgzr.orgs.eventstore/src", "packages/tgzr.orgs.contract/src"]

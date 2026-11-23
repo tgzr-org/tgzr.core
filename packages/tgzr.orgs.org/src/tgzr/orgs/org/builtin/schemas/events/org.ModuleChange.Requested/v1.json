@@ -1,0 +1,64 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "distribution": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Distribution"
+    },
+    "index": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Index"
+    },
+    "namespace": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Namespace"
+    },
+    "op": {
+      "title": "Op",
+      "type": "string"
+    },
+    "requirement": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Requirement"
+    }
+  },
+  "required": [
+    "op",
+    "requirement",
+    "namespace",
+    "distribution",
+    "index"
+  ],
+  "title": "Requested",
+  "type": "object",
+  "x-tgzr-event-type": "org.ModuleChange.Requested",
+  "x-tgzr-schema-version": 1
+}

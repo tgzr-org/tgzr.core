@@ -1,0 +1,293 @@
+"""Org membership (D52): who may use the org, and with which roles.
+
+Members are ``org.Member`` aggregates of the built-in ``org`` module
+(:mod:`tgzr.orgs.org.builtin.members`). The ``org.members`` projection (table
+``org_members``) is what authentication reads, through the in-memory
+:class:`MemberBook`, and :class:`Membership` turns a validated OIDC token into
+the member's roles:
+
+* A bound member is found by (issuer, subject), never by email.
+* The first sign-in claims an invitation by email, only when the provider
+  says the email is verified. That sign-in binds (issuer, subject) through
+  the ``activate`` command, dispatched as the org itself.
+* Suspended members, removed members and strangers get :class:`NotAMember`
+  (403, with the reason).
+* An active member's name and verified email are re-read from the provider
+  at most every ``refresh_every`` seconds (per member and process) and
+  recorded with ``refresh_profile`` when they changed. This never blocks a
+  sign-in: a failure is logged, and an email already held by another
+  member, or not verified, keeps the stored one. The identity stays
+  (issuer, subject).
+
+The book reloads like :class:`~tgzr.orgs.org.roles.RoleBook`: right after the
+projection applies a batch, and at most every ``ttl`` seconds otherwise.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
+
+from sqlalchemy import JSON, Column, Engine, Index, Integer, MetaData, String, Table, select
+from sqlalchemy.exc import SQLAlchemyError
+from tgzr.orgs.eventstore import ConcurrencyError, EventFilter
+from tgzr.orgs.org.auth import NotAMember, system_principal
+from tgzr.orgs.org.projections import projection_positions
+
+if TYPE_CHECKING:
+    from tgzr.orgs.org.bus import CommandBus
+
+log = logging.getLogger(__name__)
+
+MEMBERS_PROJECTION = "org.members"
+MEMBER_TOPIC = "org.Member"
+PERM_MEMBERS_READ = "org:members:read"
+PERM_MEMBERS_ADMIN = "org:members:admin"
+MEMBERS_ACTOR = "members"  # system_principal subject that binds identities
+
+MemberState = Literal["invited", "active", "suspended", "removed"]
+
+members_md = MetaData()
+org_members = Table(
+    "org_members",
+    members_md,
+    Column("id", String(64), primary_key=True),
+    Column("email", String(320), nullable=True),  # lowercase; null once erased
+    Column("issuer", String(500), nullable=True),
+    Column("subject", String(255), nullable=True),
+    Column("name", String(200), nullable=True),
+    Column("roles", JSON, nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("version", Integer, nullable=False),
+    Index("ix_org_members_identity", "issuer", "subject", unique=True),
+    Index("ix_org_members_email", "email", unique=True),
+)
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def is_verified(value: Any) -> bool:
+    # Some providers send the string "true".
+    return value is True or (isinstance(value, str) and value.lower() == "true")
+
+
+@dataclass(frozen=True)
+class MemberRecord:
+    id: str
+    email: str | None
+    issuer: str | None
+    subject: str | None
+    name: str | None
+    roles: tuple[str, ...]
+    state: MemberState
+
+
+class MemberBook:
+    def __init__(self, engine: Engine | None = None, ttl: float = 1.0):
+        self._engine = engine
+        self._ttl = ttl
+        self._lock = threading.Lock()
+        self._position = -1
+        self._checked_at = 0.0
+        self._by_identity: dict[tuple[str, str], MemberRecord] = {}
+        self._by_email: dict[str, MemberRecord] = {}
+
+    # -- reading ------------------------------------------------------------
+
+    def by_identity(self, issuer: str, subject: str) -> MemberRecord | None:
+        self._maybe_refresh()
+        return self._by_identity.get((issuer, subject))
+
+    def by_email(self, email: str) -> MemberRecord | None:
+        self._maybe_refresh()
+        return self._by_email.get(normalize_email(email))
+
+    @property
+    def position(self) -> int:
+        """Log position the snapshot reflects (-1: never loaded)."""
+        return self._position
+
+    # -- refreshing -----------------------------------------------------------
+
+    def _maybe_refresh(self) -> None:
+        if self._engine is None or time.monotonic() - self._checked_at < self._ttl:
+            return
+        self.refresh()
+
+    def refresh(self, *_: object) -> None:
+        """Reload from the projection if it moved forward (also the
+        projection runner's ``on_advance`` listener)."""
+        if self._engine is None or not self._lock.acquire(blocking=False):
+            return
+        try:
+            self._checked_at = time.monotonic()
+            self._reload()
+        except SQLAlchemyError as e:
+            log.debug("members: cannot read %s: %s", MEMBERS_PROJECTION, e)
+        finally:
+            self._lock.release()
+
+    def _reload(self) -> None:
+        assert self._engine is not None
+        with self._engine.connect() as conn:
+            pos = conn.execute(
+                select(projection_positions.c.position).where(projection_positions.c.name == MEMBERS_PROJECTION)
+            ).scalar_one_or_none()
+            if pos is None or pos == self._position or pos < self._position:
+                return  # unchanged, or rebuilding: keep the snapshot until it catches up
+            rows = conn.execute(select(org_members)).all()
+        by_identity, by_email = {}, {}
+        for r in rows:
+            rec = MemberRecord(r.id, r.email, r.issuer, r.subject, r.name, tuple(r.roles or ()), r.state)
+            if r.issuer is not None and r.subject is not None:
+                by_identity[(r.issuer, r.subject)] = rec
+            if r.email:
+                by_email[r.email] = rec
+        self._by_identity, self._by_email = by_identity, by_email
+        self._position = pos
+
+
+class Membership:
+    """Resolves a token's identity to the member's roles (D52)."""
+
+    def __init__(self, book: MemberBook, commands: CommandBus, refresh_every: float = 3600):
+        self.book = book
+        self._commands = commands
+        self.refresh_every = refresh_every
+        self._refreshed_at: dict[str, float] = {}  # member id -> monotonic time
+        self._refresh_lock = threading.Lock()
+
+    def roles_for(self, issuer: str, subject: str, profile: Callable[[], dict[str, Any]]) -> frozenset[str]:
+        """``profile`` returns the claims holding ``email``, ``email_verified``
+        and ``name`` (the token's, or UserInfo's); it is called for a first
+        sign-in, and for a profile refresh at most every ``refresh_every``
+        seconds per member."""
+        rec = self.book.by_identity(issuer, subject)
+        if rec is not None and rec.state != "removed":
+            roles = self._check_state(rec.state, frozenset(rec.roles))
+            self._maybe_refresh(rec, profile)
+            return roles
+        return self._claim(issuer, subject, profile())
+
+    def _maybe_refresh(self, rec: MemberRecord, profile: Callable[[], dict[str, Any]]) -> None:
+        if self.refresh_every <= 0:
+            return
+        now = time.monotonic()
+        with self._refresh_lock:
+            last = self._refreshed_at.get(rec.id)
+            if last is not None and now - last < self.refresh_every:
+                return
+            self._refreshed_at[rec.id] = now  # also on failure: no retry storm
+        try:
+            self.refresh_profile(rec, profile())
+        except Exception as e:  # best effort: never blocks a sign-in
+            log.warning("member %s: profile not refreshed: %s", rec.id, e)
+
+    def refresh_profile(self, rec: MemberRecord, info: dict[str, Any]) -> bool:
+        """Record the provider's name and verified email for ``rec`` when
+        they differ from the stored ones. Returns whether anything changed."""
+        from tgzr.orgs.org.builtin.members import RefreshProfile
+        from tgzr.orgs.org.modules.api import CommandRejected
+
+        raw_name = info.get("name")
+        name = raw_name.strip()[:200] if isinstance(raw_name, str) and raw_name.strip() else rec.name
+        raw_email = info.get("email")
+        email = rec.email
+        if isinstance(raw_email, str) and raw_email.strip() and is_verified(info.get("email_verified")):
+            email = normalize_email(raw_email)
+        if not name or not email or (name, email) == (rec.name, rec.email):
+            return False
+        who = system_principal(MEMBERS_ACTOR, (PERM_MEMBERS_ADMIN,))
+        try:
+            self._commands.execute(who, MEMBER_TOPIC, "refresh_profile", RefreshProfile(name=name, email=email), rec.id)
+        except CommandRejected as e:
+            if email == rec.email:
+                raise
+            log.warning("member %s: email %s not kept (%s); refreshing the name only", rec.id, email, e)
+            if name == rec.name:
+                return False
+            self._commands.execute(
+                who, MEMBER_TOPIC, "refresh_profile", RefreshProfile(name=name, email=rec.email), rec.id
+            )
+        log.info("member %s: profile refreshed from the identity provider", rec.id)
+        return True
+
+    @staticmethod
+    def _check_state(state: str, roles: frozenset[str]) -> frozenset[str]:
+        if state == "active":
+            return roles
+        if state == "suspended":
+            raise NotAMember("membership suspended")
+        raise NotAMember("not a member of this org")
+
+    def _claim(self, issuer: str, subject: str, info: dict[str, Any]) -> frozenset[str]:
+        from tgzr.orgs.org.builtin.members import ActivateMember, Member
+        from tgzr.orgs.org.modules.api import CommandRejected
+
+        raw = info.get("email")
+        if not isinstance(raw, str) or not raw.strip():
+            raise NotAMember(
+                "the identity provider gave no email for this account: sign out and sign in again so the "
+                "'email' scope is granted, and check that the provider releases the email claim"
+            )
+        email = normalize_email(raw)
+        if not is_verified(info.get("email_verified")):
+            raise NotAMember(f"email {email} is not verified by the identity provider")
+        member_id = self._invitation(email)
+        if member_id is None:
+            raise NotAMember(f"{email} is not a member of this org: ask an org admin to invite {email}")
+        name = info.get("name") if isinstance(info.get("name"), str) and info.get("name") else email
+        who = system_principal(MEMBERS_ACTOR, (PERM_MEMBERS_ADMIN,))
+        for _attempt in range(2):
+            # The aggregate, not the book: the projection may lag behind a
+            # binding made a moment ago (or by a concurrent first request).
+            member = self._commands.store.load(Member, member_id)
+            if member.state != "invited":
+                if (member.issuer, member.subject) == (issuer, subject):
+                    return self._check_state(member.state, frozenset(member.roles))
+                raise NotAMember(f"{email} is not a member of this org: ask an org admin to invite {email}")
+            try:
+                self._commands.execute(
+                    who,
+                    MEMBER_TOPIC,
+                    "activate",
+                    ActivateMember(issuer=issuer, subject=subject, name=name[:200], email=email),
+                    member_id,
+                )
+            except (ConcurrencyError, CommandRejected):
+                continue  # another first request bound it meanwhile: re-read
+            log.info("member %s activated by %s|%s", member_id, issuer, subject)
+            return frozenset(member.roles)
+        raise NotAMember("membership could not be activated, retry")
+
+    def _invitation(self, email: str) -> str | None:
+        """Id of the member invited with ``email`` (or bound already). From
+        the book; from the log itself when the book is behind it (the
+        projection lags, or does not run at all, e.g. in the CLI)."""
+        rec = self.book.by_email(email)
+        if rec is not None:
+            return None if rec.state == "removed" else rec.id
+        store = self._commands.store
+        if self.book.position >= store.max_position():
+            return None
+        topics = ("org.Member.Invited", "org.Member.ProfileRefreshed", "org.Member.Removed")
+        flt = EventFilter(event_types=frozenset(topics))
+        found: str | None = None
+        after = 0
+        while batch := store.read(after=after, limit=500, filter=flt):
+            for ev in batch:
+                if ev.event_type == topics[2]:
+                    if ev.aggregate_id == found:
+                        found = None
+                elif ev.data.get("email") == email:
+                    found = ev.aggregate_id
+                elif ev.aggregate_id == found:  # its email changed (refresh)
+                    found = None
+            after = batch[-1].position
+        return found

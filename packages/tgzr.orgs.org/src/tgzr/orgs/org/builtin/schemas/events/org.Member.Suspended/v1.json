@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "Suspended",
+  "type": "object",
+  "x-tgzr-event-type": "org.Member.Suspended",
+  "x-tgzr-schema-version": 1
+}

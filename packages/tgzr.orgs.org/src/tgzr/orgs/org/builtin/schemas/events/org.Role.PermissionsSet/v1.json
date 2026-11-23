@@ -1,0 +1,19 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "permissions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Permissions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "permissions"
+  ],
+  "title": "PermissionsSet",
+  "type": "object",
+  "x-tgzr-event-type": "org.Role.PermissionsSet",
+  "x-tgzr-schema-version": 1
+}

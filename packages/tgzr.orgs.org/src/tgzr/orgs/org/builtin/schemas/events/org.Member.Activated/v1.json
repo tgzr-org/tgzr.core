@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "email": {
+      "title": "Email",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "issuer": {
+      "title": "Issuer",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "subject": {
+      "title": "Subject",
+      "type": "string"
+    }
+  },
+  "required": [
+    "issuer",
+    "subject",
+    "name",
+    "email"
+  ],
+  "title": "Activated",
+  "type": "object",
+  "x-tgzr-event-type": "org.Member.Activated",
+  "x-tgzr-schema-version": 1
+}

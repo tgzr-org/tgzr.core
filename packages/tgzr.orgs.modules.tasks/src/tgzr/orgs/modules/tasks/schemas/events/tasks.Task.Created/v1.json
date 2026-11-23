@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "Created",
+  "type": "object",
+  "x-tgzr-event-type": "tasks.Task.Created",
+  "x-tgzr-schema-version": 1
+}

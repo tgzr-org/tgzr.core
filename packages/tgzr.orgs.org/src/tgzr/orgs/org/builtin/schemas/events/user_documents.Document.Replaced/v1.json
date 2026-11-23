@@ -1,0 +1,24 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "content": {
+      "additionalProperties": true,
+      "title": "Content",
+      "type": "object",
+      "x-tgzr-personal": true
+    },
+    "owner": {
+      "title": "Owner",
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner",
+    "content"
+  ],
+  "title": "Replaced",
+  "type": "object",
+  "x-tgzr-data-subject": "owner",
+  "x-tgzr-event-type": "user_documents.Document.Replaced",
+  "x-tgzr-schema-version": 1
+}

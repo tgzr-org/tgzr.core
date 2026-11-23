@@ -1,0 +1,397 @@
+"""What a module declares (spec: Module system).
+
+A module package exposes one :class:`Module` object through the entry point
+group ``tgzr.orgs.modules``::
+
+    [project.entry-points."tgzr.orgs.modules"]
+    tasks = "tgzr.orgs.modules.tasks:module"
+
+Everything a module defines is namespaced by ``Module.namespace``:
+
+* aggregate TOPICs ``<ns>.<Aggregate>``, event TOPICs ``<ns>.<Aggregate>.<Event>``
+* permissions ``<ns>:<action>``
+* projection names ``<ns>.<name>`` and table names ``<ns>_<name>``
+
+Handler signatures::
+
+    @module.command(Task, "create", permission="tasks:write", creates=True)
+    def create(ctx: CommandCtx, payload: CreateTask) -> Task: ...
+
+    @module.command(Task, "rename", permission="tasks:write")
+    def rename(ctx: CommandCtx, task: Task, payload: RenameTask) -> None: ...
+
+    @module.query("open", permission="tasks:read")
+    def open_tasks(ctx: QueryCtx, params: OpenParams) -> list[TaskRow]: ...
+
+    @module.reaction("directory.Person.Archived")
+    def on_archived(ctx: ReactionCtx, event: StoredEvent) -> None: ...
+
+    @module.page("admin", permission="tasks:admin")
+    def admin_page(ctx: QueryCtx) -> dict: ...  # a remote_ui document (RemoteUI().dump())
+"""
+
+from __future__ import annotations
+
+import re
+import typing
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
+from pydantic import BaseModel
+from tgzr.libs.package_management.resolve import Target
+from tgzr.orgs.org.auth import AUTHENTICATED
+from tgzr.orgs.org.domain import OrgAggregate, event_types
+from tgzr.orgs.org.projections import Projection
+
+NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
+
+
+class ModuleDefinitionError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class EdgeInfo:
+    """Who asks for home plugins (D48), passed to ``Module.edge_requirements``.
+
+    ``client`` is the edge's distribution at its exact version
+    (``tgzr.edge.home==1.2.3``); ``target`` its Python version and platform
+    (``target.marker_environment()`` for PEP 508 markers); ``roles`` the
+    caller's org roles.
+    """
+
+    client: Requirement
+    target: Target
+    roles: frozenset[str] = frozenset()
+
+    @property
+    def client_name(self) -> str:
+        return self.client.name
+
+    @property
+    def client_version(self) -> Version:
+        (spec,) = self.client.specifier
+        return Version(spec.version)
+
+
+class CommandRejected(Exception):
+    """Raised by a command handler when domain rules refuse the command (HTTP 400)."""
+
+
+class EmptyPayload(BaseModel):
+    pass
+
+
+@dataclass(frozen=True)
+class AggregateSpec:
+    cls: type[OrgAggregate]
+    type: str
+    module: str
+    read_permission: str
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    aggregate_type: str
+    name: str
+    module: str
+    handler: Callable[..., Any]
+    payload_model: type[BaseModel]
+    permission: str
+    creates: bool
+    description: str
+
+    @property
+    def path(self) -> str:
+        """HTTP route of this command (the API and ``/modules`` use the same format)."""
+        if self.creates:
+            return f"/aggregates/{self.aggregate_type}/commands/{self.name}"
+        return f"/aggregates/{self.aggregate_type}/{{aggregate_id}}/commands/{self.name}"
+
+
+@dataclass(frozen=True)
+class QuerySpec:
+    module: str
+    name: str
+    handler: Callable[..., Any]
+    params_model: type[BaseModel]
+    permission: str
+    projections: tuple[str, ...]
+    response_type: Any
+    description: str
+
+    @property
+    def path(self) -> str:
+        return f"/queries/{self.module}/{self.name}"
+
+
+@dataclass(frozen=True)
+class PageSpec:
+    """A UI page: GET returns a ``tgzr.libs.nice.tools.remote_ui`` document
+    that clients (admin UI, desktop) render; its actions call the module's
+    command and query routes with the user's own token."""
+
+    module: str
+    name: str
+    handler: Callable[..., Any]
+    permission: str
+    projections: tuple[str, ...]
+    description: str
+
+    @property
+    def path(self) -> str:
+        return f"/pages/{self.module}/{self.name}"
+
+
+@dataclass(frozen=True)
+class ReactionSpec:
+    module: str
+    name: str
+    event_types: frozenset[str]
+    handler: Callable[..., Any]
+
+    @property
+    def follower_name(self) -> str:
+        return f"reaction:{self.module}.{self.name}"
+
+
+@dataclass
+class Module:
+    namespace: str
+    version: str
+    publisher: str
+    org_api: str = ">=1,<2"
+    description: str = ""
+    # Directory of Alembic revision files for this module's projection tables.
+    migrations: Path | str | None = None
+    # Projections to rebuild when upgrading TO this version.
+    rebuild_on_upgrade: Iterable[str] = ()
+    # Namespaces of modules this one builds on (their packages are normal
+    # pyproject dependencies; this only orders loading and checks presence).
+    requires: Iterable[str] = ()
+    # Home plugins this module needs on the desktop (D48): called with an
+    # EdgeInfo each time an edge asks, returns requirements (strings or
+    # packaging Requirements). A callable, so the answer can depend on the
+    # edge version, its platform and the caller's roles.
+    edge_requirements: Callable[[EdgeInfo], Iterable[Requirement | str]] | None = None
+
+    aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
+    commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
+    queries: dict[str, QuerySpec] = field(default_factory=dict, init=False)
+    projections: dict[str, Projection] = field(default_factory=dict, init=False)
+    reactions: dict[str, ReactionSpec] = field(default_factory=dict, init=False)
+    pages: dict[str, PageSpec] = field(default_factory=dict, init=False)
+
+    def __post_init__(self) -> None:
+        if not NAMESPACE_RE.match(self.namespace):
+            raise ModuleDefinitionError(f"Invalid module namespace {self.namespace!r}")
+        Version(self.version)  # validates
+        SpecifierSet(self.org_api)
+        self.rebuild_on_upgrade = tuple(self.rebuild_on_upgrade)
+        self.requires = tuple(self.requires)
+        if self.edge_requirements is not None and not callable(self.edge_requirements):
+            raise ModuleDefinitionError(f"{self.namespace}: edge_requirements must be a callable taking an EdgeInfo")
+        if self.migrations is not None:
+            self.migrations = Path(self.migrations)
+
+    # -- helpers -------------------------------------------------------
+
+    def _check_permission(self, perm: str) -> None:
+        if perm == AUTHENTICATED:
+            return  # built-in modules only: the loader refuses it elsewhere
+        if not perm.startswith(self.namespace + ":") or len(perm) <= len(self.namespace) + 1:
+            raise ModuleDefinitionError(
+                f"Permission {perm!r} must be in the module's namespace ('{self.namespace}:<action>')"
+            )
+
+    def _owns_topic(self, topic: str) -> bool:
+        return topic.startswith(self.namespace + ".")
+
+    # -- declarations ----------------------------------------------------
+
+    def aggregate(self, cls: type[OrgAggregate], *, read_permission: str) -> type[OrgAggregate]:
+        if not self._owns_topic(cls.TOPIC):
+            raise ModuleDefinitionError(f"Aggregate TOPIC {cls.TOPIC!r} must start with '{self.namespace}.'")
+        self._check_permission(read_permission)
+        self.aggregates[cls.TOPIC] = AggregateSpec(cls, cls.TOPIC, self.namespace, read_permission)
+        return cls
+
+    def command(
+        self,
+        aggregate_cls: type[OrgAggregate],
+        name: str,
+        *,
+        permission: str,
+        creates: bool = False,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        self._check_permission(permission)
+
+        def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+            if aggregate_cls.TOPIC not in self.aggregates:
+                raise ModuleDefinitionError(f"Declare {aggregate_cls.TOPIC} with module.aggregate() first")
+            hints = typing.get_type_hints(fn)
+            model = hints.get("payload", EmptyPayload)
+            if not (isinstance(model, type) and issubclass(model, BaseModel)):
+                raise ModuleDefinitionError(f"{fn.__qualname__}: 'payload' must be a pydantic model")
+            key = (aggregate_cls.TOPIC, name)
+            if key in self.commands:
+                raise ModuleDefinitionError(f"Duplicate command {key}")
+            self.commands[key] = CommandSpec(
+                aggregate_type=aggregate_cls.TOPIC,
+                name=name,
+                module=self.namespace,
+                handler=fn,
+                payload_model=model,
+                permission=permission,
+                creates=creates,
+                description=(fn.__doc__ or "").strip(),
+            )
+            return fn
+
+        return deco
+
+    def query(
+        self,
+        name: str,
+        *,
+        permission: str,
+        projections: Iterable[str] | None = None,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        self._check_permission(permission)
+
+        def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+            hints = typing.get_type_hints(fn)
+            model = hints.get("params", EmptyPayload)
+            if not (isinstance(model, type) and issubclass(model, BaseModel)):
+                raise ModuleDefinitionError(f"{fn.__qualname__}: 'params' must be a pydantic model")
+            self.queries[name] = QuerySpec(
+                module=self.namespace,
+                name=name,
+                handler=fn,
+                params_model=model,
+                permission=permission,
+                projections=tuple(projections) if projections is not None else (),
+                response_type=hints.get("return", Any),
+                description=(fn.__doc__ or "").strip(),
+            )
+            return fn
+
+        return deco
+
+    def projection(self, projection: Projection) -> Projection:
+        if not projection.name.startswith(self.namespace + "."):
+            raise ModuleDefinitionError(f"Projection name {projection.name!r} must start with '{self.namespace}.'")
+        for table in projection.metadata.tables.values():
+            if not table.name.startswith(self.namespace + "_"):
+                raise ModuleDefinitionError(f"Table {table.name!r} must start with '{self.namespace}_'")
+        self.projections[projection.name] = projection
+        return projection
+
+    def page(
+        self,
+        name: str,
+        *,
+        permission: str,
+        projections: Iterable[str] | None = None,
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """Declare a UI page, ``fn(ctx: QueryCtx) -> dict`` returning a remote_ui
+        document. Before it runs, the module's projections (or ``projections``)
+        catch up with the log, so a page reloaded after a command shows it."""
+        self._check_permission(permission)
+
+        def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+            if name in self.pages:
+                raise ModuleDefinitionError(f"Duplicate page {name!r}")
+            self.pages[name] = PageSpec(
+                module=self.namespace,
+                name=name,
+                handler=fn,
+                permission=permission,
+                projections=tuple(projections) if projections is not None else (),
+                description=(fn.__doc__ or "").strip(),
+            )
+            return fn
+
+        return deco
+
+    def permissions(self) -> set[str]:
+        """Every permission this module's declarations use (not
+        ``authenticated``, which is no permission)."""
+        perms = {a.read_permission for a in self.aggregates.values()}
+        perms |= {c.permission for c in self.commands.values()}
+        perms |= {q.permission for q in self.queries.values()}
+        perms |= {p.permission for p in self.pages.values()}
+        return perms - {AUTHENTICATED}
+
+    def reaction(
+        self, *event_types: str, name: str | None = None
+    ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+            rname = name or fn.__name__
+            self.reactions[rname] = ReactionSpec(self.namespace, rname, frozenset(event_types), fn)
+            return fn
+
+        return deco
+
+    # -- introspection ---------------------------------------------------
+
+    def info(self) -> dict[str, Any]:
+        return {
+            "namespace": self.namespace,
+            "version": self.version,
+            "publisher": self.publisher,
+            "org_api": self.org_api,
+            "description": self.description,
+        }
+
+    def describe(self) -> dict[str, Any]:
+        """:meth:`info` plus what the module declares (D39: ``GET /modules``)."""
+        return self.info() | {
+            "requires": list(self.requires),
+            "edge_requirements": self.edge_requirements is not None,
+            "aggregates": [
+                {"type": a.type, "read_permission": a.read_permission, "event_types": event_types(a.cls)}
+                for a in self.aggregates.values()
+            ],
+            "commands": [
+                {
+                    "aggregate_type": c.aggregate_type,
+                    "name": c.name,
+                    "description": c.description,
+                    "permission": c.permission,
+                    "creates": c.creates,
+                    "method": "POST",
+                    "path": c.path,
+                    "payload_schema": c.payload_model.model_json_schema(),
+                }
+                for c in self.commands.values()
+            ],
+            "queries": [
+                {
+                    "name": q.name,
+                    "description": q.description,
+                    "permission": q.permission,
+                    "method": "GET",
+                    "path": q.path,
+                    "params_schema": q.params_model.model_json_schema(),
+                }
+                for q in self.queries.values()
+            ],
+            "pages": [
+                {
+                    "name": pg.name,
+                    "description": pg.description,
+                    "permission": pg.permission,
+                    "method": "GET",
+                    "path": pg.path,
+                }
+                for pg in self.pages.values()
+            ],
+            "reactions": [{"name": r.name, "event_types": sorted(r.event_types)} for r in self.reactions.values()],
+            "projections": list(self.projections),
+        }

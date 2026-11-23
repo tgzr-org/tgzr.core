@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "email": {
+      "title": "Email",
+      "type": "string",
+      "x-tgzr-personal": true
+    }
+  },
+  "required": [
+    "email"
+  ],
+  "title": "EmailChanged",
+  "type": "object",
+  "x-tgzr-event-type": "directory.Person.EmailChanged",
+  "x-tgzr-schema-version": 1
+}

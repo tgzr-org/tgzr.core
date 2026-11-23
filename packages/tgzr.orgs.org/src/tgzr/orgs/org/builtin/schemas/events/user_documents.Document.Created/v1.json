@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "app_name": {
+      "title": "App Name",
+      "type": "string"
+    },
+    "content": {
+      "additionalProperties": true,
+      "title": "Content",
+      "type": "object",
+      "x-tgzr-personal": true
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "owner": {
+      "title": "Owner",
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner",
+    "app_name",
+    "name",
+    "content"
+  ],
+  "title": "Created",
+  "type": "object",
+  "x-tgzr-data-subject": "owner",
+  "x-tgzr-event-type": "user_documents.Document.Created",
+  "x-tgzr-schema-version": 1
+}

@@ -18,7 +18,22 @@ Working status for whoever continues (human or agent). The binding plan is
 | Milestone | Status |
 |---|---|
 | M0 Repository, CI, release | done (see handoff-2026-11-23-M0) |
-| M1 Event store and log follower | next |
+| M1 Event store and log follower | in progress (see below) |
+
+## M1 progress (2026-11-23)
+
+- Done: `tgzr.orgs.contract` (events part), `tgzr.orgs.eventstore` (store, aggregates,
+  follower scheduler, crypto, schemas), `tgzr.libs.telemetry`; org, connect and the
+  directory/tasks/community modules imported; org ported onto the new store
+  (projections/reactions as followers, fresh core migration, `/health` with followers and
+  dead letters, `followers` and `schemas` CLI groups, admin Followers page); event
+  schemas exported for builtins, directory, tasks.
+- Decisions taken during the port: test-only `org_testing.command_context` +
+  `TestStore.save` keep V2 low-level tests readable; `test_sdk.py` (generated SDK, V3-D10)
+  and `test_pg_ordering.py` (library internals) dropped, their subjects covered by
+  `test_org_connect.py` and the event store suite; `tgzr.orgs.connect[client]` extra removed.
+- pyright excludes `tgzr.orgs.org` and `tgzr.orgs.connect` (V2 type debt, typed in M2).
+- PostgreSQL tests use `pgserver` locally (root dev group).
 
 ## Next step
 

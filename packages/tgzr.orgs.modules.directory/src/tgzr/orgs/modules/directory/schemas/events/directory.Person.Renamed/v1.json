@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string",
+      "x-tgzr-personal": true
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "Renamed",
+  "type": "object",
+  "x-tgzr-event-type": "directory.Person.Renamed",
+  "x-tgzr-schema-version": 1
+}

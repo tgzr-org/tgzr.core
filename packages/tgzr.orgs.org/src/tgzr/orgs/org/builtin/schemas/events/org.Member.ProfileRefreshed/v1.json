@@ -1,0 +1,23 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "email": {
+      "title": "Email",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "name": {
+      "title": "Name",
+      "type": "string",
+      "x-tgzr-personal": true
+    }
+  },
+  "required": [
+    "name",
+    "email"
+  ],
+  "title": "ProfileRefreshed",
+  "type": "object",
+  "x-tgzr-event-type": "org.Member.ProfileRefreshed",
+  "x-tgzr-schema-version": 1
+}

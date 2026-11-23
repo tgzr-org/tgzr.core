@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "Deleted",
+  "type": "object",
+  "x-tgzr-event-type": "user_documents.Document.Deleted",
+  "x-tgzr-schema-version": 1
+}

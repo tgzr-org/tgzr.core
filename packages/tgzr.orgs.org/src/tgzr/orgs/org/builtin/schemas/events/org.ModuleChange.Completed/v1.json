@@ -1,0 +1,40 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "backup": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Backup"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Error"
+    },
+    "ok": {
+      "title": "Ok",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "error",
+    "backup"
+  ],
+  "title": "Completed",
+  "type": "object",
+  "x-tgzr-event-type": "org.ModuleChange.Completed",
+  "x-tgzr-schema-version": 1
+}

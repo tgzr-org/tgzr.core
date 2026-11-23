@@ -13,6 +13,11 @@
       "version": "3.0.0.dev0+d20261122",
       "digest": "d54e16733c44ace94e08f526332a010355293bbdbfaba652e223f4b0e15e2c9a"
     },
+    "tgzr-org-module": {
+      "distribution": "tgzr.orgs.org",
+      "version": "3.0.0.dev1+gcab319fb8.d20261122",
+      "digest": "4d4a64415f52c1b4b103b7cd41a9fe5744e0e878be9c403669aa0eee58731553"
+    },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
       "version": "3.0.0.dev0+d20261122",

@@ -1,0 +1,42 @@
+[project]
+name = "tgzr.orgs.modules.community"
+dynamic = ["version"]
+description = "Configures an Org with modules and apps suitable for a Community."
+readme = "README.md"
+authors = [{ name = "Dee", email = "dee.sometech@gmail.com" }]
+requires-python = ">=3.12"
+dependencies = ["tgzr.orgs.org"]
+
+[project.entry-points."tgzr.orgs.modules"]
+community_module = "tgzr.orgs.modules.community:module"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { git = { commit = true, tags = true } },
+]
+
+[[tool.uv.index]]
+name = "tgzr"
+url = "https://pi.alpha.tgzr.net/tgzr/beta"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/orgs/modules/community/_version.py"

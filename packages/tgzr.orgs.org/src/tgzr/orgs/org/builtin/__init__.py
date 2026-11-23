@@ -1,0 +1,21 @@
+"""Modules built into tgzr.orgs.org (D46): always loaded, namespace reserved.
+
+* ``org``: org roles (D46, :mod:`.roles`), module changes (D47,
+  :mod:`.module_changes`) and members (D52, :mod:`.members`).
+* ``edge_requirements``: the home plugins desktops need (D48,
+  :mod:`.edge_requirements`).
+* ``user_documents``: documents a member's edge apps keep, synced across
+  their machines (D62, :mod:`.user_documents`).
+
+Their module contexts get the ``Org`` as ``ctx.module.org``.
+"""
+
+from tgzr.orgs.org.builtin import members as _members  # noqa: F401  (registers on the module)
+from tgzr.orgs.org.builtin import module_changes as _module_changes  # noqa: F401  (registers on the module)
+from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_module
+from tgzr.orgs.org.builtin.roles import module as org_module
+from tgzr.orgs.org.builtin.user_documents import module as user_documents_module
+
+BUILTIN_MODULES = [org_module, edge_requirements_module, user_documents_module]
+
+__all__ = ["BUILTIN_MODULES"]

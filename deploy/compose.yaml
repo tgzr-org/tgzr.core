@@ -1,0 +1,15 @@
+# Local PostgreSQL for the test suite. Start with: docker compose up -d
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: tgzr
+      POSTGRES_PASSWORD: tgzr
+      POSTGRES_DB: tgzr_test
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tgzr -d tgzr_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 20

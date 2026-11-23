@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "email": {
+      "title": "Email",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "member_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Member Id"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string",
+      "x-tgzr-personal": true
+    }
+  },
+  "required": [
+    "name",
+    "email"
+  ],
+  "title": "Registered",
+  "type": "object",
+  "x-tgzr-event-type": "directory.Person.Registered",
+  "x-tgzr-schema-version": 1
+}

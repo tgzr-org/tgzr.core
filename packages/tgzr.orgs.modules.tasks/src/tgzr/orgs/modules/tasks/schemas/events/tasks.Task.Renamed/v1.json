@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "Renamed",
+  "type": "object",
+  "x-tgzr-event-type": "tasks.Task.Renamed",
+  "x-tgzr-schema-version": 1
+}

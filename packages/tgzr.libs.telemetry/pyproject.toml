@@ -1,0 +1,44 @@
+[project]
+name = "tgzr.libs.telemetry"
+dynamic = ["version"]
+description = "The one OpenTelemetry setup for tgzr: traces, metrics and logs, OTLP export only when configured"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+
+dependencies = [
+    "opentelemetry-api>=1.45",
+    "opentelemetry-sdk>=1.45",
+    "pydantic-settings>=2.16",
+]
+
+[project.optional-dependencies]
+# OTLP over HTTP/protobuf, used only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+otlp = ["opentelemetry-exporter-otlp-proto-http>=1.45"]
+# A Prometheus text exposition for the org's optional /metrics endpoint.
+prometheus = ["opentelemetry-exporter-prometheus>=0.66b2", "prometheus-client>=0.21"]
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/libs/telemetry/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

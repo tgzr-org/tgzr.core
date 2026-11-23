@@ -1,0 +1,167 @@
+"""Org configuration (spec: Stack, pydantic-settings).
+
+Sources, highest priority first: explicit arguments, environment variables
+(prefix ``TGZR_ORG_``), a ``.env`` file in the working directory, and secret
+files in ``secrets_dir`` (one file per field, e.g. ``secrets/master_key``).
+Secrets are never stored in the database or logged.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from tgzr.orgs.org.db import StoreConfig
+
+# Scopes clients request at sign-in, published in /info (D52: fixed, not a
+# setting). "offline_access" gives desktop clients a refresh token; "email" and
+# "profile" release the email, email_verified and name claims a first sign-in
+# needs, from the access token or else UserInfo.
+OIDC_SCOPES = ("openid", "offline_access", "email", "profile")
+PLATFORM_ISSUER = "https://id.collab-platform.example"  # placeholder until the platform OIDC URL is fixed
+PLATFORM_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta"  # the platform's package index (the Docker image's default)
+
+
+class OrgSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TGZR_ORG_",
+        env_file=".env",
+        env_nested_delimiter="__",
+        extra="ignore",
+    )
+
+    # -- identity of this org ------------------------------------------
+    name: str = "organization"
+
+    # -- database (D5) ---------------------------------------------------
+    db_backend: Literal["sqlite", "postgres"] = "sqlite"
+    sqlite_path: str = "data/org.sqlite"
+    pg_host: str = "127.0.0.1"
+    pg_port: int = 5432
+    pg_user: str = "tgzr"
+    pg_password: SecretStr = SecretStr("")
+    pg_dbname: str = "tgzr"
+    pg_schema: str = "public"
+    pg_pool_size: int = 10
+
+    # -- OIDC (D11) -------------------------------------------------------
+    oidc_issuer: str = PLATFORM_ISSUER
+    oidc_audience: str = "tgzr.orgs.org"
+    oidc_jwks_url: str | None = None  # default: discovered from the issuer
+    oidc_client_id: str = "tgzr.edge.home"  # the desktop client's public client id (PKCE)
+    oidc_leeway_seconds: int = 30
+    # UserInfo completes the email claims when the access token lacks them.
+    oidc_userinfo_url: str | None = None  # default: discovered from the issuer
+    userinfo_cache_seconds: int = 300
+    # D52: an active member's name and verified email are re-read from the
+    # provider at most this often (per member and process); 0 turns it off.
+    member_profile_refresh_seconds: int = Field(default=3600, ge=0)
+    # Bootstrap (D52): invited as 'admin' when the org has no members yet.
+    admin_email: str | None = None
+    # Seed (D46): org role -> permissions ("*" and "<namespace>:*" wildcards
+    # allowed), in effect until a role is created through the built-in 'org'
+    # module (admin UI Roles page); from then on the org's stored roles apply.
+    # 'admin' is built in (always "*") and needs no entry.
+    role_permissions: dict[str, list[str]] = Field(default_factory=lambda: {"member": []})
+
+    # -- modules (D9, D10) -----------------------------------------------
+    # publisher name -> package index URL that publisher's modules must come from
+    trusted_publishers: dict[str, str] = Field(default_factory=lambda: {"platform": PLATFORM_INDEX})
+    # Allow modules installed from local paths / editable checkouts (development only).
+    allow_local_modules: bool = False
+    # Org project directory holding pyproject.toml + uv.lock (the org's environment).
+    project_dir: Path = Path(".")
+    # Per-module configuration, keyed by namespace.
+    module_config: dict[str, dict] = Field(default_factory=dict)
+
+    # -- data protection --------------------------------------------------
+    # 32 random bytes, base64. Wraps the per-person keys. Required once any
+    # module declares personal fields.
+    master_key: SecretStr | None = None
+
+    # -- backups ----------------------------------------------------------
+    # pg_dump/pg_restore must not be older than the server: point these at
+    # matching binaries (or a wrapper) if the host's are older.
+    pg_dump_command: list[str] = Field(default_factory=lambda: ["pg_dump"])
+    pg_restore_command: list[str] = Field(default_factory=lambda: ["pg_restore"])
+
+    # -- files (open question: optional blob store) ----------------------
+    blob_store: Literal["none", "local"] = "none"
+    blob_dir: str = "data/blobs"
+    max_blob_bytes: int = 100 * 1024 * 1024
+
+    # -- user documents (D62) ----------------------------------------------
+    user_document_max_bytes: int = Field(default=64 * 1024, ge=1)  # one document's JSON
+
+    # -- HTTP --------------------------------------------------------------
+    host: str = "127.0.0.1"
+    port: int = 8080
+    cors_origins: list[str] = Field(default_factory=list)  # empty = CORS off
+    max_request_bytes: int = 1_048_576
+    rate_limit_per_minute: int = 600  # per client; 0 disables
+    read_your_writes_timeout: float = 2.0
+    # /health is degraded when a follower lags more than this for a minute.
+    health_lag_max: int = 1000
+    # Idempotency keys are kept this long (V3-D7).
+    idempotency_retention_days: int = 7
+    # External base URL (e.g. https://org.acme.example) when behind a reverse
+    # proxy; used for the admin UI's OIDC redirect. Default: from the request.
+    public_url: str | None = None
+
+    # -- admin UI (D38; extra 'tgzr.orgs.org[admin-ui]') -------------------------
+    admin_ui: bool = False  # mount the NiceGUI admin UI at /adminui
+    admin_oidc_client_id: str | None = None  # default: oidc_client_id
+    admin_ui_storage_secret: SecretStr | None = None  # secrets/admin_ui_storage_secret
+    admin_ui_storage_dir: str = "data/admin-ui"  # server-side sessions (tokens)
+
+    def store_config(self) -> StoreConfig:
+        return StoreConfig(
+            backend=self.db_backend,
+            sqlite_path=self.sqlite_path,
+            pg_host=self.pg_host,
+            pg_port=self.pg_port,
+            pg_user=self.pg_user,
+            pg_password=self.pg_password.get_secret_value(),
+            pg_dbname=self.pg_dbname,
+            pg_schema=self.pg_schema,
+            pg_pool_size=self.pg_pool_size,
+        )
+
+
+def load_settings(secrets_dir: str | Path | None = "secrets", **overrides) -> OrgSettings:
+    """Settings for the org in the current directory.
+
+    Secret files are named after the setting (``secrets/master_key``,
+    ``secrets/pg_password``). An environment variable (``TGZR_ORG_MASTER_KEY``)
+    overrides the file; explicit ``overrides`` win over both."""
+    sd = Path(secrets_dir) if secrets_dir else None
+    if sd is not None and sd.is_dir():
+        for f in sorted(sd.iterdir()):
+            if f.is_file() and f.name in OrgSettings.model_fields and f"TGZR_ORG_{f.name.upper()}" not in os.environ:
+                overrides.setdefault(f.name, f.read_text().strip())
+    return OrgSettings(**overrides)
+
+
+# Replaced by org membership (D52); still set in old orgs' .env files.
+_GROUPS = "org membership replaced group mapping (D52)"
+# Variable -> why the org ignores it (warned about at start).
+OBSOLETE_SETTINGS = {
+    "TGZR_ORG_ROLE_MAPPING": _GROUPS,
+    "TGZR_ORG_ROLE_CLAIM": _GROUPS,
+    "TGZR_ORG_ROLE_CLAIM_SOURCE": _GROUPS,
+    "TGZR_ORG_OIDC_SCOPES": "the org always requests " + " ".join(OIDC_SCOPES) + " (D52)",
+}
+
+
+def obsolete_settings(env_file: str | Path | None = ".env") -> list[str]:
+    """Obsolete variables set in the environment or in ``env_file``."""
+    found = {n for n in OBSOLETE_SETTINGS if n in os.environ}
+    if env_file is not None and Path(env_file).is_file():
+        for line in Path(env_file).read_text().splitlines():
+            name = line.split("=", 1)[0].strip().removeprefix("export ").strip()
+            if name.upper() in OBSOLETE_SETTINGS:
+                found.add(name.upper())
+    return sorted(found)

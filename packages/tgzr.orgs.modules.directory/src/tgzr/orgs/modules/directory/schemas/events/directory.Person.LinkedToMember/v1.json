@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "member_id": {
+      "title": "Member Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "member_id"
+  ],
+  "title": "LinkedToMember",
+  "type": "object",
+  "x-tgzr-event-type": "directory.Person.LinkedToMember",
+  "x-tgzr-schema-version": 1
+}

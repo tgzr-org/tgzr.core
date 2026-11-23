@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "email": {
+      "title": "Email",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "roles": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+    }
+  },
+  "required": [
+    "email",
+    "roles"
+  ],
+  "title": "Invited",
+  "type": "object",
+  "x-tgzr-event-type": "org.Member.Invited",
+  "x-tgzr-schema-version": 1
+}

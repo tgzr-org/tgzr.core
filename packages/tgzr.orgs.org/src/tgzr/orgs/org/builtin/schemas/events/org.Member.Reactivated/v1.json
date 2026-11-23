@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "Reactivated",
+  "type": "object",
+  "x-tgzr-event-type": "org.Member.Reactivated",
+  "x-tgzr-schema-version": 1
+}

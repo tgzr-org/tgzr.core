@@ -1,0 +1,12 @@
+.venv
+.git
+**/__pycache__
+**/.pytest_cache
+tests
+backups
+data
+secrets
+PLAN
+*.sqlite*
+# Only the wheels are needed (scripts/docker_build.sh builds them)
+src
