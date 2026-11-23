@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, and_, delete, insert, select, update
+from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, and_, delete, func, insert, select, update
 from tgzr.orgs.org.builtin.entities import entity_on
 from tgzr.orgs.org.builtin.entities import tree as entities_tree
 from tgzr.orgs.org.modules import (
@@ -143,6 +143,7 @@ task_people = Table(
     Column("person_id", String(36), primary_key=True),
     Column("name", String, nullable=True),
     Column("archived", Boolean, nullable=False),
+    Column("member_id", String(64), nullable=True, index=True),  # the org member this person is
 )
 
 
@@ -159,6 +160,7 @@ class BoardProjection(Projection):
             "directory.Person.Registered",
             "directory.Person.Renamed",
             "directory.Person.Archived",
+            "directory.Person.LinkedToMember",
         }
     )
 
@@ -180,7 +182,18 @@ class BoardProjection(Projection):
             # Building on the directory module's public events:
             case "directory.Person.Registered":
                 conn.execute(delete(p).where(p.c.person_id == ev.aggregate_id))
-                conn.execute(insert(p).values(person_id=ev.aggregate_id, name=ev.data["name"], archived=False))
+                conn.execute(
+                    insert(p).values(
+                        person_id=ev.aggregate_id,
+                        name=ev.data["name"],
+                        archived=False,
+                        member_id=ev.data.get("member_id"),
+                    )
+                )
+            case "directory.Person.LinkedToMember":
+                conn.execute(
+                    update(p).where(p.c.person_id == ev.aggregate_id).values(member_id=ev.data["member_id"])
+                )
             case "directory.Person.Renamed":
                 conn.execute(update(p).where(p.c.person_id == ev.aggregate_id).values(name=ev.data["name"]))
             case "directory.Person.Archived":
@@ -188,6 +201,24 @@ class BoardProjection(Projection):
 
 
 module.projection(BoardProjection())
+
+
+def _attention(ctx: QueryCtx) -> int:
+    """Open tasks assigned to the caller (through their directory person)."""
+    org = getattr(ctx.module, "_org", None)
+    member = org.member_book.by_identity(ctx.principal.issuer, ctx.principal.subject) if org else None
+    if member is None:
+        return 0
+    a, p = assignments, task_people
+    q = (
+        select(func.count())
+        .select_from(a.join(p, p.c.person_id == a.c.assignee_id))
+        .where(p.c.member_id == member.id, a.c.done.is_(False))
+    )
+    return int(ctx.conn.execute(q).scalar_one())
+
+
+module.attention = _attention
 
 
 @module.query(contract.board, permission="tasks:read", projections=("tasks.board", "entities.tree"))

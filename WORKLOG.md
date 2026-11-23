@@ -22,7 +22,8 @@ Working status for whoever continues (human or agent). The binding plan is
 | M2 API, identity, contracts | done (commit e5f8eeb, handoff-2026-11-23-M2) |
 | M3 Entities and access | done (handoff-2026-11-23-M3); PostgreSQL run deferred to the end |
 | M4 Requirements, environments, agent | done (handoff-2026-11-23-M4) |
-| M5 Desktop and client API 3 | next |
+| M5 Desktop and client API 3 | done (handoff-2026-11-23-M5); manual desktop check and PyApp exe open |
+| M6 Blender | next |
 
 ## M1 progress (2026-11-23)
 
@@ -48,6 +49,4 @@ Working status for whoever continues (human or agent). The binding plan is
 
 ## Next step
 
-M5 (desktop.md, milestones.md M5): tgzr.edge.desktop takes over the `tgzr` command from
-tgzr.edge.agent; managed org clients (agent /clients stubs); nice_client client API 3; UI
-environment overlay; tgzr.libs.nice onto localserver.stop_notice; wire the publisher policy.
+M6 (dcc.md, milestones.md M6): Blender 5.3 portable (allowed install).

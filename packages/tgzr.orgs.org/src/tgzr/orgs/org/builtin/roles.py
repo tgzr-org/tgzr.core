@@ -25,7 +25,7 @@ from tgzr.libs.nice.tools.remote_ui import RemoteUI
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import org as contract
 from tgzr.orgs.contract.builtins.org import CreateRole, RoleRow, SetPermissions
-from tgzr.orgs.org.auth import ORG_PERMISSIONS, _grants
+from tgzr.orgs.org.auth import AUTHENTICATED, ORG_PERMISSIONS, _grants
 from tgzr.orgs.org.modules import (
     CommandCtx,
     CommandRejected,
@@ -222,6 +222,26 @@ def _rows(ctx: QueryCtx) -> tuple[list[RoleRow], str]:
         if not r.deleted
     ]
     return out, "events"
+
+
+@module.query(contract.attention, permission=AUTHENTICATED)
+def attention(ctx: QueryCtx, params: NoParams) -> contract.AttentionResult:
+    """The sum of every module's ``Module(attention=fn)`` for the caller (desktop badges).
+    A failing module counts 0 (logged): a badge never breaks the client."""
+    import logging
+
+    by_module: dict[str, int] = {}
+    for ns, lm in ctx.module.org.registry.modules.items():
+        fn = lm.module.attention
+        if fn is None:
+            continue
+        mctx = QueryCtx(ctx.module.org.commands.module_context(ns), ctx.principal, ctx.conn)
+        try:
+            by_module[ns] = max(0, int(fn(mctx)))
+        except Exception:  # noqa: BLE001 - one module must not break the badge
+            logging.getLogger(__name__).exception("attention of module %s failed", ns)
+            by_module[ns] = 0
+    return contract.AttentionResult(count=sum(by_module.values()), by_module=by_module)
 
 
 @module.query(contract.list_roles, permission=PERM_ROLES_READ)

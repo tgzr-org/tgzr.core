@@ -100,6 +100,63 @@ class AgentClient:
     def sign_out(self, org: str) -> None:
         self._json("POST", "/signout", {"org": org})
 
+    # -- managed org clients (the desktop; CLIENT_PROTOCOL.md) ------------------------
+
+    @staticmethod
+    def _org_path(org: str) -> str:
+        return (
+            urllib.parse.quote(urllib.parse.urlparse(org).netloc or org, safe="")
+            + "?"
+            + urllib.parse.urlencode({"org": org})
+        )
+
+    def clients(self) -> list[dict[str, Any]]:
+        return self._json("GET", "/clients")["clients"]
+
+    def start_client(self, org: str, **options: Any) -> dict[str, Any]:
+        """``options``: ``window``, ``reload``, ``dev_repo``, ``desktop``. Answers the row and ``launch_url``."""
+        path = self._org_path(org).replace("?", "/start?", 1)
+        return self._json("POST", f"/clients/{path}", options)
+
+    def stop_client(self, org: str) -> dict[str, Any]:
+        return self._json("POST", "/clients/" + self._org_path(org).replace("?", "/stop?", 1))
+
+    def client_link(self, org: str) -> str:
+        return self._json("POST", "/clients/" + self._org_path(org).replace("?", "/link?", 1))["launch_url"]
+
+    def client_shown(self, org: str, shown: bool) -> dict[str, Any]:
+        return self._json("POST", "/clients/" + self._org_path(org).replace("?", "/shown?", 1), {"shown": shown})
+
+    def client_settings(self) -> dict[str, Any]:
+        return self._json("GET", "/clients/settings")
+
+    def set_client_settings(self, **values: Any) -> dict[str, Any]:
+        return self._json("POST", "/clients/settings", values)
+
+    def host_reply(self, request_id: str, result: Any = None, error: str | None = None) -> None:
+        self._json("POST", f"/clients/host/{request_id}/reply", {"result": result, "error": error})
+
+    def desktop_open(self, link: str) -> bool:
+        """Hand a deep link to the running desktop; False when none is attached."""
+        try:
+            self._json("POST", "/desktop/open", {"link": link})
+        except AgentError as e:
+            if e.status == 409:
+                return False
+            raise
+        return True
+
+    def client_events(self) -> Iterator[tuple[str, dict[str, Any]]]:
+        """``GET /clients/events``: ``(event, payload)`` until the connection closes."""
+        headers = {**self._headers(), "Accept": "text/event-stream"}
+        with self.http.stream(
+            "GET", self.url + "/clients/events", headers=headers, timeout=httpx.Timeout(10, read=None)
+        ) as r:
+            if r.status_code >= 400:
+                r.read()
+                raise AgentError(r.text, r.status_code)
+            yield from _sse(r.iter_lines())
+
 
 def _sse(lines: Iterator[str]) -> Iterator[tuple[str, dict[str, Any]]]:
     event, data = "message", ""

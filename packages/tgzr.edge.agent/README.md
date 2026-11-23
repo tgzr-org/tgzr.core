@@ -16,4 +16,4 @@ tgzr python --org https://org.example --context <entity>
 tgzr envs list | gc | pin <hash> | unpin <hash>
 ```
 
-Until `tgzr.edge.desktop` (M5) exists, this package provides the `tgzr` command. Managed org clients (`/clients`) arrive with the desktop.
+The `tgzr` command belongs to `tgzr.edge.desktop`, which hands the agent sub-commands to `tgzr.edge.agent.cli` (`tgzr-agent` stays here). Managed org clients (`/clients`, warm budget, badges): see [CLIENT_PROTOCOL.md](CLIENT_PROTOCOL.md).

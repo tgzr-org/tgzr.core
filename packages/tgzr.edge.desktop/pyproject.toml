@@ -1,0 +1,40 @@
+[project]
+name = "tgzr.edge.desktop"
+dynamic = ["version"]
+description = "The TGZR desktop: the tgzr command, one window with an org rail and the Manage view, deep links"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "PySide6>=6.8",  # Qt widgets and Qt WebEngine (V3-D21)
+    "tgzr.edge.agent",
+    "tgzr.edge.home_manager",
+]
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[project.scripts]
+tgzr = "tgzr.edge.desktop.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/desktop/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

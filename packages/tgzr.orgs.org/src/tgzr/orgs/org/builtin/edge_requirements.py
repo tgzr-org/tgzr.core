@@ -1,7 +1,7 @@
 """Built-in ``edge_requirements`` module: the home plugins a desktop needs (D48).
 
-A desktop edge (``tgzr.edge.home``) asks with its identifier
-(``tgzr.edge.home==1.2.3``) and its platform (Python version and uv target).
+A desktop edge (the org client, ``tgzr.edge.nice_client``) asks with its identifier
+(``tgzr.edge.nice_client==1.2.3``) and its platform (Python version and uv target).
 Each installed module may declare ``Module(edge_requirements=fn)``; the org
 calls every ``fn(EdgeInfo)``, merges the answers (one requirement per
 package, markers evaluated for the caller's platform) and resolves them with
@@ -83,7 +83,7 @@ def parse_client(value: str) -> Requirement:
 
 
 class EdgeQuery(BaseModel):
-    client: str = Field(description="The edge's distribution and exact version, e.g. 'tgzr.edge.home==1.2.3'")
+    client: str = Field(description="The edge's distribution and exact version, e.g. 'tgzr.edge.nice_client==1.2.3'")
     python_version: str = Field(description="The desktop's Python version, e.g. '3.12'")
     python_platform: str = Field(
         description="The desktop's uv target, e.g. 'x86_64-unknown-linux-gnu', 'aarch64-apple-darwin', "

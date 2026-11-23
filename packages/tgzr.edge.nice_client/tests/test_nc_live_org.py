@@ -1,0 +1,122 @@
+"""The client against a live org: user documents over the envelope API with
+the SSE push, the environments and access builtins, edge_requirements."""
+
+from __future__ import annotations
+
+import pytest
+from nc_helpers import client_runtime, wait_until
+from nc_live import *  # noqa: F403
+from org_conftest import ISSUER
+from pydantic import BaseModel
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.context import EntityRef
+from tgzr.edge.nice_client.ui import prepare
+from tgzr.orgs.contract.builtins import access, entities, environments
+
+
+class Prefs(BaseModel):
+    sort: str = "date"
+
+
+def machine(url, token, tmp_path, name):
+    app = NiceApp("notes")
+    prefs = app.document("prefs", Prefs)
+    rt = client_runtime(url, token, plugins=[app], home=tmp_path / name)
+    prepare(rt)
+    return rt, prefs
+
+
+def test_user_documents_sync_and_live_push(nc_live, issuer, tmp_path):
+    url, _ids = nc_live
+    token = issuer.token(sub="alice")
+    a, prefs_a = machine(url, token, tmp_path, "a")
+    b, prefs_b = machine(url, token, tmp_path, "b")
+    changes: list[Prefs] = []
+    prefs_b.on_change(changes.append)
+    assert b.session is not None and b.session.signed_in()  # starts b's push
+    wait_until(lambda: b.document_push is not None and b.document_push.running)
+
+    prefs_a.save(Prefs(sort="title"))
+    report = a.document_sync.run()  # type: ignore[union-attr]
+    assert report.ok and report.pushed == [("notes", "prefs")]
+    # b never asks: the org's event reaches it over SSE, and its sync pulls the document
+    wait_until(lambda: prefs_b.load().sort == "title", timeout=10)
+    wait_until(lambda: changes and changes[-1].sort == "title")
+    assert b.document_push.received >= 1  # type: ignore[union-attr]
+    b.document_push.stop()  # type: ignore[union-attr]
+    a.document_sync.cancel()  # type: ignore[union-attr]
+    b.document_sync.cancel()  # type: ignore[union-attr]
+
+
+def test_the_org_wins_conflicts(nc_live, issuer, tmp_path):
+    url, _ = nc_live
+    token = issuer.token(sub="alice")
+    a, prefs_a = machine(url, token, tmp_path, "a")
+    b, prefs_b = machine(url, token, tmp_path, "b")
+    prefs_a.save(Prefs(sort="title"))
+    a.document_sync.run()  # type: ignore[union-attr]
+    b.document_sync.run()  # type: ignore[union-attr]
+    prefs_a.save(Prefs(sort="size"))
+    prefs_b.save(Prefs(sort="author"))
+    a.document_sync.run()  # type: ignore[union-attr]
+    # the list b reads catches up with a's write (eventual): then the org's revision replaces b's change
+    wait_until(lambda: (b.document_sync.run(), prefs_b.load().sort == "size")[1])  # type: ignore[union-attr]
+
+
+def test_context_entities_are_filtered_by_access(nc_live, issuer):
+    url, ids = nc_live
+    alice = client_runtime(url, issuer.token(sub="alice")).require_session()
+    bob = client_runtime(url, issuer.token(sub="bob")).require_session()
+    assert [r.code for r in alice.q(entities.children, {"parent_id": None})] == ["PX"]
+    assert bob.q(entities.children, {"parent_id": None}) == []  # bob views nothing yet
+    alice.c(access.grant, {"object": f"entity:{ids['PX']}", "relation": "viewer", "subject": f"user:{ISSUER}|bob"})
+    wait_until(lambda: [r.code for r in bob.q(entities.children, {"parent_id": None})] == ["PX"])
+
+
+def test_environments_through_the_agent_api(nc_live, issuer):
+    url, ids = nc_live
+    rt = client_runtime(url, issuer.token(sub="alice"))
+    s = rt.require_session()
+    s.c(
+        environments.set_spec,
+        {
+            "entity_id": ids["PX"],
+            "profile": "python",
+            "spec": {"ops": [{"op": "add", "requirement": "studio-core>=1"}]},
+        },
+    )
+    from tgzr.edge.nice_client.agent import ClientAgent
+
+    class NoAgent:
+        pass
+
+    agent = ClientAgent(NoAgent(), url, s)  # type: ignore[arg-type]
+    wait_until(lambda: "studio-core>=1" in agent.context(EntityRef(ids["T1"], "task", "T1"), "python").requirements)
+    answer = agent.context(EntityRef(ids["T1"], "task", "T1"), "python")
+    assert answer.lock_hash
+    assert any(e.package == "studio-core" for e in answer.explain)
+
+
+def test_ui_environment_check(nc_live, issuer):
+    """No module declares edge plugins here: the org has no UI lock, so nothing to update."""
+    url, _ = nc_live
+    rt = client_runtime(url, issuer.token(sub="alice"), lock_hash="old")
+    status = rt.ui_env.check()  # type: ignore[union-attr]
+    assert status.org_lock is None and status.conflicts == [] and not status.update_available
+
+
+def test_update_available_compares_lock_hashes():
+    from tgzr.edge.nice_client.ui_env import UiStatus
+
+    assert UiStatus(running="a", org_lock="b").update_available
+    assert not UiStatus(running="a", org_lock="a").update_available
+    assert not UiStatus(running="dev", org_lock="b").update_available  # --dev-repo
+    assert not UiStatus(running="", org_lock="b").update_available
+
+
+@pytest.mark.parametrize("sub", ["alice"])
+def test_module_list(nc_live, issuer, sub):
+    url, _ = nc_live
+    s = client_runtime(url, issuer.token(sub=sub)).require_session()
+    assert "tasks" in [m["namespace"] for m in s.modules()]
+    assert s.module("nope") is None

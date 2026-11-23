@@ -15,13 +15,18 @@
     },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev2+g45a101407.d20261123",
-      "digest": "2243a1970d1666d82e5d8390e61a7b7712e953706493c0f4d749b6f8383b4542"
+      "version": "3.0.0.dev5+g3212de1ed.d20261123",
+      "digest": "691a7daaed7c8ebc250d7a6a5c62412226f26000f7b3928e573491e84413003f"
+    },
+    "tgzr-nice-app": {
+      "distribution": "tgzr.edge.nice_client",
+      "version": "3.0.0.dev5+g3212de1ed.d20261123",
+      "digest": "c794171315c3d6e9cf60600c51fc811f756d6708d0c2cc10dd03c08c1d8313e7"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",
-      "version": "3.0.0.dev2+g45a101407.d20261123",
-      "digest": "457a1028530653bebf2f6649f4789741aec2418c838e420846b602f124fb8221"
+      "version": "3.0.0.dev5+g3212de1ed.d20261123",
+      "digest": "d9051ff22a3cf41bd65d1dc33e81be2a1798c802077d18e97d0f47f4f6bb632c"
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
@@ -33,15 +38,20 @@
       "version": "3.0.0.dev2+g45a101407.d20261123",
       "digest": "cf3514b2d5546bfb067b70cc70fa1e3c3bc83fd62337470e7bd2c18149cccf0e"
     },
+    "tgzr-orgs-connections": {
+      "distribution": "tgzr.edge.nice_apps.orgs_connections",
+      "version": "3.0.0.dev5+g3212de1ed.d20261123",
+      "digest": "b472743f576217dd6b2f37212acc2ae0ccc153f5297516436afad0400aaf9876"
+    },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev2+g45a101407.d20261123",
-      "digest": "2200fc3258034b886aaede9a3ab6d160511dd0fd135895bc5a8899bcde2dbb1b"
+      "version": "3.0.0.dev5+g3212de1ed.d20261123",
+      "digest": "2ba5dbb276b42baa2092e7b713fd3f0d8972a4f54ae1afbedd6660612eac6ab0"
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev2+g45a101407.d20261123",
-      "digest": "a4ca0c7f650c660bbf4063128f541ac035c47e26126a2d1ae3c7a6d73ebdf4bb"
+      "version": "3.0.0.dev5+g3212de1ed.d20261123",
+      "digest": "930260359e84ed9408eb49eab4e55062b223d9d2c2537be4f539e6bcd7bfed07"
     }
   }
 }

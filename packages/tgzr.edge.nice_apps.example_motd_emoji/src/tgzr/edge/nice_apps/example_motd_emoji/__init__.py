@@ -51,7 +51,7 @@ app = NiceApp(
     title="Emoji message of the day",
     description="Replaces the MOTD service's messages with emojis.",
     icon="emoji_emotions",
-    client_api=">=2.5,<3",  # services
+    client_api=">=3,<4",  # services (D65): unchanged in client API 3
 )
 app.provide(MotdService, EmojiMotd)  # ServicePriority.PROD: replaces the base app's DEFAULT
 

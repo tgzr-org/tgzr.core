@@ -28,7 +28,7 @@ app = NiceApp(
     title="Message of the day",
     description="Provides the MOTD service (a message from a fixed pool).",
     icon="campaign",
-    client_api=">=2.5,<3",  # services
+    client_api=">=3,<4",  # services (D65): unchanged in client API 3
 )
 app.provide(MotdService, PoolMotd, priority=ServicePriority.DEFAULT)
 

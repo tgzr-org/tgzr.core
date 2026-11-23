@@ -31,7 +31,7 @@ def test_the_client_accepts_it():
     assert report.refused == []
     [loaded] = report.loaded
     assert loaded.app is example_app
-    assert list(example_app.pages) == ["/", "/notes", "/notes/{index}", "/widgets", "/settings"]
+    assert list(example_app.pages) == ["/", "/notes", "/notes/{index}", "/widgets", "/settings", "/context"]
     assert example_app.documents == {"settings": settings}
     assert sorted(example_app.widgets) == ["clock", "latest_notes", "note_count"]
 
@@ -39,7 +39,7 @@ def test_the_client_accepts_it():
 @pytest.fixture
 async def manager(tmp_path) -> NiceAppManager:
     manager = NiceAppManager(load_plugins([EP]))
-    manager.setup(home=None, org_url="https://org.test")
+    manager.setup(org_url="https://org.test")
     await manager.startup()
 
     @ui.page("/")
@@ -161,3 +161,33 @@ async def test_the_header_counter_follows_the_settings(user: User, manager):
     settings.delete()
     state.settings_changed()
     await user.should_see(marker="example-header")
+
+
+async def test_the_context_page_follows_the_picker_and_runs_python(user: User):
+    """Client API 3: ``app.context.entity``, ``@on_context_change``, ``agent.run``, the Host service."""
+    from nc_helpers import FakeAgent, client_runtime
+    from tgzr.edge.nice_apps.example.app import context_state
+    from tgzr.edge.nice_client.context import EntityRef
+
+    agent = FakeAgent()
+    rt = client_runtime("https://org.test", "tok", agent=agent, plugins=[example_app], window="none", desktop=True)
+
+    @ui.page("/")
+    @ui.page("/{_:path}")
+    async def root() -> None:
+        async def enter(app) -> bool:
+            return True
+
+        ui.sub_pages(rt.require_apps().routes(enter))
+
+    await user.open("/apps/example/context")
+    await user.should_see("No context picked", marker="example-context")
+    before = context_state.changes
+    rt.context.set(EntityRef("e1", "shot", "SH010", "PX / SH010"))
+    await user.should_see("shot PX / SH010", marker="example-context")
+    assert context_state.changes == before + 1
+    user.find(marker="example-run-python").click()
+    await user.should_see("Started (pid 42)", marker="example-run-status")
+    [run] = agent.ops("/run")
+    assert run["entity_id"] == "e1" and run["profile"] == "python"
+    assert agent.ops("/clients/host")[-1]["op"] == "notify"  # the desktop Host

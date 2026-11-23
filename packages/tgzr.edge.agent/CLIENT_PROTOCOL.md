@@ -1,0 +1,128 @@
+# Managed org client protocol (agent <-> `tgzr.edge.nice_client`)
+
+The contract between the agent's org client manager (`tgzr.edge.agent.clients`)
+and the org client process. desktop.md "Managed org clients", V3-D21/D22/D35.
+
+## 1. Spawn
+
+The agent runs, from the org's current UI environment (a lock-hash venv of the
+store, `ui_envs` chain; or the `--dev-repo` interpreter):
+
+```
+<ui env python> -m tgzr.edge.nice_client --window none            # desktop (default)
+<ui env python> -m tgzr.edge.nice_client --window browser --reload # tgzr --web
+```
+
+cwd = the home dir; stdin = null; stdout+stderr appended to
+`<home>/agent/logs/client-<org slug>.log` (the last lines are shown on a failed start).
+
+Environment variables (secrets only ever travel here, never in the home):
+
+| Variable | Meaning |
+|---|---|
+| `TGZR_ORG` | the org URL (normalized, no trailing `/`) |
+| `TGZR_HOME` | the home dir |
+| `TGZR_AGENT_URL` | the agent API, `http://127.0.0.1:<port>` |
+| `TGZR_AGENT_SECRET` | per-process bearer for the agent API (principal kind `process`, attrs `org`, `client="1"`) |
+| `TGZR_CLIENT_LINK_SECRET` | the bearer the agent uses on the client's guard `GET /_tgzr/launch-link` (pass it as the guard's `link_secret`) |
+| `TGZR_LOCK_HASH` | the UI environment's lock hash (`"dev"` in `--dev-repo` mode) |
+| `TGZR_CLIENT_WINDOW` | `none` or `browser` (same as `--window`) |
+| `TGZR_DESKTOP` | `1` when a desktop window shows this client (Host kind `desktop`), else unset (Host kind `browser`) |
+
+Tokens: `BrokerTokenSource.from_env()` (`tgzr.edge.agent.client`), i.e.
+`GET {TGZR_AGENT_URL}/tokens/<org>?org=<url>`.
+
+## 2. Ready signal
+
+The client binds `127.0.0.1` on a port of its choice (port 0), puts its UI
+behind `tgzr.libs.localserver.LocalAccessGuard` (`allowed_hosts=local_hosts(port)`,
+`launch_tokens=LaunchTokens()`, `link_secret=$TGZR_CLIENT_LINK_SECRET`,
+`link_url=<issues http://127.0.0.1:<port>/?launch=<token>>`), and once it accepts
+connections it calls:
+
+```
+POST {TGZR_AGENT_URL}/clients/ready
+Authorization: Bearer {TGZR_AGENT_SECRET}
+{"port": 51234, "pid": 4242, "client_api": "3.0", "version": "3.0.0"}
+-> 200 {"ok": true}
+```
+
+Failing at startup (bad plugin, import error...): optionally
+`POST /clients/failed {"error": "<plain sentence>"}`, then exit non-zero.
+
+The agent treats as a **failed start** (-> mark the hash failing, fall back once
+to the previous UI environment, ui_envs.py): the process exits before `ready`,
+`/clients/failed`, or no `ready` within `CLIENT_START_TIMEOUT` (default 90 s;
+the agent then kills it). An exit after `ready` is a **crash**: state `crashed`,
+the view shows "stopped" with Restart; no fallback.
+
+## 3. The view
+
+The agent gets one-time launch URLs with
+`GET http://127.0.0.1:<port>/_tgzr/launch-link` (bearer = link secret) and hands
+them to the desktop (`POST /clients/{org}/start` and `/clients/{org}/link` answer
+`launch_url`). The desktop loads it in the org's QWebEngine profile; the guard
+swaps it for its cookie.
+
+Paths the desktop navigates to inside the client (deep links):
+
+- `tgzr://<org>/<app>/<page>` -> `/<app>/<page>`
+- `tgzr://<org>/context/<entity id>?run=<dcc>` -> `/_tgzr/context/<entity id>?run=<dcc>`:
+  the client sets the context (`manage/context` user document), starts the DCC
+  via `agent.run` when `run` is given, then redirects to `/`.
+
+## 4. Stop
+
+`POST http://127.0.0.1:<port>/_tgzr/shutdown` with the link-secret bearer
+(optional on the client side: exit cleanly, 200). After 5 s the agent terminates
+the process, then kills it.
+
+## 5. Host service (DesktopHost)
+
+```
+POST {TGZR_AGENT_URL}/clients/host
+Authorization: Bearer {TGZR_AGENT_SECRET}
+{"op": "notify|set_badge|open|pick_files|pick_folder|reveal|set_title", "args": {...}}
+```
+
+| op | args | answer `result` |
+|---|---|---|
+| `notify` | `title`, `body`, `urgency` | `null` (returns at once) |
+| `set_badge` | `count` (int or null) | `null` (kept by the agent: the rail badge) |
+| `open` | `target` (http(s) or tgzr:// URL) | `null` |
+| `pick_files` | `multiple`, `filters` (list of strings like `"Images (*.png *.jpg)"`) | list of path strings (empty if cancelled) |
+| `pick_folder` | - | path string or null |
+| `reveal` | `path` | `null` |
+| `set_title` | `title` | `null` |
+
+`200 {"result": ...}`; `409 {"error": "no desktop window is attached"}` when
+no desktop listens (the client then raises `HostUnavailable` or uses its browser
+implementation). Pickers wait for the user (up to 600 s).
+
+## 6. Agent API for the client (its `TGZR_AGENT_SECRET`)
+
+Besides `/clients/ready|failed|host` and `/tokens/...`, an org client may call
+(other spawned processes may not):
+
+| Endpoint | |
+|---|---|
+| `POST /signin`, `POST /signout` | `{"org": url}` (any org: the Sign in button, Orgs Connections) |
+| `GET /clients` | the rows below (every org of the home) |
+| `POST /clients/{org}/start`, `/stop` | any org (Orgs Connections in `--single` / `--web`) |
+| `POST /clients/overlay` | `{"org": <its own org>, "packages": ["my-tool>=1", ...]}`: saves the user's packages, resolves `org lock + packages` constrained by the org's pins, builds it in the background and offers it (`pending`). `200 {"org", "lock_hash"}`; `[]` goes back to the org lock. 400 when the org gives no lock or the packages do not resolve |
+| `POST /clients/restart` | `{"org": <its own org>}`: `202 {"restarting": true}`, then (after 0.2 s, in the agent) accept `pending` if any, stop this client, start it again with the same options. The desktop view reloads by itself; in `--web` mode the client should tell the user to reopen it (`tgzr --web`) |
+
+## 7. Agent API for the desktop (user secret)
+
+| Endpoint | |
+|---|---|
+| `GET /clients` | `{"clients": [{org, name, state, port, pid, origin, lock_hash, fell_back, message, badge, shown, memory_mb, dcc_sessions, last_used_at}]}`; state: `stopped|starting|running|crashed|failed` |
+| `POST /clients/{org}/start` | body `{window?: "none"|"browser", reload?: bool, dev_repo?: path, wait?: bool}` -> the client row + `launch_url` |
+| `POST /clients/{org}/stop` | |
+| `POST /clients/{org}/link` | a new `launch_url` |
+| `POST /clients/{org}/shown` | `{"shown": bool}`: visibility (warm budget, V3-D35) |
+| `GET/POST /clients/settings` | `{warm_clients, idle_minutes, warm_memory_mb}` |
+| `GET /clients/events` | SSE: `clients` (the list, on change), `host` (`{id, org, op, args}`), `open` (`{link}`) |
+| `POST /clients/host/{id}/reply` | `{"result": ...}` or `{"error": "..."}` |
+| `POST /desktop/open` | `{"link": "tgzr://..."}`: hand a deep link to the running desktop (409 if none) |
+| `POST /clients/overlay`, `POST /clients/restart` | as in 6, any org |

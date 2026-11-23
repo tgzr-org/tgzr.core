@@ -1,0 +1,49 @@
+[project]
+name = "tgzr.edge.nice_client"
+dynamic = ["version"]
+description = "The TGZR org client: one org's NiceGUI UI and its NiceApps (client API 3), started by the agent in the org's UI environment"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "nicegui>=3.19,<4",
+    "packaging>=24",
+    "httpx>=0.27",
+    "watchfiles>=0.21",  # --reload
+    "tgzr.libs.nice",  # pydantic_ui, remote_ui, themes, branding
+    "tgzr.libs.localserver",  # the guard, the reloader, the stop notice (V3-D29)
+    "tgzr.libs.package_management",  # plugin loading
+    "tgzr.orgs.connect",  # OrgSession
+    "tgzr.orgs.contract",  # the builtins' contracts
+    "tgzr.edge.agent",  # AgentClient, BrokerTokenSource (tokens from the broker, V3-D14)
+]
+
+# Agent skills for developers using this package: synced into their project by
+# `tgzr.tools.devops skills sync`, checked by tests/test_agent_skills.py.
+[project.entry-points."tgzr.agent_skills"]
+nice_client = "tgzr.edge.nice_client.agent_skills"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/nice_client/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

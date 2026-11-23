@@ -1,0 +1,407 @@
+"""The org client manager: start/ready handshake, fallback, crashes, warm
+budget (V3-D35), badges, Host requests, UI locks and the /clients API."""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import httpx
+import pytest
+from starlette.testclient import TestClient
+from tgzr.edge.agent import BuildRequest, ClientStartFailed
+from tgzr.edge.agent.api import create_app
+from tgzr.edge.agent.clients import ClientSettings, NoDesktop, lock_pins
+from tgzr.libs.localserver import Principal
+
+LOCK = "iniconfig==2.0.0 --hash=sha256:00\n"
+ORG = "https://a.example"
+ORG_B = "https://b.example"
+ORG_C = "https://c.example"
+
+
+def h(n: int) -> str:
+    return f"{n:02d}" + "c" * 62
+
+
+class FakeProc:
+    """A client process: reports ready (or fails) from a thread, like nice_client."""
+
+    def __init__(self, behaviour: str, on_ready) -> None:
+        self.pid = 4000 + id(self) % 1000
+        self.code: int | None = None
+        self.behaviour = behaviour
+        if behaviour == "ready":
+            threading.Timer(0.05, on_ready, args=(self,)).start()
+        elif behaviour == "exit":
+            self.code = 3
+
+    def poll(self):
+        return self.code
+
+    def wait(self, timeout=None):
+        self.code = 0 if self.code is None else self.code
+        return self.code
+
+    def terminate(self):
+        self.code = -15
+
+    def kill(self):
+        self.code = -9
+
+
+class Spawner:
+    def __init__(self, agent) -> None:
+        self.agent = agent
+        self.plan: list[str] = []  # behaviour per spawn; default "ready"
+        self.calls: list[dict] = []
+        self.procs: list[FakeProc] = []
+
+    def __call__(self, argv, env, **kw):
+        self.calls.append({"argv": argv, "env": env, **kw})
+        principal = self.agent.secrets.check(env["TGZR_AGENT_SECRET"])
+        port = 50000 + len(self.calls)
+
+        def ready(proc):
+            self.agent.clients.ready(principal, port, proc.pid)
+
+        proc = FakeProc(self.plan.pop(0) if self.plan else "ready", ready)
+        self.procs.append(proc)
+        return proc
+
+
+def link_transport(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/_tgzr/launch-link":
+        return httpx.Response(
+            200, json={"url": f"{request.url.scheme}://{request.url.host}:{request.url.port}/?launch=x"}
+        )
+    return httpx.Response(200, json={})
+
+
+@pytest.fixture
+def manager(agent, monkeypatch):
+    m = agent.clients
+    m.popen = Spawner(agent)
+    m.http = httpx.Client(transport=httpx.MockTransport(link_transport))
+    m.start_timeout = 2
+    mem = {}
+    m.memory = lambda pid: mem.get(pid, 100.0)
+    m.mem = mem  # type: ignore[attr-defined]
+    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda org, params: {"lock_hash": None, "conflicts": []})
+    for org, n in ((ORG, 1), (ORG_B, 2), (ORG_C, 3)):
+        agent.ui.set_current(org, BuildRequest(h(n), LOCK))
+    return m
+
+
+def test_start_handshake_env_and_launch_link(manager, agent):
+    c = manager.start(ORG)
+    assert c.state == "running" and c.port == 50001 and c.lock_hash == h(1)
+    call = manager.popen.calls[0]
+    assert call["argv"][1:] == ["-m", "tgzr.edge.nice_client", "--window", "none"]
+    env = call["env"]
+    assert env["TGZR_ORG"] == ORG and env["TGZR_HOME"] == str(agent.home) and env["TGZR_DESKTOP"] == "1"
+    assert env["TGZR_AGENT_URL"] == agent.url and env["TGZR_LOCK_HASH"] == h(1)
+    assert agent.secrets.check(env["TGZR_AGENT_SECRET"]).attrs["client"] == "1"
+    assert env["TGZR_CLIENT_LINK_SECRET"] != env["TGZR_AGENT_SECRET"]
+    assert manager.launch_url(ORG) == "http://127.0.0.1:50001/?launch=x"
+    # single instance: a second start answers the running one
+    assert manager.start(ORG) is c and len(manager.popen.calls) == 1
+
+
+def test_web_mode_spawns_browser_window_with_reload(manager):
+    manager.start(ORG, window="browser", reload=True)
+    call = manager.popen.calls[0]
+    assert call["argv"][-3:] == ["--window", "browser", "--reload"]
+    assert "TGZR_DESKTOP" not in call["env"]
+
+
+def test_a_crash_at_start_falls_back_once_to_the_previous_env(manager, agent):
+    agent.ui.set_current(ORG, BuildRequest(h(9), LOCK))  # new current; previous = h(1)
+    manager.popen.plan = ["exit", "ready"]
+    c = manager.start(ORG)
+    assert c.fell_back and c.lock_hash == h(1) and "previous" in c.message
+    assert h(9) in agent.ui.chain(ORG).failing
+    assert manager.popen.calls[0]["env"]["TGZR_LOCK_HASH"] == h(9)
+
+
+def test_reported_failure_and_no_previous_env(manager, agent):
+    def failing(argv, env, **kw):
+        principal = agent.secrets.check(env["TGZR_AGENT_SECRET"])
+        proc = FakeProc("silent", None)
+        threading.Timer(0.05, agent.clients.failed, args=(principal, "bad plugin")).start()
+        return proc
+
+    manager.popen = failing
+    with pytest.raises(ClientStartFailed, match="bad plugin"):
+        manager.start(ORG)
+    assert manager.client(ORG).state == "failed"
+
+
+def test_not_ready_in_time(manager):
+    manager.popen.plan = ["silent"]
+    manager.start_timeout = 0.3
+    agent_ui = manager.agent.ui
+    with pytest.raises(ClientStartFailed, match="not ready within"):
+        manager.start(ORG)
+    assert h(1) in agent_ui.chain(ORG).failing
+
+
+def test_crash_after_ready_is_reported_not_fallen_back(manager):
+    c = manager.start(ORG)
+    c.popen.code = 1
+    manager.poll()
+    assert c.state == "crashed" and "unexpectedly" in c.message and c.secret == ""
+
+
+def test_ready_needs_a_client_principal(manager):
+    with pytest.raises(PermissionError):
+        manager.ready(Principal("process", attrs={"org": ORG}), 1)
+
+
+def test_warm_clients_count_and_idle(manager):
+    now = [1000.0]
+    manager.clock = lambda: now[0]
+    manager.set_settings({"warm_clients": 1, "idle_minutes": 20, "warm_memory_mb": 10_000})
+    for org in (ORG, ORG_B, ORG_C):
+        manager.start(org)
+        manager.set_shown(org, True)
+        now[0] += 10
+        manager.set_shown(org, False)
+    states = {o: manager.client(o).state for o in (ORG, ORG_B, ORG_C)}
+    assert states == {ORG: "stopped", ORG_B: "stopped", ORG_C: "running"}
+    assert "warm clients" in manager.client(ORG).message
+    manager.set_shown(ORG_C, True)
+    now[0] += 3600
+    assert manager.enforce_budget() == []  # shown: never stopped
+    manager.set_shown(ORG_C, False)
+    now[0] += 21 * 60
+    assert manager.enforce_budget() == [ORG_C]
+    assert "idle" in manager.client(ORG_C).message
+
+
+def test_memory_budget_stops_least_recently_used_hidden(manager, agent):
+    now = [0.0]
+    manager.clock = lambda: now[0]
+    manager.set_settings({"warm_clients": 5, "warm_memory_mb": 450})
+    for org in (ORG, ORG_B, ORG_C):
+        c = manager.start(org)
+        manager.mem[c.pid] = 200.0
+        now[0] += 1
+        manager.set_shown(org, False)
+    manager.poll()
+    assert manager.enforce_budget() == [ORG]  # 600 > 450: the oldest goes
+    assert manager.client(ORG_B).state == manager.client(ORG_C).state == "running"
+
+
+def test_dcc_session_protects_a_client(manager, agent, monkeypatch):
+    manager.set_settings({"warm_clients": 0})
+    manager.start(ORG)
+    monkeypatch.setattr(manager, "dcc_sessions", lambda org: 1)
+    manager.set_shown(ORG, False)
+    assert manager.client(ORG).state == "running"
+
+
+def test_settings_validation():
+    s = ClientSettings.from_json({"warm_clients": "2"})
+    assert s.warm_clients == 2 and s.warm_memory_mb == 1024
+    with pytest.raises(ValueError):
+        ClientSettings.from_json({"idle_minutes": -1})
+
+
+def test_badges_from_events_and_host(manager, agent, monkeypatch):
+    counts = iter([2, 5, 5, 5])
+    monkeypatch.setattr(agent.org_api, "attention", lambda org: next(counts))
+    fire = threading.Event()
+
+    def events(org):
+        yield None
+        fire.wait(2)
+        yield None
+        time.sleep(5)
+
+    manager.watch_badges(ORG, events=events, debounce=0.05, retry=10)
+    deadline = time.monotonic() + 3
+    while manager.client(ORG).badge != 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert manager.client(ORG).badge == 2
+    fire.set()
+    while manager.client(ORG).badge != 5 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert manager.client(ORG).badge == 5
+    c = manager.start(ORG)
+    principal = agent.secrets.check(manager.popen.calls[-1]["env"]["TGZR_AGENT_SECRET"])
+    manager.host_request(principal, "set_badge", {"count": 7})
+    assert c.badge == 7
+    manager.stop(ORG)
+    assert c.badge == 5  # back to the org's attention count
+    manager._stop.set()
+
+
+def test_host_requests_go_to_the_desktop(manager, agent):
+    c = manager.start(ORG)
+    principal = agent.secrets.check(manager.popen.calls[-1]["env"]["TGZR_AGENT_SECRET"])
+    with pytest.raises(NoDesktop):
+        manager.host_request(principal, "notify", {"title": "hi"})
+    q = manager.hub.subscribe()
+    assert manager.host_request(principal, "notify", {"title": "hi"}) is None
+    event, payload = q.get(timeout=1)
+    assert event == "host" and payload["op"] == "notify" and payload["org"] == c.org
+
+    def answer():
+        while True:
+            event, payload = q.get(timeout=2)
+            if event == "host":
+                manager.host.reply(payload["id"], ["C:/a.png"])
+                return
+
+    threading.Thread(target=answer).start()
+    assert manager.host_request(principal, "pick_files", {}) == ["C:/a.png"]
+    with pytest.raises(ValueError):
+        manager.host_request(principal, "format_disk", {})
+
+
+def test_ui_lock_from_edge_requirements_and_overlay(manager, agent, monkeypatch):
+    org = "https://new.example"
+    text = "# lock\nacme-plugin==1.4.0 \\\n    --hash=sha256:aa\ntgzr-edge-nice-client==3.0.0 --hash=sha256:bb\n"
+    assert lock_pins(text) == ["acme-plugin==1.4.0", "tgzr-edge-nice-client==3.0.0"]
+    seen = {}
+
+    def resolver(reqs, target, **kw):
+        seen.update(reqs=list(reqs), **kw)
+
+        class Lock:
+            lock_hash = h(42)
+            text = "# overlay\n" + LOCK
+
+        return Lock()
+
+    manager.resolver = resolver
+    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: {"lock_hash": h(41), "lock_text": text})
+    assert manager.refresh_ui_lock(org) == h(41)
+    assert agent.ui.chain(org).current == h(41)
+    manager.set_user_packages(org, ["my-tool>=1"])
+    assert manager.refresh_ui_lock(org) == h(42)
+    assert seen["reqs"] == ["acme-plugin==1.4.0", "tgzr-edge-nice-client==3.0.0", "my-tool>=1"]
+    assert seen["constraints"] == ["acme-plugin==1.4.0", "tgzr-edge-nice-client==3.0.0"]
+    agent.ui._threads[org].join(5)
+    chain = agent.ui.chain(org)
+    assert chain.current == h(41) and chain.pending == h(42)  # offered, not forced
+
+
+def test_dev_repo_uses_the_repository_interpreter(manager, tmp_path):
+    with pytest.raises(ClientStartFailed, match="uv sync"):
+        manager.start(ORG, dev_repo=str(tmp_path))
+    py = tmp_path / ".venv" / "Scripts" / "python.exe"
+    py = py if __import__("sys").platform == "win32" else tmp_path / ".venv" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    c = manager.start(ORG, dev_repo=str(tmp_path))
+    assert c.lock_hash == "dev" and manager.popen.calls[-1]["argv"][0] == str(py)
+
+
+def test_clients_api(manager, agent):
+    user = agent.secrets.add(Principal("user", name="tgzr"))
+    from tgzr.libs.localserver import LocalAccessGuard
+
+    app = LocalAccessGuard(create_app(agent), allowed_hosts={"testserver"}, secrets=agent.secrets)
+    with TestClient(app) as http:
+        auth = {"Authorization": f"Bearer {user}"}
+        r = http.post("/clients/a.example/start", params={"org": ORG}, json={}, headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["launch_url"].endswith("?launch=x") and r.json()["state"] == "running"
+        rows = {c["org"]: c for c in http.get("/clients", headers=auth).json()["clients"]}
+        assert rows[ORG]["state"] == "running"
+        assert http.post("/clients/settings", json={"warm_clients": 2}, headers=auth).json()["warm_clients"] == 2
+        assert http.post("/clients/a.example/shown", params={"org": ORG}, json={"shown": True}, headers=auth).json()[
+            "shown"
+        ]
+        assert http.post("/desktop/open", json={"link": "tgzr://a.example/x"}, headers=auth).status_code == 409
+        client_secret = manager.popen.calls[0]["env"]["TGZR_AGENT_SECRET"]
+        csec = {"Authorization": f"Bearer {client_secret}"}
+        assert http.post("/clients/a.example/link", params={"org": ORG}, headers=csec).status_code == 403
+        assert (
+            http.post("/clients/host", json={"op": "set_badge", "args": {"count": 3}}, headers=csec).status_code == 200
+        )
+        assert http.post("/clients/host", json={"op": "notify", "args": {}}, headers=csec).status_code == 409
+        assert http.post("/clients/a.example/stop", params={"org": ORG}, headers=auth).json()["state"] == "stopped"
+
+
+def test_client_alone_before_sign_in(manager, agent):
+    org = "https://fresh.example"
+    with pytest.raises(ClientStartFailed, match="sign in"):
+        manager.start(org)
+    seen = {}
+
+    def resolver(reqs, target, **kw):
+        seen.update(reqs=list(reqs), **kw)
+
+        class Lock:
+            lock_hash = h(50)
+            text = LOCK
+
+        return Lock()
+
+    manager.resolver = resolver
+    manager.client_alone_indexes = ["https://index.example/simple"]
+    c = manager.start(org)
+    assert c.lock_hash == h(50) and seen["reqs"][0].startswith("tgzr.edge.nice_client==")
+    assert seen["indexes"] == ["https://index.example/simple"]
+
+
+def test_overlay_and_restart(manager, agent, monkeypatch):
+    text = "acme==1.0 --hash=sha256:aa\n"
+    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: {"lock_hash": h(1), "lock_text": text})
+
+    class Lock:
+        lock_hash = h(60)
+        text = LOCK
+
+    manager.resolver = lambda reqs, target, **kw: Lock()
+    c = manager.start(ORG)
+    manager.set_shown(ORG, True)
+    assert manager.set_overlay(ORG, ["my-tool"]) == h(60)
+    assert manager.user_packages(ORG) == ["my-tool"]
+    agent.ui._threads[ORG].join(5)
+    assert agent.ui.chain(ORG).pending == h(60)
+    first_port = c.port
+    manager.restart_in_background(ORG).join(5)
+    c = manager.client(ORG)
+    assert c.state == "running" and c.lock_hash == h(60) and c.port != first_port and c.shown
+    assert manager.set_overlay(ORG, []) == h(1)  # back to the org lock
+
+
+def test_overlay_refused_when_org_gives_no_lock(manager):
+    with pytest.raises(ValueError, match="no UI lock|do not resolve"):
+        manager.set_overlay(ORG, ["x"])
+
+
+def test_client_processes_may_use_client_endpoints(manager, agent, monkeypatch):
+    from tgzr.libs.localserver import LocalAccessGuard
+
+    monkeypatch.setattr(agent.broker, "sign_in", lambda org: None)
+    monkeypatch.setattr(agent.broker, "sign_out", lambda org: None)
+    monkeypatch.setattr(manager, "set_overlay", lambda org, pkgs: h(61))
+    restarted = []
+    monkeypatch.setattr(manager, "restart_in_background", restarted.append)
+    manager.start(ORG)
+    csec = {"Authorization": f"Bearer {manager.popen.calls[0]['env']['TGZR_AGENT_SECRET']}"}
+    tool = agent.secrets.add(Principal("process", name="run", attrs={"org": ORG}))
+    tsec = {"Authorization": f"Bearer {tool}"}
+    app = LocalAccessGuard(create_app(agent), allowed_hosts={"testserver"}, secrets=agent.secrets)
+    with TestClient(app) as http:
+        assert http.post("/signin", json={"org": ORG_B}, headers=csec).status_code == 200
+        assert http.post("/signout", json={"org": ORG_B}, headers=csec).status_code == 200
+        assert http.get("/clients", headers=csec).status_code == 200
+        r = http.post("/clients/b.example/start", params={"org": ORG_B}, json={}, headers=csec)
+        assert r.status_code == 200, r.text
+        assert http.post("/clients/b.example/stop", params={"org": ORG_B}, headers=csec).status_code == 200
+        r = http.post("/clients/overlay", json={"org": ORG, "packages": ["t"]}, headers=csec)
+        assert r.json() == {"org": ORG, "lock_hash": h(61)}
+        assert http.post("/clients/overlay", json={"org": ORG_B, "packages": []}, headers=csec).status_code == 403
+        assert http.post("/clients/restart", json={"org": ORG}, headers=csec).status_code == 202
+        assert http.post("/clients/restart", json={"org": ORG_B}, headers=csec).status_code == 403
+        assert restarted == [ORG]
+        for path, body in (("/signin", {"org": ORG}), ("/clients/restart", {"org": ORG})):
+            assert http.post(path, json=body, headers=tsec).status_code == 403
+        assert http.get("/clients", headers=tsec).status_code == 403
+        assert http.post("/environments/x/pin", headers=csec).status_code == 403  # still user-only

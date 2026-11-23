@@ -1,0 +1,139 @@
+"""The tgzr command without a display: dispatch, flags, deep links, --web."""
+
+from __future__ import annotations
+
+import pytest
+from tgzr.edge.desktop import cli
+from tgzr.edge.desktop.cli import DesktopOptions, UsageError, orgs_to_open, parse_options, split_home, with_path
+from tgzr.edge.desktop.deeplink import DeepLinkError, allowed_navigation, parse_link
+
+
+def test_agent_subcommands_are_dispatched(monkeypatch):
+    seen = []
+    from tgzr.edge.agent import cli as agent_cli
+
+    monkeypatch.setattr(agent_cli, "main", lambda argv: seen.append(argv) or 7)
+    assert cli.main(["--home-dir", "H", "envs", "list"]) == 7
+    assert cli.main(["run", "--org", "u", "--context", "e", "--", "x"]) == 7
+    assert seen == [["--home-dir", "H", "envs", "list"], ["run", "--org", "u", "--context", "e", "--", "x"]]
+
+
+def test_split_home():
+    assert split_home(["--home-dir=X", "--web"]) == ("X", ["--web"])
+    assert split_home(["--org", "u", "--home-dir", "Y"]) == ("Y", ["--org", "u"])
+    with pytest.raises(UsageError):
+        split_home(["--home-dir"])
+
+
+def test_flags(tmp_path):
+    o = parse_options(["--single", "--org", "https://a.example/", "--dev-repo", str(tmp_path)], str(tmp_path / "h"))
+    assert o.single and o.org == "https://a.example" and o.dev_repo == str(tmp_path.resolve())
+    assert o.home == (tmp_path / "h").absolute()
+    assert o.start_options() == {"window": "none", "desktop": True, "dev_repo": str(tmp_path.resolve())}
+    w = parse_options(["--web", "--reload"], str(tmp_path))
+    assert w.start_options() == {"window": "browser", "desktop": False, "reload": True}
+    for bad in (["--headless", "--web"], ["--reload"], ["--single", "--web"], ["--org", "ftp://x"], ["mailto:x"]):
+        with pytest.raises(UsageError):
+            parse_options(bad, str(tmp_path))
+
+
+def test_bad_usage_returns_2(capsys):
+    assert cli.main(["--reload"]) == 2
+    assert cli.main(["self", "downgrade"]) == 2
+
+
+def test_headless_runs_the_agent(monkeypatch, tmp_path):
+    from tgzr.edge.agent import cli as agent_cli
+
+    seen = []
+    monkeypatch.setattr(agent_cli, "main", lambda argv: seen.append(argv) or 0)
+    assert cli.main(["--home-dir", str(tmp_path), "--headless"]) == 0
+    assert seen == [["--home-dir", str(tmp_path.absolute()), "agent"]]
+
+
+def test_deep_links():
+    page = parse_link("tgzr://acme.tgzr.net/tasks/mine")
+    assert (page.host, page.kind, page.app, page.page) == ("acme.tgzr.net", "page", "tasks", "mine")
+    assert page.client_path() == "/tasks/mine"
+    ctx = parse_link("tgzr://localhost:8000/context/ent-42?run=blender")
+    assert (ctx.kind, ctx.entity_id, ctx.run) == ("context", "ent-42", "blender")
+    assert ctx.client_path() == "/_tgzr/context/ent-42?run=blender"
+    assert ctx.org_url(["http://localhost:8000", "https://b.example"]) == "http://localhost:8000"
+    assert page.org_url([]) == "https://acme.tgzr.net"
+    assert parse_link("tgzr://acme.tgzr.net").client_path() == "/"
+    for bad in ("https://acme/x", "tgzr:///x", "tgzr://a/context", "tgzr://a/context/1/2"):
+        with pytest.raises(DeepLinkError):
+            parse_link(bad)
+
+
+def test_with_path_keeps_the_launch_token():
+    assert with_path("http://127.0.0.1:5/?launch=T", "/tasks/mine") == "http://127.0.0.1:5/tasks/mine?launch=T"
+    assert (
+        with_path("http://127.0.0.1:5/?launch=T", "/_tgzr/context/e?run=blender")
+        == "http://127.0.0.1:5/_tgzr/context/e?run=blender&launch=T"
+    )
+
+
+def test_navigation_control():
+    assert allowed_navigation("http://127.0.0.1:5", "http://127.0.0.1:5/x")
+    assert allowed_navigation("http://127.0.0.1:5", "about:blank")
+    assert not allowed_navigation("http://127.0.0.1:5", "http://127.0.0.1:6/x")
+    assert not allowed_navigation("http://127.0.0.1:5", "https://evil.example/")
+    assert not allowed_navigation("", "http://127.0.0.1:5/")
+
+
+def test_orgs_to_open(tmp_path):
+    known = ["https://a.example", "https://b.example"]
+    o = DesktopOptions(home=tmp_path)
+    assert orgs_to_open(o, known) == (known, "https://a.example")
+    cli.remember_org(tmp_path, "https://b.example")
+    assert orgs_to_open(o, known)[1] == "https://b.example"
+    single = DesktopOptions(home=tmp_path, single=True, org="https://c.example")
+    assert orgs_to_open(single, known) == (["https://c.example"], "https://c.example")
+    linked = DesktopOptions(home=tmp_path, link=parse_link("tgzr://a.example/x"))
+    assert orgs_to_open(linked, known)[1] == "https://a.example"
+
+
+def test_self_update():
+    calls = []
+    assert cli.self_update({}, run=calls.append) == 2
+    assert cli.self_update({"PYAPP": "C:/tgzr.exe"}, run=lambda argv: calls.append(argv) or 0) == 0
+    assert calls == [["C:/tgzr.exe", "self", "update"]]
+
+
+class FakeAgent:
+    def __init__(self):
+        self.started = []
+
+    def start_client(self, org, **opts):
+        self.started.append((org, opts))
+        return {"origin": "http://127.0.0.1:9", "launch_url": "http://127.0.0.1:9/?launch=L", "message": ""}
+
+
+def test_web_mode_opens_browser_tabs(tmp_path):
+    opened = []
+    agent = FakeAgent()
+    opts = parse_options(["--web", "--org", "https://a.example", "tgzr://a.example/context/e1"], str(tmp_path))
+    assert cli.run_web(opts, agent, open_url=opened.append) == 0
+    assert agent.started == [("https://a.example", {"window": "browser", "desktop": False})]
+    assert opened == ["http://127.0.0.1:9/_tgzr/context/e1?launch=L"]
+
+
+def test_run_hands_a_link_to_the_running_desktop(monkeypatch, tmp_path):
+    class Agent:
+        def desktop_open(self, link):
+            self.link = link
+            return True
+
+    a = Agent()
+    monkeypatch.setattr(cli, "_agent_client", lambda home: a)
+    assert cli.main(["--home-dir", str(tmp_path), "tgzr://a.example/tasks"]) == 0
+    assert a.link == "tgzr://a.example/tasks"
+
+
+def test_scheme_entries():
+    from tgzr.edge.desktop import scheme
+
+    entries = scheme.windows_entries(["C:/tgzr.exe"])
+    assert entries[r"Software\Classes\tgzr\shell\open\command"] == '"C:/tgzr.exe" "%1"'
+    assert "x-scheme-handler/tgzr" in scheme.linux_desktop_entry(["/usr/bin/tgzr"])

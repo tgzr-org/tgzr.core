@@ -172,3 +172,24 @@ def test_me_lists_groups_and_org_relations(studio, client, issuer):
     h = bearer(member_token(org, issuer, "hana", "reader"))
     me = client.get("/me", headers=h).json()
     assert me["groups"] == ["reader"] and me["relations"] == ["member"]
+
+
+def test_attention_counts_my_open_tasks(org, client, issuer):
+    """desktop.md badges: org.attention sums Module(attention=fn); tasks counts open assigned tasks."""
+    from org_conftest import add_member, new_project, new_task
+
+    mid = add_member(org, "tess", "member")
+    org.catch_up()
+    pid = org.commands.execute(
+        A, "directory.Person", "register", {"name": "Tess", "email": "tess2@x.io", "member_id": mid}
+    ).aggregate_id
+    org.catch_up()
+    p = new_project(org)
+    new_task(org, "a", p, assignee=pid)
+    done = new_task(org, "b", p, assignee=pid)
+    org.commands.execute(A, "tasks.Assignment", "complete", {}, done)
+    org.catch_up()
+    h = bearer(issuer.token(sub="tess"))
+    r = client.post("/queries", json={"query": "org.attention", "params": {}}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["result"]["by_module"]["tasks"] == 1 and r.json()["result"]["count"] >= 1

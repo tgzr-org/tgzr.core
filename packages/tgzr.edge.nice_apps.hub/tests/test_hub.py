@@ -1,0 +1,284 @@
+"""The hub as the client loads it, with a fake installer and a fake catalog."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from importlib.metadata import EntryPoint, entry_points
+from pathlib import Path
+
+import pytest
+from nicegui import ui
+from nicegui.testing import User
+from tgzr.edge.nice_apps.hub import app as hub_app
+from tgzr.edge.nice_apps.hub.app import state
+from tgzr.edge.nice_apps.hub.source import HubSource, IndexSource, is_newer, search
+from tgzr.edge.nice_client.app_manager import NiceAppManager
+from tgzr.edge.nice_client.installer import InstallError, Origin, PackageInstaller, PackageState, PackageStatus
+from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP, load_plugins
+from tgzr.libs.package_management.catalog import CatalogEntry, HubLinks, Kind
+
+EP = EntryPoint("hub", "tgzr.edge.nice_apps.hub:HubPlugin", ENTRY_POINT_GROUP)
+
+
+def entry(
+    name: str, title: str, *, tagline: str = "", version: str = "1.0", topics=("other",), kinds=(Kind.APP,), **kw
+) -> CatalogEntry:
+    return CatalogEntry(
+        name=name,
+        distribution=name,
+        version=version,
+        key=name,
+        title=title,
+        tagline=tagline,
+        topics=list(topics),
+        kinds=list(kinds),
+        index_url="https://pi.test/acme/beta",
+        **kw,
+    )
+
+
+NOTES = entry(
+    "acme-notes",
+    "Notes",
+    tagline="Write it down",
+    topics=("productivity",),
+    publisher="Acme",
+    keywords=["memo"],
+    links=HubLinks(website="https://acme.test", report_problem="https://acme.test/i"),
+    description="Notes **for** the team.",
+    provides=["A notes page"],
+    seen_at=2,
+)
+REVIEW = entry("acme-review", "Review Room", tagline="Look at shots together", topics=("review",), seen_at=3)
+THEME = entry("acme-theme", "Acme Look", kinds=(Kind.LOOK_AND_FEEL,), seen_at=1)
+ORG = entry("org-tool", "Org Tool", tagline="Asked for by the org")
+
+
+class FakeSource(HubSource):
+    def __init__(self, entries: list[CatalogEntry]) -> None:
+        self._entries = entries
+        self.refreshed = 0
+
+    def entries(self) -> list[CatalogEntry]:
+        return sorted(self._entries, key=lambda e: e.title.lower())
+
+    def installed(self) -> list[CatalogEntry]:
+        return []
+
+    def asset(self, path: str | None) -> Path | None:
+        return None
+
+    def refresh(self, *, force: bool = False) -> None:
+        self.refreshed += 1
+
+    @property
+    def refreshing(self) -> bool:
+        return False
+
+    @property
+    def errors(self) -> dict[str, str]:
+        return {}
+
+
+class FakeInstaller(PackageInstaller):
+    def __init__(self, app) -> None:  # noqa: ANN001
+        super().__init__(app)
+        self.states: dict[str, PackageStatus] = {
+            "org-tool": PackageStatus("org-tool", PackageState.PROVIDED, "1.0", Origin.ORG)
+        }
+        self.calls: list[str] = []
+        self.fail: InstallError | None = None
+        self.built = False
+
+    def unavailable(self) -> str:
+        return ""
+
+    def indexes(self) -> tuple[str, ...]:
+        return ("https://pi.test/acme/beta",)
+
+    def status(self, name: str) -> PackageStatus:
+        return self.states.get(name, PackageStatus(name, PackageState.AVAILABLE, None))
+
+    def install(self, name: str) -> None:
+        self.calls.append(f"install {name}")
+        if self.fail:
+            raise self.fail
+        base = name.split(">", 1)[0]
+        self.states[base] = PackageStatus(base, PackageState.INSTALL_PENDING, None)
+        self.built = True
+
+    def remove(self, name: str) -> None:
+        self.calls.append(f"remove {name}")
+        self.states[name] = PackageStatus(name, PackageState.REMOVE_PENDING, "1.0")
+        self.built = True
+
+    @property
+    def restart_needed(self) -> bool:
+        return self.built
+
+    def restart(self) -> None:
+        self.calls.append("restart")
+
+
+def test_the_entry_point_is_declared():
+    declared = [ep.value for ep in entry_points(group=ENTRY_POINT_GROUP) if ep.name == "hub"]
+    assert declared == ["tgzr.edge.nice_apps.hub:HubPlugin"]
+
+
+def test_search():
+    entries = [NOTES, REVIEW, THEME]
+    assert search(entries, "notes") == [NOTES]
+    assert search(entries, "MEMO") == [NOTES]  # a keyword
+    assert search(entries, "shots together") == [REVIEW]
+    # the title counts more than the publisher, which counts more than the package name
+    assert search(entries, "acme") == [THEME, NOTES, REVIEW]
+    assert search(entries, "notes review") == []
+    assert search(entries, "  ") == entries
+
+
+def test_is_newer():
+    assert is_newer("1.1", "1.0") and not is_newer("1.0", "1.0") and not is_newer("1.0", None)
+
+
+def test_index_source_refreshes_in_the_background(tmp_path):
+    import httpx
+
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(str(req.url))
+        return httpx.Response(503)
+
+    src = IndexSource(
+        tmp_path,
+        lambda: ("https://pi.test/acme/beta",),
+        http_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    v = src.version
+    src.refresh()
+    deadline = time.time() + 5
+    while src.refreshing and time.time() < deadline:
+        time.sleep(0.01)
+    assert calls and src.version > v
+    assert "pi.test" in src.errors["https://pi.test/acme/beta"]
+    calls.clear()
+    src.refresh()  # read moments ago (even unsuccessfully): not again
+    assert not src.refreshing and calls == []
+    assert src.entries() == []
+
+
+@pytest.fixture
+async def env(monkeypatch):
+    import importlib
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")  # the package's `app` is the NiceApp
+
+    monkeypatch.setattr(module, "POLL", 0.05)
+    fake_source = FakeSource([NOTES, REVIEW, THEME, ORG])
+    state.source = fake_source
+    holder: dict[str, FakeInstaller] = {}
+
+    class Bound(FakeInstaller):
+        pass
+
+    report = load_plugins([EP])
+    assert report.refused == []
+    inst = Bound(hub_app)
+    manager = NiceAppManager(report, services={PackageInstaller: inst})
+    manager.setup(org_url="https://org.test")
+    await manager.startup()
+    holder["inst"] = inst
+
+    @ui.page("/")
+    @ui.page("/{_:path}")
+    async def root() -> None:
+        async def enter(app) -> bool:
+            return True
+
+        ui.sub_pages(manager.routes(enter))
+        await manager.connect()
+
+    yield fake_source, inst
+    state.source = None
+    state.busy.clear()
+
+
+async def test_discover(user: User, env):
+    src, _ = env
+    await user.open("/apps/hub")
+    await user.should_see(marker="hub-all")
+    await user.should_see(marker="card-acme-notes")
+    await user.should_see(marker="hub-looks")  # the look and feel apart
+    await user.should_see(marker="topic-review")
+    assert src.refreshed >= 1
+    user.find(marker="hub-search").type("shots")
+    await user.should_see(marker="hub-results")
+    await user.should_not_see(marker="card-acme-notes")
+    await user.should_see(marker="card-acme-review")
+    user.find(marker="hub-search").clear().type("zzz")
+    await user.should_see(marker="hub-no-results")
+
+
+async def test_get_an_app(user: User, env):
+    _, inst = env
+    await user.open("/apps/hub/app/acme-notes")
+    await user.should_see("Notes", marker="hub-app-title")
+    await user.should_see("Write it down", marker="hub-app-tagline")
+    await user.should_see("Acme", marker="hub-app-publisher")
+    await user.should_see("A notes page")
+    await user.should_see(marker="hub-link-Website")
+    await user.should_see(marker="hub-link-Report a problem")
+    await user.should_not_see(marker="hub-link-Community")
+    user.find(marker="hub-get").click()
+    await user.should_see(marker="hub-pending")
+    assert inst.calls == ["install acme-notes"]
+    await user.should_see(marker="hub-restart-banner")
+    user.find(marker="hub-restart").click()
+    await asyncio.sleep(0.05)
+    assert inst.calls[-1] == "restart"
+
+
+async def test_a_failed_install_says_why(user: User, env):
+    _, inst = env
+    inst.fail = InstallError("It does not work with what is already installed.", "× No solution found")
+    await user.open("/apps/hub/app/acme-review")
+    user.find(marker="hub-get").click()
+    await user.should_see("It does not work with what is already installed.", marker="hub-error-message")
+    await user.should_see(marker="hub-get")  # nothing changed
+    await user.should_not_see(marker="hub-restart-banner")
+
+
+async def test_installed_update_and_remove(user: User, env):
+    _, inst = env
+    inst.states["acme-notes"] = PackageStatus("acme-notes", PackageState.INSTALLED, "0.9")
+    await user.open("/apps/hub/installed")
+    await user.should_see(marker="installed-acme-notes")
+    await user.should_see("1 update available", marker="hub-updates-count")
+    await user.should_see(marker="installed-org-tool")
+    await user.should_see("Provided by your organization", marker="hub-provided")
+    await user.should_not_see(marker="installed-acme-review")
+    user.find(marker="hub-update").click()
+    await user.should_see(marker="hub-pending")
+    assert inst.calls == ["install acme-notes>=1.0"]
+
+
+async def test_remove(user: User, env):
+    _, inst = env
+    inst.states["acme-notes"] = PackageStatus("acme-notes", PackageState.INSTALLED, "1.0")
+    await user.open("/apps/hub/app/acme-notes")
+    await user.should_see(marker="hub-installed")
+    user.find(marker="hub-remove").click()
+    await user.should_see("Removed: restart to finish", marker="hub-pending")
+    assert inst.calls == ["remove acme-notes"]
+
+
+async def test_an_unknown_app(user: User, env):
+    await user.open("/apps/hub/app/nothing-here")
+    await user.should_see(marker="hub-unknown")
+
+
+async def test_topic_page(user: User, env):
+    await user.open("/apps/hub/topic/review")
+    await user.should_see(marker="card-acme-review")
+    await user.should_not_see(marker="card-acme-notes")

@@ -1,0 +1,15 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Home screen"
+tagline = "Your apps' widgets on screens you arrange, with a dock"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["customization", "productivity"]
+provides = [
+    "A home screen with pages of widgets you pick, move and resize",
+    "A dock for the widgets you always want at hand",
+    "App shortcut, clock, help and settings widgets",
+]
+description = """
+Your TGZR desktop's home: swipe between screens of widgets from your apps, keep
+the ones you use most in the dock, and arrange everything with a long press.
+"""

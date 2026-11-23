@@ -1,0 +1,82 @@
+# tgzr.edge.nice_apps.home_screen
+
+A home screen for [tgzr.edge.nice_client](https://github.com/tgzr-org/tgzr.edge.nice_client):
+the app makes itself the client's **launcher** (its `/`), in place of the builtin
+`apps` list.
+
+- **Full page**: the client's header is hidden when the home is first shown (its
+  toggle icon shows it) and the left drawer has no toggle.
+- **Dock**: one row of widgets at the top, the same on every screen.
+- **Screens**: grids of widgets (8 columns x 5 rows by default), one shown at a
+  time. Each screen has a title and a color. Switch screens with the dots under the
+  dock (a capsule marks the current one), by swiping left or right (touch, pen or
+  mouse), or with the arrow keys. The home fits the window: it never scrolls.
+- **Widgets**: any app's `@app.widget`, plus the home's own:
+  - **App shortcut** (`widget:home_screen:app`): opens an app;
+  - **Clock** (`widget:home_screen:clock`, 2x1): the time with its seconds and the
+    date (both options, on by default);
+  - **Help** (`widget:home_screen:help`): opens a popup explaining how to use the
+    home screen (also **Home screen help** in the header's ⋮ menu);
+  - **Home screen settings** (`widget:home_screen:settings`): opens the settings page.
+- **Default layout**: until you change anything, the dock holds Help at the left,
+  the Clock in the center and Settings at the right, and the first screen holds a
+  shortcut per installed app, then one for the client's Manage app.
+
+## Editing
+
+A right click (or a long tap) on free space, or **Edit home screen** in the header's
+⋮ menu, enters the edit mode. While editing, the widgets do not get any event:
+
+- click a free cell (**+**) to add a widget, or an app shortcut;
+- drag a widget to a free spot, on the screen or in the dock;
+- a right click, a long tap or the widget's ⋮ opens **Edit** (the widget, its
+  columns and rows, its options), **Move to…** (the dock or another screen) and
+  **Delete**;
+- the toolbar has **Add screen**, **Undo** (the last change), **Settings** and
+  **Done** (or Esc).
+
+A change that does not fit (outside the grid, over another widget, smaller or
+larger than the widget allows) is refused with a message.
+
+**Settings** (`/apps/home_screen/settings`): the screens' columns and rows and
+the dock's columns (shrinking is refused while widgets would fall outside), the
+size of the widgets' text and icons (50% to 200%), the
+opacity of the widgets' background and border (the widgets stay opaque), the
+dock's height and background opacity, the dock's background in grey or in the
+theme's chrome color (with its pattern; the dock's corners follow the theme's
+radius), and
+the screens: add, rename, recolor, reorder by dragging, delete (asks first if the
+screen holds widgets; the last one stays). **Revert to default** drops your layout.
+
+## Storage
+
+The layout is the user document `home_screens` (D62): saved on this machine at once
+and synced by the org to your other machines. A widget whose app is not installed
+here keeps its place and shows as "not installed". The last shown screen is kept per
+machine in `<home>/orgs/<org>/apps/home_screen/local.json`.
+
+## For widget authors
+
+Declare a widget's title, icon, sizes and options (client API 2.4), and make it fill
+the element it is built in, as a tile can have any span:
+
+```python
+class Options(BaseModel):
+    limit: int = 3
+
+
+@app.widget("latest", title="Latest", icon="notes", size=(2, 2), min_size=(2, 1), options=Options)
+def latest(options: Options) -> None:
+    with ui.column().classes("w-full h-full"):
+        ...
+```
+
+See the `tgzr-nice-app` skill of tgzr.edge.nice_client.
+
+## Development
+
+From the development workspace (`workspace_dev`):
+
+```sh
+.venv/bin/python -m pytest ../packages/tgzr.edge.nice_apps.home_screen/tests
+```

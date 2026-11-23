@@ -34,6 +34,7 @@ from tgzr.libs.localserver import Principal, Secrets
 
 from . import gc as _gc
 from .broker import TokenBroker
+from .clients import ClientManager
 from .org_api import ContextAnswer, OrgApi, OrgUnreachable
 from .policy import PublisherPolicy
 from .store import BuildRequest, EnvInfo, EnvStore, Progress, UvBuilder
@@ -164,6 +165,7 @@ class Agent:
         self.url = url  # set by the server once it listens
         self._processes: dict[str, ProcessRecord] = {}
         self._lock = threading.Lock()
+        self.clients = ClientManager(self)  # managed org clients (desktop.md, M5)
 
     # -- contexts -------------------------------------------------------------
 

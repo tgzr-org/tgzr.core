@@ -1,0 +1,11 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Organizations"
+tagline = "Use several organizations from this computer"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["productivity"]
+provides = ["A page to add, open, stop or remove the organizations you use"]
+description = """
+See every organization you use from this computer, open another one, or stop
+and remove one you no longer need.
+"""

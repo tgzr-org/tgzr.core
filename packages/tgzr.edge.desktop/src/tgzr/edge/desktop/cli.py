@@ -1,0 +1,251 @@
+"""The ``tgzr`` command (desktop.md "Command line").
+
+::
+
+    tgzr [--home-dir PATH] [--org URL] [--single] [--dev-repo PATH] [tgzr://link]   # the desktop
+    tgzr --headless                         # the agent only, no window
+    tgzr --web [--reload] [--org URL]       # development: org clients in browser tabs
+    tgzr agent|signin|signout|run|python|envs ...   # handed to tgzr.edge.agent.cli
+    tgzr self update                        # PyApp's self-update
+
+Logic only: the Qt window lives in :mod:`.window` and is imported when needed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import urllib.parse
+import webbrowser
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from tgzr.edge.home_manager import home_dir_from, normalize_url
+from tgzr.edge.home_manager.home import read_json, write_json
+
+from .deeplink import DeepLink, DeepLinkError, parse_link
+
+__all__ = ["AGENT_COMMANDS", "DesktopOptions", "UsageError", "main", "parse_options", "split_home", "with_path"]
+
+AGENT_COMMANDS = frozenset({"agent", "signin", "signout", "run", "python", "envs"})
+
+
+class UsageError(Exception):
+    pass
+
+
+@dataclass
+class DesktopOptions:
+    home: Path
+    org: str | None = None
+    single: bool = False
+    headless: bool = False
+    web: bool = False
+    reload: bool = False
+    dev_repo: str | None = None
+    link: DeepLink | None = None
+    raw_link: str = ""
+
+    def start_options(self) -> dict[str, Any]:
+        """The body of ``POST /clients/{org}/start``."""
+        opts: dict[str, Any] = {"window": "browser" if self.web else "none", "desktop": not self.web}
+        if self.reload:
+            opts["reload"] = True
+        if self.dev_repo:
+            opts["dev_repo"] = self.dev_repo
+        return opts
+
+
+def split_home(argv: Sequence[str]) -> tuple[str | None, list[str]]:
+    """``--home-dir`` may come first, before an agent sub-command."""
+    home: str | None = None
+    rest: list[str] = []
+    it = iter(argv)
+    for arg in it:
+        if arg == "--home-dir":
+            home = next(it, None)
+            if home is None:
+                raise UsageError("--home-dir needs a path")
+        elif arg.startswith("--home-dir="):
+            home = arg.split("=", 1)[1]
+        else:
+            rest.append(arg)
+            if len(rest) == 1 and arg in AGENT_COMMANDS | {"self"}:
+                rest.extend(it)  # the sub-command's own arguments are left alone
+    return home, rest
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="tgzr", description="TGZR: one window for all your orgs")
+    p.add_argument("--org", help="add this org if new and open it")
+    p.add_argument("--single", action="store_true", help="one org, no rail")
+    p.add_argument("--headless", action="store_true", help="the agent only, no window (farm nodes, servers)")
+    p.add_argument("--web", action="store_true", help="development: org clients in browser tabs")
+    p.add_argument("--reload", action="store_true", help="with --web: restart clients when their code changes")
+    p.add_argument("--dev-repo", help="development: UI environments use this tgzr.core repository, editable")
+    p.add_argument("link", nargs="?", help="a tgzr:// link")
+    return p
+
+
+def parse_options(argv: Sequence[str], home: str | None = None) -> DesktopOptions:
+    try:
+        args = _parser().parse_args(list(argv))
+    except SystemExit as e:
+        if e.code:
+            raise UsageError("bad arguments (tgzr --help)") from None
+        raise
+    opts = DesktopOptions(
+        home=home_dir_from(home),
+        single=args.single,
+        headless=args.headless,
+        web=args.web,
+        reload=args.reload,
+        dev_repo=str(Path(args.dev_repo).expanduser().resolve()) if args.dev_repo else None,
+    )
+    if args.org:
+        try:
+            opts.org = normalize_url(args.org)
+        except ValueError as e:
+            raise UsageError(str(e)) from None
+    if args.link:
+        try:
+            opts.link = parse_link(args.link)
+        except DeepLinkError as e:
+            raise UsageError(str(e)) from None
+        opts.raw_link = args.link
+    if opts.headless and (opts.single or opts.web or opts.link or opts.dev_repo):
+        raise UsageError("--headless runs the agent only: it does not go with --single, --web, --dev-repo or a link")
+    if opts.reload and not opts.web:
+        raise UsageError("--reload goes with --web")
+    if opts.single and opts.web:
+        raise UsageError("--single is for the window; --web opens browser tabs")
+    return opts
+
+
+def with_path(launch_url: str, path: str) -> str:
+    """A launch link that lands on ``path`` (the guard keeps the path after the swap)."""
+    parts = urllib.parse.urlsplit(launch_url)
+    launch = urllib.parse.parse_qs(parts.query).get("launch", [""])[0]
+    target = urllib.parse.urlsplit(path or "/")
+    query = urllib.parse.parse_qsl(target.query)
+    if launch:
+        query.append(("launch", launch))
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, target.path or "/", urllib.parse.urlencode(query), ""))
+
+
+# -- desktop state ----------------------------------------------------------------
+
+
+def state_file(home: Path) -> Path:
+    return home / "desktop" / "state.json"
+
+
+def last_org(home: Path) -> str | None:
+    try:
+        data: Any = read_json(state_file(home))
+    except ValueError:
+        return None
+    return str(data["last_org"]) if isinstance(data, dict) and data.get("last_org") else None
+
+
+def remember_org(home: Path, org: str) -> None:
+    state_file(home).parent.mkdir(parents=True, exist_ok=True)
+    write_json(state_file(home), {"last_org": org})
+
+
+def orgs_to_open(opts: DesktopOptions, known: Sequence[str]) -> tuple[list[str], str | None]:
+    """The orgs of the rail and the one shown first."""
+    first = opts.link.org_url(known) if opts.link else opts.org
+    first = first or last_org(opts.home) or (known[0] if known else None)
+    if opts.single:
+        return ([first] if first else []), first
+    rail = list(known)
+    if first and first not in rail:
+        rail.append(first)
+    return rail, first
+
+
+# -- running ----------------------------------------------------------------------
+
+
+def _agent_client(home: Path) -> Any:
+    from tgzr.edge.agent import AgentClient
+    from tgzr.edge.agent.server import ensure_running
+    from tgzr.libs.localserver import user_secret
+
+    inst = ensure_running(home)
+    return AgentClient(inst.url, user_secret() or "")
+
+
+def self_update(environ: dict[str, str] | None = None, run: Callable[..., Any] = subprocess.call) -> int:
+    env = os.environ if environ is None else environ
+    exe = env.get("PYAPP")
+    if not exe or exe == "1":
+        print("tgzr self update: this tgzr is not the tgzr executable (update it with uv instead)", file=sys.stderr)
+        return 2
+    return int(run([exe, "self", "update"]))
+
+
+def run_web(opts: DesktopOptions, client: Any, open_url: Callable[[str], Any] = webbrowser.open) -> int:
+    from tgzr.edge.home_manager import Home
+
+    known = [o.url for o in Home.create(opts.home).orgs()]
+    rail, first = orgs_to_open(opts, known)
+    targets = [first] if (opts.org or opts.link) and first else rail
+    if not targets:
+        print("tgzr --web: no org yet (give --org URL)", file=sys.stderr)
+        return 2
+    for org in targets:
+        row = client.start_client(org, **opts.start_options())
+        path = opts.link.client_path() if opts.link and org == first else "/"
+        open_url(with_path(row["launch_url"], path))
+        print(f"{org}: {row['origin']}" + (f" ({row['message']})" if row.get("message") else ""))
+    return 0
+
+
+def run(opts: DesktopOptions) -> int:
+    from tgzr.edge.agent import AgentError
+    from tgzr.edge.agent import cli as agent_cli
+    from tgzr.edge.home_manager import Home
+
+    if opts.headless:
+        return agent_cli.main(["--home-dir", str(opts.home), "agent"])
+    home = Home.create(opts.home)
+    if opts.org:
+        home.add_org(opts.org)
+    try:
+        client = _agent_client(opts.home)
+        if opts.raw_link and client.desktop_open(opts.raw_link):
+            return 0  # handed to the running desktop
+        if opts.web:
+            return run_web(opts, client)
+    except (AgentError, TimeoutError) as e:
+        print(f"tgzr: {e}", file=sys.stderr)
+        return 1
+    from .window import run_window
+
+    return run_window(opts, client)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        home, rest = split_home(argv)
+        first = rest[0] if rest else ""
+        if first in AGENT_COMMANDS:
+            from tgzr.edge.agent import cli as agent_cli
+
+            return agent_cli.main([*(["--home-dir", home] if home else []), *rest])
+        if first == "self":
+            if rest[1:] != ["update"]:
+                raise UsageError("tgzr self update")
+            return self_update()
+        opts = parse_options(rest, home)
+    except UsageError as e:
+        print(f"tgzr: {e}", file=sys.stderr)
+        return 2
+    return run(opts)

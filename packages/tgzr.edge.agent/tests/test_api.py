@@ -96,11 +96,18 @@ def test_run_and_processes(api, fake_org, tmp_path):
     assert isinstance(client.processes(), list)
 
 
-def test_managed_clients_are_m5(api):
+def test_managed_clients_list_and_settings(api):
     _, http = api
     auth = {"authorization": f"Bearer {USER}"}
     assert http.get("/clients", headers=auth).json() == {"clients": []}
-    assert http.post("/clients/https%3A%2F%2Forg/start", headers=auth).status_code == 501
+    assert http.get("/clients/settings", headers=auth).json() == {
+        "warm_clients": 3,
+        "idle_minutes": 20,
+        "warm_memory_mb": 1024,
+    }
+    # a client that cannot start (no UI environment, org unreachable) answers with the reason
+    r = http.post("/clients/org/start", params={"org": "http://127.0.0.1:9"}, headers=auth)
+    assert r.status_code == 500 and r.json()["error"]
 
 
 def test_cli_run_and_envs(api, fake_org, tmp_path, monkeypatch, capsys):

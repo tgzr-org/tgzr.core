@@ -26,6 +26,7 @@ def upgrade() -> None:
         sa.Column("person_id", sa.String(36), primary_key=True),
         sa.Column("name", sa.String, nullable=True),
         sa.Column("archived", sa.Boolean, nullable=False),
+        sa.Column("member_id", sa.String(64), nullable=True, index=True),
     )
 
 

@@ -1,0 +1,157 @@
+"""The client's UI with NiceGUI's user simulation, against a live org: the
+shell, the context picker, the deep link, the Manage pages (Environments,
+Access, Modules, Plugins, Settings), the signed-out page."""
+
+from __future__ import annotations
+
+import pytest
+from nc_helpers import FakeAgent, client_runtime, until
+from nc_live import *  # noqa: F403
+from nicegui import ui
+from nicegui.testing import User
+from org_conftest import ISSUER
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.context import EntityRef
+from tgzr.edge.nice_client.ui import build_ui, prepare
+from tgzr.orgs.contract.builtins import access
+
+
+def context_app() -> tuple[NiceApp, list]:
+    """A NiceApp following the context, as the example app's context page does."""
+    app = NiceApp("ctxapp", title="Context app")
+    seen: list = []
+
+    @app.on_context_change
+    def changed(entity: EntityRef | None) -> None:
+        seen.append(entity)
+
+    @app.page("/", title="Here")
+    def index() -> None:
+        entity = app.context.entity
+        ui.label(entity.code if entity else "none").mark("ctxapp-entity")
+
+    return app, seen
+
+
+@pytest.fixture
+def started(nc_live, issuer):
+    url, ids = nc_live
+    app, seen = context_app()
+    agent = FakeAgent()
+    rt = client_runtime(url, issuer.token(sub="alice"), plugins=[app], agent=agent)
+    prepare(rt)
+    build_ui(rt)
+    yield rt, ids, app, seen, agent
+    if rt.document_push is not None:
+        rt.document_push.stop()
+    if rt.document_sync is not None:
+        rt.document_sync.cancel()
+
+
+async def test_shell_and_launcher(user: User, started):
+    await user.open("/")
+    await user.should_see(marker="apps-hello")
+    await user.should_see(marker="apps-ctxapp")
+    await user.should_see(marker="context-chip")
+    await user.should_see("No context", marker="context-chip")
+
+
+async def test_context_picker_sets_the_context_and_apps_follow(user: User, started):
+    rt, ids, app, seen, _agent = started
+    await user.open("/apps/manage/context")
+    await user.should_see(marker="context-pick-PX")
+    user.find(marker="context-open-PX").click()
+    await user.should_see(marker="context-pick-T1")
+    user.find(marker="context-pick-T1").click()
+    await user.should_see("Current: PX / T1", marker="context-current")
+    assert rt.context.entity is not None and rt.context.entity.id == ids["T1"]
+    await until(lambda: seen and seen[-1].code == "T1")
+    await user.open("/apps/ctxapp")
+    await user.should_see("T1", marker="ctxapp-entity")
+    await user.should_see("PX / T1", marker="context-chip")
+
+
+async def test_context_search(user: User, started):
+    rt, ids, *_ = started
+    await user.open("/apps/manage/context")
+    user.find(marker="context-search").type("T2").trigger("keydown.enter")
+    await user.should_see(marker="context-result-T2")
+    user.find(marker="context-result-T2").click()
+    await user.should_see("Current: PX / T2", marker="context-current")
+
+
+async def test_deep_link_selects_the_context_and_runs_the_dcc(user: User, started):
+    rt, ids, _app, _seen, agent = started
+    await user.open(f"/_tgzr/context/{ids['T2']}?run=blender")
+    await user.should_see(marker="apps-hello")
+    assert rt.context.entity is not None and rt.context.entity.code == "T2"
+    [run] = agent.ops("/run")
+    assert run["entity_id"] == ids["T2"] and run["profile"] == "dcc:blender" and run["dcc"] == "blender"
+
+
+async def test_environments_page(user: User, started):
+    rt, ids, *_ = started
+    rt.context.set(EntityRef(ids["PX"], "project", "PX", "PX"))
+    await user.open("/apps/manage/environments")
+    await user.should_see("Context: PX", marker="env-context")
+    await user.should_see(marker="env-no-spec")
+    await user.should_see(marker="env-lock")
+    await user.should_see(marker="env-explain")
+    await user.should_see(marker="env-store")  # the agent's environments
+    user.find(marker="env-refresh").click()
+    await user.should_see("Refresh asked")
+
+
+async def test_access_page_lists_grants_and_revokes(user: User, started):
+    rt, ids, *_ = started
+    s = rt.require_session()
+    bob = f"user:{ISSUER}|bob"
+    s.c(access.grant, {"object": f"entity:{ids['PX']}", "relation": "editor", "subject": bob})
+    rt.context.set(EntityRef(ids["PX"], "project", "PX", "PX"))
+
+    def holders():
+        return [(h.subject, h.relation) for h in s.q(access.who, {"object": f"entity:{ids['PX']}"})]
+
+    await until(lambda: (bob, "editor") in holders())
+    await user.open("/apps/manage/access")
+    await user.should_see(f"entity:{ids['PX']}", marker="access-object")
+    await user.should_see(marker=f"holder-{bob}")
+    user.find(marker=f"revoke-{bob}-editor").click()
+    await until(lambda: (bob, "editor") not in holders())
+
+
+async def test_modules_and_run_a_query(user: User, started):
+    await user.open("/apps/manage/modules/entities")
+    await user.should_see(marker="module-title")
+    await user.should_see(marker="run-query-entities.search")
+    await user.open("/apps/manage/modules/entities/run/query/entities.search")
+    await user.should_see(marker="run-form")
+    user.find("Text").type("PX")
+    user.find("Run").click()
+    await user.should_see(marker="run-json")
+
+
+async def test_plugins_overview_and_settings(user: User, started):
+    await user.open("/apps/manage/plugins")
+    await user.should_see(marker="plugins-loaded")
+    await user.should_see(marker="services")
+    await user.open("/apps/manage")
+    await user.should_see(marker="client-api")
+    await user.open("/apps/manage/settings")
+    await user.should_see(marker="settings-form")
+
+
+async def test_signed_out_page_signs_in_through_the_agent(user: User, nc_live):
+    url, _ids = nc_live
+    agent = FakeAgent(token=None)  # the broker has no session for this org
+    from tgzr.edge.agent.client import BrokerTokenSource
+    from tgzr.edge.nice_client.session import ClientSession
+
+    rt = client_runtime(url, None, agent=agent)
+    rt.session = ClientSession(url, BrokerTokenSource(agent.client(), url), agent=rt.agent, timeout=10)
+    prepare(rt)
+    build_ui(rt)
+    await user.open("/")
+    await user.should_see(marker="signed-out")
+    user.find(marker="sign-in").click()
+    await until(lambda: agent.ops("/signin") == [{"org": url}])

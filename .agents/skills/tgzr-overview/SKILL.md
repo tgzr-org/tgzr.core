@@ -11,11 +11,14 @@ description: The tgzr ecosystem's vocabulary, architecture and package map. Use 
   event sourced: every change is an **event** in the append-only **event
   store** (`tgzr.orgs.eventstore`). Features come from **modules** installed
   by the org's operator.
-- **Edge side** (desktop): each member has a **home** folder. The
-  **launcher** installs and starts a **client** for each org, each in its own
-  uv project ("client venv"). Started without arguments, it launches the
-  client used last; `--manage` shows its page of connections. The client (`tgzr.edge.nice_client`) is a NiceGUI
-  app, extended by **app plugins** (NiceApps).
+- **Edge side** (desktop): each member has a **home** folder. The **TGZR
+  desktop** (`tgzr`, `tgzr.edge.desktop`) is one window with an **org rail**;
+  the local **agent** (`tgzr.edge.agent`) holds the token broker and the
+  environment store, and starts one **client** per org in that org's UI
+  environment (a lock-hash environment, V3-D22). The client
+  (`tgzr.edge.nice_client`) is a NiceGUI app, extended by **app plugins**
+  (NiceApps) written against **client API 3**: the current entity context,
+  the Host service, the agent, `OrgSession`.
 
 The two sides talk over HTTP only: command and query envelopes
 (`POST /commands`, `POST /queries`), errors as problem documents, and an SSE
@@ -53,12 +56,15 @@ credentials for services); typed calls come from each module's contract.
 | Term | Meaning |
 |---|---|
 | home | The member's tgzr folder (`--home-dir` > `TGZR_HOME` > `~/tgzr_home`). Only `tgzr.edge.home_manager` reads or writes its internal files. `orgs/<org>/{etc,apps,bin}` belong to plugins. |
-| launcher | `tgzr.edge.launcher`, one executable: creates the home, installs and updates clients, starts them. By default it launches the (org, client) used last and shows only the progress; `--manage` shows its page; `--headless` shows nothing. |
-| connection | One (org, client) of the home: an org's record and a client chain for it. Managed on the launcher's page, or inside a client by the Orgs Connections app (`tgzr.edge.nice_apps.orgs_connections`), when the org requires that plugin. |
-| client | One org's desktop UI process (`tgzr.edge.nice_client`). One per org; it does not know about other clients. |
-| app plugin / NiceApp | A package with an entry point in `tgzr.edge.nice_client.plugins`, giving a `NiceApp` with pages, header items, a menu and widgets. |
+| desktop | `tgzr` (`tgzr.edge.desktop`): one window, an org rail (one icon per org, attention badges), the Manage view; `--single`, `--headless`, `--web`, `--dev-repo`. Replaces V2's launcher. |
+| agent | `tgzr.edge.agent`: the local API, token broker (one refresh per org), environment store by lock hash, run in an entity's context, the org client manager (warm clients, badges). |
+| org (connection) | One org of the home. Listed on the rail; inside a client without a rail (`--single`, `--web`) by the Orgs Connections app (`tgzr.edge.nice_apps.orgs_connections`), on the agent's API. |
+| client | One org's UI process (`tgzr.edge.nice_client`), started by the agent in the org's UI environment and shown in the desktop. One per org; it does not know about other clients. |
+| context | The entity the user picked in the client's header (`app.context.entity`, `@app.on_context_change`), kept in the `manage/context` user document. |
+| Host service | What a NiceApp asks of its window (`tgzr.edge.nice_client.host.Host`): notify, rail badge, open links, file pickers, reveal; `desktop`, `browser` or `headless`. |
+| app plugin / NiceApp | A package with an entry point in `tgzr.edge.nice_client.plugins`, giving a `NiceApp` (`client_api=">=3,<4"`) with pages, header items, a menu, widgets and context handlers. |
 | edge requirements | What a module asks the members' clients to install (`Module(edge_requirements=fn)`). This is how an org deploys NiceApps. |
-| user document | A named JSON document an app keeps for its user (`app.document(name, Model)`): its settings, a layout, the client's theme. A file in the app's folder of the home (`orgs/<org>/apps/<app>/documents/<name>.json`), synced with the org's built-in `user_documents` module, where it is identified by (member, app, name) and has a revision. Local first: when both sides changed, the org wins. |
+| user document | A named JSON document an app keeps for its user (`app.document(name, Model)`): its settings, a layout, the client's theme. A file in the app's folder of the home (`orgs/<org>/apps/<app>/documents/<name>.json`), synced with the org's built-in `user_documents` module (with live push over SSE), where it is identified by (member, app, name) and has a revision. Local first: when both sides changed, the org wins. |
 
 ## Packages
 
@@ -71,13 +77,13 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream) |
 | `tgzr.orgs.reactors.sdk` | helpers for reactors (the dependency of a reactor project) |
 | `tgzr.orgs.reactors.example` | the reference reactor, to copy |
-| `tgzr.edge.launcher`, `tgzr.edge.home_manager` | desktop install and home management |
-| `tgzr.edge.nice_client` | the desktop client, and the app API (`tgzr.edge.nice_client.apps`, `.plugins`) |
+| `tgzr.edge.desktop`, `tgzr.edge.agent`, `tgzr.edge.home_manager` | the desktop window, the local agent, home management |
+| `tgzr.edge.nice_client` | the org client, and the app API, client API 3 (`tgzr.edge.nice_client.apps`, `.plugins`, `.context`, `.host`, `.agent`) |
 | `tgzr.edge.nice_apps.example` | the reference NiceApp, to copy |
 | `tgzr.edge.nice_apps.example_motd`, `..._motd_emoji`, `..._motd_widget` | services between NiceApps (D65): the MOTD service (contract + default implementation), an implementation replacing it, and a widget using it |
-| `tgzr.edge.nice_apps.orgs_connections` | the Orgs Connections NiceApp: the home's connections, and opening other orgs, from inside a client |
-| `tgzr.edge.nice_apps.hub` | the Hub NiceApp (D70): an app store over the org's package indexes; install, update and remove apps through the client's `PackageInstaller` service; store pages from each package's `tgzr_hub_data.toml` |
-| `tgzr.edge.nice_apps.home_screen` | the Home Screen NiceApp: the client's launcher when installed; a dock and screens of any app's widgets, laid out by the user (user document `home_screens`) |
+| `tgzr.edge.nice_apps.orgs_connections` | the Orgs Connections NiceApp: the home's orgs, opening, signing in to and adding them through the agent, for clients without a rail |
+| `tgzr.edge.nice_apps.hub` | the Hub NiceApp (D70): an app store over the org's package indexes; install, update and remove apps through the client's `PackageInstaller` service (overlay locks built by the agent); store pages from each package's `tgzr_hub_data.toml` |
+| `tgzr.edge.nice_apps.home_screen` | the Home Screen NiceApp: the client's launcher when installed; a dock and screens of any app's widgets (a Context widget among them), laid out by the user (user document `home_screens`) |
 | `tgzr.libs.nice` | NiceGUI elements and tools: pydantic forms, remote_ui, themes, sortable |
 | `tgzr.libs.package_management` | uv driven from Python, index reading, the hub's `Catalog` (D70), `PluginManager` |
 | `tgzr.tools.devops` | developer tools: these skills (`tgzr.tools.devops skills sync`) |

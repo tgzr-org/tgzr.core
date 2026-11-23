@@ -1247,7 +1247,7 @@ async def modules() -> None:
         edge_recent()
         with ui.row().classes("w-full items-end gap-4"):
             edge_client = (
-                ui.input("Edge", value=f"tgzr.edge.home=={_distribution_version('tgzr.edge.home') or '0.1.0'}")
+                ui.input("Edge", value=f"tgzr.edge.nice_client=={_distribution_version('tgzr.edge.nice_client') or '0.1.0'}")
                 .classes("min-w-56")
                 .mark("edge-client")
             )

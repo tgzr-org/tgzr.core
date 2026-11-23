@@ -98,7 +98,7 @@ tickets = "acme_tickets.server:module"
 
 Use semantic versions. Compatibility is declared in both directions:
 - A module declares the org module API it supports: `Module(org_api=">=2,<3")` (module API 2).
-- A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=2,<3")`.
+- A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=3,<4")` (client API 3).
 - Dependencies on tgzr packages use ranges: a lower bound on the features
   you use and an upper bound on the next major version
   (`tgzr.orgs.org>=3.2,<4`). Every platform package shares one version

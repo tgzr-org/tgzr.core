@@ -1,7 +1,7 @@
 [project]
 name = "tgzr.edge.agent"
 dynamic = ["version"]
-description = "The local agent: environments by lock hash, run in an entity's context, the desktop token broker, its local API and the tgzr command"
+description = "The local agent: environments by lock hash, run in an entity's context, the desktop token broker, the org client manager and its local API"
 readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]
@@ -23,8 +23,7 @@ Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 
 [project.scripts]
-# Provided here until tgzr.edge.desktop (M5) owns the tgzr command (V3-D21).
-tgzr = "tgzr.edge.agent.cli:main"
+# The tgzr command belongs to tgzr.edge.desktop (V3-D21), which hands these sub-commands to tgzr.edge.agent.cli.
 tgzr-agent = "tgzr.edge.agent.cli:main"
 
 [build-system]

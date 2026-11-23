@@ -30,7 +30,7 @@ def test_it_provides_the_default_implementation():
 
 def test_the_client_binds_it():
     manager = NiceAppManager(load_plugins([EP]))
-    manager.setup(home=None, org_url="https://org.test")
+    manager.setup(org_url="https://org.test")
     assert manager.report.refused == []
     service = manager.service(MotdService)
     assert isinstance(service, PoolMotd) and service.app is app

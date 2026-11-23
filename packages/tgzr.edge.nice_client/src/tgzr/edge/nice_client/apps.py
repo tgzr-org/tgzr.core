@@ -1,0 +1,518 @@
+"""``NiceApp``: what an app plugin declares (pages, header items, widgets...).
+
+An app is one module-level instance configured by its arguments, with
+decorators registering handlers, like a FastAPI app::
+
+    from tgzr.edge.nice_client.apps import NiceApp
+    from tgzr.edge.nice_client.plugins import AppPlugin
+
+    app = NiceApp("acme", title="Acme", description="Acme tools")
+
+    @app.setup                      # at load, before the client is ready (sync)
+    def _() -> None:
+        (app.context.home.org.etc / "acme.toml").touch()
+
+    @app.page("/", title="Acme")    # /apps/acme
+    async def index() -> None:
+        ui.label("Hello")
+        app.render_widget("widget:other:summary", limit=3)
+
+    @app.widget("summary")          # widget:acme:summary, for other apps
+    def summary(limit: int = 5) -> None: ...
+
+    class AcmePlugin(AppPlugin):
+        def get_app(self) -> NiceApp:
+            return app
+
+and the entry point ``acme = "acme_app:AcmePlugin"`` in the group
+``tgzr.edge.nice_client.plugins``.
+
+Handlers:
+
+* ``@setup``: once at load, before the client reports ready. Sync only.
+  An exception refuses the app (listed on ``/plugins``).
+* ``@startup``: once per process, when the client is ready. Sync or async.
+* ``@connect``: each time a UI (a window or a tab) connects. Sync or async.
+* ``@page(path, title=None)``: a sub-page at ``/apps/<name><path>``; path
+  parameters (``/items/{item_id}``) are passed as NiceGUI does. A page with a
+  ``title`` and no parameter gets a link in the drawer. Sync or async.
+* ``@header``: rendered in the header on every page, whichever app is shown;
+  called with the shown app (every page belongs to an app: the client's own
+  pages to the builtin ``manage`` app) and the page path
+  (``/apps/acme/items/42``, no query). Sync or async::
+
+      @app.header
+      def _(shown: NiceApp | None, path: str) -> None:
+          if shown is app:
+              ui.label("Acme")
+* ``@header_menu``: rendered in the header's ⋮ menu while one of the app's
+  pages is shown. Sync or async.
+* ``@right_panel``: the app's tab in the right drawer (vertical tabs, one per
+  app with a right panel). Called on every page with the tab
+  (a ``ui.tab``: add a badge, change its label, select it), the shown app and
+  the page path, inside the tab's panel. The panel and the tab's children are
+  cleared before each call. Sync or async::
+
+      @app.right_panel
+      def _(tab: ui.tab, shown: NiceApp, path: str) -> None:
+          with tab:
+              ui.badge("3").props("floating")
+          ui.label("Acme tools")
+* ``@widget(name, title=, icon=, description=, size=, min_size=,
+  max_size=, options=)``: a renderer other apps embed with
+  ``render_widget("widget:<app>:<name>", **kwargs)``. Sync only. Its
+  metadata (:class:`WidgetInfo`) lets a host (a home screen) list, size and
+  configure it: sizes are ``(columns, rows)`` of a grid, and ``options`` a
+  pydantic model whose fields all have defaults; a widget with options is
+  called with one argument, the validated model::
+
+      class SummaryOptions(BaseModel):
+          limit: int = 5
+
+      @app.widget("summary", title="Summary", size=(2, 1), options=SummaryOptions)
+      def _(options: SummaryOptions) -> None: ...
+
+* ``@on_context_change`` (client API 3): called with the new context
+  (:class:`~tgzr.edge.nice_client.context.EntityRef` or None) when the user
+  picks another one in the shell's context picker. Sync or async.
+
+Handlers take no context argument: they read :attr:`NiceApp.context`
+(``app.context.entity``, ``.session``, ``.agent``, ``.host``...).
+
+User documents (:mod:`tgzr.edge.nice_client.user_documents`): what the app
+keeps for its user (settings, a layout...), as named pydantic models stored in
+the app's folder and synced by the org to the user's other machines::
+
+    class Prefs(BaseModel):
+        sort: str = "date"
+
+    prefs = app.document("prefs", Prefs)
+
+    value = prefs.load()        # the defaults until something is saved
+    prefs.save(value)
+    prefs.delete()              # back to the defaults
+
+Services (:mod:`tgzr.edge.nice_client.services`, D65): typed services between
+apps, ``app.provide(Contract, Implementation, priority=...)`` and
+``ref = app.require(Contract)`` then ``ref.get()``.
+
+Shell layout: the client's shell shows a header, a left drawer (the shown
+app's titled pages) and a right drawer (the right panels), each shown or
+hidden by a floating toggle icon. ``layout=ShellLayout(...)`` gives the app's
+defaults: whether each one is open when the app is first shown, and whether
+its toggle icon is visible. The user's changes are kept per app while the
+client runs. ``app.context.shell.set_launcher_app(name)`` (in ``@setup`` or
+``@startup``) makes that app's main page the client's ``/``.
+"""
+
+from __future__ import annotations
+
+import inspect
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypeVar
+
+from pydantic import BaseModel, ValidationError
+from tgzr.edge.nice_client.services import (
+    Provision,
+    Service,
+    ServicePriority,
+    ServiceRef,
+    check_contract,
+    check_provision,
+)
+from tgzr.edge.nice_client.user_documents import DocumentStore, UserDocument
+
+if TYPE_CHECKING:
+    from tgzr.edge.nice_client.agent import ClientAgent
+    from tgzr.edge.nice_client.app_manager import NiceAppManager
+    from tgzr.edge.nice_client.context import EntityRef
+    from tgzr.edge.nice_client.host import Host
+    from tgzr.edge.nice_client.runtime import ClientRuntime
+    from tgzr.edge.nice_client.session import ClientSession
+    from tgzr.edge.nice_client.shell import Shell
+
+__all__ = [
+    "AppContext",
+    "AppNotLoaded",
+    "InvalidWidgetId",
+    "NiceApp",
+    "PageInfo",
+    "Panel",
+    "ShellLayout",
+    "WidgetInfo",
+    "WidgetNotFound",
+    "WidgetOptionsInvalid",
+    "parse_widget_id",
+]
+
+F = TypeVar("F", bound=Callable[..., Any])
+M = TypeVar("M", bound=BaseModel)
+S = TypeVar("S", bound=Service)
+
+_NAME = re.compile(r"^[a-z][a-z0-9_-]*$")
+_PARAM = re.compile(r"\{[^}]*\}")
+WIDGET_PREFIX = "widget"
+
+
+class AppNotLoaded(RuntimeError):
+    """The app's context is read before the client loaded it."""
+
+
+class WidgetNotFound(LookupError):
+    pass
+
+
+class InvalidWidgetId(ValueError):
+    pass
+
+
+class WidgetOptionsInvalid(ValueError):
+    """The options given to a widget do not validate against its options model."""
+
+
+Size = tuple[int, int]  # (columns, rows)
+
+
+@dataclass(frozen=True)
+class WidgetInfo:
+    """A widget an app declares with ``@app.widget``: its renderer and what a
+    host needs to list, size and configure it."""
+
+    name: str
+    fn: Callable[..., Any]
+    title: str
+    description: str = ""
+    icon: str = "widgets"
+    size: Size = (1, 1)  # the default span, in (columns, rows)
+    min_size: Size = (1, 1)
+    max_size: Size | None = None  # None: no maximum
+    options: type[BaseModel] | None = None  # every field has a default
+
+    def render(self, widget_id: str, **kwargs: Any) -> Any:
+        """Build the widget here: ``fn(Options(**kwargs))`` with an options
+        model, ``fn(**kwargs)`` without one."""
+        if self.options is None:
+            return self.fn(**kwargs)
+        try:
+            value = self.options.model_validate(kwargs)
+        except ValidationError as e:
+            raise WidgetOptionsInvalid(f"{widget_id}: invalid options: {e}") from e
+        return self.fn(value)
+
+
+def _check_size(app: str, widget: str, label: str, size: Size) -> None:
+    if len(size) != 2 or any(not isinstance(v, int) or v < 1 for v in size):
+        raise ValueError(f"app {app!r}: widget {widget!r}: {label} must be (columns, rows) >= 1, got {size!r}")
+
+
+def parse_widget_id(widget_id: str) -> tuple[str, str]:
+    """``"widget:<app>:<name>"`` -> ``(app, name)``."""
+    parts = widget_id.split(":")
+    if len(parts) != 3 or parts[0] != WIDGET_PREFIX or not _NAME.match(parts[1]) or not parts[2]:
+        raise InvalidWidgetId(f"invalid widget id {widget_id!r}: expected 'widget:<app-name>:<widget-name>'")
+    return parts[1], parts[2]
+
+
+@dataclass(frozen=True)
+class Panel:
+    """One part of the shell (header, left or right drawer), as an app wants it."""
+
+    open: bool = True  # when the app is first shown
+    toggle: bool = True  # the floating icon that shows or hides it is visible
+
+
+@dataclass(frozen=True)
+class ShellLayout:
+    header: Panel = Panel()
+    left_drawer: Panel = Panel()
+    right_drawer: Panel = Panel(open=False)
+
+
+class AppContext:
+    """What an app's handlers reach through :attr:`NiceApp.context` (client API 3).
+
+    * ``entity``: the context the user picked (:class:`~.context.EntityRef`), or None;
+    * ``session``: the org (:class:`~.session.ClientSession`, an ``OrgSession``);
+    * ``agent``: the local agent (:class:`~.agent.ClientAgent`), None outside TGZR;
+    * ``host``: the Host service (:class:`~.host.Host`): notifications, pickers, links;
+    * ``home``: the tgzr home folder (None in tests), ``org_url``, ``shell``, ``manager``;
+    * ``runtime``: the whole client (:class:`~.runtime.ClientRuntime`).
+    """
+
+    def __init__(self, runtime: ClientRuntime, manager: NiceAppManager, shell: Shell, nicegui_app: Any = None) -> None:
+        self.runtime = runtime
+        self.manager = manager
+        self.shell = shell
+        self.nicegui_app = nicegui_app
+
+    @property
+    def org_url(self) -> str:
+        return self.runtime.org_url
+
+    @property
+    def home(self) -> Path | None:
+        return self.runtime.home
+
+    @property
+    def session(self) -> ClientSession | None:
+        return self.runtime.session
+
+    @property
+    def agent(self) -> ClientAgent | None:
+        return self.runtime.agent
+
+    @property
+    def entity(self) -> EntityRef | None:
+        return self.runtime.context.entity
+
+    def set_entity(self, entity: EntityRef | None) -> None:
+        """Change the user's context (the picker does this; apps may too)."""
+        self.runtime.context.set(entity)
+
+    @property
+    def host(self) -> Host:
+        from tgzr.edge.nice_client.host import Host
+
+        return self.manager.service(Host)
+
+
+@dataclass(frozen=True)
+class PageInfo:
+    path: str  # relative to the app: "/", "/items/{item_id}"
+    handler: Callable[..., Any]
+    title: str | None = None
+
+    @property
+    def has_params(self) -> bool:
+        return bool(_PARAM.search(self.path))
+
+
+def _no_async(decorator: str, fn: Callable[..., Any]) -> None:
+    if inspect.iscoroutinefunction(fn):
+        raise TypeError(f"@{decorator} takes a sync function, {fn.__qualname__} is async")
+
+
+class NiceApp:
+    def __init__(
+        self,
+        name: str,
+        *,
+        title: str | None = None,
+        description: str = "",
+        icon: str = "extension",
+        client_api: str = ">=3,<4",
+        layout: ShellLayout | None = None,
+    ) -> None:
+        if not _NAME.match(name):
+            raise ValueError(
+                f"invalid app name {name!r}: lowercase letters, digits, '_' or '-', starting with a letter"
+            )
+        self.name = name
+        self.title = title or name
+        self.description = description
+        self.icon = icon
+        self.client_api = client_api
+        self.layout = layout if layout is not None else ShellLayout()
+        self.setup_handlers: list[Callable[[], Any]] = []
+        self.startup_handlers: list[Callable[[], Any]] = []
+        self.connect_handlers: list[Callable[[], Any]] = []
+        self.header_handlers: list[Callable[[NiceApp | None, str], Any]] = []
+        self.header_menu_handlers: list[Callable[[], Any]] = []
+        self.right_panel_handlers: list[Callable[[Any, NiceApp, str], Any]] = []
+        self.context_handlers: list[Callable[[Any], Any]] = []
+        self.pages: dict[str, PageInfo] = {}
+        self.widgets: dict[str, WidgetInfo] = {}
+        self.documents: dict[str, UserDocument[Any]] = {}
+        self.provisions: list[Provision] = []
+        self.requirements: list[type[Service]] = []
+        self._context: AppContext | None = None
+
+    def __repr__(self) -> str:
+        return f"NiceApp({self.name!r})"
+
+    # -- context ----------------------------------------------------------
+
+    @property
+    def context(self) -> AppContext:
+        if self._context is None:
+            raise AppNotLoaded(f"app {self.name!r} is not loaded by a client yet")
+        return self._context
+
+    def bind(self, context: AppContext | None) -> None:
+        """Set by the client's app manager."""
+        self._context = context
+
+    # -- decorators -------------------------------------------------------
+
+    def setup(self, fn: F) -> F:
+        _no_async("setup", fn)
+        self.setup_handlers.append(fn)
+        return fn
+
+    def startup(self, fn: F) -> F:
+        self.startup_handlers.append(fn)
+        return fn
+
+    def connect(self, fn: F) -> F:
+        self.connect_handlers.append(fn)
+        return fn
+
+    def header(self, fn: F) -> F:
+        self.header_handlers.append(fn)
+        return fn
+
+    def header_menu(self, fn: F) -> F:
+        self.header_menu_handlers.append(fn)
+        return fn
+
+    def right_panel(self, fn: F) -> F:
+        self.right_panel_handlers.append(fn)
+        return fn
+
+    def on_context_change(self, fn: F) -> F:
+        """Called (sync or async) with the new :class:`~.context.EntityRef` (or
+        None) when the user picks another context. Runs in the client's event
+        loop, outside any page: update state, and let pages follow."""
+        self.context_handlers.append(fn)
+        return fn
+
+    def page(self, path: str = "/", *, title: str | None = None) -> Callable[[F], F]:
+        if not path.startswith("/"):
+            raise ValueError(f"app {self.name!r}: page path {path!r} must start with '/'")
+        if path != "/":
+            path = path.rstrip("/")
+        if path in self.pages:
+            raise ValueError(f"app {self.name!r}: page {path!r} is already declared")
+
+        def register(fn: F) -> F:
+            self.pages[path] = PageInfo(path, fn, title)
+            return fn
+
+        return register
+
+    def widget(
+        self,
+        name: str,
+        *,
+        title: str | None = None,
+        description: str = "",
+        icon: str = "widgets",
+        size: Size = (1, 1),
+        min_size: Size = (1, 1),
+        max_size: Size | None = None,
+        options: type[BaseModel] | None = None,
+    ) -> Callable[[F], F]:
+        if not name or ":" in name:
+            raise ValueError(f"app {self.name!r}: invalid widget name {name!r}")
+        if name in self.widgets:
+            raise ValueError(f"app {self.name!r}: widget {name!r} is already declared")
+        _check_size(self.name, name, "size", size)
+        _check_size(self.name, name, "min_size", min_size)
+        if max_size is not None:
+            _check_size(self.name, name, "max_size", max_size)
+        upper = max_size or size
+        if not (min_size[0] <= size[0] <= upper[0] and min_size[1] <= size[1] <= upper[1]):
+            raise ValueError(
+                f"app {self.name!r}: widget {name!r}: expected min_size <= size <= max_size, "
+                f"got {min_size} <= {size} <= {max_size}"
+            )
+        if options is not None:
+            required = [f for f, info in options.model_fields.items() if info.is_required()]
+            if required:
+                raise ValueError(
+                    f"app {self.name!r}: widget {name!r}: every option needs a default ({options.__name__}: {required})"
+                )
+
+        def register(fn: F) -> F:
+            _no_async("widget", fn)
+            self.widgets[name] = WidgetInfo(
+                name,
+                fn,
+                title or name,
+                description,
+                icon,
+                (size[0], size[1]),
+                (min_size[0], min_size[1]),
+                (max_size[0], max_size[1]) if max_size else None,
+                options,
+            )
+            return fn
+
+        return register
+
+    # -- user documents ---------------------------------------------------
+
+    def document(self, name: str, model: type[M]) -> UserDocument[M]:
+        """The app's user document ``name``, read and written as ``model`` (a
+        pydantic model whose fields all have defaults: they are the document
+        until something is saved). Declare it once, at module level; it is
+        usable once the app is loaded."""
+        if not _NAME.match(name):
+            raise ValueError(
+                f"app {self.name!r}: invalid document name {name!r}: lowercase letters, digits, "
+                "'_' or '-', starting with a letter"
+            )
+        existing = self.documents.get(name)
+        if existing is not None:
+            if existing.model is not model:
+                raise ValueError(
+                    f"app {self.name!r}: document {name!r} is already declared as {existing.model.__name__}"
+                )
+            return existing
+        document = UserDocument(self.name, name, model, self._document_store)
+        self.documents[name] = document
+        return document
+
+    def _document_store(self) -> DocumentStore:
+        return self.context.manager.documents
+
+    # -- services (D65) ---------------------------------------------------
+
+    def provide(
+        self, contract: type[S], implementation: type[S], *, priority: ServicePriority = ServicePriority.PROD
+    ) -> None:
+        """Offer ``implementation`` (built once, with this app) for ``contract``
+        (see :mod:`tgzr.edge.nice_client.services`). The base app that defines
+        the contract gives its own implementation ``ServicePriority.DEFAULT``."""
+        check_provision(self.name, contract, implementation)
+        if any(p.contract is contract for p in self.provisions):
+            raise ValueError(f"app {self.name!r}: the service {contract.__qualname__} is already provided")
+        self.provisions.append(Provision(self.name, contract, implementation, ServicePriority(priority)))
+
+    def require(self, contract: type[S]) -> ServiceRef[S]:
+        """Declare that this app uses ``contract``; the client refuses the app
+        when no app provides it, and sets the provider up first. Call it at
+        module level; ``.get()`` on the result gives the implementation."""
+        check_contract(self.name, contract)
+        if contract not in self.requirements:
+            self.requirements.append(contract)
+        return ServiceRef(self, contract)
+
+    # -- helpers ----------------------------------------------------------
+
+    def nav_pages(self) -> list[PageInfo]:
+        """The pages listed in the left drawer: titled, without path parameters."""
+        return [p for p in self.pages.values() if p.title and not p.has_params]
+
+    def widget_id(self, name: str) -> str:
+        return f"{WIDGET_PREFIX}:{self.name}:{name}"
+
+    def url(self, path: str = "/") -> str:
+        """The client URL of one of this app's pages (``path`` relative to the app)."""
+        return f"/apps/{self.name}" + ("" if path == "/" else path)
+
+    def render_widget(self, widget_id: str, **kwargs: Any) -> Any:
+        """Render another app's (or this app's) widget here; raises
+        :class:`WidgetNotFound`, or :class:`WidgetOptionsInvalid` when the widget
+        has an options model that ``kwargs`` do not validate against."""
+        return self.context.manager.render_widget(widget_id, **kwargs)
+
+    def has_widget(self, widget_id: str) -> bool:
+        return self.context.manager.has_widget(widget_id)
+
+    def widget_info(self, widget_id: str) -> WidgetInfo:
+        """Another app's (or this app's) widget metadata; raises :class:`WidgetNotFound`."""
+        return self.context.manager.widget_info(widget_id)

@@ -76,7 +76,7 @@ class EdgeInfo:
     """Who asks for home plugins (D48), passed to ``Module.edge_requirements``.
 
     ``client`` is the edge's distribution at its exact version
-    (``tgzr.edge.home==1.2.3``); ``target`` its Python version and platform
+    (``tgzr.edge.nice_client==1.2.3``); ``target`` its Python version and platform
     (``target.marker_environment()`` for PEP 508 markers); ``roles`` the
     caller's org roles.
     """
@@ -238,6 +238,10 @@ class Module:
     # packaging Requirements). A callable, so the answer can depend on the
     # edge version, its platform and the caller's roles.
     edge_requirements: Callable[[EdgeInfo], Iterable[Requirement | str]] | None = None
+    # What needs the caller's attention (desktop.md badges): called with a QueryCtx for
+    # the member, returns a count (assigned tasks not done, unread notifications...).
+    # Summed by the built-in ``org.attention`` query.
+    attention: Callable[[Any], int] | None = None
     # Python requirements this module adds to every environment it applies to
     # (V3-D18): called with an EnvContext when an effective spec is computed,
     # returns requirements (strings or packaging Requirements), merged as 'add'
@@ -491,6 +495,7 @@ class Module:
             "requires": list(self.requires),
             "edge_requirements": self.edge_requirements is not None,
             "environment_requirements": self.environment_requirements is not None,
+            "attention": self.attention is not None,
             "aggregates": [
                 {
                     "type": a.type,

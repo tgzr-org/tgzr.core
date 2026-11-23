@@ -17,3 +17,19 @@ _ROOT = Path(__file__).resolve().parent
 for _tests in sorted(_ROOT.glob("packages/*/tests")):
     if str(_tests) not in sys.path:
         sys.path.append(str(_tests))
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _restore_popped_modules():
+    """NiceGUI's user-simulation teardown pops the modules defining page routes and
+    all their parents (``tgzr``, ``tgzr.edge``...) from ``sys.modules``. Later tests
+    then import a second copy, and ``monkeypatch.setattr("tgzr.orgs....")`` fails.
+    Put back every module that was imported before the test."""
+    before = dict(sys.modules)
+    yield
+    for name, mod in before.items():
+        if name not in sys.modules:
+            sys.modules[name] = mod

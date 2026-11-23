@@ -31,12 +31,17 @@ members = ["packages/*"]
 [tool.uv.sources]
 # one line per member: { workspace = true }, generated and checked by tools/release.py
 "tgzr.edge.agent" = {workspace = true}
+"tgzr.edge.desktop" = {workspace = true}
 "tgzr.edge.home_manager" = {workspace = true}
 "tgzr.edge.nice_apps.example" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd_emoji" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd_widget" = {workspace = true}
 "tgzr.edge.nice_brandings.example" = {workspace = true}
+"tgzr.edge.nice_apps.home_screen" = {workspace = true}
+"tgzr.edge.nice_apps.hub" = {workspace = true}
+"tgzr.edge.nice_apps.orgs_connections" = {workspace = true}
+"tgzr.edge.nice_client" = {workspace = true}
 "tgzr.libs.localserver" = {workspace = true}
 "tgzr.libs.nice" = {workspace = true}
 "tgzr.libs.package_management" = {workspace = true}
@@ -65,6 +70,7 @@ markers = [
     "postgres: needs PostgreSQL (TGZR_REQUIRE_PG=1 makes a missing server an error)",
     "blender: needs Blender 5.3",
     "network: needs the internet (PyPI)",
+    "qt: needs PySide6 and Qt WebEngine (run offscreen with QT_QPA_PLATFORM=offscreen)",
 ]
 
 [tool.ruff]

@@ -9,6 +9,10 @@
 ``@app.page("/notes/{index}")``   ``/apps/example/notes/0``: one note (path parameter)
 ``@app.page("/widgets")``         ``/apps/example/widgets``: every installed widget
 ``@app.page("/settings")``        ``/apps/example/settings``: a user document, edited in a form
+``@app.page("/context")``         ``/apps/example/context``: the picked context (client API 3), a
+                                  "Run Python here" button (``app.context.agent.run``)
+``@app.on_context_change``        follow the context the user picks in the header
+``app.require(Host)``             notifications through the window (desktop, browser or headless)
 ``app.document(...)``  the app's settings: kept for the user, synced by the org to their other machines
 ``@app.header``        a note counter on every page (highlighted on the app's own), kept up to date by a binding
 ``@app.header_menu``   "New note" (a dialog) and "About"
@@ -33,6 +37,8 @@ from nicegui import run, ui
 from pydantic import BaseModel, Field
 from tgzr.edge.nice_apps.example.notes import NoteStore
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout, WidgetNotFound
+from tgzr.edge.nice_client.context import EntityRef
+from tgzr.edge.nice_client.host import Host, HostUnavailable
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 
@@ -43,7 +49,7 @@ app = NiceApp(
     title="Example app",
     description="Showcases what a tgzr.edge.nice_client app can do: pages, header, menu and widgets.",
     icon="science",
-    client_api=">=2.4,<3",  # 2.3: user documents, 2.4: widget metadata
+    client_api=">=3,<4",  # 3: the context, the Host service, the agent, OrgSession
     # Header and left drawer open (the defaults), the right drawer open too; every toggle icon shown.
     layout=ShellLayout(right_drawer=Panel(open=True)),
 )
@@ -98,9 +104,9 @@ state = State()
 @app.setup
 def open_store() -> None:
     """At load, before the client is ready. Raising here would refuse the app."""
-    home = app.context.home
+    apps_dir = app.context.runtime.apps_dir()
     # The org's apps/ folder belongs to plugins (D51); no home only in tests.
-    path = home.org.apps / app.name / "notes.json" if home is not None else None
+    path = apps_dir / app.name / "notes.json" if apps_dir is not None else None
     state.notes = NoteStore(path)
     state.header_counter = current_settings().header_counter
     log.info("example app: %d notes (%s)", state.notes.count, path or "in memory")
@@ -214,7 +220,7 @@ def _who() -> str:
     if session is None:
         return "no session"
     try:
-        return session.me().subject if session.signed_in() else "nobody (signed out)"
+        return session.subject() if session.signed_in() else "nobody (signed out)"
     except Exception as e:  # noqa: BLE001 - the org may be down: show why
         return f"unknown ({type(e).__name__})"
 
@@ -412,3 +418,62 @@ def latest_notes(options: LatestNotesOptions) -> None:
             ui.label(f"• {note.text.splitlines()[0][:60]}")
         if not notes:
             ui.label("No note yet.").classes("opacity-70")
+
+
+# -- client API 3: the context, the agent, the Host service ----------------------------
+
+host = app.require(Host)  # provided by the builtin manage app, one implementation per window mode
+
+
+class ContextState:
+    """What the context page shows: the picked context, and how often it changed."""
+
+    def __init__(self) -> None:
+        self.changes = 0
+        self.last: EntityRef | None = None
+        self.runs: list[str] = []
+
+
+context_state = ContextState()
+
+
+@app.on_context_change
+def context_changed(entity: EntityRef | None) -> None:
+    """The user picked another context (the header's picker, or a tgzr:// link)."""
+    context_state.changes += 1
+    context_state.last = entity
+
+
+@app.page("/context", title="Context")
+def context_page() -> None:
+    ui.label("Context").classes("text-2xl")
+    label = ui.label("").mark("example-context")
+    status = ui.label("").classes("opacity-70").mark("example-run-status")
+    seen = {"changes": -1}
+
+    def show() -> None:
+        seen["changes"] = context_state.changes
+        entity = app.context.entity
+        label.set_text(f"{entity.type} {entity.label}" if entity else "No context picked: use the header's picker.")
+        run_button.set_enabled(entity is not None and app.context.agent is not None)
+
+    async def run_here() -> None:
+        entity, agent = app.context.entity, app.context.agent
+        if entity is None or agent is None:
+            return
+        argv = ["-c", "import os; print('hello from', os.environ.get('TGZR_ENTITY_ID'))"]
+        try:
+            record = await run.io_bound(agent.run, entity, "python", argv)
+        except Exception as e:  # noqa: BLE001 - say why on the page
+            status.set_text(f"Could not start: {e}")
+            return
+        context_state.runs.append(str(record.get("id", "")))
+        status.set_text(f"Started (pid {record.get('pid')})")
+        try:
+            host.get().notify("Python started", entity.label)
+        except HostUnavailable:
+            pass
+
+    run_button = ui.button("Run Python here", icon="terminal", on_click=run_here).mark("example-run-python")
+    show()
+    ui.timer(1.0, lambda: show() if context_state.changes != seen["changes"] else None)

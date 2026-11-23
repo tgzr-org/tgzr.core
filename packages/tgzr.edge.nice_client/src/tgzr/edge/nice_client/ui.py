@@ -1,0 +1,577 @@
+"""One org's UI: a NiceGUI single page application, a shell around the shown app.
+
+* :func:`build_ui` registers the root page (the shell, :class:`ShellView`, and
+  ``ui.sub_pages``) for a :class:`~.runtime.ClientRuntime`; :func:`create_app`
+  puts it behind ``tgzr.libs.localserver``'s guard (V3-D29).
+* Every page belongs to an app: ``/apps/<name>/...``; the client's own pages
+  are the builtin ``manage`` app's.
+* ``/``: the launcher app's main page (the builtin ``apps`` until an app calls
+  ``shell.set_launcher_app(name)``).
+* ``/signed-out``: a state of the shell: **Sign in** (asks the agent, which
+  opens the system browser once for every client of the org) or **Retry**.
+* ``/_tgzr/context/<entity id>?run=<dcc>``: the desktop's deep link: sets the
+  context, optionally starts the DCC through the agent, then shows ``/``.
+* ``POST /_tgzr/shutdown`` (the agent's link-secret bearer): stop cleanly.
+
+The shell: header (org, shown app, back / home / app switcher, every app's
+``@header`` items, among them the ``manage`` app's context picker, the shown
+app's ``@header_menu``, the user's card), left drawer (the shown app's titled
+pages), right drawer (one tab per app with a ``@right_panel``) and floating
+toggles; each app's ``ShellLayout`` gives the defaults.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from nicegui import core as nicegui_core
+from nicegui import ui
+from tgzr.edge.nice_client.app_manager import call
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.context import EntityRef
+from tgzr.edge.nice_client.manage import ThemeDocument
+from tgzr.edge.nice_client.runtime import SIGNED_OUT, TITLE, ClientRuntime, current_path, io
+from tgzr.edge.nice_client.session import NotSignedIn, OrgUnavailable, Profile, QueryFailed
+from tgzr.edge.nice_client.shell import PanelState
+from tgzr.edge.nice_client.user_documents import DocumentInvalid, DocumentPush, DocumentSync, UserDocument
+from tgzr.libs.localserver import LaunchTokens, LocalAccessGuard, Principal, Secrets
+from tgzr.libs.localserver.stop_notice import stop_notice_head
+from tgzr.libs.nice.tools.themes import ThemeError, ThemeManager
+
+log = logging.getLogger("tgzr.edge.nice_client.ui")
+
+_PANELS = ("left_drawer", "header", "right_drawer")
+
+GIVE_UP_AFTER = 60.0  # seconds: a page whose client died without notice stops reconnecting (D66)
+STOPPED_MESSAGE = "This TGZR client has stopped. Open the org again in TGZR."
+LOST_MESSAGE = "Lost the connection to this TGZR client. If it has stopped, open the org again in TGZR."
+CONTEXT_LINK = "/_tgzr/context"
+SHUTDOWN_PATH = "/_tgzr/shutdown"
+
+
+def load_theme_manager(document: UserDocument[ThemeDocument]) -> ThemeManager:
+    """The client's themes, restored from the ``manage/theme`` user document
+    (D62) and saved there on each change; another machine's change applies to
+    the open pages. A document that is not a valid config never stops the
+    client: the defaults are used, and it is replaced on the next change."""
+    applying = False
+
+    def store(config: dict[str, Any]) -> None:
+        if not applying:
+            document.save(ThemeDocument(config=config))
+
+    try:
+        config = document.load().config
+    except DocumentInvalid as e:
+        log.warning("ignoring the theme config (using the default theme): %s", e)
+        config = None
+    try:
+        manager = ThemeManager(config, on_change=store)
+    except ThemeError as e:
+        log.warning("ignoring the theme config (using the default theme): %s", e)
+        manager = ThemeManager(on_change=store)
+
+    def pulled(value: ThemeDocument) -> None:
+        nonlocal applying
+        applying = True
+        try:
+            manager.load(value.config if value.config is not None else ThemeManager().config)
+        except ThemeError as e:
+            log.warning("ignoring the theme config received from the org: %s", e)
+        finally:
+            applying = False
+
+    document.on_change(pulled)
+    return manager
+
+
+def _in_event_loop(fn: Callable[[], None]) -> None:
+    """Run ``fn`` in NiceGUI's event loop (now, when the loop is not running)."""
+    loop = nicegui_core.loop
+    if loop is not None and loop.is_running():
+        loop.call_soon_threadsafe(fn)
+    else:
+        fn()
+
+
+def prepare(rt: ClientRuntime, *, give_up_after: float | None = GIVE_UP_AFTER) -> None:
+    """Wire the runtime's UI services: themes, branding, stop notice, the
+    user documents' sync and live push. ``rt.apps`` must be set up."""
+    from tgzr.libs.nice.branding import get_branding
+
+    apps = rt.require_apps()
+    manage_app = apps.get_app("manage")
+    rt.stop_notice = stop_notice_head(give_up_after=give_up_after, lost_message=LOST_MESSAGE)
+    if rt.theme_manager is None:
+        rt.theme_manager = load_theme_manager(manage_app.theme_document)  # type: ignore[attr-defined]
+    if rt.branding is None:
+        rt.branding = get_branding()
+    if rt.session is not None:
+        if rt.document_sync is not None:
+            rt.document_sync.cancel()
+        sync = rt.document_sync = DocumentSync(apps.documents, rt.session, lambda: apps.apps, dispatch=_in_event_loop)
+        apps.documents.on_local_change = sync.request
+        push = rt.document_push = DocumentPush(rt.session, sync)
+
+        def on_change(signed_in: bool) -> None:
+            push.follow(signed_in)
+            if signed_in:
+                sync.request(0)
+
+        rt.session.on_change = on_change
+
+
+def build_ui(rt: ClientRuntime) -> None:
+    """Register the client's pages for ``rt`` (its apps set up, :func:`prepare` done)."""
+    apps = rt.require_apps()
+
+    @ui.page("/")
+    @ui.page("/{_:path}")
+    async def root() -> None:
+        if rt.stop_notice:
+            ui.add_head_html(rt.stop_notice)
+        if rt.branding is not None:
+            rt.branding.apply()
+        if rt.theme_manager is not None:
+            rt.theme_manager.apply()
+        view = ShellView(rt)
+        ui.context.client.tgzr_shell = view  # type: ignore[attr-defined]
+        await view.refresh()
+        with ui.column().classes("w-full p-4"):
+            ui.sub_pages(
+                {
+                    "/": view.launcher_page,
+                    SIGNED_OUT: view.signed_out_page,
+                    CONTEXT_LINK + "/{entity_id}": view.context_link,
+                }
+                | apps.routes(view.enter_app)
+            ).classes("w-full")
+        await apps.connect()
+
+
+def create_app(
+    rt: ClientRuntime,
+    *,
+    launch_tokens: LaunchTokens,
+    allowed_hosts: set[str],
+    cookie_name: str,
+    link_secret: str | None = None,
+    cookie_secret: str | None = None,
+    give_up_after: float | None = GIVE_UP_AFTER,
+    frame_ancestors: tuple[str, ...] = (),
+) -> FastAPI:
+    """The client's ASGI app: NiceGUI behind the local access guard.
+
+    ``link_secret``: the agent's bearer for ``GET /_tgzr/launch-link`` and
+    ``POST /_tgzr/shutdown`` (``TGZR_CLIENT_LINK_SECRET``). ``cookie_secret``:
+    kept across ``--reload`` restarts."""
+    prepare(rt, give_up_after=give_up_after)
+    build_ui(rt)
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    secrets = Secrets()
+    if link_secret:
+        secrets.add(Principal("process", "agent"), link_secret)
+
+    @app.post(SHUTDOWN_PATH)
+    async def shutdown(request: Request) -> JSONResponse:
+        principal = request.scope.get("state", {}).get("principal")
+        if principal is None or principal.kind != "process":
+            return JSONResponse({"error": "the agent only"}, status_code=403)
+        if rt.stop is not None:
+            asyncio.get_running_loop().call_later(0.1, rt.stop)
+        return JSONResponse({"ok": True})
+
+    ui.run_with(
+        app,
+        title=TITLE,
+        favicon=rt.branding.favicon() if rt.branding else None,
+        show_welcome_message=False,
+        reconnect_timeout=30,
+    )
+    base = f"http://{sorted(allowed_hosts)[0]}"
+    app.add_middleware(
+        LocalAccessGuard,  # type: ignore[arg-type]
+        allowed_hosts=allowed_hosts,
+        secrets=secrets,
+        launch_tokens=launch_tokens,
+        cookie_name=cookie_name,
+        cookie_secret=cookie_secret,
+        frame_ancestors=frame_ancestors,
+        app_name=f"{TITLE} ({rt.org_url})",
+        relaunch_hint="open the org again in TGZR",
+        link_secret=link_secret,
+        link_url=(lambda: f"{base}/?launch={launch_tokens.issue()}") if link_secret else None,
+    )
+    return app
+
+
+# -- shell ----------------------------------------------------------------------
+
+
+class ShellView:
+    """One window's shell: header, drawers and toggles, built once per page load."""
+
+    def __init__(self, rt: ClientRuntime) -> None:
+        self.rt = rt
+        self.shell = rt.require_apps().shell
+        self.app: NiceApp | None = None  # the app whose page is shown
+
+        self.signed_in = False
+        self._render_lock = asyncio.Lock()
+        self._render_generation = 0
+
+        # Shown until the first page is entered: signing in and asking the org
+        # take a moment, and the user is told what is happening.
+        with (
+            ui.column()
+            .classes("fixed inset-0 z-[5000] items-center justify-center gap-4")
+            .mark("loading") as self.loading
+        ):
+            ui.spinner(size="3em")
+            self.loading_message = ui.label("Starting...").classes("text-lg opacity-80").mark("loading-message")
+
+        # Three equal columns: the navigation buttons stay centered over a third
+        # of the header, whatever the apps render on the right.
+        with (
+            ui.header(value=False)
+            .classes("items-center p-2 gap-4")
+            .style("display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))")
+            .mark("shell-header") as self.header
+        ):
+            with ui.row().classes("items-center gap-1 no-wrap min-w-0 p-0"):
+                # with ui.row().classes('bg-gray-800 rounded'):
+                if rt.branding is not None:
+                    rt.branding.logo("w-[5em]")
+                self.org_label = ui.label("").classes("text-lg font-medium truncate").mark("org")
+                ui.label("/").classes("text-lg opacity-60")
+                self.app_title = ui.label("").classes("text-lg truncate").mark("app-title")
+
+            with ui.row().classes("items-center justify-around no-wrap w-full").mark("nav-buttons"):
+                ui.icon("arrow_back_ios").classes("hover:cursor-pointer p-4").on("click", ui.navigate.back).tooltip(
+                    "Back"
+                ).mark("nav-back")
+                ui.icon("radio_button_unchecked").classes("hover:cursor-pointer p-4").on(
+                    "click", lambda: ui.navigate.to("/")
+                ).tooltip("Home").mark("nav-home")
+                with ui.icon("crop_square").classes("hover:cursor-pointer p-4").tooltip("Apps").mark("nav-apps"):
+                    self.switcher = ui.menu().mark("app-switcher")
+
+            with ui.row().classes("items-center justify-end gap-2 no-wrap min-w-0"):
+                self.app_header = (
+                    ui.row().classes("items-center gap-2 no-wrap min-w-0 overflow-x-auto").mark("app-header")
+                )
+
+                with (
+                    ui.button(icon="more_vert")
+                    .classes("text-secondary")
+                    .props("flat round dense")
+                    .mark("app-menu-button") as self.app_menu_button
+                ):
+                    self.app_menu = ui.menu().mark("app-menu")
+                self.app_menu_button.set_visibility(False)
+
+                with ui.button().props("round dense flat padding=0").mark("avatar") as self.avatar:
+                    self.avatar_face = ui.element("div")  # the user's picture, or their initial
+                    self.user_card = ui.menu().mark("user-card")
+
+        with ui.left_drawer(value=False).props("bordered").mark("shell-left") as self.left_drawer:
+            self.nav = ui.column().classes("w-full gap-1")
+
+        with ui.right_drawer(value=False).props("bordered").mark("shell-right") as self.right_drawer:
+            with ui.row().classes("w-full h-full no-wrap gap-0"):
+                self.right_panels = ui.tab_panels().classes("grow").mark("right-panels")
+                self.right_tabs = ui.tabs().props("vertical dense switch-indicator").mark("right-tabs")
+                self.right_panels.bind_value(self.right_tabs, "value")
+
+        self.right: dict[str, tuple[ui.tab, ui.tab_panel]] = {}
+        for a in self.rt.require_apps().with_right_panel():
+            with self.right_tabs:
+                tab = ui.tab(a.name, label="", icon=a.icon).tooltip(a.title).mark(f"right-tab-{a.name}")
+            with self.right_panels:
+                panel = ui.tab_panel(tab).mark(f"right-panel-{a.name}")
+            self.right[a.name] = (tab, panel)
+        if self.right:
+            self.right_tabs.set_value(next(iter(self.right)))
+
+        self.toggles: dict[str, ui.button] = {}
+        with ui.column().classes("w-full p-2"):
+            with ui.page_sticky("top-left", x_offset=4, y_offset=4).classes("z-10"):
+                self.toggles["left_drawer"] = (
+                    ui.button(icon="menu", on_click=lambda: self.toggle("left_drawer"))
+                    .props("flat round dense size=sm")
+                    .mark("toggle-left_drawer")
+                )
+            ui.space()
+            self.toggles["header"] = (
+                ui.button(icon="expand_less", on_click=lambda: self.toggle("header"))
+                .props("flat round dense size=sm")
+                .classes("z-10")
+                .classes("fixed left-1/2 -translate-x-1/2")
+                .mark("toggle-header")
+            )
+            ui.space()
+            with ui.page_sticky("top-right", x_offset=4, y_offset=4).classes("z-10"):
+                self.toggles["right_drawer"] = (
+                    ui.button(icon="view_sidebar", on_click=lambda: self.toggle("right_drawer"))
+                    .props("flat round dense size=sm")
+                    .mark("toggle-right_drawer")
+                )
+
+        for panel_name in _PANELS:
+            self._element(panel_name).on_value_change(lambda e, name=panel_name: self._remember(name, e.value))
+        self.show(None)
+
+    # -- loading ------------------------------------------------------------
+
+    def step(self, message: str) -> None:
+        """Say what the page is waiting for (while it is loading)."""
+        if self.loading.visible:
+            self.loading_message.set_text(message)
+
+    def loaded(self) -> None:
+        self.loading.set_visibility(False)
+
+    # -- panels -------------------------------------------------------------
+
+    def _element(self, name: str) -> Any:
+        return {"header": self.header, "left_drawer": self.left_drawer, "right_drawer": self.right_drawer}[name]
+
+    def _remember(self, name: str, value: bool) -> None:
+        if self.app is not None and self.signed_in:
+            setattr(self.shell.panels(self.app), name, bool(value))
+
+    def toggle(self, name: str) -> None:
+        self._element(name).toggle()
+
+    def apply_panels(self) -> None:
+        """Show the shown app's panel states and toggles (or hide everything when signed out)."""
+        visible = self.signed_in and self.app is not None
+        for name in _PANELS:
+            el = self._element(name)
+            el.set_visibility(visible)
+            toggle = self.toggles.get(name)
+            if toggle is not None:
+                toggle.set_visibility(visible and getattr(self.app.layout, name).toggle)  # type: ignore[union-attr]
+            if visible:
+                el.value = getattr(self.panels(), name)
+
+    def panels(self) -> PanelState:
+        assert self.app is not None
+        return self.shell.panels(self.app)
+
+    # -- apps ---------------------------------------------------------------
+
+    async def enter_app(self, app: NiceApp) -> bool:
+        """Before one of ``app``'s pages: its panels, drawer and menu, then every
+        app's header and right panel. Signed out: go to the signed-out page (False)."""
+        if not self.signed_in:
+            await self.refresh()  # signed in since the window opened (another client, a resumed session)
+            if not self.signed_in:
+                ui.navigate.to(SIGNED_OUT)
+                return False
+
+        path = current_path()
+        self.shell.visit(app)
+        self.show_switcher()
+
+        if app is not self.app:
+            self.app = app
+            self.app_title.set_text(app.title)
+            self.apply_panels()
+            self.app_menu.clear()
+            self.app_menu_button.set_visibility(bool(app.header_menu_handlers))
+            if app.header_menu_handlers:
+                with self.app_menu:
+                    await self.rt.require_apps().render_header_menu(app)
+
+        self.show_nav(app, path)
+        self.step(f"Opening {app.title}...")
+        await self.render_slots(app, path)
+        self.loaded()
+        return True
+
+    def show_nav(self, app: NiceApp, path: str) -> None:
+        self.nav.clear()
+        with self.nav:
+            with ui.row().classes("items-center gap-2 no-wrap px-2 pb-2"):
+                ui.icon(app.icon).classes("text-xl opacity-70")
+                ui.label(app.title).classes("text-lg").mark("nav-title")
+            for info in app.nav_pages():
+                url = app.url(info.path)
+                link = (
+                    ui.link(info.title or "", url)
+                    .classes("px-2 py-1 rounded no-underline text-inherit")
+                    .mark(f"nav-{app.name}{info.path}")
+                )
+                if url == path:
+                    link.classes("bg-primary/10 font-medium")
+
+    async def render_slots(self, shown: NiceApp, path: str) -> None:
+        """Re-render every app's header items and right panels for the page shown now.
+        Renders run one at a time, and one that a newer page made outdated is skipped."""
+        self._render_generation += 1
+        generation = self._render_generation
+        async with self._render_lock:
+            if generation != self._render_generation:
+                return
+            manager = self.rt.require_apps()
+            self.app_header.clear()
+            with self.app_header:
+                await manager.render_header(shown, path)
+            for name, (tab, panel) in self.right.items():
+                tab.clear()
+                panel.clear()
+                with panel:
+                    await manager.render_right_panel(manager.get_app(name), tab, shown, path)
+
+    def show_switcher(self) -> None:
+        """Home, then the apps visited since the client started, in visit order."""
+        self.switcher.clear()
+        visited = self.shell.visited()
+        with self.switcher:
+            ui.menu_item("Home", on_click=lambda: ui.navigate.to("/")).mark("switch-home")
+            if visited:
+                ui.separator()
+            for a in visited:
+                with ui.menu_item(on_click=lambda _e=None, a=a: ui.navigate.to(a.url())).mark(f"switch-{a.name}"):
+                    with ui.row().classes("items-center gap-2 no-wrap"):
+                        ui.icon(a.icon)
+                        ui.label(a.title)
+
+    # -- pages owned by the shell -------------------------------------------
+
+    async def launcher_page(self) -> None:
+        launcher, error = self.shell.resolve_launcher()
+        if not await self.enter_app(launcher):
+            return
+        if error:
+            ui.label(f"{error}: showing the apps instead.").classes("text-negative").mark("launcher-error")
+        await call(launcher.pages["/"].handler)
+
+    async def context_link(self, entity_id: str) -> None:
+        """``tgzr://<org>/context/<id>[?run=<dcc>]``: set the context, start the DCC, show ``/``."""
+        from tgzr.orgs.contract.builtins import entities
+
+        s = self.rt.require_session()
+        try:
+            chain = await io(s.q, entities.path, {"id": entity_id})
+        except (QueryFailed, OrgUnavailable) as e:
+            self.loaded()
+            ui.label(f"This link's context cannot be opened: {e}").classes("text-negative").mark("context-link-error")
+            return
+        except NotSignedIn:
+            self.rt.signed_out()
+            return
+        row = chain[-1]
+        entity = EntityRef.from_row(row, " / ".join(r.code for r in chain))
+        self.rt.context.set(entity)
+        request = getattr(ui.context.client, "request", None)
+        dcc = request.query_params.get("run") if request is not None else None
+        agent = self.rt.agent
+        if dcc and agent is not None:
+            try:
+                await io(lambda: agent.run(entity, f"dcc:{dcc}", [], dcc=dcc))
+            except Exception as e:  # noqa: BLE001 - say why, and still show the context
+                ui.notify(f"{dcc} could not start: {e}", type="negative")
+        ui.navigate.to("/")
+
+    async def signed_out_page(self) -> None:
+        s = self.rt.session
+        if s is not None and await io(s.signed_in):
+            ui.navigate.to("/")
+            return
+        self.loaded()
+        self.show(None)
+        with ui.column().classes("w-full items-center justify-center min-h-[60vh]"):
+            with ui.card().classes("w-[32rem] p-6 gap-4 items-stretch"):
+                ui.label(TITLE).classes("text-xl self-center")
+                ui.label(f"You are not signed in to {self.rt.org_url}.").classes("self-center").mark("signed-out")
+                ui.label("Sign in opens your browser, once for every TGZR client of this org.").classes(
+                    "opacity-70 self-center"
+                )
+                error = ui.label("").classes("text-negative").mark("retry-error")
+
+                async def sign_in() -> None:
+                    if s is None:
+                        error.set_text("This client has no org session.")
+                        return
+                    error.set_text("Waiting for the sign-in in your browser...")
+                    try:
+                        await io(s.sign_in)
+                    except (OrgUnavailable, NotSignedIn) as e:
+                        error.set_text(f"Sign-in failed: {e}")
+                        return
+                    await self.refresh()
+                    ui.navigate.to("/")
+
+                async def retry() -> None:
+                    if s is not None and await io(s.signed_in):
+                        await self.refresh()
+                        ui.navigate.to("/")
+                        return
+                    error.set_text("Still not signed in.")
+
+                ui.button("Sign in", on_click=sign_in).props("color=primary").mark("sign-in")
+                ui.button("Retry", on_click=retry).mark("retry")
+
+    # -- session ------------------------------------------------------------
+
+    async def refresh(self) -> None:
+        """Show the signed-in state, or hide the shell."""
+        s = self.rt.session
+        if s is None:  # tests, and development without an org session
+            self.show({"organization": "", "url": self.rt.org_url})
+            return
+        self.step(f"Signing in to {self.rt.org_url}...")
+        if not await io(s.signed_in):
+            self.show(None)
+            return
+        org = {"organization": "unreachable", "url": self.rt.org_url}
+        try:
+            self.step(f"Connecting to {self.rt.org_url}...")
+            info = await io(s.org_info)
+            org["organization"] = info.get("organization", "")
+            me = await io(s.me_cached)
+        except NotSignedIn:
+            self.show(None)
+            return
+        except (OrgUnavailable, QueryFailed) as e:  # down, or not a member: Manage's pages say why
+            log.info("org unavailable: %s", e)
+            self.show(org)
+            return
+        self.show(org, Profile.from_me(me))
+
+    def show(self, org: dict[str, Any] | None, profile: Profile | None = None) -> None:
+        self.signed_in = org is not None
+        self.org_label.set_text(org["organization"] if org else "")
+        name = profile.display_name if profile else ""
+        self.avatar_face.clear()
+        with self.avatar_face:
+            ui.avatar((name[:1] or "?").upper(), text_color="primary", size="32px").mark("avatar-initial")
+        self.user_card.clear()
+        if org is not None:
+            with self.user_card, ui.card().classes("gap-1 p-4 min-w-[16rem]"):
+                if profile is not None:
+                    ui.label(name).classes("text-lg").mark("display-name")
+                    ui.label(profile.subject).classes("text-sm opacity-70").mark("whoami")
+                    ui.label(f"Groups: {', '.join(profile.groups) or 'none'}").classes("text-sm").mark("user-groups")
+                ui.label(f"{org['organization']} ({org['url']})").classes("text-sm opacity-70")
+                if self.rt.session is not None:
+                    ui.button("Sign out", icon="logout", on_click=self.sign_out).props("flat bordered").classes(
+                        "w-full"
+                    ).mark("sign-out")
+            self.show_switcher()
+        self.apply_panels()
+
+    async def sign_out(self) -> None:
+        if self.rt.session is not None:
+            await io(self.rt.session.sign_out)
+        ui.navigate.to(SIGNED_OUT)
+
+
+__all__ = ["ShellView", "build_ui", "create_app", "load_theme_manager", "prepare"]

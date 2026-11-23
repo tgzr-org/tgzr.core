@@ -116,13 +116,14 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 66  # 47 commands + 17 queries + 2 pages: update when modules change
+    assert len(routes) == 67  # 47 commands + 18 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command user_documents.Document.create",
         "command user_documents.Document.replace",
         "command user_documents.Document.delete",
         "query access.check",
         "query edge_requirements.edge_requirements",
+        "query org.attention",
         "query user_documents.list",
         "query user_documents.get",
     ]

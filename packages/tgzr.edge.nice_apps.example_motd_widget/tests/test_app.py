@@ -21,7 +21,7 @@ WIDGET = "widget:example_motd_widget:motd"
 
 def setup(*eps: EntryPoint) -> NiceAppManager:
     manager = NiceAppManager(load_plugins(eps))
-    manager.setup(home=None, org_url="https://org.test")
+    manager.setup(org_url="https://org.test")
     return manager
 
 

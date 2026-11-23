@@ -15,7 +15,7 @@ BASE = EntryPoint("example_motd", "tgzr.edge.nice_apps.example_motd:MotdPlugin",
 
 def setup(*eps: EntryPoint) -> NiceAppManager:
     manager = NiceAppManager(load_plugins(eps))
-    manager.setup(home=None, org_url="https://org.test")
+    manager.setup(org_url="https://org.test")
     assert manager.report.refused == []
     return manager
 

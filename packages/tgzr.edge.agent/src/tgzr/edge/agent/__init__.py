@@ -6,6 +6,7 @@ from ._version import __version__  # noqa: F401
 from .agent import Agent, Offline, ProcessRecord, RunPlan, host_target
 from .broker import NotSignedIn, TokenBroker
 from .client import AgentClient, AgentError, BrokerTokenSource
+from .clients import ClientManager, ClientSettings, ManagedClient
 from .gc import ENV_BUDGET_GB, ENV_KEEP_DAYS, GcResult, collect
 from .org_api import ContextAnswer, OrgApi, OrgRefused, OrgUnreachable
 from .policy import AcceptAll, AcceptedIndexes, IndexRef, PolicyRefused, PublisherPolicy, index_env, lock_indexes
@@ -23,7 +24,10 @@ __all__ = [
     "BrokerTokenSource",
     "BuildFailed",
     "BuildRequest",
+    "ClientManager",
+    "ClientSettings",
     "ClientStartFailed",
+    "ManagedClient",
     "ContextAnswer",
     "EnvInfo",
     "EnvStore",

@@ -117,7 +117,7 @@ Two places, each with its own job:
 
 | Package | Run it for real with |
 |---|---|
-| NiceApp | the launcher, on your dev home, with your app `--editable`: see `tgzr-nice-app`, "Running it in a real client" |
+| NiceApp | `tgzr --home-dir ~/tgzr_home_dev --org <url> --web --dev-repo .` (client API 3): see `tgzr-nice-app`, "Running it in a real client" |
 | org module | an org of your own, with the module installed from its folder: see `tgzr-org-module`, "Trying it on a local org" |
 | reactor | `uv run <your script>` from your project, with the client id and secret of a service registered on the org (`tgzr.orgs.org services create`): see `tgzr-org-reactor` |
 

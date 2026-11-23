@@ -1,0 +1,457 @@
+"""The TGZR window (desktop.md "What members see"): the org rail, one Qt
+WebEngine view per org (one profile per org, V3-D21), pop-out windows and the
+Manage view. Everything that talks to the agent runs off the GUI thread.
+"""
+
+from __future__ import annotations
+
+import sys
+import threading
+import urllib.parse
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from filelock import FileLock, Timeout
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QMouseEvent
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMenu,
+    QPushButton,
+    QStackedWidget,
+    QSystemTrayIcon,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+from tgzr.edge.home_manager import Home, org_slug
+
+from .cli import DesktopOptions, orgs_to_open, remember_org, with_path
+from .deeplink import DeepLinkError, allowed_navigation, origin_of, parse_link
+
+__all__ = ["MainWindow", "OrgPage", "run_window"]
+
+
+class Invoker(QObject):
+    """Runs a callable in a thread and its callback in the GUI thread."""
+
+    done = Signal(object, object, object)  # callback, result, error
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.done.connect(lambda cb, result, error: cb(result, error))
+
+    def run(self, fn: Callable[[], Any], callback: Callable[[Any, Exception | None], None]) -> None:
+        def work() -> None:
+            try:
+                result, error = fn(), None
+            except Exception as e:  # noqa: BLE001 - shown by the callback
+                result, error = None, e
+            self.done.emit(callback, result, error)
+
+        threading.Thread(target=work, daemon=True).start()
+
+
+class AgentEvents(QThread):
+    """``GET /clients/events``, reconnecting; emits ``(event, payload)``."""
+
+    received = Signal(str, dict)
+
+    def __init__(self, client: Any) -> None:
+        super().__init__()
+        self.client = client
+        self._stop = threading.Event()
+
+    def run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                for name, payload in self.client.client_events():
+                    if self._stop.is_set():
+                        return
+                    self.received.emit(name, payload)
+            except Exception:  # noqa: BLE001, S110 - the agent restarted: reconnect
+                pass
+            self._stop.wait(2)
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+class OrgPage(QWebEnginePage):
+    """Navigation control: other origins open in the system browser; tgzr:// links go to the desktop."""
+
+    def __init__(
+        self, profile: QWebEngineProfile, open_link: Callable[[str], None], parent: QObject | None = None
+    ) -> None:
+        super().__init__(profile, parent)
+        self.client_origin = ""
+        self.open_link = open_link
+
+    def acceptNavigationRequest(self, url: QUrl | str, type: QWebEnginePage.NavigationType, isMainFrame: bool) -> bool:  # noqa: N802, A002
+        text = url.toString() if isinstance(url, QUrl) else str(url)
+        if allowed_navigation(self.client_origin, text):
+            return True
+        if text.lower().startswith("tgzr:"):
+            self.open_link(text)
+        elif text.lower().startswith(("http:", "https:", "mailto:")):
+            QDesktopServices.openUrl(QUrl(text))
+        return False
+
+    def createWindow(self, type: QWebEnginePage.WebWindowType) -> QWebEnginePage:  # noqa: N802, A002
+        # target=_blank: a throwaway page whose first navigation goes to the system browser.
+        page = OrgPage(self.profile(), self.open_link, self)
+        page.client_origin = ""
+        return page
+
+
+class OrgView(QWidget):
+    """One org's client: a status panel (starting, stopped + Restart) or the web view."""
+
+    def __init__(
+        self, org: str, profile: QWebEngineProfile, open_link: Callable[[str], None], restart: Callable[[], None]
+    ) -> None:
+        super().__init__()
+        self.org = org
+        self.stack = QStackedWidget()
+        status = QWidget()
+        lay = QVBoxLayout(status)
+        lay.addStretch()
+        self.status = QLabel()
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setWordWrap(True)
+        self.restart = QPushButton("Restart")
+        self.restart.clicked.connect(restart)
+        lay.addWidget(self.status)
+        lay.addWidget(self.restart, alignment=Qt.AlignmentFlag.AlignCenter)
+        lay.addStretch()
+        self.view = QWebEngineView()
+        self.page = OrgPage(profile, open_link, self.view)
+        self.view.setPage(self.page)
+        self.stack.addWidget(status)
+        self.stack.addWidget(self.view)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.stack)
+        self.loaded = False
+        self.restarting = False
+
+    def set_status(self, text: str, restart: bool = False) -> None:
+        self.status.setText(text)
+        self.restart.setVisible(restart)
+        self.stack.setCurrentIndex(0)
+        self.loaded = False
+
+    def load(self, launch_url: str, path: str = "/") -> None:
+        self.page.client_origin = origin_of(launch_url)
+        self.view.load(QUrl(with_path(launch_url, path)))
+        self.stack.setCurrentIndex(1)
+        self.loaded = True
+
+    def go(self, path: str) -> None:
+        self.view.load(QUrl(self.page.client_origin + path))
+
+
+class RailButton(QToolButton):
+    popout = Signal(str)
+
+    def __init__(self, org: str, name: str) -> None:
+        super().__init__()
+        self.org = org
+        self.name = name
+        self.setCheckable(True)
+        self.setFixedSize(48, 48)
+        self.setToolTip(f"{name}\n{org}\n(middle-click: pop out)")
+        self.set_badge(None, "stopped")
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+
+    def set_badge(self, badge: int | None, state: str) -> None:
+        initials = "".join(w[0] for w in self.name.replace("https://", "").replace(".", " ").split()[:2]).upper() or "?"
+        mark = {"running": "●", "starting": "…", "crashed": "!", "failed": "!"}.get(state, "")
+        self.setText(f"{initials}{mark}\n{badge}" if badge else f"{initials}{mark}")
+
+    def mousePressEvent(self, e: QMouseEvent) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.MiddleButton:
+            self.popout.emit(self.org)
+            return
+        super().mousePressEvent(e)
+
+    def _menu(self, pos: Any) -> None:
+        menu = QMenu(self)
+        act = QAction("Pop out", menu)
+        act.triggered.connect(lambda: self.popout.emit(self.org))
+        menu.addAction(act)
+        menu.exec(self.mapToGlobal(pos))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, opts: DesktopOptions, client: Any) -> None:
+        super().__init__()
+        self.opts = opts
+        self.client = client
+        self.invoker = Invoker()
+        self.home = Home.create(opts.home)
+        self.profiles: dict[str, QWebEngineProfile] = {}
+        self.views: dict[str, OrgView] = {}
+        self.buttons: dict[str, RailButton] = {}
+        self.popouts: list[QMainWindow] = []
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.current: str | None = None
+        self.setWindowTitle("TGZR")
+        self.resize(1400, 900)
+
+        central = QWidget()
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.rail = QWidget()
+        self.rail_layout = QVBoxLayout(self.rail)
+        self.rail_layout.setContentsMargins(4, 4, 4, 4)
+        self.rail_layout.addStretch()
+        add = QToolButton()
+        add.setText("+")
+        add.setFixedSize(48, 32)
+        add.setToolTip("Add an org")
+        add.clicked.connect(lambda: self.show_manage(tab=0))
+        gear = QToolButton()
+        gear.setText("⚙")
+        gear.setFixedSize(48, 32)
+        gear.setToolTip("Manage")
+        gear.clicked.connect(lambda: self.show_manage())
+        self.rail_layout.addWidget(add)
+        self.rail_layout.addWidget(gear)
+        self.stack = QStackedWidget()
+        from .manage import ManageView
+
+        self.manage = ManageView(self)
+        self.stack.addWidget(self.manage)
+        outer.addWidget(self.rail)
+        outer.addWidget(self.stack, 1)
+        self.setCentralWidget(central)
+        self.rail.setVisible(not opts.single)
+
+        self.tray = QSystemTrayIcon(QApplication.windowIcon() or QIcon(), self)
+        self.tray.setToolTip("TGZR")
+        self.tray.show()
+
+        self.events = AgentEvents(client)
+        self.events.received.connect(self.on_event)
+        self.events.start()
+
+        rail, first = orgs_to_open(opts, [o.url for o in self.home.orgs()])
+        for org in rail:
+            self.add_rail(org)
+        if first:
+            self.select(first, opts.link.client_path() if opts.link else "/")
+        else:
+            self.show_manage(tab=0)
+
+    # -- rail -----------------------------------------------------------------------
+
+    def org_name(self, org: str) -> str:
+        try:
+            return self.home.org(org).name
+        except Exception:  # noqa: BLE001
+            return org
+
+    def add_rail(self, org: str) -> None:
+        if org in self.buttons:
+            return
+        if not self.home.has_org(org):
+            self.home.add_org(org)
+        button = RailButton(org, self.org_name(org))
+        button.clicked.connect(lambda _=False, o=org: self.select(o))
+        button.popout.connect(self.pop_out)
+        self.rail_layout.insertWidget(len(self.buttons), button)
+        self.buttons[org] = button
+
+    def remove_rail(self, org: str) -> None:
+        button = self.buttons.pop(org, None)
+        if button is not None:
+            button.deleteLater()
+        view = self.views.pop(org, None)
+        if view is not None:
+            self.stack.removeWidget(view)
+            view.deleteLater()
+
+    def profile(self, org: str) -> QWebEngineProfile:
+        if org not in self.profiles:
+            profile = QWebEngineProfile(org_slug(org), self)  # one profile per org: isolated cookies and storage
+            folder = self.opts.home / "desktop" / "profiles" / org_slug(org)
+            profile.setPersistentStoragePath(str(folder))
+            profile.setCachePath(str(folder / "cache"))
+            self.profiles[org] = profile
+        return self.profiles[org]
+
+    def view(self, org: str) -> OrgView:
+        if org not in self.views:
+            view = OrgView(org, self.profile(org), self.open_link, lambda o=org: self.start(o, force=True))
+            self.views[org] = view
+            self.stack.addWidget(view)
+        return self.views[org]
+
+    def select(self, org: str, path: str = "/") -> None:
+        self.add_rail(org)
+        previous, self.current = self.current, org
+        for o, b in self.buttons.items():
+            b.setChecked(o == org)
+        view = self.view(org)
+        self.stack.setCurrentWidget(view)
+        remember_org(self.opts.home, org)
+        if previous and previous != org:
+            self.invoker.run(lambda: self.client.client_shown(previous, False), lambda _r, _e: None)
+        self.invoker.run(lambda: self.client.client_shown(org, True), lambda _r, _e: None)
+        if view.loaded and self.rows.get(org, {}).get("state") == "running":
+            if path != "/":
+                view.go(path)
+            return
+        self.start(org, path=path)
+
+    def start(self, org: str, path: str = "/", force: bool = False) -> None:
+        view = self.view(org)
+        view.set_status(f"Starting {self.org_name(org)}…")
+
+        def done(row: Any, error: Exception | None) -> None:
+            if error is not None:
+                view.set_status(f"{self.org_name(org)} could not start:\n{error}", restart=True)
+                return
+            view.load(row["launch_url"], path)
+            if row.get("message"):
+                self.statusBar().showMessage(f"{self.org_name(org)}: {row['message']}", 15000)
+
+        self.invoker.run(lambda: self.client.start_client(org, **self.opts.start_options()), done)
+
+    def pop_out(self, org: str) -> None:
+        win = QMainWindow()
+        win.setWindowTitle(f"TGZR — {self.org_name(org)}")
+        win.resize(1200, 800)
+        view = OrgView(org, self.profile(org), self.open_link, lambda: None)
+        view.set_status("Opening…")
+        win.setCentralWidget(view)
+        win.show()
+        self.popouts.append(win)
+
+        def done(row: Any, error: Exception | None) -> None:
+            if error is not None:
+                view.set_status(str(error))
+            else:
+                view.load(row["launch_url"])
+
+        self.invoker.run(lambda: self.client.start_client(org, **self.opts.start_options()), done)
+
+    def show_manage(self, tab: int | None = None) -> None:
+        self.stack.setCurrentWidget(self.manage)
+        if tab is not None:
+            self.manage.tabs.setCurrentIndex(tab)
+        self.manage.refresh()
+
+    # -- links and agent events -------------------------------------------------------
+
+    def open_link(self, link: str) -> None:
+        try:
+            parsed = parse_link(link)
+        except DeepLinkError as e:
+            self.statusBar().showMessage(str(e), 10000)
+            return
+        self.raise_()
+        self.activateWindow()
+        self.select(parsed.org_url(list(self.buttons)), parsed.client_path())
+
+    def on_event(self, name: str, payload: dict[str, Any]) -> None:
+        if name == "clients":
+            self.on_clients(payload.get("clients") or [])
+        elif name == "open":
+            self.open_link(str(payload.get("link") or ""))
+        elif name == "host":
+            self.on_host(payload)
+
+    def on_clients(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = {r["org"]: r for r in rows}
+        for org, row in self.rows.items():
+            if org in self.buttons:
+                self.buttons[org].set_badge(row.get("badge"), str(row.get("state")))
+            view = self.views.get(org)
+            if view is None:
+                continue
+            state, origin = row.get("state"), str(row.get("origin") or "")
+            if state in ("stopped", "starting") and row.get("message") == "restarting":
+                view.set_status(f"Restarting {self.org_name(org)}…")
+                view.restarting = True
+            elif view.loaded and state in ("crashed", "stopped", "failed"):
+                text = "stopped" + (f": {row['message']}" if row.get("message") else "")
+                view.set_status(f"{self.org_name(org)} {text}", restart=True)
+            elif state == "running" and origin and view.restarting:
+                # restarted from the client (Packages, Updates): load the new one
+                view.restarting = False
+                self.invoker.run(
+                    lambda o=org: self.client.client_link(o),
+                    lambda url, error, v=view: v.load(url) if error is None else None,
+                )
+        self.manage.on_clients(rows)
+
+    def on_host(self, req: dict[str, Any]) -> None:
+        op, args, rid = req.get("op"), req.get("args") or {}, str(req.get("id"))
+        name = self.org_name(str(req.get("org")))
+        if op == "notify":
+            self.tray.showMessage(str(args.get("title") or name), str(args.get("body") or ""))
+        elif op == "open":
+            target = str(args.get("target") or "")
+            if target.startswith("tgzr:"):
+                self.open_link(target)
+            elif target.startswith(("http:", "https:")):
+                QDesktopServices.openUrl(QUrl(target))
+        elif op == "reveal":
+            path = Path(str(args.get("path") or ""))
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path if path.is_dir() else path.parent)))
+        elif op == "set_title":
+            self.setWindowTitle(f"TGZR — {args.get('title')}" if args.get("title") else "TGZR")
+        elif op in ("pick_files", "pick_folder"):
+            if op == "pick_files":
+                filters = ";;".join(str(f) for f in args.get("filters") or [])
+                if args.get("multiple"):
+                    result: Any = QFileDialog.getOpenFileNames(self, f"{name}: choose files", "", filters)[0]
+                else:
+                    one = QFileDialog.getOpenFileName(self, f"{name}: choose a file", "", filters)[0]
+                    result = [one] if one else []
+            else:
+                result = QFileDialog.getExistingDirectory(self, f"{name}: choose a folder") or None
+            self.invoker.run(lambda: self.client.host_reply(rid, result), lambda _r, _e: None)
+
+    def closeEvent(self, e: Any) -> None:  # noqa: N802
+        self.events.stop()
+        for org in list(self.buttons):
+            try:
+                self.client.client_shown(org, False)
+            except Exception:  # noqa: BLE001, S110 - the agent keeps the budget anyway
+                pass
+        super().closeEvent(e)
+
+
+def run_window(opts: DesktopOptions, client: Any) -> int:
+    """Open the window (one desktop per home: a second one hands over its link)."""
+    (opts.home / "desktop").mkdir(parents=True, exist_ok=True)
+    lock = FileLock(str(opts.home / "desktop" / "desktop.lock"), timeout=0)
+    try:
+        lock.acquire()
+    except Timeout:
+        link = opts.raw_link or (f"tgzr://{urllib.parse.urlsplit(opts.org).netloc}" if opts.org else "")
+        if link and client.desktop_open(link):
+            return 0
+        print("tgzr: the desktop is already open for this home", file=sys.stderr)
+        return 0
+    try:
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        app.setApplicationName("TGZR")
+        window = MainWindow(opts, client)
+        window.show()
+        QTimer.singleShot(0, window.raise_)
+        return int(app.exec())  # type: ignore[union-attr]
+    finally:
+        lock.release()

@@ -1,0 +1,640 @@
+"""The hub: find and install apps (D70).
+
+Pages: Discover (``/``: featured, topics, new and updated, everything, a
+search box), a topic (``/topic/{topic}``), an app's page (``/app/{name}``)
+and Installed (``/installed``). Widgets: ``new_apps`` and ``updates``.
+
+Everything the user reads is plain: "apps", never "packages"; versions,
+licences and sources only under "Details". Installing goes through the
+client's :class:`~tgzr.edge.nice_client.installer.PackageInstaller` (one
+call, nothing changes on failure), then the user restarts.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import webbrowser
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from nicegui import app as nicegui_app
+from nicegui import run, ui
+from tgzr.edge.nice_apps.hub.source import HubSource, IndexSource, is_newer, search
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.installer import InstallError, Origin, PackageInstaller, PackageState, PackageStatus
+from tgzr.libs.package_management.catalog import TOPICS, CatalogEntry, Kind
+
+__all__ = ["app", "state"]
+
+app = NiceApp(
+    "hub",
+    title="Hub",
+    description="Find and install apps.",
+    icon="storefront",
+    client_api=">=3,<4",  # the PackageInstaller service (installs are overlay locks, V3-D22)
+)
+installer = app.require(PackageInstaller)
+
+# Shown first on Discover when the catalog has them (canonical names).
+FEATURED = ("tgzr-edge-nice-apps-home-screen", "tgzr-edge-nice-apps-example")
+
+KIND_LABELS = {Kind.APP: "App", Kind.LOOK_AND_FEEL: "Look and feel"}
+LINKS = (  # HubLinks field, label, icon
+    ("website", "Website", "language"),
+    ("documentation", "Documentation", "menu_book"),
+    ("help", "Help", "help_outline"),
+    ("report_problem", "Report a problem", "flag"),
+    ("community", "Community", "forum"),
+    ("changelog", "What's new", "history"),
+)
+GRID = "w-full grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-4"
+POLL = 1.0  # seconds
+
+
+class _State:
+    source: HubSource | None = None  # set by @setup (tests set their own)
+    busy: dict[str, str] = {}  # name -> "Installing..." while a change runs
+
+
+state = _State()
+
+
+def _cache_folder() -> Path:
+    home = app.context.home
+    if home is not None:
+        return home / "cache" / "hub"
+    return Path.home() / ".cache" / "tgzr" / "hub"
+
+
+@app.setup
+def _setup() -> None:
+    if state.source is None:
+        state.source = IndexSource(_cache_folder(), lambda: installer.get().indexes())
+
+
+def source() -> HubSource:
+    assert state.source is not None, "the hub is not set up"
+    return state.source
+
+
+# -- small parts --------------------------------------------------------------------------
+
+
+def _color(name: str) -> str:
+    hue = int(hashlib.sha256(name.encode()).hexdigest()[:4], 16) % 360
+    return f"hsl({hue} 55% 45%)"
+
+
+_served: dict[Path, str] = {}
+
+
+def file_url(path: Path) -> str:
+    """A URL serving a cached image (once per file)."""
+    if path not in _served:
+        _served[path] = nicegui_app.add_static_file(local_file=path)
+    return _served[path]
+
+
+def image(path: Path) -> ui.element:
+    """A plain ``<img>``: it sizes SVGs without width or height too."""
+    return ui.element("img").props(f'src="{file_url(path)}" alt=""')
+
+
+def app_icon(entry: CatalogEntry, size: int = 64) -> None:
+    """The entry's icon, or a colored tile with its initials."""
+    style = f"width:{size}px;height:{size}px;border-radius:{size * 0.22:.0f}px;flex-shrink:0"
+    path = source().asset(entry.icon)
+    if path is not None:
+        image(path).style(style + ";object-fit:cover").mark(f"icon-{entry.name}")
+        return
+    with (
+        ui.element("div")
+        .style(f"{style};background:{_color(entry.name)}")
+        .classes("flex items-center justify-center text-white font-bold select-none")
+        .mark(f"tile-{entry.name}")
+    ):
+        if Kind.LOOK_AND_FEEL in entry.kinds and Kind.APP not in entry.kinds:
+            ui.icon("palette").style(f"font-size:{size * 0.5:.0f}px")
+        else:
+            ui.label(entry.initials).style(f"font-size:{size * 0.38:.0f}px")
+
+
+def _open(entry: CatalogEntry) -> None:
+    ui.navigate.to(app.url(f"/app/{entry.name}"))
+
+
+def app_card(entry: CatalogEntry) -> None:
+    with (
+        ui.card()
+        .classes("w-full cursor-pointer hover:shadow-lg transition-shadow")
+        .on("click", lambda e=entry: _open(e))
+        .mark(f"card-{entry.name}")
+    ):
+        with ui.row().classes("w-full items-center no-wrap gap-4"):
+            app_icon(entry, 56)
+            with ui.column().classes("gap-0 min-w-0"):
+                ui.label(entry.title).classes("text-base font-medium truncate w-full")
+                ui.label(entry.tagline).classes("text-sm opacity-70 line-clamp-2")
+                if entry.publisher:
+                    ui.label(entry.publisher).classes("text-xs opacity-50 truncate w-full")
+
+
+def featured_card(entry: CatalogEntry) -> None:
+    shot = source().asset(entry.screenshots[0]) if entry.screenshots else None
+    with (
+        ui.card()
+        .tight()
+        .classes("w-full cursor-pointer hover:shadow-lg transition-shadow overflow-hidden")
+        .on("click", lambda e=entry: _open(e))
+        .mark(f"featured-{entry.name}")
+    ):
+        if shot is not None:
+            image(shot).classes("w-full h-40").style("object-fit:cover")
+        else:
+            ui.element("div").classes("w-full h-24").style(
+                f"background:linear-gradient(135deg,{_color(entry.name)},{_color(entry.name[::-1])})"
+            )
+        with ui.row().classes("w-full items-center no-wrap gap-4 p-4"):
+            app_icon(entry, 48)
+            with ui.column().classes("gap-0 min-w-0"):
+                ui.label(entry.title).classes("text-lg font-medium")
+                ui.label(entry.tagline).classes("text-sm opacity-70 line-clamp-2")
+
+
+def grid(entries: list[CatalogEntry], *, marker: str) -> None:
+    with ui.grid().classes(GRID).mark(marker):
+        for e in entries:
+            app_card(e)
+
+
+def restart_banner() -> None:
+    inst = installer.get()
+    if not inst.restart_needed:
+        return
+
+    def restart() -> None:
+        try:
+            inst.restart()
+        except InstallError as e:
+            ui.notify(e.message, type="negative")
+
+    with ui.card().classes("w-full bg-primary text-white").mark("hub-restart-banner"):
+        with ui.row().classes("w-full items-center no-wrap gap-4"):
+            ui.icon("restart_alt").classes("text-2xl")
+            ui.label("Your changes are ready. Restart to finish.").classes("grow")
+            ui.button("Restart now", on_click=restart).props(
+                "unelevated rounded no-caps color=white text-color=primary"
+            ).mark("hub-restart")
+
+
+def catalog_notice() -> None:
+    src = source()
+    if src.refreshing:
+        with ui.row().classes("items-center gap-2 opacity-60 text-sm").mark("hub-refreshing"):
+            ui.spinner(size="1em")
+            ui.label("Looking for new apps...")
+    elif src.errors:
+        ui.label("Some sources could not be reached: you see what was found before.").classes(
+            "opacity-60 text-sm"
+        ).mark("hub-source-errors").tooltip("\n".join(src.errors.values()))
+
+
+def live(draw: Callable[[], None]) -> None:
+    """Draw now, then again whenever the catalog or an install changes."""
+    seen = {"key": None}
+
+    def key() -> Any:
+        inst = installer.get()
+        return (source().version, source().refreshing, tuple(sorted(state.busy.items())), inst.restart_needed)
+
+    def tick() -> None:
+        if key() != seen["key"]:
+            seen["key"] = key()
+            draw()
+
+    tick()
+    ui.timer(POLL, tick)
+
+
+def page_title(text: str, *, back: str | None = None) -> None:
+    with ui.row().classes("w-full items-center gap-2"):
+        if back is not None:
+            ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to(back)).props("flat round").mark("hub-back")
+        ui.label(text).classes("text-3xl font-bold")
+
+
+# -- installing ---------------------------------------------------------------------------
+
+
+def _error(title: str, e: InstallError) -> None:
+    with ui.dialog() as dialog, ui.card().classes("min-w-[24rem]").mark("hub-error"):
+        ui.label(title).classes("text-lg font-medium")
+        ui.label(e.message).mark("hub-error-message")
+        if e.details:
+            with ui.expansion("Details").classes("w-full"):
+                ui.label(e.details).classes("whitespace-pre-wrap text-xs font-mono")
+        with ui.row().classes("w-full justify-end"):
+            ui.button("OK", on_click=dialog.close).props("flat")
+    dialog.open()
+
+
+async def _change(entry: CatalogEntry, verb: str, fn: Callable[[str], None], done: str) -> None:
+    if entry.name in state.busy:
+        return
+    # The button is redrawn away while it runs: speak from the page itself.
+    anchor = ui.context.client.layout
+    state.busy[entry.name] = verb
+    try:
+        await run.io_bound(fn, entry.name)
+    except InstallError as e:
+        with anchor:
+            _error(f"{entry.title} could not be {'installed' if verb != 'Removing' else 'removed'}", e)
+    else:
+        with anchor:
+            ui.notify(done, type="positive")
+    finally:
+        state.busy.pop(entry.name, None)
+
+
+async def get(entry: CatalogEntry) -> None:
+    await _change(entry, "Installing", installer.get().install, f"{entry.title} is installed. Restart to use it.")
+
+
+async def update(entry: CatalogEntry) -> None:
+    await _change(
+        entry,
+        "Updating",
+        lambda n: installer.get().install(f"{n}>={entry.version}"),
+        f"{entry.title} is updated. Restart to use it.",
+    )
+
+
+async def remove(entry: CatalogEntry) -> None:
+    await _change(entry, "Removing", installer.get().remove, f"{entry.title} is removed. Restart to finish.")
+
+
+def _main_app(entry: CatalogEntry) -> str | None:
+    """The URL of the entry's app, when it is running and has a main page."""
+    for name in entry.apps:
+        try:
+            loaded = app.context.manager.get_app(name)
+        except Exception:  # noqa: BLE001 - not loaded (yet)
+            continue
+        if "/" in loaded.pages:
+            return loaded.url()
+    return None
+
+
+def action_buttons(entry: CatalogEntry, status: PackageStatus) -> None:
+    """Get / Open / Update / Remove, as the entry's state allows."""
+    busy = state.busy.get(entry.name)
+    if busy:
+        with ui.row().classes("items-center gap-2").mark("hub-busy"):
+            ui.spinner()
+            ui.label(f"{busy}... this can take a minute.")
+        return
+    why = installer.get().unavailable()
+    main = _main_app(entry)
+    big = "unelevated rounded no-caps color=primary size=lg"
+    with ui.row().classes("items-center no-wrap gap-2"):
+        if status.state is PackageState.AVAILABLE:
+            b = ui.button("Get", on_click=lambda: get(entry)).props(big).classes("px-8").mark("hub-get")
+            if why:
+                b.disable()
+                ui.label(why).classes("text-sm opacity-60").mark("hub-unavailable")
+            return
+        if status.state in (PackageState.INSTALL_PENDING, PackageState.REMOVE_PENDING):
+            text = (
+                "Installed: restart to use it"
+                if status.state is PackageState.INSTALL_PENDING
+                else ("Removed: restart to finish")
+            )
+            ui.chip(text, icon="restart_alt").props("outline").mark("hub-pending")
+            return
+        if main is not None:
+            ui.button("Open", on_click=lambda: ui.navigate.to(main)).props(big).classes("px-8").mark("hub-open")
+        if status.state is PackageState.PROVIDED:
+            text = {Origin.ORG: "Provided by your organization", Origin.CLIENT: "Part of TGZR"}.get(
+                status.origin, "Installed"
+            )  # type: ignore[arg-type]
+            ui.chip(text, icon="verified").props("outline").mark("hub-provided")
+            return
+        if is_newer(entry.version, status.installed):
+            ui.button("Update", on_click=lambda: update(entry)).props(
+                "unelevated rounded no-caps color=primary" + ("" if main else " size=lg")
+            ).mark("hub-update")
+        elif main is None:
+            ui.chip("Installed", icon="check").props("outline").mark("hub-installed")
+        ui.button("Remove", on_click=lambda: remove(entry)).props("flat rounded no-caps color=negative").mark(
+            "hub-remove"
+        ).set_enabled(not why)
+
+
+def open_link(url: str) -> None:
+    from tgzr.edge.nice_client.host import Host, HostUnavailable
+
+    try:  # the desktop: the user's browser; a browser tab: a new tab
+        app.context.manager.service(Host).open(url)
+    except HostUnavailable:
+        webbrowser.open(url)
+
+
+# -- pages --------------------------------------------------------------------------------
+
+
+@app.page("/", title="Discover")
+async def discover() -> None:
+    src = source()
+    src.refresh()
+    with ui.column().classes("w-full max-w-6xl mx-auto gap-6 p-4"):
+        page_title("Discover")
+        query = (
+            ui.input(placeholder="Search apps")
+            .props("outlined rounded clearable debounce=250")
+            .classes("w-full text-lg")
+            .mark("hub-search")
+        )
+        with query.add_slot("prepend"):
+            ui.icon("search")
+        body = ui.column().classes("w-full gap-6")
+
+    def draw() -> None:
+        body.clear()
+        entries = src.entries()
+        with body:
+            restart_banner()
+            catalog_notice()
+            text = (query.value or "").strip()
+            if text:
+                found = search(entries, text)
+                if found:
+                    grid(found, marker="hub-results")
+                else:
+                    ui.label(f"Nothing found for “{text}”.").classes("text-lg opacity-70").mark("hub-no-results")
+                return
+            if not entries:
+                with ui.column().classes("w-full items-center gap-2 py-16").mark("hub-empty"):
+                    ui.icon("storefront").classes("text-6xl opacity-40")
+                    if src.refreshing:
+                        ui.label("Looking for apps...").classes("text-lg opacity-70")
+                    elif not installer.get().indexes():
+                        ui.label("Sign in to your organization to see its apps.").classes("text-lg opacity-70")
+                    else:
+                        ui.label("No apps yet.").classes("text-lg opacity-70")
+                return
+            featured = [e for name in FEATURED if (e := next((x for x in entries if x.name == name), None))]
+            featured += [e for e in entries if e.screenshots and e not in featured]
+            if featured:
+                ui.label("Featured").classes("text-xl font-medium")
+                with (
+                    ui.grid()
+                    .classes("w-full grid-cols-[repeat(auto-fill,minmax(20rem,1fr))] gap-4")
+                    .mark("hub-featured")
+                ):
+                    for e in featured[:3]:
+                        featured_card(e)
+            topics = [t for t in TOPICS if any(t in e.topics for e in entries)]
+            if len(topics) > 1:
+                ui.label("Browse by topic").classes("text-xl font-medium")
+                with ui.row().classes("gap-2").mark("hub-topics"):
+                    for t in topics:
+                        ui.button(TOPICS[t], on_click=lambda t=t: ui.navigate.to(app.url(f"/topic/{t}"))).props(
+                            "outline rounded no-caps"
+                        ).mark(f"topic-{t}")
+            newest = sorted(entries, key=lambda e: -e.seen_at)[:6]
+            if len(entries) > 6:
+                ui.label("New and updated").classes("text-xl font-medium")
+                grid(newest, marker="hub-new")
+            apps_ = [e for e in entries if Kind.APP in e.kinds]
+            looks = [e for e in entries if Kind.APP not in e.kinds]
+            ui.label("All apps").classes("text-xl font-medium")
+            grid(apps_, marker="hub-all")
+            if looks:
+                ui.label("Look and feel").classes("text-xl font-medium")
+                grid(looks, marker="hub-looks")
+
+    query.on_value_change(lambda _: draw())
+    live(draw)
+
+
+@app.page("/topic/{topic}")
+async def topic_page(topic: str) -> None:
+    src = source()
+    src.refresh()
+    with ui.column().classes("w-full max-w-6xl mx-auto gap-6 p-4"):
+        page_title(TOPICS.get(topic, topic.title()), back=app.url())
+        body = ui.column().classes("w-full gap-4")
+
+    def draw() -> None:
+        body.clear()
+        with body:
+            restart_banner()
+            entries = [e for e in src.entries() if topic in e.topics]
+            if entries:
+                grid(entries, marker="hub-topic")
+            else:
+                ui.label("No apps in this topic yet.").classes("opacity-70")
+
+    live(draw)
+
+
+def _find(name: str) -> CatalogEntry | None:
+    src = source()
+    return src.entry(name) or next((e for e in src.installed() if e.name == name), None)
+
+
+@app.page("/app/{name}")
+async def app_page(name: str) -> None:
+    src = source()
+    src.refresh()
+    body = ui.column().classes("w-full max-w-5xl mx-auto gap-6 p-4")
+
+    def draw() -> None:
+        body.clear()
+        entry = _find(name)
+        with body:
+            ui.button("Discover", icon="arrow_back", on_click=lambda: ui.navigate.to(app.url())).props(
+                "flat no-caps"
+            ).mark("hub-back")
+            restart_banner()
+            if entry is None:
+                ui.label("This app is not available.").classes("text-lg opacity-70").mark("hub-unknown")
+                return
+            status = installer.get().status(entry.name)
+            with ui.row().classes("w-full items-start no-wrap gap-6").mark("hub-app"):
+                app_icon(entry, 112)
+                with ui.column().classes("gap-1 min-w-0 grow"):
+                    ui.label(entry.title).classes("text-3xl font-bold").mark("hub-app-title")
+                    if entry.tagline:
+                        ui.label(entry.tagline).classes("text-lg opacity-80").mark("hub-app-tagline")
+                    with ui.row().classes("items-center gap-2 text-sm opacity-60"):
+                        if entry.publisher:
+                            ui.label(entry.publisher).mark("hub-app-publisher")
+                        kinds = [KIND_LABELS[k] for k in entry.kinds if k in KIND_LABELS]
+                        if kinds:
+                            if entry.publisher:
+                                ui.label("·")
+                            ui.label(", ".join(kinds))
+                    with ui.row().classes("mt-3"):
+                        action_buttons(entry, status)
+            shots = [p for p in (src.asset(s) for s in entry.screenshots) if p is not None]
+            if shots:
+                with ui.scroll_area().classes("w-full h-80").mark("hub-screenshots"):
+                    with ui.row().classes("no-wrap gap-4"):
+                        for p in shots:
+                            image(p).classes("h-72 rounded-xl shadow").style("width:auto;object-fit:contain")
+            adds = entry.provides or _default_provides(entry)
+            if adds:
+                with ui.column().classes("gap-1").mark("hub-provides"):
+                    ui.label("What it adds").classes("text-xl font-medium")
+                    for line in adds:
+                        with ui.row().classes("items-center gap-2"):
+                            ui.icon("check_circle", color="positive")
+                            ui.label(line)
+            links = [
+                (label, icon, getattr(entry.links, field))
+                for field, label, icon in LINKS
+                if getattr(entry.links, field)
+            ]
+            if links:
+                with ui.row().classes("gap-2").mark("hub-links"):
+                    for label, icon, url in links:
+                        ui.button(label, icon=icon, on_click=lambda u=url: open_link(u)).props(
+                            "outline rounded no-caps"
+                        ).mark(f"hub-link-{label}")
+            if entry.description:
+                with ui.column().classes("w-full gap-1"):
+                    ui.label("About").classes("text-xl font-medium")
+                    ui.markdown(entry.description).classes("w-full").mark("hub-description")
+            with ui.expansion("Details", icon="info").classes("w-full").mark("hub-details"):
+                with ui.grid(columns="auto 1fr").classes("gap-x-6 gap-y-1 text-sm"):
+                    rows = [
+                        ("Version", entry.version),
+                        ("Installed", status.installed or "no"),
+                        ("Package", entry.distribution),
+                        ("Licence", entry.license),
+                        ("Python", entry.requires_python),
+                        ("Source", entry.index_url or "this computer"),
+                        ("Source code", entry.links.source or ""),
+                    ]
+                    for label, value in rows:
+                        if value:
+                            ui.label(label).classes("opacity-60")
+                            ui.label(value).classes("break-all")
+
+    live(draw)
+
+
+def _default_provides(entry: CatalogEntry) -> list[str]:
+    out = []
+    if Kind.APP in entry.kinds:
+        out.append(
+            "An app in your TGZR desktop" if len(entry.apps) < 2 else f"{len(entry.apps)} apps in your TGZR desktop"
+        )
+    if Kind.LOOK_AND_FEEL in entry.kinds:
+        out.append("A new look for your TGZR desktop")
+    return out
+
+
+@app.page("/installed", title="Installed")
+async def installed_page() -> None:
+    src = source()
+    src.refresh()
+    with ui.column().classes("w-full max-w-5xl mx-auto gap-6 p-4"):
+        page_title("Installed")
+        body = ui.column().classes("w-full gap-4")
+
+    def row(entry: CatalogEntry, status: PackageStatus) -> None:
+        with ui.card().classes("w-full").mark(f"installed-{entry.name}"):
+            with ui.row().classes("w-full items-center no-wrap gap-4"):
+                with (
+                    ui.row()
+                    .classes("items-center no-wrap gap-4 grow min-w-0 cursor-pointer")
+                    .on("click", lambda e=entry: _open(e))
+                ):
+                    app_icon(entry, 48)
+                    with ui.column().classes("gap-0 min-w-0"):
+                        ui.label(entry.title).classes("font-medium")
+                        ui.label(entry.tagline).classes("text-sm opacity-70 line-clamp-1")
+                action_buttons(entry, status)
+
+    def draw() -> None:
+        body.clear()
+        inst = installer.get()
+        catalog = {e.name: e for e in src.entries()}
+        mine, provided = [], []
+        names = {e.name for e in src.installed()} | set(catalog)
+        for name in sorted(names):
+            status = inst.status(name)
+            if status.state is PackageState.AVAILABLE:
+                continue
+            entry = catalog.get(name) or next(e for e in src.installed() if e.name == name)
+            (provided if status.state is PackageState.PROVIDED else mine).append((entry, status))
+        updates = [e for e, s in mine if is_newer(e.version, s.installed)]
+        with body:
+            restart_banner()
+            if updates:
+                ui.label(f"{len(updates)} update{'s' if len(updates) > 1 else ''} available").classes(
+                    "text-lg font-medium"
+                ).mark("hub-updates-count")
+            ui.label("Your apps").classes("text-xl font-medium")
+            if not mine:
+                ui.label("You have not added any app yet. Find some in Discover.").classes("opacity-70").mark(
+                    "hub-none-installed"
+                )
+            for entry, status in sorted(mine, key=lambda m: m[0].title.lower()):
+                row(entry, status)
+            if provided:
+                ui.label("Provided for you").classes("text-xl font-medium")
+                for entry, status in sorted(provided, key=lambda m: m[0].title.lower()):
+                    row(entry, status)
+
+    live(draw)
+
+
+# -- widgets ------------------------------------------------------------------------------
+
+
+@app.widget(
+    "new_apps",
+    title="New apps",
+    icon="storefront",
+    size=(2, 2),
+    min_size=(2, 1),
+    description="The newest apps in the hub.",
+)
+def new_apps_widget() -> None:
+    entries = sorted(source().entries(), key=lambda e: -e.seen_at)[:3]
+    with ui.column().classes("w-full gap-2 p-2").mark("hub-widget-new"):
+        ui.label("New apps").classes("font-medium")
+        for e in entries:
+            with ui.row().classes("items-center no-wrap gap-2 cursor-pointer").on("click", lambda e=e: _open(e)):
+                app_icon(e, 32)
+                ui.label(e.title).classes("truncate")
+        if not entries:
+            ui.label("Open the hub to find apps.").classes("opacity-60 text-sm")
+
+
+@app.widget(
+    "updates",
+    title="App updates",
+    icon="system_update",
+    size=(1, 1),
+    description="How many of your apps have an update.",
+)
+def updates_widget() -> None:
+    inst = installer.get()
+    count = 0
+    for e in source().entries():
+        s = inst.status(e.name)
+        if s.state is PackageState.INSTALLED and is_newer(e.version, s.installed):
+            count += 1
+    with (
+        ui.column()
+        .classes("w-full h-full items-center justify-center gap-0 cursor-pointer p-2")
+        .on("click", lambda: ui.navigate.to(app.url("/installed")))
+        .mark("hub-widget-updates")
+    ):
+        ui.label(str(count)).classes("text-3xl font-bold")
+        ui.label("update" if count == 1 else "updates").classes("text-sm opacity-70")

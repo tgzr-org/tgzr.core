@@ -9,8 +9,13 @@
 | ``POST /environments/{hash}/pin`` / ``DELETE`` | pin, unpin |
 | ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?}`` |
 | ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid of a ``detach: false`` run |
-| ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out |
-| ``GET /clients``, ``POST /clients/{org}/start|stop`` | managed org clients: milestone M5 (501 until then) |
+| ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out (also org clients) |
+| ``POST /clients/overlay``, ``POST /clients/restart`` | ``{org, packages}`` / ``{org}``: the user's packages overlay; restart (an org client: its own org only) |
+| ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``) |
+| ``GET|POST /clients/settings`` | the warm clients budget (V3-D35) |
+| ``GET /clients/events`` | SSE for the desktop: ``clients``, ``host``, ``open`` |
+| ``POST /clients/ready|failed|host`` | from a client process (its per-process secret) |
+| ``POST /clients/host/{id}/reply``, ``POST /desktop/open`` | from the desktop |
 
 Callers authenticate with a bearer secret (:mod:`tgzr.libs.localserver.guard`):
 the per-user secret (the ``tgzr`` command line) or a per-process secret. A
@@ -21,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import queue
 import threading
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -34,9 +40,11 @@ from tgzr.libs.localserver import Principal
 
 from .agent import Agent, Offline
 from .broker import NotSignedIn
+from .clients import NoDesktop
 from .org_api import OrgRefused, OrgUnreachable
 from .policy import PolicyRefused
 from .store import BuildFailed, EnvInfo
+from .ui_envs import ClientStartFailed
 
 __all__ = ["create_app"]
 
@@ -54,6 +62,14 @@ def _error(e: Exception) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=503)
     if isinstance(e, OrgRefused):
         return JSONResponse({"error": str(e)}, status_code=502)
+    if isinstance(e, ClientStartFailed):
+        return JSONResponse({"error": str(e)}, status_code=500)
+    if isinstance(e, NoDesktop):
+        return JSONResponse({"error": str(e)}, status_code=409)
+    if isinstance(e, PermissionError):
+        return JSONResponse({"error": str(e)}, status_code=403)
+    if isinstance(e, TimeoutError):
+        return JSONResponse({"error": str(e)}, status_code=504)
     if isinstance(e, ValueError | KeyError):
         return JSONResponse({"error": str(e)}, status_code=400)
     raise e
@@ -67,6 +83,19 @@ def _user_only(request: Request) -> JSONResponse | None:
     if _principal(request).kind != "user":
         return JSONResponse({"error": "only the tgzr command line may do this"}, status_code=403)
     return None
+
+
+def _user_or_client(request: Request, own_org: str | None = None) -> JSONResponse | None:
+    """The command line, the desktop, or a managed org client (``client="1"``);
+    with ``own_org``, a client only for its own org. Other spawned processes are refused."""
+    principal = _principal(request)
+    if principal.kind == "user":
+        return None
+    if principal.kind == "process" and principal.attrs.get("client") == "1":
+        if own_org is None or principal.attrs.get("org", "").rstrip("/") == own_org.rstrip("/"):
+            return None
+        return JSONResponse({"error": "an org client may only do this for its own org"}, status_code=403)
+    return JSONResponse({"error": "only the tgzr desktop or an org client may do this"}, status_code=403)
 
 
 async def _body(request: Request) -> dict[str, Any]:
@@ -230,7 +259,7 @@ def create_app(agent: Agent) -> Starlette:
         return JSONResponse(record.to_json())
 
     async def signin(request: Request) -> Response:
-        if denied := _user_only(request):
+        if denied := _user_or_client(request):
             return denied
         org = str((await _body(request)).get("org") or "")
         try:
@@ -240,18 +269,161 @@ def create_app(agent: Agent) -> Starlette:
         return JSONResponse({"org": org, "signed_in": True})
 
     async def signout(request: Request) -> Response:
-        if denied := _user_only(request):
+        if denied := _user_or_client(request):
             return denied
         org = str((await _body(request)).get("org") or "")
         await run_in_threadpool(agent.broker.sign_out, org)
         return JSONResponse({"org": org, "signed_in": False})
 
     async def clients(request: Request) -> Response:
+        if denied := _user_or_client(request):
+            return denied
+        return JSONResponse({"clients": await run_in_threadpool(agent.clients.rows)})
+
+    def _org(request: Request) -> str:
+        org = request.path_params["org"]
+        return org if "://" in org else request.query_params.get("org", org)
+
+    async def client_start(request: Request) -> Response:
+        if denied := _user_or_client(request):
+            return denied
+        data, org = await _body(request), _org(request)
+
+        def call() -> dict[str, Any]:
+            c = agent.clients.start(
+                org,
+                window=str(data.get("window") or "none"),
+                reload=bool(data.get("reload")),
+                dev_repo=data.get("dev_repo") or None,
+                desktop=bool(data.get("desktop", True)),
+            )
+            return {**c.row(agent.clients.dcc_sessions(org)), "launch_url": agent.clients.launch_url(org)}
+
+        try:
+            return JSONResponse(await run_in_threadpool(call))
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+
+    async def client_stop(request: Request) -> Response:
+        if denied := _user_or_client(request):
+            return denied
+        c = await run_in_threadpool(agent.clients.stop, _org(request), "stopped by the user")
+        return JSONResponse(c.row())
+
+    async def client_overlay(request: Request) -> Response:
+        data = await _body(request)
+        org = str(data.get("org") or "")
+        if denied := _user_or_client(request, own_org=org):
+            return denied
+        packages = data.get("packages")
+        if not org or not isinstance(packages, list):
+            return JSONResponse({"error": "give org and packages (a list of requirements)"}, status_code=400)
+        try:
+            lock_hash = await run_in_threadpool(agent.clients.set_overlay, org, [str(p) for p in packages])
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+        return JSONResponse({"org": org, "lock_hash": lock_hash})
+
+    async def client_restart(request: Request) -> Response:
+        org = str((await _body(request)).get("org") or "")
+        if denied := _user_or_client(request, own_org=org):
+            return denied
+        if not org:
+            return JSONResponse({"error": "org is required"}, status_code=400)
+        agent.clients.restart_in_background(org)
+        return JSONResponse({"org": org, "restarting": True}, status_code=202)
+
+    async def client_link(request: Request) -> Response:
+        if denied := _user_only(request):
+            return denied
+        try:
+            return JSONResponse({"launch_url": await run_in_threadpool(agent.clients.launch_url, _org(request))})
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+
+    async def client_shown(request: Request) -> Response:
+        if denied := _user_only(request):
+            return denied
+        data, org = await _body(request), _org(request)
+        c = await run_in_threadpool(agent.clients.set_shown, org, bool(data.get("shown", True)))
+        return JSONResponse(c.row(agent.clients.dcc_sessions(org)))
+
+    async def client_settings(request: Request) -> Response:
         if request.method == "GET":
-            return JSONResponse({"clients": []})
-        return JSONResponse(
-            {"error": "managed org clients come with tgzr.edge.desktop (milestone M5)"}, status_code=501
-        )
+            return JSONResponse(agent.clients.settings.to_json())
+        if denied := _user_only(request):
+            return denied
+        data = await _body(request)
+        try:
+            return JSONResponse((await run_in_threadpool(agent.clients.set_settings, data)).to_json())
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+
+    async def client_ready(request: Request) -> Response:
+        data = await _body(request)
+        try:
+            agent.clients.ready(_principal(request), int(data["port"]), int(data.get("pid") or 0) or None)
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+        return JSONResponse({"ok": True})
+
+    async def client_failed(request: Request) -> Response:
+        data = await _body(request)
+        try:
+            agent.clients.failed(_principal(request), str(data.get("error") or ""))
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+        return JSONResponse({"ok": True})
+
+    async def client_host(request: Request) -> Response:
+        data = await _body(request)
+        raw = data.get("args")
+        args: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        try:
+            result = await run_in_threadpool(
+                agent.clients.host_request, _principal(request), str(data.get("op") or ""), args
+            )
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+        return JSONResponse({"result": result})
+
+    async def host_reply(request: Request) -> Response:
+        if denied := _user_only(request):
+            return denied
+        data = await _body(request)
+        error = data.get("error")
+        ok = agent.clients.host.reply(request.path_params["id"], data.get("result"), str(error) if error else None)
+        return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
+
+    async def client_events(request: Request) -> Response:
+        if denied := _user_only(request):
+            return denied
+        hub = agent.clients.hub
+        q = hub.subscribe()
+        q.put(("clients", {"clients": await run_in_threadpool(agent.clients.rows)}))
+
+        async def events() -> AsyncIterator[bytes]:
+            try:
+                while True:
+                    try:
+                        event, payload = await asyncio.to_thread(q.get, True, 15)
+                    except queue.Empty:
+                        yield b": keep-alive\n\n"
+                        continue
+                    yield f"event: {event}\ndata: {json.dumps(payload)}\n\n".encode()
+            finally:
+                hub.unsubscribe(q)
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={"cache-control": "no-store"})
+
+    async def desktop_open(request: Request) -> Response:
+        if denied := _user_only(request):
+            return denied
+        link = str((await _body(request)).get("link") or "")
+        if not agent.clients.hub.listeners:
+            return JSONResponse({"error": "no desktop window is attached"}, status_code=409)
+        agent.clients.hub.publish("open", {"link": link})
+        return JSONResponse({"ok": True})
 
     routes = [
         Route("/health", health),
@@ -267,7 +439,18 @@ def create_app(agent: Agent) -> Starlette:
         Route("/signin", signin, methods=["POST"]),
         Route("/signout", signout, methods=["POST"]),
         Route("/clients", clients),
-        Route("/clients/{org:path}/start", clients, methods=["POST"]),
-        Route("/clients/{org:path}/stop", clients, methods=["POST"]),
+        Route("/clients/settings", client_settings, methods=["GET", "POST"]),
+        Route("/clients/events", client_events),
+        Route("/clients/ready", client_ready, methods=["POST"]),
+        Route("/clients/failed", client_failed, methods=["POST"]),
+        Route("/clients/host", client_host, methods=["POST"]),
+        Route("/clients/host/{id}/reply", host_reply, methods=["POST"]),
+        Route("/clients/overlay", client_overlay, methods=["POST"]),
+        Route("/clients/restart", client_restart, methods=["POST"]),
+        Route("/clients/{org:path}/start", client_start, methods=["POST"]),
+        Route("/clients/{org:path}/stop", client_stop, methods=["POST"]),
+        Route("/clients/{org:path}/link", client_link, methods=["POST"]),
+        Route("/clients/{org:path}/shown", client_shown, methods=["POST"]),
+        Route("/desktop/open", desktop_open, methods=["POST"]),
     ]
     return Starlette(routes=routes)

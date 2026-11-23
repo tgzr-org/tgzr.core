@@ -1,0 +1,22 @@
+# What the hub shows for this package (D70). Every field is optional; see
+# tgzr.libs.package_management.catalog.HubData.
+title = "Hub"
+tagline = "Find and install apps for your TGZR desktop"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["productivity"]
+provides = [
+    "Browse the apps your organization offers",
+    "Install, update and remove them in one click",
+    "A “New apps” and an “App updates” widget for your home screen",
+]
+description = """
+The hub is where you find apps for your TGZR desktop: everything your
+organization's sources offer, by topic, with a search box.
+
+Pick an app to see what it does, then press **Get**. Restart when asked, and
+the app is ready.
+"""
+
+[links]
+help = "https://github.com/tgzr-org/tgzr.edge.nice_apps.hub#readme"

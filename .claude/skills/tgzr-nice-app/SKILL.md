@@ -1,0 +1,531 @@
+---
+name: tgzr-nice-app
+description: Write a NiceApp, an app plugin for the tgzr org client (tgzr.edge.nice_client, client API 3) built with NiceGUI, with pages, header items, a header menu, a right-drawer panel, widgets, a shell layout, lifecycle handlers, the current entity context, the Host service and the local agent. Use when creating or changing a tgzr desktop app or client plugin, calling the org from the desktop UI, keeping user settings or other per-user data (user documents), storing an app's files in the tgzr home, testing an app, or deploying it to an org's members.
+---
+
+# Writing a NiceApp for tgzr.edge.nice_client
+
+The desktop client (`tgzr.edge.nice_client`, NiceGUI) shows one org. Apps
+come from **app plugins**: installed packages with an entry point in the
+`tgzr.edge.nice_client.plugins` group. Start from the reference app,
+[tgzr.edge.nice_apps.example](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.edge.nice_apps.example):
+a notes app that uses every kind of handler.
+
+## The client's shell
+
+Every page belongs to an app, and the shell frames the **shown app**:
+
+- **Header**: the org name and the shown app's title; back, home (`/`) and an app switcher
+  (Home, then the apps visited since the client started, in visit order)
+  centered over the middle third; on the right, every app's
+  `@header` items; the shown app's `@header_menu` (⋮); the user's avatar
+  (their OIDC UserInfo picture; a card with their name, email verification,
+  roles and **Sign out**).
+- **Left drawer**: the shown app's pages that have a `title` and no path
+  parameter.
+- **Right drawer**: vertical tabs, one per app with a `@right_panel`.
+- Three **toggle icons** at the top of the page area show or hide the left
+  drawer (left), the header (centered) and the right drawer (right).
+- **Theme**: the client applies the installed branding (logo and
+  favicon: TGZR's unless the org deploys a branding package, D67, see the
+  `tgzr-nice-ui` skill) and
+  the user's theme on every page. The user picks the theme and the mode
+  (dark by default, light or auto) with the palette button in the header,
+  and edits custom themes on Manage's **Themes** page; the choice is kept
+  in a user document of the `manage` app (see "User documents"), so it
+  follows the user to their other machines.
+
+`layout=ShellLayout(...)` sets, per app, whether each part is open when the
+app is first shown and whether its toggle icon is visible. The user's changes
+are kept per app while the client runs, and restored when they come back to it.
+
+`/` shows the **launcher app**'s main page: the builtin `apps` app ("Hello, <name>" and a card per
+app) unless an app calls `app.context.shell.set_launcher_app(name)` in
+`@setup` or `@startup`. Setting another launcher than the one already set
+raises `LauncherConflict` (in `@setup`, that refuses your app): only do it in
+an app meant to be an org's home page. The client's own pages (overview,
+modules, notifications, plugins, updates) are the builtin `manage` app's,
+under `/apps/manage/...`; `apps` and `manage` are reserved names.
+
+## Packaging
+
+```toml
+[project]
+name = "acme.tickets_app"
+dynamic = ["version"]
+# No dependency on tgzr.edge.nice_client or nicegui: the client's venv provides them.
+dependencies = []
+
+[project.entry-points."tgzr.edge.nice_client.plugins"]
+tickets = "acme_tickets_app:TicketsPlugin"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "tgzr.edge.nice_client>=0.107"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-p nicegui.testing.user_plugin"   # NiceGUI's user simulation
+main_file = ""
+```
+
+Do add runtime dependencies your app needs that the client does not have
+(e.g. `tgzr.libs.nice` for its elements). The client installs them with your
+app.
+
+## The app and its plugin
+
+```python
+from nicegui import run, ui
+from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout, WidgetNotFound
+from tgzr.edge.nice_client.plugins import AppPlugin
+
+app = NiceApp(
+    "tickets",  # in its URLs and widget ids: lowercase, digits, '_' or '-'
+    title="Tickets",
+    description="Acme support tickets",
+    icon="confirmation_number",  # a Material icon name
+    client_api=">=3,<4",  # client app API versions you support (client API 3)
+    # Optional, these are the defaults except the right drawer: open on first show.
+    layout=ShellLayout(
+        header=Panel(open=True, toggle=True),
+        left_drawer=Panel(open=True, toggle=True),
+        right_drawer=Panel(open=True, toggle=True),  # default: Panel(open=False)
+    ),
+)
+
+
+class TicketsPlugin(AppPlugin):  # the entry point target, built without arguments
+    def get_app(self) -> NiceApp:
+        return app
+```
+
+The client refuses a plugin, with the reason on Manage's Plugins page
+(`/apps/manage/plugins`), if `get_app()` fails, the client's API version
+(currently `3.0`) is outside `client_api`, its name is `apps` or `manage`, or
+a `@setup` handler raises, or a service it requires cannot be given (see
+"Services between apps"). A refused plugin does not stop the client.
+
+## Handlers
+
+| Decorator | When | Sync/async |
+|---|---|---|
+| `@app.setup` | once at load, before the client is ready; raising refuses the app | sync only |
+| `@app.startup` | once per process, when the client is ready | both |
+| `@app.connect` | each time a window or tab connects | both |
+| `@app.page(path, title=None)` | a page at `/apps/<name><path>`; path parameters (`/items/{item_id}`) are passed as arguments; a page with a `title` and no parameter is listed in the left drawer while the app is shown | both |
+| `@app.header` | in the header on **every** page, whichever app is shown; called with `(shown: NiceApp, path: str)` | both |
+| `@app.header_menu` | in the header's ⋮ menu while one of the app's pages is shown | both |
+| `@app.right_panel` | the app's tab in the right drawer, re-rendered on **every** page; called with `(tab: ui.tab, shown: NiceApp, path: str)` inside the tab's panel; the panel and the tab's children are cleared before each call | both |
+| `@app.widget(name, title=, icon=, description=, size=, min_size=, max_size=, options=)` | a renderer other apps embed by id: `widget:<app>:<name>` | sync only |
+
+```python
+from pydantic import BaseModel, Field
+
+
+@app.page("/", title="Tickets")
+async def index() -> None:
+    ui.label("Open tickets").classes("text-2xl")
+    rows = await run.io_bound(_open_tickets)  # blocking calls go off the event loop
+    for row in rows:
+        ui.link(row["subject"], app.url(f"/tickets/{row['id']}"))
+
+
+@app.page("/tickets/{ticket_id}")
+def ticket(ticket_id: str) -> None:
+    ui.label(ticket_id)
+
+
+@app.header
+def counter(shown: NiceApp, path: str) -> None:
+    if shown is app:
+        ui.chip("Tickets", icon="confirmation_number")
+
+
+@app.right_panel
+def mine(tab: ui.tab, shown: NiceApp, path: str) -> None:
+    with tab:  # the tab itself: a badge
+        ui.badge("3").props("floating")
+    ui.label("My tickets")  # the panel's content
+
+
+class OpenCountOptions(BaseModel):  # every field has a default
+    limit: int = Field(default=5, ge=1, le=50, description="Tickets counted")
+
+
+@app.widget(
+    "open_count",
+    title="Open tickets",
+    icon="confirmation_number",
+    description="How many tickets are open.",
+    size=(2, 1),
+    options=OpenCountOptions,
+)
+def open_count(options: OpenCountOptions) -> None:
+    with ui.column().classes("w-full h-full items-center justify-center"):  # fill the tile
+        ui.label("...")
+```
+
+- Handlers take no context argument: they read `app.context`, which holds
+  `home` (`HomeManager`, `None` only in tests), `org_url`, `session`,
+  `nicegui_app`, `manager` (every loaded app: `manager.apps`, the builtin
+  `apps` and `manage` first) and `shell` (`set_launcher_app`).
+- Links: `app.url("/tickets")` gives `/apps/tickets/tickets`.
+- Widgets: `app.render_widget("widget:other:summary", limit=3)` renders another
+  app's widget, or raises `WidgetNotFound`; `app.has_widget(id)` checks first.
+- Widget metadata (since client API 2.4): a home screen
+  (`tgzr.edge.nice_apps.home_screen`, the client's launcher when installed)
+  lists widgets by `title`, `icon` and `description`, places them at `size`
+  (`(columns, rows)` of its grid, default `(1, 1)`), lets the user resize them
+  within `min_size`/`max_size` and edit their `options` model with a form.
+  A widget with `options` is called with one argument, the validated model
+  (`render_widget` kwargs are validated against it, `WidgetOptionsInvalid`
+  if they do not fit); without, with the kwargs as before. Every option needs
+  a default. **A widget must fill the element it is built in** (`w-full h-full`):
+  a tile can have any span, and its content is clipped to it.
+  To fit text to the tile, let the browser do it: make the widget's root a
+  CSS size container and size the text in container units, e.g.
+  `root.style("container-type: size;")` and, on the label,
+  `font-size: max(min(20cqw, 70cqh), min(20cqw, 1.5rem))` (the second term
+  keeps it readable where the parent gives no height, as on a page, where
+  `cqh` is 0). It follows every resize with no server round trip. A widget is
+  not told its span or pixel size (the example's `clock` does this).
+  `app.widget_info(id)` and `app.context.manager.all_widgets()` give the metadata.
+  The client's own: `widget:manage:notifications` (the bell),
+  `widget:manage:update_tag` and `widget:manage:theme_selector` (the
+  palette button), which Manage shows in the header.
+- Mark elements you test with `.mark("tickets-...")`.
+- Theming: never call `ui.dark_mode`, `ui.colors`, a `ThemeManager` or a
+  branding's `apply()` in your pages: the client does it. Style with the
+  theme's colors (`color="primary"`, `text-negative`, `bg-info`,
+  `opacity-60`...), not fixed ones (`color=white`, `bg-orange-100`,
+  `text-gray-800`): the user can switch to a light or a dark mode and to
+  any theme, and header items sit on the theme's chrome color.
+
+## Services between apps
+
+An app can offer a typed service to other apps (since client API 2.5,
+`client_api=">=3,<4"`). The **base app** defines the contract, an abstract
+subclass of `Service`, and its own implementation:
+
+```python
+from abc import abstractmethod
+from tgzr.edge.nice_client.services import Service, ServicePriority
+
+
+class TicketService(Service):  # the contract
+    @abstractmethod
+    def open_count(self) -> int: ...
+
+
+class DefaultTickets(TicketService):  # built once, with the providing app
+    def open_count(self) -> int:
+        return len(self.app.context.session.query("tickets.open_tickets", {}))
+
+
+app.provide(TicketService, DefaultTickets, priority=ServicePriority.DEFAULT)
+```
+
+A **consumer** adds the base app's package to its `dependencies` (its version
+range is the contract's version: the org's resolution checks it), imports the
+contract and asks for it at module level:
+
+```python
+from acme_tickets_app.services import TicketService
+
+tickets = app.require(TicketService)
+
+
+@app.page("/")
+def index() -> None:
+    ui.label(str(tickets.get().open_count()))  # typed: a TicketService
+```
+
+**Another implementation** comes from an app that also requires the base
+package and implements the contract (subclass the contract; subclassing the
+base app's implementation works but ties you to its internals):
+`app.provide(TicketService, AcmeTickets)`.
+
+- The client binds the provider with the highest `ServicePriority`:
+  `DEFAULT` (the base app's own) < `PROD` (the default of `provide`) < `BETA`
+  < `DEV`. Two providers at the highest priority are a **conflict**: the apps
+  requiring the contract are refused, naming both, until one is removed.
+- An app requiring a contract nobody provides is refused, and so, in turn, are
+  the apps using the services it provides. Apps depending on each other
+  through services in a cycle are refused. Manage's Plugins page lists every
+  service, its provider, the other providers and the apps using it.
+- `@setup`, `@startup` and `@connect` run with providers before their
+  consumers. A provider whose `@setup` fails is refused; its consumers get the
+  next provider, or are refused when none is left.
+- `get()` gives one instance per process (`self.app` is its provider app). It
+  raises `ServiceNotReady` before the provider's `@setup` ran (do not call it
+  at a module's top level), `ServiceMissing` or `ServiceConflict`.
+- Tests: `NiceAppManager(report, services={TicketService: FakeTickets(app)})`
+  gives an implementation of your own, no provider needed.
+
+### Installing packages from an app
+
+The builtin `manage` app provides `PackageInstaller`
+(`tgzr.edge.nice_client.installer`, since client API 2.6; installs are overlay locks in 3):
+one call adds or removes one of the user's packages, builds the next venv and
+checks it; nothing changes when it fails. The user then restarts.
+
+```python
+from nicegui import run
+from tgzr.edge.nice_client.installer import InstallError, PackageInstaller, PackageState
+
+installer = app.require(PackageInstaller)
+
+
+async def get(name: str) -> None:
+    inst = installer.get()
+    if inst.unavailable():  # a sentence: signed out, an update running...
+        return
+    try:
+        await run.io_bound(inst.install, name)  # blocking: minutes at worst
+    except InstallError as e:
+        ui.notify(e.message)  # plain words; e.details is uv's text
+```
+
+`status(name)` gives a `PackageState`: `AVAILABLE`, `INSTALLED` (the user's),
+`PROVIDED` (the client, an org plugin or a dependency: not removable),
+`INSTALL_PENDING` or `REMOVE_PENDING` (until the restart). `indexes()` lists
+the package indexes, `restart_needed` and `restart()` finish the job. The hub
+(`tgzr.edge.nice_apps.hub`) is built on it.
+
+## How your app looks in the hub
+
+The hub (D70) lists every package with an app or branding entry point on the
+org's package indexes. Put a `tgzr_hub_data.toml` next to your package's
+`__init__.py` (shipped in the wheel) for its store page: `title`, `tagline`,
+`publisher`, `icon` and `screenshots` (files next to it, e.g. in
+`hub_assets/`), `topics`, `provides` (what it adds, in plain words for users),
+`description` and `[links]`. Every field is optional and falls back to the
+package metadata (README, pyproject `description`, authors, `project_urls`).
+`uvx tgzr.tools.devops hub-data init` writes one, `hub-data check` builds the
+wheel and shows what the hub will show. Write for users, not developers: no
+package names or API words in the title, tagline or provides.
+
+## The context, the Host service and the agent (client API 3)
+
+The shell's header has a **context picker**: the user picks an entity of the
+org (a project, a shot, a task... only those they can view), kept in the
+`manage/context` user document. Apps read it and follow it:
+
+```python
+from tgzr.edge.nice_client.context import EntityRef
+
+
+@app.on_context_change  # sync or async, in the event loop, outside any page
+def changed(entity: EntityRef | None) -> None:
+    state.revision += 1  # let open pages follow with a timer or a binding
+
+
+@app.page("/", title="Here")
+def here() -> None:
+    entity = app.context.entity  # EntityRef(id, type, code, path) or None
+    ui.label(entity.label if entity else "Pick a context in the header")
+```
+
+`app.context.agent` is the local agent (`None` when the client was not
+started by TGZR): `agent.run(entity, "python", argv)` starts a process in the
+entity's environment, `agent.environments()` lists this computer's
+environments, `agent.context(entity, profile)` gives the org's answer (lock
+hash, env, requirements, explain).
+
+The **Host service** is what an app asks of the window it runs in. Require it
+at module level; never use pywebview or `app.native` (removed in client API 3):
+
+```python
+from tgzr.edge.nice_client.host import Host, HostUnavailable
+
+host = app.require(Host)
+
+
+def done(title: str) -> None:
+    try:
+        host.get().notify(title, "finished", urgency="normal")
+    except HostUnavailable:  # headless (--no-ui): pickers and links raise
+        pass
+```
+
+`host.get().kind` is `"desktop"` (the TGZR window: native notifications, the
+org's rail badge with `set_badge`, native file dialogs), `"browser"`
+(development) or `"headless"`. It also has `open(url_or_tgzr_link)`,
+`pick_files()`, `pick_folder()`, `reveal(path)` and `set_title()`.
+
+## Calling the org
+
+`app.context.session` is the client's `OrgSession` (`tgzr.orgs.connect`) on
+the user's own identity: tokens come from the agent's broker, the client
+never refreshes them. Calls block, so run them with `run.io_bound`. Use the
+module's contract for typed calls:
+
+```python
+from tgzr.orgs.contract.builtins import entities
+
+
+def _children(parent_id: str | None) -> list:
+    session = app.context.session
+    if session is None or not session.signed_in():
+        return []
+    return session.query(entities.children, {"parent_id": parent_id})
+
+
+def _close(ticket_id: str) -> None:
+    app.context.session.command("tickets.Ticket.close", {}, aggregate_id=ticket_id)
+```
+
+Errors are `tgzr.orgs.contract.ProblemError` (`session.q` / `session.c` turn
+them into the client's `NotSignedIn`, `NotAMember`, `OrgUnavailable` and
+`QueryFailed`). `run_query(path, params)` and `run_command(path, ...)` of
+client API 2 still work but warn, until client API 4. The org checks every
+call's permission: show a clear message when it refuses one, and do not hide
+the UI based on guesses about permissions.
+
+## User documents
+
+What the app keeps **for its user** (settings, a layout, recent items) goes
+in user documents: named pydantic models, stored in the app's folder and
+synced by the org to the user's other machines and clients. Needs
+`client_api=">=3,<4"`.
+
+```python
+from pydantic import BaseModel, Field
+from tgzr.edge.nice_client.user_documents import DocumentInvalid
+
+
+class Prefs(BaseModel):  # every field has a default
+    page_size: int = Field(default=20, ge=1, le=200)
+    newest_first: bool = False
+
+
+prefs = app.document("prefs", Prefs)  # at module level; an app may declare several
+
+
+def current() -> Prefs:
+    try:
+        return prefs.load()  # the defaults until something is saved
+    except DocumentInvalid:  # damaged, or saved by another version of the app
+        return Prefs()
+
+
+prefs.save(Prefs(page_size=50))  # here at once; the org gets it a moment later
+prefs.delete()  # "Revert to default": here, then everywhere
+prefs.exists()  # False until saved, and once deleted
+
+
+@prefs.on_change  # another machine changed or deleted it
+def _(value: Prefs) -> None:
+    state.prefs_changes += 1  # outside any page: note it, pages follow (ui.timer, bindings)
+```
+
+- **Local first.** `load`, `save` and `delete` only touch a file
+  (`<home>/orgs/<org>/apps/<app>/documents/<name>.json`): they are fast, work
+  offline and never raise for the org. Call them directly, no `run.io_bound`.
+- **Synced by the client**, at start once signed in and about two seconds
+  after a change. The org identifies a document by (member, app, name) and
+  counts its revisions. Changed here only: pushed. Changed on another
+  machine: pulled, then `on_change`. Changed on both: **the org's wins** and
+  the local change is dropped, so keep documents small and save whole,
+  consistent values.
+- **Only what differs from the defaults is stored** (`load()` fills in the
+  rest). Changing a default in a new version of the app therefore applies to
+  every user who never set that value.
+- **`DocumentInvalid`** is raised by `load` and `exists`, never hidden: decide
+  what your app does (use the defaults, offer a "Revert to default" button
+  that calls `delete()`). Changing a model: add fields with defaults; a
+  renamed or retyped field makes older documents invalid.
+- A document is one JSON object, 64 KiB at most on the org (its setting
+  `USER_DOCUMENT_MAX_BYTES`). It is the user's personal data: encrypted in the
+  org's log, erased with the member. It is not for data shared between
+  members (that is an org module's job) nor for large files.
+- A pydantic model edits well with `PydanticForm` from
+  `tgzr.libs.nice.controls.pydantic_ui` (`PydanticForm(prefs.load(),
+  on_submit=prefs.save)`).
+
+The example app's Settings page (`tgzr.edge.nice_apps.example`) shows all of it.
+
+## Files
+
+Store the app's other files under `app.context.runtime.apps_dir() / app.name`
+(`<home>/orgs/<org>/apps/<app>`; `None` in tests: keep them in memory then).
+Its `documents/` subfolder is the user documents': do not write there. Never
+write elsewhere in the home. One client process serves one user and one org,
+so module-level state is per user.
+
+## Tests
+
+Load the app through the client's own loader, and drive its pages with
+NiceGUI's user simulation, under a test page standing in for the client's
+shell:
+
+```python
+from importlib.metadata import EntryPoint
+
+from nicegui import ui
+from nicegui.testing import User
+from tgzr.edge.nice_client.app_manager import NiceAppManager
+from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP, load_plugins
+
+EP = EntryPoint("tickets", "acme_tickets_app:TicketsPlugin", ENTRY_POINT_GROUP)
+
+
+def test_the_client_accepts_it():
+    report = load_plugins([EP])
+    assert report.refused == []
+
+
+async def test_index(user: User):
+    manager = NiceAppManager(load_plugins([EP]))
+    manager.setup(org_url="https://org.test")  # a bare ClientRuntime: no session, no agent
+    await manager.startup()
+
+    @ui.page("/")
+    @ui.page("/{_:path}")
+    async def root() -> None:
+        async def enter(app) -> bool:
+            return True  # False would skip the page (the client does when signed out)
+
+        ui.sub_pages(manager.routes(enter))
+        await manager.connect()
+
+    await user.open("/apps/tickets")
+    await user.should_see("Open tickets")
+```
+
+The example's `tests/test_app.py` also renders its header items, its menu
+and its right panel. Render only your app's handlers there: the builtin apps
+need a running client.
+
+## Running it in a real client
+
+Tests run in your project (`uv run pytest`). To see the app in a client, run
+TGZR on a **development home** with your project's packages installed
+editable into the org's UI environment:
+
+```sh
+tgzr --home-dir ~/tgzr_home_dev --org https://org.example.com --web --dev-repo .
+```
+
+- `--home-dir`: a home of its own, not your daily one (also `TGZR_HOME`).
+- `--web`: the org client in a browser tab, restarted when a `.py` file of an
+  editable install changes (`--reload`); the open page reconnects.
+- `--dev-repo <path>`: the repository's packages are installed editable into
+  the UI environment (its lock hash is then `dev`, and Updates never offers
+  to replace it).
+
+**Your own packages** (Manage's Packages page, `/apps/manage/packages`) are
+an overlay on the org's UI lock: the agent resolves them with the org's lock
+as constraints and builds the environment; restart to use it. The org's
+apps cannot be replaced from there. The client environment has no pytest and
+none of your dev dependencies: do not run tests there.
+
+## Deploying to an org's members
+
+An org installs apps in its members' clients through a module's
+`edge_requirements`: the module (`tgzr-org-module` skill) returns
+`["acme.tickets_app>=1,<2"]` when the asking client is
+`tgzr.edge.nice_client`. The org resolves it against its trusted indexes,
+its UI lock (V3-D22) includes it, and each client offers a restart. Publish the app to the
+same trusted index as the module (`tgzr-packaging-release` skill).

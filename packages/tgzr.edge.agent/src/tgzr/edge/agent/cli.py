@@ -1,8 +1,7 @@
 """The ``tgzr`` command (agent part).
 
-Until ``tgzr.edge.desktop`` exists (M5), this package provides the ``tgzr``
-console script (and ``tgzr-agent``). The desktop will own ``tgzr`` and hand
-these sub-commands to :func:`main`.
+``tgzr.edge.desktop`` owns the ``tgzr`` command and hands these
+sub-commands to :func:`main`; this package keeps the ``tgzr-agent`` script.
 
 ::
 

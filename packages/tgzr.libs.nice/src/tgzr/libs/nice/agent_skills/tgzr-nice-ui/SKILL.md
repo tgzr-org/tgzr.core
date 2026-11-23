@@ -204,7 +204,7 @@ class AcmeBranding(Branding):
     name = "acme"  # its files are served at /branding/acme/
     static_folder = HERE / "static"
 
-    def favicon(self) -> Path:  # the page favicon and the native window icon
+    def favicon(self) -> Path:  # the page favicon and the desktop window icon
         return HERE / "static" / "favicon.png"
 
     def _install(self) -> None:  # once per process: shared head HTML

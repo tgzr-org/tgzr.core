@@ -31,6 +31,8 @@ __all__ = [
     "invite_member",
     "list_members",
     "list_roles",
+    "attention",
+    "AttentionResult",
     "reactivate_member",
     "refresh_profile",
     "remove_member",
@@ -135,6 +137,16 @@ create_role = CommandRef[CreateRole]("org.Role.create", creates=True)
 set_role_permissions = CommandRef[SetPermissions]("org.Role.set_permissions")
 delete_role = CommandRef[NoPayload]("org.Role.delete")
 list_roles = QueryRef[NoParams, list[RoleRow]]("org.roles")
+
+
+class AttentionResult(BaseModel):
+    """What needs the caller's attention (desktop.md badges)."""
+
+    count: int
+    by_module: dict[str, int] = {}
+
+
+attention = QueryRef[NoParams, AttentionResult]("org.attention")
 
 # -- module changes (D47) ------------------------------------------------------------------
 

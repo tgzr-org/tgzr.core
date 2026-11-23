@@ -123,10 +123,12 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
 
         threading.Thread(target=announce, daemon=True).start()
         threading.Thread(target=daily_gc, daemon=True).start()
+        agent.clients.start_background()
         try:
             server.run()
         finally:
             stop.set()
+            agent.clients.shutdown()
             instance_file(home).unlink(missing_ok=True)
         return 0
     finally:

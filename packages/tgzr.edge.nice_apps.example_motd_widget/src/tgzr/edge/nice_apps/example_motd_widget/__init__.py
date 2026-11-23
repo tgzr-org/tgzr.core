@@ -36,7 +36,7 @@ app = NiceApp(
     title="Message of the day widget",
     description="A widget showing the message of the day.",
     icon="campaign",
-    client_api=">=2.5,<3",  # services
+    client_api=">=3,<4",  # services (D65): unchanged in client API 3
 )
 motd = app.require(MotdService)  # typed: motd.get() is a MotdService
 

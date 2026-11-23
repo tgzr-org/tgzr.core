@@ -1,0 +1,44 @@
+[project]
+name = "tgzr.edge.nice_apps.orgs_connections"
+dynamic = ["version"]
+description = "App plugin for tgzr.edge.nice_client: manage the tgzr home's org connections and open other orgs from inside a client"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+# No dependency on tgzr.edge.nice_client, tgzr.edge.home_manager or nicegui: the
+# client venv provides them, and the org's resolution of plugins never involves
+# the client (D48, D51). It needs client API 3 (see app.py) and the agent (tgzr.edge.agent, in the client venv).
+dependencies = []
+
+[project.entry-points."tgzr.edge.nice_client.plugins"]
+orgs_connections = "tgzr.edge.nice_apps.orgs_connections:OrgsConnectionsPlugin"
+
+# Agent skills for developers using this package: synced into their project by
+# `tgzr.tools.devops skills sync`, checked by tests/test_agent_skills.py.
+[project.entry-points."tgzr.agent_skills"]
+orgs_connections = "tgzr.edge.nice_apps.orgs_connections.agent_skills"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/nice_apps/orgs_connections/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
