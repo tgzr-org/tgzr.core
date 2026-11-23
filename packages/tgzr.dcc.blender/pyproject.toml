@@ -1,0 +1,45 @@
+[project]
+name = "tgzr.dcc.blender"
+dynamic = ["version"]
+description = "The Blender integration of tgzr: descriptor, the TGZR add-on and menu, BlenderPlugin, the example plugin"
+readme = "README.md"
+requires-python = ">=3.12"  # runs inside Blender 5.3 (Python 3.13, V3-D34)
+license-files = ["LICENSE"]
+dependencies = ["tgzr.dcc.core"]
+
+[project.optional-dependencies]
+# The example plugin's contracts; an org enables the example with
+# tgzr.dcc.blender[example] in its spec and TGZR_DCC_PLUGINS=example in its env.
+example = ["tgzr.orgs.modules.tasks"]
+
+[project.entry-points."tgzr.dcc.descriptors"]
+blender = "tgzr.dcc.blender.descriptor:BlenderDescriptor"
+
+[project.entry-points."tgzr.dcc.blender.plugins"]
+example = "tgzr.dcc.blender.example:ExamplePlugin"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/dcc/blender/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+

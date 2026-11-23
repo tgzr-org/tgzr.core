@@ -23,7 +23,8 @@ Working status for whoever continues (human or agent). The binding plan is
 | M3 Entities and access | done (handoff-2026-11-23-M3); PostgreSQL run deferred to the end |
 | M4 Requirements, environments, agent | done (handoff-2026-11-23-M4) |
 | M5 Desktop and client API 3 | done (handoff-2026-11-23-M5); manual desktop check and PyApp exe open |
-| M6 Blender | next |
+| M6 Blender | done (handoff-2026-11-23-M6); desktop clicking check and blender.yml CI run open |
+| M7 Cross-org primitives | in progress |
 
 ## M1 progress (2026-11-23)
 
@@ -49,4 +50,6 @@ Working status for whoever continues (human or agent). The binding plan is
 
 ## Next step
 
-M6 (dcc.md, milestones.md M6): Blender 5.3 portable (allowed install).
+M7 (cross-org.md): links builtin, linked-org principals, cross-org usersets, broker service
+connections, publisher policy in the agent, reactor SDK bridge blocks. Blender 5.3.0 portable is at
+E:\DEV_CLAUDE\_TGZR_	oolslender (set TGZR_TEST_BLENDER to run the real-Blender tests).

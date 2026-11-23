@@ -152,3 +152,29 @@ def test_the_agent_writes_only_port_and_pid(tmp_path, memory_keyring):
     servers[0].should_exit = True
     t.join(10)
     assert not (home / "agent" / "instance.json").exists()
+
+
+def test_cli_run_starts_a_dcc_without_a_command(api, agent, fake_org, tmp_path, monkeypatch):
+    """``tgzr run --profile dcc:<name> [-- files]``: the agent probes, builds and
+    launches; argv are the files to open."""
+    from dcc_fakes import FakeDescriptor
+
+    out = tmp_path / "dcc.txt"
+
+    class Launching(FakeDescriptor):
+        def launch_argv(self, install, bootstrap, files):
+            code = f"import os, sys; open({str(out)!r}, 'w').write(os.environ['TGZR_DCC_SITE'] + '|' + sys.argv[1])"
+            return [sys.executable, "-c", code, *[str(f) for f in files]]
+
+    exe = tmp_path / "fakedcc-5.3" / "fakedcc.exe"
+    exe.parent.mkdir()
+    exe.write_text("")
+    agent.dcc_descriptors = {"fakedcc": Launching({exe: "5.3.0"})}
+    client, _ = api
+    monkeypatch.setattr(cli, "_client", lambda home: client)
+    fake_org.add_context("sh010", H, interpreter="~=5.3.0")
+    home = ["--home-dir", str(tmp_path / "home")]
+    args = [*home, "run", "--org", fake_org.url, "--context", "sh010", "--profile", "dcc:fakedcc", "--", "a.blend"]
+    assert cli.main(args) == 0
+    site, opened = out.read_text().split("|")
+    assert site == str(agent.store.get(H).env_path) and opened == "a.blend"

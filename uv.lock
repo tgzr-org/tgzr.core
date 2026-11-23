@@ -5,6 +5,8 @@ requires-python = ">=3.12"
 [manifest]
 members = [
     "tgzr-core-workspace",
+    "tgzr-dcc-blender",
+    "tgzr-dcc-core",
     "tgzr-edge-agent",
     "tgzr-edge-desktop",
     "tgzr-edge-home-manager",
@@ -2757,6 +2759,48 @@ dev = [
 ]
 
 [[package]]
+name = "tgzr-dcc-blender"
+source = { editable = "packages/tgzr.dcc.blender" }
+dependencies = [
+    { name = "tgzr-dcc-core" },
+]
+
+[package.optional-dependencies]
+example = [
+    { name = "tgzr-orgs-modules-tasks" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-dcc-core", editable = "packages/tgzr.dcc.core" },
+    { name = "tgzr-orgs-modules-tasks", marker = "extra == 'example'", editable = "packages/tgzr.orgs.modules.tasks" },
+]
+provides-extras = ["example"]
+
+[[package]]
+name = "tgzr-dcc-core"
+source = { editable = "packages/tgzr.dcc.core" }
+dependencies = [
+    { name = "packaging" },
+    { name = "pydantic" },
+    { name = "tgzr-orgs-connect" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "packaging", specifier = ">=24" },
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
 name = "tgzr-edge-agent"
 source = { editable = "packages/tgzr.edge.agent" }
 dependencies = [
@@ -2764,6 +2808,7 @@ dependencies = [
     { name = "httpx" },
     { name = "keyring" },
     { name = "starlette" },
+    { name = "tgzr-dcc-core" },
     { name = "tgzr-edge-home-manager" },
     { name = "tgzr-libs-localserver" },
     { name = "tgzr-libs-package-management" },
@@ -2777,6 +2822,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "keyring", specifier = ">=25" },
     { name = "starlette", specifier = ">=0.40" },
+    { name = "tgzr-dcc-core", editable = "packages/tgzr.dcc.core" },
     { name = "tgzr-edge-home-manager", editable = "packages/tgzr.edge.home_manager" },
     { name = "tgzr-libs-localserver", editable = "packages/tgzr.libs.localserver" },
     { name = "tgzr-libs-package-management", editable = "packages/tgzr.libs.package_management" },

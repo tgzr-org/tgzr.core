@@ -48,6 +48,7 @@ from tgzr.orgs.contract.builtins import access, entities, environments
 
 __all__ = ["ManageSettings", "ThemeDocument", "build_app", "entity_object"]
 
+DCC_ACTIONS = (("blender", "Open in Blender"),)  # DCC sessions offered on the Context page (dcc.md)
 PROFILES = ("python",)  # always listed on the Environments page; others come from the specs
 
 
@@ -259,6 +260,25 @@ def build_app() -> NiceApp:
             ui.button("Clear", icon="clear", on_click=lambda: (state.set(None), show_current())).props("flat").mark(
                 "context-clear"
             )
+            for dcc, label in DCC_ACTIONS:
+
+                async def open_in(dcc: str = dcc, label: str = label) -> None:
+                    entity, agent = state.entity, rt().agent
+                    if entity is None:
+                        ui.notify("Pick a context first", type="warning")
+                        return
+                    if agent is None:
+                        ui.notify("This client was not started by TGZR: no agent to start it", type="negative")
+                        return
+                    try:
+                        record = await io(lambda: agent.run(entity, f"dcc:{dcc}", [], dcc=dcc))
+                    except Exception as e:  # noqa: BLE001 - the agent says why (not installed, no version in range...)
+                        ui.notify(f"{label}: {e}", type="negative", multi_line=True)
+                        return
+                    note = record.get("note") if isinstance(record, dict) else ""
+                    ui.notify(f"Starting in {entity.label}" + (f" ({note})" if note else ""))
+
+                ui.button(label, icon="open_in_new", on_click=open_in).props("outline").mark(f"context-run-{dcc}")
         if state.recent:
             ui.label("Recent").classes("text-lg mt-2")
             with ui.row().classes("gap-2 flex-wrap"):

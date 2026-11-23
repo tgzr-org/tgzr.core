@@ -71,8 +71,7 @@ def env_requirements(ctx: EnvContext) -> list[str]:
     return []
 
 
-module = Module(namespace="studio", version="1.0.0", publisher="platform",
-                environment_requirements=env_requirements)
+module = Module(namespace="studio", version="1.0.0", publisher="platform", environment_requirements=env_requirements)
 ```
 
 The callable gets `profile`, `target`, `dcc_name`, `dcc_version`, `entity_type`

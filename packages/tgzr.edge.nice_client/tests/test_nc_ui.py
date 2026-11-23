@@ -80,6 +80,28 @@ async def test_context_search(user: User, started):
     await user.should_see("Current: PX / T2", marker="context-current")
 
 
+async def test_open_in_blender_runs_the_dcc_in_the_current_context(user: User, started):
+    rt, ids, _app, _seen, agent = started
+    rt.context.set(EntityRef(ids["T2"], "task", "T2", "PX / T2"))
+    await user.open("/apps/manage/context")
+    user.find(marker="context-run-blender").click()
+    await user.should_see("Starting in PX / T2")
+    [run] = agent.ops("/run")
+    assert run["entity_id"] == ids["T2"] and run["profile"] == "dcc:blender" and run["dcc"] == "blender"
+    assert run["argv"] == []
+
+
+async def test_open_in_blender_says_why_it_cannot_start(user: User, started):
+    rt, ids, _app, _seen, agent = started
+    agent.extra["/run"] = lambda _b: (409, {"error": "T2 needs Blender ~=5.3.0; installed: 5.2.1"})
+    await user.open("/apps/manage/context")
+    user.find(marker="context-run-blender").click()
+    await user.should_see("Pick a context first")
+    rt.context.set(EntityRef(ids["T2"], "task", "T2", "PX / T2"))
+    user.find(marker="context-run-blender").click()
+    await user.should_see("Open in Blender: T2 needs Blender ~=5.3.0; installed: 5.2.1")
+
+
 async def test_deep_link_selects_the_context_and_runs_the_dcc(user: User, started):
     rt, ids, _app, _seen, agent = started
     await user.open(f"/_tgzr/context/{ids['T2']}?run=blender")

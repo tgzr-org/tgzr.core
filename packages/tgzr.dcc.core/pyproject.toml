@@ -1,0 +1,48 @@
+[project]
+name = "tgzr.dcc.core"
+dynamic = ["version"]
+description = "The DCC integration contract: descriptors, the probe, the bootstrap, plugins, one context per process"
+readme = "README.md"
+requires-python = ">=3.12"  # runs inside DCCs too: Blender 5.3 is Python 3.13 (V3-D34)
+license-files = ["LICENSE"]
+dependencies = [
+    "packaging>=24",
+    "pydantic>=2.7",
+    "tgzr.orgs.connect",  # OrgSession inside the DCC (httpx comes with it)
+]
+
+[project.optional-dependencies]
+org = ["tgzr.orgs.org"]  # the module contribution adding tgzr.dcc.<name> to dcc: environments
+
+[project.entry-points."tgzr.orgs.modules"]
+dcc = "tgzr.dcc.core.org_module:module"
+
+# Agent skills for DCC plugin developers, synced by `tgzr.tools.devops skills sync`.
+[project.entry-points."tgzr.agent_skills"]
+dcc_core = "tgzr.dcc.core.agent_skills"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/dcc/core/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+

@@ -191,9 +191,7 @@ class BoardProjection(Projection):
                     )
                 )
             case "directory.Person.LinkedToMember":
-                conn.execute(
-                    update(p).where(p.c.person_id == ev.aggregate_id).values(member_id=ev.data["member_id"])
-                )
+                conn.execute(update(p).where(p.c.person_id == ev.aggregate_id).values(member_id=ev.data["member_id"]))
             case "directory.Person.Renamed":
                 conn.execute(update(p).where(p.c.person_id == ev.aggregate_id).values(name=ev.data["name"]))
             case "directory.Person.Archived":

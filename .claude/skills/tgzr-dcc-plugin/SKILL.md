@@ -1,0 +1,192 @@
+---
+name: tgzr-dcc-plugin
+description: Write a tgzr DCC plugin, a studio tool that runs inside a DCC (Blender 5.3 first; Maya, Houdini, Nuke later) in the environment of the entity being worked on, calling the org through module contracts. Use when creating or changing a Blender plugin for tgzr (BlenderPlugin, the tgzr.dcc.blender.plugins entry point, the TGZR menu, ctx.register_class, ctx.menu, ctx.session), enabling a plugin for some shots with environment specs, understanding how the agent launches a DCC (probe, provided packages, --target package folder, bootstrap), the one-context-per-process rule and the relaunch offer, testing a plugin inside Blender in background mode, or adding a new DCC integration (descriptor, integration package, plugin base class).
+---
+
+# Writing a DCC plugin for tgzr
+
+A DCC brings its **own embedded Python** (Blender 5.3: Python 3.13, with numpy and a
+few other packages bundled). tgzr runs studio plugins inside it, in the environment of
+the entity being worked on (a shot, an asset...), without touching what the DCC ships.
+
+Packages:
+
+- `tgzr.dcc.core`: the contract (descriptor, probe, bootstrap, `DccPlugin`,
+  `DccContext`, one context per process). Ships this skill.
+- `tgzr.dcc.blender`: the Blender integration (`BlenderDescriptor`, the TGZR add-on,
+  `BlenderPlugin`, `BlenderContext`) and a reference plugin, `tgzr.dcc.blender.example`.
+
+## How a DCC session starts
+
+The artist picks a context in the TGZR desktop and clicks **Open in Blender** (Context
+page, or the deep link `tgzr://<org>/context/<id>?run=blender`). The client asks the
+local agent: `app.context.agent.run(entity, "dcc:blender", [file...], dcc="blender")`.
+The agent then:
+
+1. **finds Blender**: standard install folders per OS, Steam, the Windows Store, and the
+   executables or folders listed in `TGZR_DCC_BLENDER_PATHS`;
+2. **probes** each install once (`blender -b --factory-startup --python-expr ...`):
+   Blender and Python versions, platform, and the distributions Blender bundles (the
+   **provided** set). Probes are cached in `<home>/dcc/blender/`, per executable and
+   modification time;
+3. asks the org for `environments.context` with that target and provided set, and picks
+   the **highest Blender in the spec's version range** (`interpreter`, for example
+   `~=5.3.0`); none fits: "SH010 needs Blender ~=5.3.0; installed: 5.2.1, 5.4.0";
+4. builds (once per lock hash) a **`--target` package folder** with Blender's own Python.
+   Provided packages are constrained at their bundled versions and never installed;
+5. starts `blender [file] --python <env>/tgzr_bootstrap.py` with the context variables
+   (`TGZR_ORG`, `TGZR_CONTEXT`, `TGZR_LOCK_HASH`, `TGZR_AGENT_URL`,
+   `TGZR_AGENT_SECRET`, `traceparent`), `TGZR_DCC_SITE` and the spec's `env`. Nothing
+   goes on `PYTHONPATH`.
+
+The bootstrap (standard library only) puts the package folder first on `sys.path`, stops
+with a message when Blender's Python does not match the lock, imports `tgzr.dcc.blender`
+(every `dcc:` environment has it: the `dcc` org module adds it), builds the context and
+loads the plugins.
+
+## A Blender plugin
+
+A plugin is a `BlenderPlugin` subclass named by an entry point in the
+`tgzr.dcc.blender.plugins` group:
+
+```toml
+[project]
+name = "studio.blender.tools"
+requires-python = ">=3.12"          # must include Blender 5.3's Python 3.13
+dependencies = ["tgzr.dcc.blender", "tgzr.orgs.modules.tasks"]  # contracts only
+
+[project.entry-points."tgzr.dcc.blender.plugins"]
+studio_tools = "studio.blender.tools:StudioTools"
+```
+
+```python
+from typing import Any
+
+from tgzr.dcc.blender import BlenderContext, BlenderPlugin
+
+
+class StudioTools(BlenderPlugin):
+    name = "studio_tools"
+    dcc_api = ">=1,<2"  # the integration API range, checked like client_api
+
+    def register(self, ctx: BlenderContext) -> None:
+        import bpy  # only inside Blender
+
+        class STUDIO_OT_publish(bpy.types.Operator):
+            bl_idname = "studio.publish"
+            bl_label = "Publish"
+
+            def execute(self, context: Any) -> set[str]:
+                self.report({"INFO"}, f"Publishing in {ctx.entity.label}")
+                return {"FINISHED"}
+
+        ctx.register_class(STUDIO_OT_publish)  # unregistered automatically
+        ctx.menu("Publish", "studio.publish")  # an entry in the top-bar TGZR menu
+
+    def unregister(self) -> None:
+        pass  # only what register did beyond ctx helpers
+```
+
+- Import `bpy` inside `register` (or in a module only Blender imports): the agent and
+  your tests import the plugin's package outside Blender too.
+- `ctx.register_class(cls)` and `ctx.menu(label, operator)` are undone when the plugin
+  unregisters; `ctx.add_cleanup(fn)` registers any other undo step.
+- Use Blender's own UI (operators, panels, menus). **No Qt in Blender.**
+- **Failures are contained:** a plugin that fails to import, asks for another `dcc_api`
+  or raises in `register` is **refused** and listed with its reason in the TGZR menu;
+  Blender and the other plugins keep running.
+
+## The context
+
+`register` receives a `BlenderContext` (a `DccContext`):
+
+| Attribute | What |
+|---|---|
+| `ctx.session` | a `tgzr.orgs.connect.OrgSession` on the context's org; tokens come from the agent's broker |
+| `ctx.entity` | `EntityRef(id, type, code, path)`; `ctx.entity.label` is the path ("PRJ / SQ01 / SH010") |
+| `ctx.org`, `ctx.lock_hash`, `ctx.profile` | the org URL, the environment's lock hash, `dcc:blender` |
+| `ctx.agent` | the local agent (relaunches) |
+| `ctx.warnings` | sentences shown in the TGZR menu |
+
+Call the org only through **module contracts** (the module's base install, never its
+`[org]` extra), and give commands a retry could send twice an idempotency key:
+
+```python
+from tgzr.dcc.blender import BlenderContext
+from tgzr.orgs.connect import idempotency_key_for
+from tgzr.orgs.modules.tasks import contract as tasks
+
+
+def open_tasks(ctx: BlenderContext) -> list[tasks.TaskRow]:
+    return ctx.session.query(tasks.board, {"parent_id": ctx.entity.id, "include_done": False})
+
+
+def mark_done(ctx: BlenderContext, task_id: str) -> None:
+    ctx.session.command(
+        tasks.complete_task, {}, aggregate_id=task_id, idempotency_key=idempotency_key_for("complete", task_id)
+    )
+```
+
+The reference plugin `tgzr.dcc.blender.example` lists the context's tasks, marks one
+done and submits a render job (`jobs` module, when the org has it).
+
+## Deploying a plugin to some shots
+
+Plugins reach Blender through the entity's **`dcc:blender` environment spec**
+(the `tgzr-environments` skill): add the package to the spec of the project, sequence or
+shot that needs it; children inherit it. Set the Blender version range in the spec's
+`interpreter` (`~=5.3.0`).
+
+A plugin with `default_enabled = False` (like the example) loads only when the spec's
+`env` names it in `TGZR_DCC_PLUGINS` (comma separated):
+
+| Spec field | Value |
+|---|---|
+| requirements (add) | `tgzr.dcc.blender[example]` |
+| env | `TGZR_DCC_PLUGINS=example` |
+
+## One context per process
+
+An embedded interpreter cannot unload what it imported, so **a Blender process runs in
+exactly one lock hash**:
+
+- on save, the add-on writes the scene property `tgzr_context` (org, entity id, lock hash);
+- opening a file of the **same lock hash** does nothing, even for another entity;
+- opening a file of **another lock hash** offers **Relaunch in SH020**: the agent starts a
+  new Blender in that context with the file. *Open anyway* is allowed and shown as a
+  warning in the TGZR menu. In background mode (`-b`) the decision is returned
+  (`runtime.current().last_decision`) instead of shown;
+- **Switch context...** in the TGZR menu does the same for another entity.
+
+Do not keep state that assumes the context can change inside a process.
+
+## Testing
+
+- **Unit tests** run anywhere: give a `BlenderContext` a fake session
+  (`ctx._session = FakeSession()`) and test the functions your operators call.
+- **Inside Blender**, in background mode: build a package folder with Blender's
+  interpreter (`uv pip install --target site --python <blender python> <your package>`),
+  then run
+  `blender -b --factory-startup --python-exit-code 1 --python <bootstrap.py> --python tests/run_in_blender.py`
+  with `TGZR_DCC_SITE=site`, `TGZR_DCC_NAME=blender` and the context variables. The
+  script reads `tgzr.dcc.core.runtime.current()` (plugins loaded and refused, menu
+  entries), saves and opens files, and writes what it saw to a JSON file the pytest
+  side asserts. tgzr.core's own `packages/tgzr.dcc.blender/tests/test_blender_real.py`
+  does this with the real agent; mark such tests `blender` and skip them unless
+  `TGZR_TEST_BLENDER` points at a Blender executable.
+- Blender's Python is found by the probe:
+  `blender -b --factory-startup --python-expr "import sys; print(sys.executable, sys.version)"`.
+
+## Adding another DCC
+
+One descriptor, one integration package, one plugin base class and one CI job; nothing
+changes in the org or the agent:
+
+- a `DccDescriptor` subclass (`find_installs`, `probe_argv`, `launch_argv`, optionally
+  `launch_env` and `version_expr`) in the `tgzr.dcc.descriptors` entry point group;
+- a package `tgzr.dcc.<name>` whose module defines `CONTEXT_CLASS`, `PLUGIN_BASE` and
+  `install(runtime)` / `refresh(runtime)` / `uninstall(runtime)` (the menu, the save and
+  load hooks writing and checking the context);
+- startup hooks: Maya a module file on `MAYA_MODULE_PATH` with a `userSetup.py`,
+  Houdini a package JSON on `HOUDINI_PATH`, Nuke `NUKE_PATH` with `init.py`; Qt UIs
+  use the DCC's own PySide (a provided package).

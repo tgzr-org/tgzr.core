@@ -78,7 +78,8 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
         argv = argv[1:]
     if args.command == "python":
         argv = ["python", *argv]
-    if not argv:
+    is_dcc = str(args.profile).startswith("dcc:")  # argv are the files to open (dcc.md)
+    if not argv and not is_dcc:
         print("tgzr run: nothing to run (give the command after --)", file=sys.stderr)
         return 2
     body = {"org": args.org, "entity_id": args.context, "profile": args.profile, "argv": argv, "cwd": str(Path.cwd())}
@@ -86,12 +87,16 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
     def progress(msg: str) -> None:
         print(f"tgzr: {msg}", file=sys.stderr)
 
-    # Build first with progress on the terminal; /run then finds it ready.
-    ensured = client.ensure(
-        {"org": args.org, "context": {"entity_id": args.context, "profile": args.profile}}, progress
-    )
-    if ensured.get("note"):
-        progress(str(ensured["note"]))
+    # Build first with progress on the terminal; /run then finds it ready. A DCC's
+    # environment depends on the install the agent picks: /run probes and builds it.
+    if not is_dcc:
+        ensured = client.ensure(
+            {"org": args.org, "context": {"entity_id": args.context, "profile": args.profile}}, progress
+        )
+        if ensured.get("note"):
+            progress(str(ensured["note"]))
+    else:
+        body["dcc"] = str(args.profile)[4:]
     if args.detach:
         record = client.run({**body, "detach": True})
         print(json.dumps(record))

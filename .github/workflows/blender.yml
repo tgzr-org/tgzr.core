@@ -1,0 +1,95 @@
+# Blender integration (dcc.md "Tests", V3-D34): downloads and caches Blender 5.3,
+# installs the packages that run inside Blender with Blender's own interpreter
+# (proving they support its Python), then runs tgzr.dcc.blender's tests in
+# background mode against it.
+name: blender
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "packages/tgzr.dcc.*/**"
+      - "packages/tgzr.orgs.contract/**"
+      - "packages/tgzr.orgs.connect/**"
+      - "packages/tgzr.orgs.modules.tasks/**"
+      - "packages/tgzr.orgs.modules.directory/**"
+      - "packages/tgzr.edge.agent/**"
+      - ".github/workflows/blender.yml"
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: blender-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON: "3.12"
+  PYTHONUTF8: "1"
+  BLENDER_VERSION: "5.3.0"
+  BLENDER_SERIES: "5.3"
+
+jobs:
+  blender:
+    if: ${{ hashFiles('packages/tgzr.dcc.blender/pyproject.toml') != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            archive: linux-x64.tar.xz
+          - os: windows-latest
+            archive: windows-x64.zip
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Blender ${{ env.BLENDER_VERSION }} (cached)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .tools/blender
+          key: blender-${{ env.BLENDER_VERSION }}-${{ matrix.archive }}
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          name="blender-${BLENDER_VERSION}-${{ matrix.archive }}"
+          base="https://download.blender.org/release/Blender${BLENDER_SERIES}"
+          mkdir -p .tools/blender && cd .tools/blender
+          curl -sSfLO "$base/$name"
+          curl -sSfL "$base/blender-${BLENDER_VERSION}.sha256" -o sums.txt
+          grep " $name\$\| \*$name\$" sums.txt | sha256sum -c -
+          case "$name" in
+            *.zip) unzip -q "$name" ;;
+            *) tar -xf "$name" ;;
+          esac
+          rm "$name"
+
+      - name: Locate Blender and its Python
+        run: |
+          exe=$(ls .tools/blender/blender-*/blender.exe .tools/blender/blender-*/blender 2>/dev/null | head -1)
+          exe=$(realpath "$exe")
+          echo "TGZR_TEST_BLENDER=$exe" >> "$GITHUB_ENV"
+          py=$("$exe" -b --factory-startup --python-expr "import sys; print('PY=' + sys.executable)" | sed -n 's/^PY=//p')
+          echo "BLENDER_PYTHON=$py" >> "$GITHUB_ENV"
+          "$py" --version
+
+      - run: uv sync --all-packages --locked
+
+      - name: The packages imported inside Blender install with Blender's interpreter
+        run: |
+          uv pip install --target "$RUNNER_TEMP/blender-site" --python "$BLENDER_PYTHON" \
+            packages/tgzr.orgs.contract packages/tgzr.orgs.connect \
+            packages/tgzr.dcc.core packages/tgzr.dcc.blender \
+            packages/tgzr.orgs.modules.directory packages/tgzr.orgs.modules.tasks
+          "$TGZR_TEST_BLENDER" -b --factory-startup --python-exit-code 1 --python-expr \
+            "import sys; sys.path.insert(0, r'$RUNNER_TEMP/blender-site'); import tgzr.dcc.blender, tgzr.dcc.blender.example, tgzr.orgs.connect, tgzr.orgs.modules.tasks.contract; print('imports ok', sys.version)"
+
+      - name: Tests inside Blender (background mode)
+        run: uv run pytest -q -m blender packages/tgzr.dcc.blender packages/tgzr.dcc.core packages/tgzr.edge.agent

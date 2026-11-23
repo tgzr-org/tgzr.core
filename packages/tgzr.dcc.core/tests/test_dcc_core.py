@@ -1,0 +1,308 @@
+"""tgzr.dcc.core with fakes (dcc.md "Tests": the probe, the bootstrap, plugin
+register and unregister, a refused plugin, relaunch on a different lock hash)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from importlib.metadata import EntryPoint
+from pathlib import Path
+
+import pytest
+from dcc_fakes import FakeAgent, FakeDescriptor, GoodPlugin
+from tgzr.dcc.core import ContextStamp, DccContext, EntityRef, decide_open
+from tgzr.dcc.core.bootstrap import BootstrapError, check_lock_header, interpreter_target
+from tgzr.dcc.core.descriptor import DccInstall, DccProbe, ProbeFailed, parse_probe_output
+from tgzr.dcc.core.plugins import load_plugins, unload_plugins
+from tgzr.dcc.core.registry import DccNotInstalled, ProbeCache, choose_install, place_bootstrap
+from tgzr.dcc.core.runtime import AgentLink
+
+# -- the probe ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def fake_dcc(tmp_path):
+    exe = tmp_path / "fakedcc-5.3" / "fakedcc.exe"
+    exe.parent.mkdir()
+    exe.write_text("")
+    return FakeDescriptor({exe: "5.3.0"}), exe
+
+
+def test_probe_reads_the_interpreter_and_its_distributions(fake_dcc):
+    desc, exe = fake_dcc
+    probe = desc.probe(DccInstall(name="fakedcc", executable=exe))
+    assert probe.python_version == ".".join(map(str, sys.version_info[:3]))
+    assert probe.python_minor == ".".join(map(str, sys.version_info[:2]))
+    assert probe.python_platform == interpreter_target()[1]
+    assert Path(probe.python_executable) == Path(sys.executable)
+    assert "pydantic" in probe.provided and probe.provided["pydantic"]
+    assert probe.dcc_version == "5.3.0"
+
+
+def test_probe_output_is_found_among_the_dcc_noise():
+    out = 'Blender 5.3.0\nfoo\nTGZR_DCC_PROBE:{"dcc_version": null, "python_version": "3.13.1", "python_platform": "x86_64-pc-windows-msvc", "provided": {"numpy": "2.3.4"}}\nBlender quit\n'
+    probe = parse_probe_output(out, dcc_version="5.3")
+    assert probe.dcc_version == "5.3" and probe.provided == {"numpy": "2.3.4"} and probe.python_minor == "3.13"
+    with pytest.raises(ProbeFailed, match="printed no result"):
+        parse_probe_output("Error: crashed\n")
+
+
+def test_probes_are_cached_per_executable_and_mtime(fake_dcc, tmp_path):
+    desc, exe = fake_dcc
+    cache = ProbeCache(tmp_path / "home")
+    install = desc.find_installs()[0]
+    first = cache.probe(desc, install)
+    assert cache.probe(desc, install) == first and desc.probes == 1
+    files = list((tmp_path / "home" / "dcc" / "fakedcc").glob("*.json"))
+    assert len(files) == 1 and json.loads(files[0].read_text())["executable"] == str(exe)
+    st = exe.stat()
+    os.utime(exe, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))  # the DCC was updated
+    cache.probe(desc, install)
+    assert desc.probes == 2
+
+
+# -- choosing the install -------------------------------------------------------------------
+
+
+def _probed(*versions: str) -> list[tuple[DccInstall, DccProbe]]:
+    return [
+        (
+            DccInstall(name="blender", executable=Path(f"/b/{v}/blender")),
+            DccProbe(dcc_version=v, python_version="3.13.9", python_platform="x86_64-pc-windows-msvc"),
+        )
+        for v in versions
+    ]
+
+
+def test_the_highest_install_in_range_is_chosen():
+    chosen = choose_install(_probed("5.2.1", "5.3.0", "5.3.2", "5.4.0"), "~=5.3.0")
+    assert chosen.probe.dcc_version == "5.3.2"
+    assert choose_install(_probed("5.2.1", "5.4.0"), "").probe.dcc_version == "5.4.0"
+    assert choose_install(_probed("5.3.0", "5.3.2", "5.4.0"), "5.3").probe.dcc_version == "5.3.2"  # bare: 5.3.*
+    assert choose_install(_probed("5.3.0", "5.3.2"), "5.3.0").probe.dcc_version == "5.3.0"
+    with pytest.raises(DccNotInstalled, match="not a version range"):
+        choose_install(_probed("5.3.0"), "~=five")
+
+
+def test_no_install_in_range_is_refused_with_a_sentence():
+    with pytest.raises(DccNotInstalled) as e:
+        choose_install(_probed("5.4.0", "5.2.1"), "~=5.3.0", what="SH010", title="Blender")
+    assert str(e.value) == "SH010 needs Blender ~=5.3.0; installed: 5.2.1, 5.4.0"
+
+
+# -- the bootstrap ---------------------------------------------------------------------------
+
+
+def test_the_lock_header_must_match_the_interpreter():
+    version, plat = interpreter_target()
+    check_lock_header(f"# tgzr-lock 1\n# target: {version} {plat}\nsix==1.0\n")
+    with pytest.raises(BootstrapError, match="built for Python 2.7"):
+        check_lock_header(f"# target: 2.7 {plat}\n")
+    with pytest.raises(BootstrapError, match="on riscv64"):
+        check_lock_header(f"# target: {version} riscv64-unknown-linux-gnu\n")
+    check_lock_header("six==1.0\n")  # no header: nothing to check
+
+
+def _fake_env(tmp_path: Path, lock_target: str | None = None) -> Path:
+    """An environment folder as the agent builds it: lock.txt, site/ with a fake
+    integration ``tgzr.dcc.fakedcc`` and plugins declared by a dist-info."""
+    env = tmp_path / "env"
+    site = env / "site"
+    integ = site / "tgzr" / "dcc" / "fakedcc"
+    integ.mkdir(parents=True)
+    version, plat = interpreter_target()
+    (env / "lock.txt").write_text(f"# tgzr-lock 1\n# target: {lock_target or version} {plat}\nsix==1.0\n")
+    (integ / "__init__.py").write_text(
+        textwrap.dedent(
+            """
+            import json, os, sys
+            def install(rt):
+                rt.ctx.menu("Built-in", "fake.builtin")
+            def refresh(rt):
+                with open(os.environ["FAKE_OUT"], "w") as f:
+                    json.dump({
+                        "sys_path0": sys.path[0],
+                        "lock_hash": rt.ctx.lock_hash,
+                        "entity": rt.ctx.entity.id,
+                        "plugins": [p.to_json() for p in rt.plugins],
+                        "menu": [m.label for m in rt.ctx.menu_items],
+                    }, f)
+            """
+        )
+    )
+    (site / "fake_plugins.py").write_text(
+        textwrap.dedent(
+            """
+            from tgzr.dcc.core.plugins import DccPlugin
+            class Hello(DccPlugin):
+                name = "hello"
+                def register(self, ctx):
+                    ctx.menu("Hello", "fake.hello")
+            class Boom(DccPlugin):
+                name = "boom"
+                def register(self, ctx):
+                    raise RuntimeError("boom at register")
+            """
+        )
+    )
+    dist = site / "fake_plugins-1.0.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: fake-plugins\nVersion: 1.0\n")
+    (dist / "entry_points.txt").write_text(
+        "[tgzr.dcc.fakedcc.plugins]\nhello = fake_plugins:Hello\nboom = fake_plugins:Boom\nmissing = fake_missing:Nope\n"
+    )
+    return env
+
+
+def _run_bootstrap(env: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    bootstrap = place_bootstrap(env)
+    assert bootstrap == env / "tgzr_bootstrap.py" and bootstrap.is_file()
+    child = {
+        **os.environ,
+        "TGZR_DCC_SITE": str(env / "site"),
+        "TGZR_DCC_NAME": "fakedcc",
+        "TGZR_ORG": "http://org.test",
+        "TGZR_CONTEXT": "sh010",
+        "TGZR_LOCK_HASH": "hash-a",
+        "FAKE_OUT": str(tmp_path / "out.json"),
+    }
+    for name in ("TGZR_AGENT_URL", "TGZR_AGENT_SECRET", "TGZR_DCC_BOOTSTRAPPED", "TGZR_DCC_PLUGINS"):
+        child.pop(name, None)
+    # -I: the DCC's interpreter does not see this repository; site/ and the stdlib only
+    return subprocess.run([sys.executable, str(bootstrap)], env=child, capture_output=True, text=True, cwd=tmp_path)
+
+
+def test_bootstrap_loads_the_integration_and_contains_failing_plugins(tmp_path):
+    env = _fake_env(tmp_path)
+    proc = _run_bootstrap(env, tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads((tmp_path / "out.json").read_text())
+    assert Path(out["sys_path0"]) == env / "site"
+    assert out["lock_hash"] == "hash-a" and out["entity"] == "sh010"
+    states = {p["name"]: (p["state"], p["reason"]) for p in out["plugins"]}
+    assert states["hello"] == ("loaded", "")
+    assert states["boom"][0] == "refused" and "boom at register" in states["boom"][1]
+    assert states["missing"][0] == "refused" and "import failed" in states["missing"][1]
+    assert out["menu"] == ["Built-in", "Hello"]
+
+
+def test_bootstrap_stops_on_another_interpreter(tmp_path):
+    env = _fake_env(tmp_path, lock_target="2.7")
+    proc = _run_bootstrap(env, tmp_path)
+    assert proc.returncode != 0
+    assert "built for Python 2.7" in proc.stderr
+    assert not (tmp_path / "out.json").exists()
+
+
+def test_place_bootstrap_refreshes_a_stale_copy(tmp_path):
+    (tmp_path / "tgzr_bootstrap.py").write_text("old")
+    path = place_bootstrap(tmp_path)
+    assert "def main(" in path.read_text()
+
+
+# -- plugins ----------------------------------------------------------------------------------
+
+
+def _ep(name: str, value: str, group: str = "tgzr.dcc.fakedcc.plugins") -> EntryPoint:
+    return EntryPoint(name=name, value=value, group=group)
+
+
+def _ctx() -> DccContext:
+    return DccContext(dcc="fakedcc", org="http://org.test", entity=EntityRef("sh010"), lock_hash="hash-a")
+
+
+def test_plugins_register_and_unregister():
+    ctx = _ctx()
+    GoodPlugin.unregistered = 0
+    records = load_plugins("g", ctx, eps=[_ep("good", "dcc_fakes:GoodPlugin")], enabled=set())
+    assert [(r.name, r.state) for r in records] == [("good", "loaded")]
+    assert [(m.label, m.owner) for m in ctx.menu_items] == [("Do good", "good")]
+    unload_plugins(records, ctx)
+    assert GoodPlugin.unregistered == 1 and getattr(GoodPlugin, "cleaned", False)
+    assert ctx.menu_items == [] and records[0].state == "disabled"
+
+
+def test_refused_plugins_are_listed_with_their_reason():
+    ctx = _ctx()
+    records = load_plugins(
+        "g",
+        ctx,
+        eps=[
+            _ep("broken", "dcc_fakes:BrokenRegisterPlugin"),
+            _ep("future", "dcc_fakes:FutureApiPlugin"),
+            _ep("notaplugin", "dcc_fakes:NOT_A_PLUGIN"),
+            _ep("gone", "dcc_no_such_module:Plugin"),
+            _ep("good", "dcc_fakes:GoodPlugin"),
+        ],
+        enabled=set(),
+    )
+    by = {r.name: r for r in records}
+    assert by["broken"].state == "refused" and "cannot register" in by["broken"].reason
+    assert by["future"].state == "refused" and "needs dcc_api >=2,<3" in by["future"].reason
+    assert by["notaplugin"].state == "refused" and "not a DccPlugin" in by["notaplugin"].reason
+    assert by["gone"].state == "refused" and "import failed" in by["gone"].reason
+    assert by["good"].state == "loaded"
+    assert [m.label for m in ctx.menu_items] == ["Do good"]  # the broken plugin's entry was undone
+
+
+def test_opt_in_plugins_need_the_context_to_enable_them():
+    eps = [_ep("optin", "dcc_fakes:OptInPlugin")]
+    assert load_plugins("g", _ctx(), eps=eps, enabled=set())[0].state == "disabled"
+    assert load_plugins("g", _ctx(), eps=eps, enabled={"optin"})[0].state == "loaded"
+
+
+# -- one context per process ------------------------------------------------------------------
+
+
+def test_opening_a_file_from_another_lock_hash_offers_a_relaunch():
+    sh020 = ContextStamp("http://org.test", "sh020", "hash-b", "PRJ / SH020")
+    assert decide_open("hash-a", None).kind == "unstamped"
+    assert decide_open("hash-a", ContextStamp("http://org.test", "sh011", "hash-a")).kind == "same"
+    decision = decide_open("hash-a", sh020)
+    assert decision.offers_relaunch and "Relaunch in PRJ / SH020?" in decision.message
+    assert ContextStamp.from_json(sh020.to_json()) == sh020
+    assert ContextStamp.from_json("not json") is None
+
+
+def test_relaunch_asks_the_agent_for_a_new_process():
+    agent = FakeAgent()
+    try:
+        ctx = _ctx()
+        ctx.agent = AgentLink(agent.url, "secret")
+        sh020 = ContextStamp("http://org.test", "sh020", "hash-b")
+        assert ctx.relaunch(sh020, ["C:/work/sh020.blend"])["id"] == "run1"
+        assert agent.runs == [
+            {
+                "org": "http://org.test",
+                "entity_id": "sh020",
+                "profile": "dcc:fakedcc",
+                "dcc": "fakedcc",
+                "argv": ["C:/work/sh020.blend"],
+                "detach": True,
+            }
+        ]
+        assert ctx.deep_link() == "tgzr://org.test/context/sh010"
+    finally:
+        agent.stop()
+
+
+def test_without_the_agent_there_is_no_session():
+    with pytest.raises(RuntimeError, match="not started by the TGZR agent"):
+        _ctx().session  # noqa: B018
+
+
+# -- the org side ----------------------------------------------------------------------------
+
+
+def test_the_module_adds_the_integration_to_dcc_profiles():
+    from tgzr.dcc.core.org_module import integration_requirements, module
+    from tgzr.libs.package_management.resolve import Target
+    from tgzr.orgs.org.modules.api import EnvContext
+
+    target = Target(python_version="3.13", python_platform="x86_64-pc-windows-msvc")
+    assert integration_requirements(EnvContext("dcc:blender", target, dcc_name="blender")) == ["tgzr.dcc.blender"]
+    assert integration_requirements(EnvContext("python", target)) == []
+    assert module.namespace == "dcc" and module.environment_requirements is integration_requirements

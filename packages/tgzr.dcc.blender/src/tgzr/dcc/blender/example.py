@@ -1,0 +1,131 @@
+"""The reference Blender plugin (dcc.md "First plugin"), like the example NiceApp.
+
+Disabled unless the org's spec adds it: ``tgzr.dcc.blender[example]`` in the
+``dcc:blender`` spec's requirements and ``TGZR_DCC_PLUGINS=example`` in its
+``env``. It shows:
+
+* the context's tasks (``tasks.board`` through the ``tasks`` contract);
+* a **Mark done** command (``tasks.Assignment.complete``, with an idempotency key);
+* **Submit render**: creates a ``jobs`` job (headless-and-farm.md) when the org
+  has the jobs module, and says so otherwise.
+
+Every call goes through module contracts with ``ctx.session``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .plugin import BlenderContext, BlenderPlugin
+
+__all__ = ["ExamplePlugin", "context_tasks", "mark_done", "submit_render"]
+
+
+def context_tasks(ctx: BlenderContext) -> list[Any]:
+    from tgzr.orgs.modules.tasks import contract as tasks
+
+    return list(ctx.session.query(tasks.board, {"parent_id": ctx.entity.id, "include_done": False}))
+
+
+def mark_done(ctx: BlenderContext, task_id: str) -> None:
+    from tgzr.orgs.connect import idempotency_key_for
+    from tgzr.orgs.modules.tasks import contract as tasks
+
+    ctx.session.command(
+        tasks.complete_task, {}, aggregate_id=task_id, idempotency_key=idempotency_key_for("complete", task_id)
+    )
+
+
+def submit_render(ctx: BlenderContext, blend_file: str, frames: str = "1") -> str:
+    """Create a ``jobs`` job rendering ``blend_file``; returns the job id."""
+    try:
+        from tgzr.orgs.modules.jobs import contract as jobs  # pyright: ignore[reportMissingImports]
+    except ImportError as e:
+        raise RuntimeError("this org has no jobs module yet (headless-and-farm.md): nothing was submitted") from e
+    from tgzr.orgs.connect import idempotency_key_for
+
+    result = ctx.session.command(
+        jobs.create_job,
+        {
+            "entity_id": ctx.entity.id,
+            "profile": "farm:render",
+            "kind": "blender.render",
+            "params": {"file": blend_file, "frames": frames},
+        },
+        idempotency_key=idempotency_key_for("render", ctx.entity.id, blend_file, frames),
+    )
+    return str(getattr(result, "aggregate_id", "") or "")
+
+
+class ExamplePlugin(BlenderPlugin):
+    name = "example"
+    default_enabled = False
+
+    def register(self, ctx: BlenderContext) -> None:  # type: ignore[override]
+        import bpy  # pyright: ignore[reportMissingImports]
+
+        class TGZR_OT_example_tasks(bpy.types.Operator):
+            """List the open tasks under this context"""
+
+            bl_idname = "tgzr.example_tasks"
+            bl_label = "Context tasks"
+
+            def execute(self, context: Any) -> set[str]:
+                try:
+                    rows = context_tasks(ctx)
+                except Exception as e:  # noqa: BLE001
+                    self.report({"ERROR"}, f"Could not read the tasks: {e}")
+                    return {"CANCELLED"}
+                if not rows:
+                    self.report({"INFO"}, "No open task under this context")
+                for row in rows:
+                    who = row.assignee_name or "unassigned"
+                    self.report({"INFO"}, f"{row.code} {row.name} ({who}) id={row.id}")
+                return {"FINISHED"}
+
+        class TGZR_OT_example_mark_done(bpy.types.Operator):
+            """Mark a task done"""
+
+            bl_idname = "tgzr.example_mark_done"
+            bl_label = "Mark done..."
+
+            task_id: bpy.props.StringProperty(name="Task id")  # type: ignore[valid-type]
+
+            def invoke(self, context: Any, event: Any) -> set[str]:
+                return context.window_manager.invoke_props_dialog(self)
+
+            def execute(self, context: Any) -> set[str]:
+                try:
+                    mark_done(ctx, self.task_id)
+                except Exception as e:  # noqa: BLE001
+                    self.report({"ERROR"}, f"Mark done failed: {e}")
+                    return {"CANCELLED"}
+                self.report({"INFO"}, "Done")
+                return {"FINISHED"}
+
+        class TGZR_OT_example_submit_render(bpy.types.Operator):
+            """Render this file on the farm"""
+
+            bl_idname = "tgzr.example_submit_render"
+            bl_label = "Submit render"
+
+            def execute(self, context: Any) -> set[str]:
+                if not bpy.data.filepath:
+                    self.report({"ERROR"}, "Save the file first")
+                    return {"CANCELLED"}
+                scene = context.scene
+                try:
+                    job = submit_render(ctx, bpy.data.filepath, f"{scene.frame_start}-{scene.frame_end}")
+                except Exception as e:  # noqa: BLE001
+                    self.report({"ERROR"}, str(e))
+                    return {"CANCELLED"}
+                self.report({"INFO"}, f"Render job {job} submitted")
+                return {"FINISHED"}
+
+        for cls, label in (
+            (TGZR_OT_example_tasks, "Context tasks"),
+            (TGZR_OT_example_mark_done, "Mark done..."),
+            (TGZR_OT_example_submit_render, "Submit render"),
+        ):
+            ctx.register_class(cls)
+            ctx.menu(label, cls.bl_idname)

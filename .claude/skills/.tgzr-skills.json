@@ -3,6 +3,11 @@
   "written_by": "tgzr.tools.devops",
   "note": "The skills listed here are copies from installed packages; edit them in their package, then run `tgzr.tools.devops skills sync`.",
   "skills": {
+    "tgzr-dcc-plugin": {
+      "distribution": "tgzr.dcc.core",
+      "version": "3.0.0.dev6+g22af8f91d.d20261123",
+      "digest": "aca06fae789f1ff15ce28cd3cf368a0885d4901eed02b91c8d617e8fe033f22e"
+    },
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",
       "version": "3.0.0.dev2+g45a101407.d20261123",
@@ -10,8 +15,8 @@
     },
     "tgzr-environments": {
       "distribution": "tgzr.orgs.org",
-      "version": "3.0.0.dev4+gcf6784e75.d20261123",
-      "digest": "9abc3d8fccec625165d922f48ec9f452ba81a833f7d3b71a39712aa4ea04bffd"
+      "version": "3.0.0.dev6+g22af8f91d.d20261123",
+      "digest": "016a7bc262ef57fdb3d44e29430b77a81b0cf395b3fe22c29c94e1f1423c5716"
     },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",

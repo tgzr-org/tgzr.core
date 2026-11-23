@@ -41,6 +41,7 @@ from tgzr.libs.localserver import Principal
 from .agent import Agent, Offline
 from .broker import NotSignedIn
 from .clients import NoDesktop
+from .dcc import DccNotInstalled, UnknownDcc
 from .org_api import OrgRefused, OrgUnreachable
 from .policy import PolicyRefused
 from .store import BuildFailed, EnvInfo
@@ -65,6 +66,8 @@ def _error(e: Exception) -> JSONResponse:
     if isinstance(e, ClientStartFailed):
         return JSONResponse({"error": str(e)}, status_code=500)
     if isinstance(e, NoDesktop):
+        return JSONResponse({"error": str(e)}, status_code=409)
+    if isinstance(e, DccNotInstalled | UnknownDcc):
         return JSONResponse({"error": str(e)}, status_code=409)
     if isinstance(e, PermissionError):
         return JSONResponse({"error": str(e)}, status_code=403)

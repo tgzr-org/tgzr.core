@@ -35,6 +35,7 @@ from tgzr.libs.localserver import Principal, Secrets
 from . import gc as _gc
 from .broker import TokenBroker
 from .clients import ClientManager
+from .dcc import DccChoice, choose_dcc, context_params, dcc_name
 from .org_api import ContextAnswer, OrgApi, OrgUnreachable
 from .policy import PublisherPolicy
 from .store import BuildRequest, EnvInfo, EnvStore, Progress, UvBuilder
@@ -166,6 +167,8 @@ class Agent:
         self._processes: dict[str, ProcessRecord] = {}
         self._lock = threading.Lock()
         self.clients = ClientManager(self)  # managed org clients (desktop.md, M5)
+        # DCC descriptors by name; None: the tgzr.dcc.descriptors entry points (dcc.md)
+        self.dcc_descriptors: Mapping[str, Any] | None = None
 
     # -- contexts -------------------------------------------------------------
 
@@ -269,17 +272,11 @@ class Agent:
         *,
         dcc: Mapping[str, Any] | None = None,
         progress: Progress = lambda _m: None,
+        known: tuple[ContextAnswer, str] | None = None,
     ) -> tuple[ContextAnswer, EnvInfo, str]:
         target = host_target()
-        extra: dict[str, Any] = {}
-        if dcc:
-            if dcc.get("python_version"):
-                target["python_version"] = str(dcc["python_version"])
-            if dcc.get("version"):
-                extra["dcc_version"] = str(dcc["version"])
-            if dcc.get("provided"):
-                extra["provided"] = dict(dcc["provided"])
-        answer, note = self.context(org, entity_id, profile, target=target, extra=extra)
+        extra: dict[str, Any] = context_params(dcc, target) if dcc else {}
+        answer, note = known if known is not None else self.context(org, entity_id, profile, target=target, extra=extra)
         if note:
             progress(note)
         kind = "target" if dcc else "venv"
@@ -348,9 +345,17 @@ class Agent:
         """Context query, ensure, then the command and environment to spawn.
         The process is tracked from here (its secret is live); :meth:`attach`
         gives its pid when the caller spawns it."""
-        if not argv:
+        choice: DccChoice | None = None
+        name = dcc_name(profile, dcc)
+        if name:
+            # dcc.md "Launching": probe the chosen install, ask the org with its target and provided set
+            choice = choose_dcc(self, org, entity_id, profile, name, progress=progress)
+            dcc = choice.mapping
+        elif not argv:
             raise ValueError("nothing to run: argv is empty")
-        answer, info, note = self.ensure_context(org, entity_id, profile, dcc=dcc, progress=progress)
+        answer, info, note = self.ensure_context(
+            org, entity_id, profile, dcc=dcc, progress=progress, known=choice.answer if choice else None
+        )
         child_env = dict(os.environ)
         for name, value in answer.env.items():
             if value is None:
@@ -366,8 +371,12 @@ class Agent:
             child_env.pop("PYTHONHOME", None)
             if command[0] in ("python", "python3", "python.exe"):
                 command[0] = str(info.python)
+        elif info.kind == "target" and choice is not None:
+            # dcc.md: the DCC's executable with the bootstrap, copied next to the environment
+            command, launch_env = choice.launch(info, [Path(a) for a in argv])
+            child_env.update(launch_env)
         elif info.kind == "target":
-            # Embedded interpreters: the DCC bootstrap (dcc.md, M6) adds site/ to sys.path; PYTHONPATH until then.
+            # A bare embedded interpreter given by path (no descriptor): PYTHONPATH.
             child_env["PYTHONPATH"] = os.pathsep.join(
                 p for p in (str(info.env_path), child_env.get("PYTHONPATH", "")) if p
             )

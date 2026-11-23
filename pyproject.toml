@@ -30,6 +30,8 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 # one line per member: { workspace = true }, generated and checked by tools/release.py
+"tgzr.dcc.blender" = {workspace = true}
+"tgzr.dcc.core" = {workspace = true}
 "tgzr.edge.agent" = {workspace = true}
 "tgzr.edge.desktop" = {workspace = true}
 "tgzr.edge.home_manager" = {workspace = true}
