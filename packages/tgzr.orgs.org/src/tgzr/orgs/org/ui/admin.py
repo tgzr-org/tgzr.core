@@ -9,9 +9,12 @@
   org's own :class:`~tgzr.orgs.org.auth.Authenticator`, so the UI applies exactly
   the API's checks and permissions (fail closed).
 * Pages: Overview (any member with an org role), Events
-  (``org:events:read``), Services (``org:services:admin``, V3-D12), Roles
-  (``org:roles:admin``, D46), Members (``org:members:admin``, D52) and
-  Modules (``org:modules:admin``, D47).
+  (``org:events:read``), Entities and Access (M3), Followers, Services
+  (``org:services:admin``, V3-D12), Roles (``org:roles:admin``, D46), Members
+  (``org:members:admin``, D52; with open membership, V3-D38), Links
+  (``links:admin``: requests, accept, refuse, revoke, the auto-accept policy;
+  cross-org.md), Publishers (``org:publishers:admin``, V3-D26) and Modules
+  (``org:modules:admin``, D47).
 * A valid sign-in without an active membership (D52) is refused with the
   reason, on the sign-in page.
   Only what operating the org needs.
@@ -59,7 +62,9 @@ from tgzr.orgs.org.auth import (
     Principal,
 )
 from tgzr.orgs.org.builtin.edge_requirements import EdgeQuery, EdgeRequirements
+from tgzr.orgs.org.builtin.links import PERM_ADMIN as PERM_LINKS_ADMIN
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN, ModuleChange
+from tgzr.orgs.org.builtin.publisher_policy import PERM_POLICY_ADMIN as PERM_PUBLISHERS_ADMIN
 from tgzr.orgs.org.builtin.roles import PERM_ROLES_ADMIN
 from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
 from tgzr.orgs.org.members import PERM_MEMBERS_ADMIN
@@ -291,6 +296,8 @@ async def root() -> None:
                 "/entities": entities_page,
                 "/access": access_page,
                 "/services": services,
+                "/links": links_page,
+                "/publishers": publishers_page,
                 "/roles": roles,
                 "/members": members,
                 "/modules": modules,
@@ -336,6 +343,10 @@ class Shell:
                     ui.link("Roles", "/roles").mark("nav-roles")
                 if p.allows(PERM_MEMBERS_ADMIN):
                     ui.link("Members", "/members").mark("nav-members")
+                if p.allows(PERM_LINKS_ADMIN):
+                    ui.link("Links", "/links").mark("nav-links")
+                if p.allows(PERM_PUBLISHERS_ADMIN):
+                    ui.link("Publishers", "/publishers").mark("nav-publishers")
                 if p.allows(PERM_MODULES_ADMIN):
                     ui.link("Modules", "/modules").mark("nav-modules")
 
@@ -1006,6 +1017,290 @@ async def services() -> None:
     create_btn.on_click(create)
     ui.label("Services").classes("text-lg mt-4")
     await service_list()
+
+
+# -- links between orgs (cross-org.md, V3-D38) -------------------------------------------------
+
+
+def _parse_grants(text: str) -> list[dict[str, str]]:
+    """``entity:<id>#viewer, org:self#reactor`` (commas or lines) -> link relation grants."""
+    out = []
+    for item in re.split(r"[,\n]+", text or ""):
+        item = item.strip()
+        if not item:
+            continue
+        obj, sep, relation = item.rpartition("#")
+        if not sep or not obj or not relation:
+            raise ValueError(f"{item!r}: write '<object>#<relation>', for example 'entity:8c0e#viewer'")
+        out.append({"object": obj, "relation": relation})
+    return out
+
+
+def _names(text: str) -> list[str]:
+    return [t.strip() for t in re.split(r"[,\s]+", text or "") if t.strip()]
+
+
+def _grants_text(grants: Any) -> str:
+    rel = [f"{g.object}#{g.relation}" for g in grants.relations]
+    con = [f"connection: {c.for_app}" for c in grants.connections]
+    return ", ".join(rel + con) or "-"
+
+
+async def links_page() -> None:
+    """Links between orgs: this org acting as an org in another org, and other orgs here (V3-D38)."""
+    from tgzr.orgs.contract.builtins.links import AcceptLink, RequestLink
+    from tgzr.orgs.org.builtin.links import LinkError
+
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_LINKS_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_LINKS_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    ui.label("Links").classes("text-2xl")
+    ui.label(
+        "A link lets an org act as an org in another org, with the relations and service connections the "
+        "target grants. People are never linked: invite them, or use open membership (Members page)."
+    ).classes("opacity-70")
+    error = ui.label("").classes("text-negative").mark("links-error")
+
+    async def fresh_principal() -> Principal | None:
+        q = await current_principal()  # re-validate before every action (fail closed)
+        if q is None or not q.allows(PERM_LINKS_ADMIN):
+            ui.notify(f"Your session ended or lost {PERM_LINKS_ADMIN}", type="negative")
+            return None
+        return q
+
+    async def act(fn: Any, *args: Any, done: str) -> None:
+        """Run a link operation (it may call the peer org); report its outcome."""
+        error.set_text("")
+        q = await fresh_principal()
+        if q is None:
+            return
+        try:
+            await run.io_bound(fn, q, *args)
+        except (LinkError, CommandRejected, Forbidden, ValidationError, ValueError) as e:
+            error.set_text(str(e))
+            return
+        ui.notify(done, type="positive")
+        link_list.refresh()
+        policy_form.refresh()
+
+    @ui.refreshable
+    async def link_list() -> None:
+        rows = await run.io_bound(n.queries.run, p, "links", "links", {}, n.store.max_position() or None)
+        if not rows:
+            ui.label("No links yet.").classes("opacity-70").mark("no-links")
+            return
+        with ui.column().classes("w-full gap-1").mark("links"):
+            for r in rows:
+                with ui.card().classes("w-full gap-1").mark(f"link-{r.id}"):
+                    with ui.row().classes("w-full items-center gap-3"):
+                        arrow = "to" if r.direction == "outgoing" else "from"
+                        ui.label(f"{arrow} {r.peer_name or r.peer_url}").classes("font-medium")
+                        ui.label(r.peer_url).classes("text-xs opacity-70")
+                        color = {"established": "positive", "pending": "info", "refused": "warning"}.get(
+                            r.state, "grey"
+                        )
+                        ui.chip(r.state, color=color).mark(f"link-state-{r.id}")
+                    ui.label(f"Grants: {_grants_text(r.grants)}").classes("text-sm").mark(f"link-grants-{r.id}")
+                    if r.connections:
+                        ui.label(f"Connections asked: {', '.join(r.connections)}").classes("text-sm")
+                    if r.message:
+                        ui.label(f"Message: {r.message}").classes("text-sm opacity-70")
+                    if r.reason:
+                        ui.label(f"Reason: {r.reason}").classes("text-sm opacity-70")
+                    with ui.row().classes("items-end gap-2"):
+                        if r.direction == "incoming" and r.state == "pending":
+                            rel = (
+                                ui.input("Relations to grant (object#relation, ...)")
+                                .classes("w-96")
+                                .mark(f"accept-relations-{r.id}")
+                            )
+                            con = (
+                                ui.select(
+                                    list(r.connections), value=list(r.connections), multiple=True, label="Connections"
+                                )  # fmt: skip
+                                .classes("min-w-48")
+                                .mark(f"accept-connections-{r.id}")
+                            )
+
+                            def accept(q: Principal, r: Any = r, rel: Any = rel, con: Any = con) -> Any:
+                                grants = AcceptLink(
+                                    relations=_parse_grants(rel.value),
+                                    connections=[{"for_app": a} for a in con.value or []],
+                                )
+                                return n.links.accept(q, r.id, grants)
+
+                            ui.button("Accept", on_click=lambda accept=accept: act(accept, done="Link accepted")).mark(
+                                f"accept-{r.id}"
+                            )
+                            ui.button(
+                                "Refuse",
+                                on_click=lambda r=r: act(lambda q: n.links.refuse(q, r.id, ""), done="Request refused"),
+                            ).props("flat color=negative").mark(f"refuse-{r.id}")
+                        if r.state in ("pending", "established") and not (
+                            r.direction == "incoming" and r.state == "pending"
+                        ):
+                            ui.button(
+                                "Ask the peer",
+                                on_click=lambda r=r: act(lambda q: n.links.refresh(r.id), done="Link refreshed"),
+                            ).props("flat").tooltip("After a lost notification").mark(f"refresh-{r.id}")
+                            ui.button(
+                                "Revoke" if r.state == "established" else "Cancel",
+                                on_click=lambda r=r: act(lambda q: n.links.revoke(q, r.id, ""), done="Link revoked"),
+                            ).props("flat color=negative").mark(f"revoke-{r.id}")
+
+    ui.label("Ask another org for a link").classes("text-lg mt-4")
+    with ui.row().classes("items-end gap-2"):
+        target = ui.input("Target org URL").classes("w-80").mark("link-target")
+        message = ui.input("Message").classes("w-64").mark("link-message")
+        connections = ui.input("Apps asking for service connections").classes("w-64").mark("link-connections")
+
+        def request(q: Principal) -> Any:
+            body = RequestLink(target_url=target.value or "", message=message.value or "",
+                               connections=_names(connections.value))  # fmt: skip
+            return n.links.request(q, body)
+
+        async def do_request() -> None:
+            await act(request, done="Link requested")
+            if not error.text:
+                target.value, message.value, connections.value = "", "", ""
+
+        ui.button("Request", on_click=do_request).mark("link-request")
+
+    @ui.refreshable
+    async def policy_form() -> None:
+        pol = await run.io_bound(n.queries.run, p, "links", "policy", {}, n.store.max_position() or None)
+        with ui.card().classes("w-full").mark("links-policy"):
+            ui.label("Auto-accept policy").classes("text-lg")
+            ui.label(
+                "Requests from these orgs (URLs, client subjects, or * for any org) are accepted at once with "
+                "the default grants: a service org uses * so that any studio org can link with no manual action."
+            ).classes("opacity-70")
+            auto = ui.input("Accept at once", value=", ".join(pol.auto_accept)).classes("w-full").mark("policy-auto")
+            rel = (
+                ui.input(
+                    "Default relations (object#relation, ...)",
+                    value=", ".join(f"{g.object}#{g.relation}" for g in pol.default_grants.relations),
+                )
+                .classes("w-full")
+                .mark("policy-relations")
+            )
+            con = (
+                ui.input(
+                    "Default service connections (apps)",
+                    value=", ".join(c.for_app for c in pol.default_grants.connections),
+                )
+                .classes("w-full")
+                .mark("policy-connections")
+            )
+
+            def save(q: Principal) -> Any:
+                payload = {
+                    "auto_accept": _names(auto.value),
+                    "default_grants": {
+                        "relations": _parse_grants(rel.value),
+                        "connections": [{"for_app": a} for a in _names(con.value)],
+                    },
+                }
+                return n.commands.execute(q, "links.Policy", "set", payload, None)
+
+            ui.button("Save the policy", on_click=lambda: act(save, done="Policy saved")).mark("policy-save")
+
+    ui.label("Links").classes("text-lg mt-4")
+    await link_list()
+    await policy_form()
+
+
+# -- publisher policy (V3-D26) --------------------------------------------------------------
+
+
+async def publishers_page() -> None:
+    """The publishers the desktops this org manages accept (cross-org.md "Publisher policy")."""
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_PUBLISHERS_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_PUBLISHERS_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    ui.label("Publishers").classes("text-2xl")
+    ui.label(
+        "The desktops this org manages build an environment only from these publishers' package indexes, "
+        "including a partner org's environment. Linking never implies trusting a partner's publishers."
+    ).classes("opacity-70")
+    error = ui.label("").classes("text-negative").mark("publishers-error")
+    state: dict[str, Any] = {"rows": None}
+
+    async def execute(command: str, payload: dict[str, Any]) -> bool:
+        from tgzr.orgs.contract.builtins.org import PUBLISHER_POLICY_STREAM_ID
+
+        error.set_text("")
+        q = await current_principal()
+        if q is None or not q.allows(PERM_PUBLISHERS_ADMIN):
+            ui.notify(f"Your session ended or lost {PERM_PUBLISHERS_ADMIN}", type="negative")
+            return False
+        stream = None if command == "set" else PUBLISHER_POLICY_STREAM_ID  # set creates the one policy stream
+        try:
+            await run.io_bound(n.commands.execute, q, "org.PublisherPolicy", command, payload, stream)
+        except (CommandRejected, Forbidden, ValidationError) as e:
+            error.set_text(str(e))
+            return False
+        return True
+
+    @ui.refreshable
+    async def editor() -> None:
+        pol = await run.io_bound(n.queries.run, p, "org", "publisher_policy", {}, n.store.max_position() or None)
+        if state["rows"] is None:
+            state["rows"] = [[name, url] for name, url in sorted(pol.accepted.items())]
+        if pol.default:
+            ui.label("Default: this org's own trusted publishers (no policy set).").classes("opacity-70").mark(
+                "publishers-default"
+            )
+        with ui.column().classes("w-full gap-1").mark("publishers"):
+            for i, row in enumerate(state["rows"]):
+                with ui.row().classes("items-end gap-2").mark(f"publisher-{i}"):
+                    ui.input("Publisher", value=row[0], on_change=lambda e, row=row: row.__setitem__(0, e.value)).mark(
+                        f"publisher-name-{i}"
+                    )
+                    ui.input(
+                        "Index URL", value=row[1], on_change=lambda e, row=row: row.__setitem__(1, e.value)
+                    ).classes("w-96").mark(f"publisher-url-{i}")
+
+                    def remove(i: int = i) -> None:
+                        state["rows"].pop(i)
+                        editor.refresh()
+
+                    ui.button(icon="delete", on_click=remove).props("flat round color=negative").mark(
+                        f"publisher-remove-{i}"
+                    )
+
+        def add() -> None:
+            state["rows"].append(["", ""])
+            editor.refresh()
+
+        async def save() -> None:
+            accepted = {name.strip(): url.strip() for name, url in state["rows"] if name.strip() or url.strip()}
+            if await execute("set", {"accepted": accepted}):
+                ui.notify("Publisher policy saved", type="positive")
+                state["rows"] = None
+                editor.refresh()
+
+        async def reset() -> None:
+            if await execute("reset", {}):
+                ui.notify("Back to the org's own trusted publishers", type="positive")
+                state["rows"] = None
+                editor.refresh()
+
+        with ui.row().classes("gap-2 mt-2"):
+            ui.button("Add a publisher", icon="add", on_click=add).props("flat").mark("publisher-add")
+            ui.button("Save", icon="save", on_click=save).mark("publishers-save")
+            if not pol.default:
+                ui.button("Reset to the default", on_click=reset).props("flat color=negative").mark("publishers-reset")
+
+    await editor()
 
 
 # -- modules (D47) ----------------------------------------------------------------

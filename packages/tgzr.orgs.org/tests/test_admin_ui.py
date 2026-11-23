@@ -496,3 +496,105 @@ async def test_access_page_grants_revokes_and_overrides_bindings(env):
     env.user.find(marker="binding-json").type('{"entity": ["editor"]}')
     env.user.find(marker="binding-apply").click()
     await _until(lambda: '"editor"' in env.user.find(marker="binding-tasks:read").elements.pop().text)
+
+
+# -- links, publishers, open membership (cross-org.md, V3-D38) ----------------------------------
+
+INCOMING = "c0ffee00-0000-4000-8000-000000000001"
+
+
+async def test_links_and_publishers_need_their_permissions(env):
+    add_member(env.org, "m", "member")
+    await env.sign_in(sub="m")
+    await env.user.should_see("Overview")
+    await env.user.should_not_see(marker="nav-links")
+    await env.user.should_not_see(marker="nav-publishers")
+    for page in ("links", "publishers"):
+        await env.user.open(f"/adminui/{page}")
+        await env.user.should_see(marker="forbidden")
+
+
+async def test_links_page_accepts_an_incoming_request_and_saves_the_policy(env):
+    define = {"name": "project", "title": "Project", "allowed_parents": ["org"]}
+    env.org.commands.execute(ADMIN, "entities.EntityType", "define", define)
+    project = env.org.commands.execute(
+        ADMIN, "entities.Entity", "create", {"type": "project", "code": "P"}
+    ).aggregate_id
+    record = {
+        "link_id": INCOMING,
+        "requester_url": "http://127.0.0.1:9",  # nobody there: the requester is told later (refresh)
+        "requester_name": "Studio",
+        "peer_issuer": "https://issuer.test",
+        "peer_subject": "org-studio",
+        "connections": ["points_client"],
+    }
+    env.org.commands.execute(system_principal("links", ("links:*",)), "links.Link", "record_incoming", record)
+    await env.sign_in()
+    await env.user.should_see(marker="nav-links")
+    await env.user.open("/adminui/links")
+    await env.user.should_see(marker=f"link-{INCOMING}", retries=20)
+    env.user.find(marker=f"accept-relations-{INCOMING}").type(f"entity:{project}#viewer")
+    env.user.find(marker=f"accept-{INCOMING}").click()
+
+    def established() -> bool:
+        env.org.link_book.refresh(blocking=True)
+        link = env.org.link_book.get(INCOMING)
+        return link is not None and link.state == "established"
+
+    await _until(established, timeout=10)
+    grants = env.org.link_book.get(INCOMING).grants
+    assert [(g.object, g.relation) for g in grants.relations] == [(f"entity:{project}", "viewer")]
+    assert [c.for_app for c in grants.connections] == ["points_client"]
+    # Asking an org that is not there shows why.
+    env.user.find(marker="link-target").type("http://127.0.0.1:9")
+    env.user.find(marker="link-request").click()
+    await _until(lambda: "cannot be reached" in (env.user.find(marker="links-error").elements.pop().text), timeout=10)
+    # The auto-accept policy: any org, with a default relation.
+    policy = await _el(env, "policy-auto")
+    policy.value = "*"
+    (await _el(env, "policy-relations")).value = f"entity:{project}#contributor"
+    env.user.find(marker="policy-save").click()
+
+    def saved() -> bool:
+        pol = env.org.queries.run(ADMIN, "links", "policy", {}, env.org.store.max_position() or None)
+        return pol.auto_accept == ["*"] and len(pol.default_grants.relations) == 1
+
+    await _until(saved, timeout=5)
+
+
+async def test_publishers_page_sets_and_resets_the_policy(env):
+    await env.sign_in()
+    await env.user.should_see(marker="nav-publishers")
+    await env.user.open("/adminui/publishers")
+    await env.user.should_see(marker="publishers-default", retries=20)
+    env.user.find(marker="publisher-add").click()
+    await env.user.should_see(marker="publisher-name-1", retries=20)
+    env.user.find(marker="publisher-name-1").type("studio-a")
+    env.user.find(marker="publisher-url-1").type("https://pkgs.studio-a.example/simple")
+    env.user.find(marker="publishers-save").click()
+
+    def policy() -> Any:
+        return env.org.queries.run(ADMIN, "org", "publisher_policy", {}, env.org.store.max_position() or None)
+
+    await _until(lambda: not policy().default, timeout=5)
+    assert policy().accepted["studio-a"] == "https://pkgs.studio-a.example/simple"
+    await env.user.should_see(marker="publishers-reset", retries=20)
+    env.user.find(marker="publishers-reset").click()
+    await _until(lambda: policy().default, timeout=5)
+
+
+async def test_members_page_turns_open_membership_on(env, issuer):
+    await env.sign_in()
+    await env.user.open("/adminui/members")
+    await env.user.should_see(marker="open-membership", retries=20)
+    (await _el(env, "open-membership-open")).value = True
+    (await _el(env, "open-membership-roles")).value = ["reader"]
+    env.user.find(marker="open-membership-save").click()
+
+    def policy() -> Any:
+        return env.org.queries.run(ADMIN, "org", "membership_policy", {}, env.org.store.max_position() or None)
+
+    await _until(lambda: policy().open, timeout=5)
+    assert policy().roles == ["reader"]
+    r = await env.http.get("/me", headers=bearer(issuer.token(sub="walk-in")))
+    assert r.status_code == 200 and r.json()["roles"] == ["reader"]

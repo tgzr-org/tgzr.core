@@ -206,8 +206,9 @@ def test_goal2_a_person_spends_their_own_points_once_per_idempotency_key(points)
     assert again.json()["events"] == first.json()["events"]
     spent = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "points.Wallet.Spent"]
     assert len(spent) == 1 and spent[0].data["charged_by"] == mia
-    member = svc.org.member_book.by_identity(ISSUER, "mia")
-    assert member is not None and member.roles == ("public",)
+    # She is an ordinary member now (the book follows the projection: wait for it).
+    member = wait_until(lambda: svc.org.member_book.by_identity(ISSUER, "mia"), what="mia as a member")
+    assert member.roles == ("public",)
     # Balances may go negative; she reads hers with her own identity.
     wait_until(
         lambda: svc.query("points.balance", {"member": mia}, sub="mia").json()["result"]["balance"] == -30,

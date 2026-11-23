@@ -498,4 +498,31 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                     act.reload(),
                 ],
             ).mark("invite-member")
+
+    policy = ctx.conn.execute(select(org_membership_policy)).first()
+    is_open, open_roles = (bool(policy.open), list(policy.roles)) if policy is not None else (False, [])
+    with ui.card().classes("w-full").mark("open-membership"):
+        ui.label("Open membership").classes("text-lg")
+        ui.markdown(
+            "With it on, any person of this org's identity provider who signs in with a verified email "
+            "becomes a member with these roles, without an invitation. For service and community orgs. "
+            "A removed or suspended member stays out."
+        ).classes("opacity-70")
+        with ui.row().classes("w-full items-center gap-4 no-wrap"):
+            ui.switch("Open", value=is_open).mark("open-membership-open")
+            ui.select(
+                sorted(set(roles) | set(open_roles)), value=open_roles, multiple=True, label="Roles for people who join"
+            ).classes("grow").props("use-chips").mark("open-membership-roles")
+            ui.button(
+                "Save",
+                icon="save",
+                on_click=[
+                    act.command(
+                        f"{MembershipPolicy.TOPIC}.set_policy",
+                        values={"open": "open-membership-open", "roles": "open-membership-roles"},
+                    ),
+                    act.notify("Open membership saved", type="positive"),
+                    act.reload(),
+                ],
+            ).mark("open-membership-save")
     return ui.dump()

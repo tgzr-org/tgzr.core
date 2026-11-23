@@ -68,6 +68,5 @@ Working status for whoever continues (human or agent). The binding plan is
 
 ## Next step
 
-M8 (headless-and-farm.md), after the owner confirms the M7b commit. Open from M7: no admin UI
-for links, the publisher policy or open membership; revocation notices are retried while the
-org runs but not across a restart.
+M8 (headless-and-farm.md). Open from M7: revocation notices are retried while the org runs but
+not across a restart. The admin UI has Links, Publishers and open membership (Members page).
