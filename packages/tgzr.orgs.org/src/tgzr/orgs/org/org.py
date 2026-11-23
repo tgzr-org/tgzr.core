@@ -106,6 +106,12 @@ class Org:
 
         self.service_book = ServiceBook(self.read_engine)
         self.projections.get(SERVICES_PROJECTION).on_advance.append(self.service_book.refresh)
+        # Links between orgs (cross-org.md): linked orgs' principals, derived members.
+        from tgzr.orgs.org.builtin.links import LINKS_PROJECTION, LinkBook, LinkService
+
+        self.link_book = LinkBook(self.read_engine)
+        self.projections.get(LINKS_PROJECTION).on_advance.append(self.link_book.refresh)
+        self.links = LinkService(self)
         self.authenticator = Authenticator(
             settings,
             jwks_fetch=jwks_fetch,
@@ -113,6 +119,7 @@ class Org:
             services=self.service_book,
             roles=self.roles,
             members=self.members,
+            links=self.link_book,
         )
         # Relation-based access (V3-D16/17): the closure index is kept by the
         # entities tree projection; the buses ask decide() (see there).
@@ -225,6 +232,7 @@ class Org:
             log.warning("%s is ignored: %s", name, OBSOLETE_SETTINGS[name])
         self.followers.start()
         self._started = True
+        self.links.start()  # follow linked orgs' shared members
 
     def seed_entity_types(self) -> list[str]:
         """Define the template's entity types while the org has none (V3-D36)."""
@@ -266,8 +274,12 @@ class Org:
         """The principal's own access subjects (see :func:`principal_subjects`)."""
         if principal.kind == "service":
             return principal_subjects(service_id=principal.subject)
+        if principal.kind == "link":
+            return principal_subjects(link_id=principal.link_id)
         if principal.kind == "user":
-            own = principal_subjects(issuer=principal.issuer, subject=principal.subject, member=True)
+            own = principal_subjects(
+                issuer=principal.issuer, subject=principal.subject, member=True, link_roles=principal.link_roles
+            )
             # Roles act as groups (entities-and-access.md "Roles become groups"): a member
             # with role R is in group:R, so relations can be granted to role groups.
             return own + [f"group:{r}#member" for r in sorted(principal.roles)]
@@ -343,6 +355,7 @@ class Org:
 
     def stop(self) -> None:
         if self._started:
+            self.links.stop()
             self.followers.stop()
             self._started = False
 
@@ -372,6 +385,13 @@ class Org:
                 self.projections.get(name).rebuild()
                 rebuilt.append(name)
         self._purge_deleted_storage(rebuilt)
+        # Recorded, so that bridges forward the erasure to orgs holding a copy.
+        self.commands.execute(
+            system_principal("erasure", ("org:subjects:erase",)),
+            "org.Subject",
+            "record_erased",
+            {"subject_id": subject_id},
+        )
         return {"subject_id": subject_id, "key_existed": existed, "rebuilt": rebuilt}
 
     def _purge_deleted_storage(self, projection_names: list[str]) -> None:

@@ -50,6 +50,10 @@ Working status for whoever continues (human or agent). The binding plan is
 
 ## Next step
 
-M7 (cross-org.md): links builtin, linked-org principals, cross-org usersets, broker service
-connections, publisher policy in the agent, reactor SDK bridge blocks. Blender 5.3.0 portable is at
-E:\DEV_CLAUDE\_TGZR_	oolslender (set TGZR_TEST_BLENDER to run the real-Blender tests).
+M7 (cross-org.md) is IN PROGRESS and committed as a work-in-progress snapshot ("WIP M7"): the
+helper building it stopped at a usage limit before reporting. Present in the tree: links builtin
+(contract builtins/links.py, org builtin/links.py, api/links.py), builtin/publisher_policy.py,
+changes in access (closure/model/tuples), auth, members, org.py, settings, stream, and
+tests/xorg_helpers.py. Untested as a whole: first run
+`uv run --no-sync pytest -q -p no:cacheprovider -m "not postgres" packages/tgzr.orgs.org/tests`,
+then finish the M7 scope (milestones.md M7, cross-org.md tests), amend into an "M7" commit.

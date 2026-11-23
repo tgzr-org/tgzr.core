@@ -1,0 +1,68 @@
+{
+  "additionalProperties": false,
+  "description": "A link request: sent by this org (``outgoing``) or received (``incoming``).\n\n``shared_groups``: the requesting org's groups whose member lists its admin\nagreed to share. ``connections``: the requesting org's apps asking for\nservice connections. ``peer_subject``: for an incoming request, the\nrequesting org's client subject (from its token).",
+  "properties": {
+    "connections": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Connections",
+      "type": "array"
+    },
+    "direction": {
+      "title": "Direction",
+      "type": "string"
+    },
+    "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+    },
+    "peer_issuer": {
+      "title": "Peer Issuer",
+      "type": "string"
+    },
+    "peer_name": {
+      "default": "",
+      "title": "Peer Name",
+      "type": "string"
+    },
+    "peer_subject": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Peer Subject"
+    },
+    "peer_url": {
+      "title": "Peer Url",
+      "type": "string"
+    },
+    "requested_by": {
+      "default": "",
+      "title": "Requested By",
+      "type": "string"
+    },
+    "shared_groups": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Shared Groups",
+      "type": "array"
+    }
+  },
+  "required": [
+    "direction",
+    "peer_url",
+    "peer_issuer"
+  ],
+  "title": "LinkRequested",
+  "type": "object",
+  "x-tgzr-event-type": "links.Link.Requested",
+  "x-tgzr-schema-version": 1
+}

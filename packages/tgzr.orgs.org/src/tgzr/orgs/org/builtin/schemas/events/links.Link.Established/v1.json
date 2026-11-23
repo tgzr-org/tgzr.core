@@ -1,0 +1,132 @@
+{
+  "$defs": {
+    "ConnectionGrant": {
+      "description": "A's app ``for_app`` may get this org's tokens for A's members (service connections).",
+      "properties": {
+        "for_app": {
+          "examples": [
+            "points_client"
+          ],
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "title": "For App",
+          "type": "string"
+        }
+      },
+      "required": [
+        "for_app"
+      ],
+      "title": "ConnectionGrant",
+      "type": "object"
+    },
+    "DerivedGroup": {
+      "description": "A's members in A's group ``remote_group`` become members of this org's group ``local_group``.",
+      "properties": {
+        "local_group": {
+          "examples": [
+            "vendor-compositors"
+          ],
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "title": "Local Group",
+          "type": "string"
+        },
+        "remote_group": {
+          "examples": [
+            "compositors"
+          ],
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "title": "Remote Group",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remote_group",
+        "local_group"
+      ],
+      "title": "DerivedGroup",
+      "type": "object"
+    },
+    "Grants": {
+      "properties": {
+        "connections": {
+          "items": {
+            "$ref": "#/$defs/ConnectionGrant"
+          },
+          "title": "Connections",
+          "type": "array"
+        },
+        "derived_membership": {
+          "items": {
+            "$ref": "#/$defs/DerivedGroup"
+          },
+          "title": "Derived Membership",
+          "type": "array"
+        },
+        "relations": {
+          "items": {
+            "$ref": "#/$defs/LinkGrant"
+          },
+          "title": "Relations",
+          "type": "array"
+        }
+      },
+      "title": "Grants",
+      "type": "object"
+    },
+    "LinkGrant": {
+      "description": "A relation the target org gives the link principal ``org:link:<id>``.",
+      "properties": {
+        "object": {
+          "examples": [
+            "entity:8c0e"
+          ],
+          "maxLength": 300,
+          "pattern": "^[a-z][a-z0-9_]*:[^\\s#@]+$",
+          "title": "Object",
+          "type": "string"
+        },
+        "relation": {
+          "examples": [
+            "contributor"
+          ],
+          "maxLength": 100,
+          "pattern": "^(?:[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*$",
+          "title": "Relation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object",
+        "relation"
+      ],
+      "title": "LinkGrant",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The requesting org learned that the target accepted (its grants, its client subject).",
+  "properties": {
+    "grants": {
+      "$ref": "#/$defs/Grants"
+    },
+    "peer_name": {
+      "default": "",
+      "title": "Peer Name",
+      "type": "string"
+    },
+    "peer_subject": {
+      "title": "Peer Subject",
+      "type": "string"
+    }
+  },
+  "required": [
+    "peer_subject",
+    "grants"
+  ],
+  "title": "LinkEstablished",
+  "type": "object",
+  "x-tgzr-event-type": "links.Link.Established",
+  "x-tgzr-schema-version": 1
+}

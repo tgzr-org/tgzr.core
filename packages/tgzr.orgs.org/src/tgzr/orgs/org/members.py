@@ -108,6 +108,11 @@ class MemberBook:
         self._maybe_refresh()
         return self._by_email.get(normalize_email(email))
 
+    def records(self) -> list[MemberRecord]:
+        """Every bound member (a snapshot)."""
+        self._maybe_refresh()
+        return list(self._by_identity.values())
+
     @property
     def position(self) -> int:
         """Log position the snapshot reflects (-1: never loaded)."""

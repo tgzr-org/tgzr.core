@@ -537,20 +537,23 @@ class ClientManager:
         lock = self.resolver([*pins, *user], self._target(), constraints=pins)
         return lock.lock_hash, lock.text
 
+    def edge_params(self) -> dict[str, str]:
+        """The ``edge_requirements`` query's parameters for this desktop."""
+        target = self._target()
+        return {
+            "client": f"{CLIENT_DIST}=={client_version()}",
+            "python_version": target.python_version,
+            "python_platform": target.python_platform,
+        }
+
     def refresh_ui_lock(self, org: str, progress: Progress = lambda _m: None) -> str | None:
         """Ask the org for its UI lock and apply it to the chain: made current
         when there is none yet, else built in the background and offered
         (``pending``). Returns the org's (or overlay's) hash, None when the
         org cannot answer (not signed in, offline, conflict)."""
         org = _norm(org)
-        target = self._target()
-        params = {
-            "client": f"{CLIENT_DIST}=={client_version()}",
-            "python_version": target.python_version,
-            "python_platform": target.python_platform,
-        }
         try:
-            answer = self.agent.org_api.edge_requirements(org, params)
+            answer = self.agent.org_api.edge_requirements(org, self.edge_params())
         except NotSignedIn:
             progress(f"not signed in to {org}: using the client alone")
             return None
@@ -560,6 +563,7 @@ class ClientManager:
         except OrgRefused as e:
             progress(f"{org} gave no UI lock: {e}")
             return None
+        self.agent.connections.remember(org, answer)
         lock_hash, lock_text = answer.get("lock_hash"), answer.get("lock_text")
         if not lock_hash or not lock_text:
             conflicts = "; ".join(

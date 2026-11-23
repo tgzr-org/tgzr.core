@@ -49,6 +49,8 @@ credentials for services); typed calls come from each module's contract.
 | service | A **service principal** (reactor, integration): an identity provider client registered on the org with `tgzr.orgs.org services create`, with roles. It signs in with OAuth **client credentials**; its secret is shown once. There are no org API tokens. |
 | actor | Who caused an event: `<issuer>\|<subject>` for people, `<issuer>\|<client subject>` for services. |
 | personal data | Event fields declared `PERSONAL_FIELDS`: encrypted and erasable per person. |
+| link | A connection between two orgs on the same OIDC issuer (built-in module `links`): the target grants the linked org relations (`org:link:<id>`), derived membership (the linked org's group members sign in without invitation) and service connections. Either side unlinks at once. |
+| publisher policy | `org.PublisherPolicy`: the publishers (index URLs) the desktops an org manages accept when building any environment, including partner orgs' (V3-D26). Linking never implies publisher trust. |
 | publisher | Who ships a module. An org installs modules only from **trusted publishers**, each tied to one package index. `platform` is the tgzr publisher. |
 
 ## Edge vocabulary

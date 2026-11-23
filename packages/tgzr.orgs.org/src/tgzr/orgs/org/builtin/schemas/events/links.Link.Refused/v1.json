@@ -1,0 +1,14 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "title": "LinkRefused",
+  "type": "object",
+  "x-tgzr-event-type": "links.Link.Refused",
+  "x-tgzr-schema-version": 1
+}

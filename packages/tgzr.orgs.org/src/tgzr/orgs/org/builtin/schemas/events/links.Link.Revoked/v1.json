@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "description": "Unlinked, by this org (``by=\"local\"``) or by the peer (``by=\"peer\"``). ``tuples``:\nthe link's tuples removed in the same transaction (empty on the requesting side).",
+  "properties": {
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    },
+    "tuples": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tuples",
+      "type": "array"
+    }
+  },
+  "required": [
+    "by"
+  ],
+  "title": "LinkRevoked",
+  "type": "object",
+  "x-tgzr-event-type": "links.Link.Revoked",
+  "x-tgzr-schema-version": 1
+}

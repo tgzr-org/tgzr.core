@@ -1,4 +1,5 @@
-"""The ``org`` builtin's contract: members (D52), roles (D46) and module changes (D47).
+"""The ``org`` builtin's contract: members (D52), roles (D46), module changes (D47),
+the publisher policy (V3-D26) and erasure records.
 
 Services are in :mod:`.services`. Members and roles become groups and relations
 in M3; these handles cover the M2 org.
@@ -13,6 +14,14 @@ from pydantic import BaseModel, Field, field_validator
 from tgzr.orgs.contract.refs import CommandRef, NoParams, NoPayload, QueryRef
 
 __all__ = [
+    "PUBLISHER_POLICY_STREAM_ID",
+    "PublisherPolicyRow",
+    "SetPublisherPolicy",
+    "SubjectErasedRow",
+    "publisher_policy",
+    "record_subject_erased",
+    "reset_publisher_policy",
+    "set_publisher_policy",
     "ActivateMember",
     "CompleteModuleChange",
     "CreateRole",
@@ -169,3 +178,34 @@ class CompleteModuleChange(BaseModel):
 
 request_module_change = CommandRef[RequestModuleChange]("org.ModuleChange.request", creates=True)
 complete_module_change = CommandRef[CompleteModuleChange]("org.ModuleChange.complete")  # the org itself only
+
+# -- the publisher policy (cross-org.md "Publisher policy", V3-D26) --------------------------
+
+PUBLISHER_POLICY_STREAM_ID = "6f1c9a1e-2b7d-5c43-9e8f-0a1b2c3d4e5f"
+
+
+class SetPublisherPolicy(BaseModel):
+    """The publishers (name -> index URL) the desktops this org manages accept when
+    they build environments, including environments of other orgs (V3-D26)."""
+
+    accepted: dict[str, str] = Field(examples=[{"studio-a": "https://pkgs.studio-a.example/simple"}])
+
+
+class PublisherPolicyRow(BaseModel):
+    org: str  # the org's name, for messages
+    accepted: dict[str, str]
+    default: bool  # True: no policy set, the org's own trusted publishers
+
+
+set_publisher_policy = CommandRef[SetPublisherPolicy]("org.PublisherPolicy.set", creates=True)
+reset_publisher_policy = CommandRef[NoPayload]("org.PublisherPolicy.reset")
+publisher_policy = QueryRef[NoParams, PublisherPolicyRow]("org.publisher_policy")
+
+# -- erasures (bridges forward them) --------------------------------------------------------
+
+
+class SubjectErasedRow(BaseModel):
+    subject_id: str
+
+
+record_subject_erased = CommandRef[SubjectErasedRow]("org.Subject.record_erased", creates=True)  # the org only

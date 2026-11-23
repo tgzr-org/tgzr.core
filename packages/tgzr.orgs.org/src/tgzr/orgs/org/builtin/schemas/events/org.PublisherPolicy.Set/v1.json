@@ -1,0 +1,19 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "accepted": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Accepted",
+      "type": "object"
+    }
+  },
+  "required": [
+    "accepted"
+  ],
+  "title": "Set",
+  "type": "object",
+  "x-tgzr-event-type": "org.PublisherPolicy.Set",
+  "x-tgzr-schema-version": 1
+}

@@ -203,6 +203,30 @@ commands emit can loop: skip events whose `event.actor == ctx.actor`.
 OpenTelemetry SDK is set up, e.g. with `tgzr.libs.telemetry`), and its commands
 carry it to the org.
 
+## Bridges between two orgs
+
+When two orgs must each keep their own copy (contracts, archives), write a
+bridge with `tgzr.orgs.reactors.sdk.bridge`:
+
+```python
+from tgzr.orgs.reactors.sdk import Bridge, BridgeSettings, BridgeSide, Mirror, MirrorRule
+
+settings = BridgeSettings.from_env()        # TGZR_BRIDGE_A_* and TGZR_BRIDGE_B_*: two clients, two checkpoints
+rules = [MirrorRule("approvals", "p", frozenset({"reviews.Review.Approved"}),
+                    lambda ev: Mirror("archive.Record.add", {"ref": ev.data["review_id"]}))]
+bridge = Bridge("archive-bridge", side_p, side_a, rules, personal_fields=schema_personal_fields)
+bridge.handle("p", event)                   # feed it each side's events
+```
+
+- **No echo loops:** events written with the bridge's own identity, or that a
+  mirrored command produced, are ignored; `bridge.origin_of(side, event_id)`
+  gives the `<CloudEvents source>#<id>` it came from.
+- **Idempotency keys** come from the source event id: a replay never mirrors twice.
+- **Personal data:** a rule copying a field marked `x-tgzr-personal` raises
+  `PersonalDataRefused` unless it declares it (`personal={"email"}`); such a
+  rule forwards erasures (`org.Subject.Erased` on the source erases the copy
+  through `BridgeSide.erase`).
+
 ## Calling the org
 
 - Events are `StoredEvent` (from `tgzr.orgs.contract`): `position`,

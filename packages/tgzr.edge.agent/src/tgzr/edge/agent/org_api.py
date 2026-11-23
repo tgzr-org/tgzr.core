@@ -123,6 +123,15 @@ class OrgApi:
         body = r.json()
         return body if isinstance(body, dict) else {}
 
+    def publisher_policy(self, org: str) -> dict[str, Any]:
+        """``org.publisher_policy``: ``{org: name, accepted: {publisher: index url}, default}`` (V3-D26)."""
+        r = self._call(org, "POST", "/queries", {"query": "org.publisher_policy", "params": {}})
+        body = r.json()
+        result = body.get("result", body) if isinstance(body, dict) else body
+        if not isinstance(result, dict):
+            raise OrgRefused(f"{org} gave no publisher policy")
+        return result
+
     def attention(self, org: str) -> int | None:
         """The optional ``org.attention`` query (desktop.md badges); None when the org has none."""
         try:

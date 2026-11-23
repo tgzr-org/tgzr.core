@@ -7,6 +7,8 @@ Home layout it uses::
     <home>/agent/instance.json      # port and pid only (server.py)
     <home>/agent/locks/             # token refresh locks
     <home>/agent/ui/<org>.json      # UI environment chains
+    <home>/agent/managing.json      # the managing org (managed.py)
+    <home>/agent/publisher_*.json   # its cached publisher policy; approvals of unmanaged homes
     <home>/envs/...                 # the store (store.py)
     <home>/envs/contexts.json       # last context answer per (org, entity, profile, target)
 """
@@ -36,6 +38,7 @@ from . import gc as _gc
 from .broker import TokenBroker
 from .clients import ClientManager
 from .dcc import DccChoice, choose_dcc, context_params, dcc_name
+from .managed import Connections, ManagedPolicy, Managing
 from .org_api import ContextAnswer, OrgApi, OrgUnreachable
 from .policy import PublisherPolicy
 from .store import BuildRequest, EnvInfo, EnvStore, Progress, UvBuilder
@@ -160,7 +163,14 @@ class Agent:
         self.agent_dir = home / "agent"
         self.broker = broker if broker is not None else TokenBroker(self.agent_dir / "locks")
         self.org_api = org_api if org_api is not None else OrgApi(self.broker.access_token, self.broker.invalidate)
+        # Which org manages this home, and its publisher policy (V3-D26, managed.py).
+        self.managing = Managing(self.agent_dir, lambda: self.clients.known_orgs())
+        self.publisher_policy = ManagedPolicy(self.agent_dir, self.managing, self.org_api.publisher_policy)
+        if policy is None:
+            policy = self.publisher_policy
         self.store = store if store is not None else EnvStore(home / "envs", builder=builder, policy=policy)
+        # Service connections declared by each org's edge requirements (cross-org.md).
+        self.connections = Connections(lambda org: self.org_api.edge_requirements(org, self.clients.edge_params()))
         self.ui = UiEnvironments(self.agent_dir / "ui", self.store)
         self.secrets = secrets if secrets is not None else Secrets()
         self.url = url  # set by the server once it listens

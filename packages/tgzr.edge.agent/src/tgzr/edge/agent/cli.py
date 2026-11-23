@@ -34,6 +34,15 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     agent = sub.add_parser("agent", help="run the agent (one per user session)")
     agent.add_argument("--port", type=int, default=0)
+    agent.add_argument(
+        "--managed-by",
+        default=None,
+        help="the org whose publisher policy this home follows (V3-D26); 'none': an unmanaged home "
+        "(default: the first org added)",
+    )
+    approve = sub.add_parser("approve", help="accept a package publisher on this unmanaged home (once)")
+    approve.add_argument("url", help="the publisher's index URL")
+    approve.add_argument("--name", default="", help="the publisher's name")
     for name in ("signin", "signout"):
         sp = sub.add_parser(name, help=f"{name} an org (the agent keeps the tokens)")
         sp.add_argument("--org", required=True)
@@ -114,8 +123,21 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     home = home_dir_from(args.home_dir)
+    if args.command == "approve":
+        from .managed import ManagedPolicy, Managing
+
+        agent_dir = home / "agent"
+        ManagedPolicy(agent_dir, Managing(agent_dir, list), lambda _org: {}).approve(args.url, args.name)
+        print(f"approved publisher {args.name or args.url}")
+        return 0
     if args.command == "agent":
         from .server import AlreadyRunning, serve
+
+        if args.managed_by is not None:
+            from .managed import Managing
+
+            by = None if args.managed_by.lower() == "none" else args.managed_by
+            Managing(home / "agent", list).set(by)
 
         try:
             return serve(home, port=args.port)

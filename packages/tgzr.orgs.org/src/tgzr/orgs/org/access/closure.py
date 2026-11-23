@@ -84,10 +84,11 @@ from tgzr.orgs.contract.builtins.access import (
     TupleWritten,
 )
 from tgzr.orgs.contract.builtins.entities import EntityCreated, EntityMoved
+from tgzr.orgs.contract.builtins.links import LINK_TUPLE_EVENTS, LINK_UNTUPLE_EVENTS
 from tgzr.orgs.eventstore import EventFilter, Projection
 
 from .model import BUILTIN_MODEL, AccessModelError, AuthorizationModel, Bindings
-from .tuples import EVERY_MEMBER, ORG_SELF, ObjectRef, RelationTuple, make_tuple, parse_object
+from .tuples import EVERY_MEMBER, ORG_SELF, ObjectRef, RelationTuple, make_tuple, parse_object, parse_tuple
 
 __all__ = [
     "ACCESS_EVENT_TYPES",
@@ -117,6 +118,8 @@ ACCESS_EVENT_TYPES = frozenset(
         EntityCreated.TOPIC,
         EntityMoved.TOPIC,
     }
+    | LINK_TUPLE_EVENTS
+    | LINK_UNTUPLE_EVENTS
 )
 
 _TYPE, _ID, _REL, _SUBJ = String(100), String(300), String(100), String(600)
@@ -193,17 +196,24 @@ def principal_subjects(
     subject: str | None = None,
     service_id: str | None = None,
     member: bool = False,
+    link_id: str | None = None,
+    link_roles: Iterable[str] = (),
 ) -> list[str]:
     """A principal's own subjects: ``user:<iss>|<sub>`` for a person, ``service:<id>``
-    for a service principal, and ``*`` when the principal is an active member
-    (``org:self#member@*`` is "every member")."""
+    for a service principal, ``org:link:<id>`` for a linked org acting as an org,
+    ``*`` when the principal is an active member (``org:self#member@*`` is
+    "every member"), and the linked-org roles a derived member holds
+    (``org:link:<id>#<group>``, cross-org.md "Derived membership")."""
     out: list[str] = []
     if issuer is not None and subject is not None:
         out.append(f"user:{issuer}|{subject}")
     if service_id is not None:
         out.append(f"service:{service_id}")
+    if link_id is not None:
+        out.append(f"org:link:{link_id}")
     if member:
         out.append(EVERY_MEMBER)
+    out.extend(sorted(set(link_roles)))
     return out
 
 
@@ -272,6 +282,14 @@ class AccessClosure:
             self.set_binding(conn, d["permission"], d["bindings"])
         elif et == BindingReset.TOPIC:
             self.reset_binding(conn, d["permission"])
+        elif et in LINK_TUPLE_EVENTS:
+            # A link's grants (cross-org.md): tuples to the link principal and the
+            # derived-membership usersets, written in the event's own transaction.
+            for text in d.get("tuples") or ():
+                self.write_tuple(conn, parse_tuple(text))
+        elif et in LINK_UNTUPLE_EVENTS:
+            for text in d.get("tuples") or ():
+                self.delete_tuple(conn, parse_tuple(text))
 
     # -- helpers -------------------------------------------------------------------------
 

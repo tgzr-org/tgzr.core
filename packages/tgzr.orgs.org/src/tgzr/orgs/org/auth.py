@@ -96,10 +96,16 @@ class Principal:
     subject: str
     app: str
     roles: frozenset[str] = frozenset()
-    # user, service or system (identity.md "Principals"); linked orgs come in M7.
+    # user, service, link (a linked org acting as an org) or system (identity.md "Principals").
     permissions: frozenset[str] = frozenset()
     claims: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
     kind: str = "user"
+    # kind "link": the link (cross-org.md); its access subject is org:link:<id>.
+    link_id: str | None = None
+    # A person's linked-org roles (org:link:<id>#<group>, derived membership).
+    link_roles: frozenset[str] = frozenset()
+    # How a person is a member: "invited" (D52) or "derived" (through a link, cross-org.md).
+    membership: str = "invited"
 
     @property
     def actor(self) -> str:
@@ -173,12 +179,14 @@ class Authenticator:
         services: Any = None,
         roles: RoleBook | None = None,
         members: Membership | None = None,
+        links: Any = None,
     ):
         self.settings = settings
         # Effective roles (D46); without a database, the ROLE_PERMISSIONS seed.
         self.roles = roles if roles is not None else RoleBook(settings.role_permissions)
         self.services = services  # ServiceBook: active service principals (V3-D12)
         self.members = members  # None: no org database, nobody is a member
+        self.links = links  # LinkBook: linked orgs' principals and derived members (cross-org.md)
         self._jwks = JWKSCache(jwks_fetch or self._fetch_jwks)
         self._userinfo_fetch = userinfo_fetch or self._fetch_userinfo
         self._meta: dict | None = None
@@ -247,6 +255,13 @@ class Authenticator:
     # -- validation ------------------------------------------------------
 
     def authenticate(self, token: str) -> Principal:
+        claims = self.verify(token)
+        return self.principal_from_claims(claims, lambda: self.profile(token, claims))
+
+    def verify(self, token: str) -> dict[str, Any]:
+        """The validated claims of ``token`` (signature, ``iss``, ``aud``, ``exp``),
+        without resolving a principal: an org asking for a link is nobody here yet.
+        A token of another issuer says so (linking orgs with different issuers is refused)."""
         if not isinstance(token, str):
             raise AuthError("malformed token")
         if token.startswith(REMOVED_TOKEN_PREFIX):  # JWTs start with "ey"
@@ -275,9 +290,13 @@ class Authenticator:
                 leeway=self.settings.oidc_leeway_seconds,
                 options={"require": ["exp", "iss", "aud", "sub"], "verify_nbf": True},
             )
+        except jwt.InvalidIssuerError as e:
+            raise AuthError(
+                f"this token was issued by another identity provider than this org's ({self.settings.oidc_issuer})"
+            ) from e
         except jwt.PyJWTError as e:
             raise AuthError(str(e)) from e
-        return self.principal_from_claims(claims, lambda: self.profile(token, claims))
+        return claims
 
     def profile(self, token: str, claims: dict[str, Any]) -> dict[str, Any]:
         """The ``email``, ``email_verified`` and ``name`` claims: the access
@@ -311,9 +330,30 @@ class Authenticator:
                 "this service was removed from the org; an admin can register it again "
                 "('tgzr.orgs.org services create')"
             )
+        link = self.links.by_peer(issuer, subject) if self.links is not None else None
+        if link is not None:
+            # A linked org acting as an org: only the relations its link was granted.
+            return Principal(issuer=issuer, subject=subject, app=app, claims=claims, kind="link", link_id=link)
+        if self.links is not None and self.links.is_former_peer(issuer, subject):
+            raise NotAMember("the link with this org was revoked")
+        link_roles = self.links.roles_of(issuer, subject) if self.links is not None else frozenset()
         if self.members is None:
             raise NotAMember("this org has no membership store")
-        roles = self.members.roles_for(issuer, subject, profile or (lambda: claims))
+        try:
+            roles = self.members.roles_for(issuer, subject, profile or (lambda: claims))
+        except NotAMember:
+            if not link_roles:
+                raise
+            # Derived membership (cross-org.md): a linked org's group member signs in
+            # without an invitation, with the roles of the link and no org role.
+            return Principal(
+                issuer=issuer,
+                subject=subject,
+                app=app,
+                claims=claims,
+                link_roles=link_roles,
+                membership="derived",
+            )
         perms = self.roles.permissions_for(roles)
         return Principal(
             issuer=issuer,
@@ -322,4 +362,5 @@ class Authenticator:
             roles=roles,
             permissions=perms,
             claims=claims,
+            link_roles=link_roles,
         )

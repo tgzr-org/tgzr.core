@@ -130,6 +130,11 @@ class OrgSettings(BaseSettings):
     # External base URL (e.g. https://org.acme.example) when behind a reverse
     # proxy; used for the admin UI's OIDC redirect. Default: from the request.
     public_url: str | None = None
+    # Org identity (identity.md "Org identity (for links)", cross-org.md): this org's own
+    # confidential client at the issuer (client credentials), used to call linked orgs.
+    org_client_id: str | None = None
+    org_client_subject: str | None = None  # the tokens' 'sub' (default: org_client_id)
+    org_client_secret: SecretStr | None = None  # secrets/org_client_secret
 
     # -- admin UI (D38; extra 'tgzr.orgs.org[admin-ui]') -------------------------
     admin_ui: bool = False  # mount the NiceGUI admin UI at /adminui

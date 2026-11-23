@@ -39,7 +39,7 @@ __all__ = [
 ]
 
 PARENT = "parent"
-SUBJECT_KINDS = frozenset({"user", "service", "userset", EVERY_MEMBER})
+SUBJECT_KINDS = frozenset({"user", "service", "link", "userset", EVERY_MEMBER})
 _RELATION = re.compile(r"^(?:[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*$")
 _BUILTIN_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _MODULE_TYPE = re.compile(r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
@@ -306,7 +306,8 @@ def _include_cycle(tdef: ObjectTypeDef) -> list[str] | None:
     return None
 
 
-_PRINCIPALS = ["user", "service", "userset"]
+# ``link``: a linked org acting as an org (``org:link:<id>``, cross-org.md).
+_PRINCIPALS = ["user", "service", "link", "userset"]
 
 
 def _rel(**kw: Any) -> RelationDef:

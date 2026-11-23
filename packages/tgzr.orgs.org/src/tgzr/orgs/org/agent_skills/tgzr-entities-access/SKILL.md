@@ -83,7 +83,9 @@ A **tuple** says a subject holds a relation on an object:
 - **Objects**: `entity:<id>`, `org:self`, `group:<name>`.
 - **Subjects**: `user:<issuer>|<subject>`, `service:<id>`, a userset
   `group:<name>#member` (or `entity:<id>#editor`), and `*` (every member, only
-  on `org:self#member`).
+  on `org:self#member`). Cross-org (links, below): `org:link:<id>` (a linked
+  org acting as an org) and the userset `org:link:<id>#<group>` (the members
+  of the linked org's group).
 - **The built-in model**:
   - `entity`: `owner` ⊂ `manager` ⊂ `editor` ⊂ `contributor` ⊂ `viewer`
     (each includes the one before), and every relation but `owner` is
@@ -105,6 +107,36 @@ from tgzr.orgs.contract.builtins.access import Grant, grant, revoke
 `POST /commands {"command": "access.Tuple.grant", "payload": {"object":
 "entity:8c0e", "relation": "viewer", "subject": "group:layout#member"}}`.
 Granting twice or revoking a missing tuple is a no-op.
+
+## Linked orgs (cross-org)
+
+Orgs connect only through **links** (built-in module `links`, reserved
+namespace). Both orgs must use the same OIDC issuer; linking orgs with
+different issuers is refused.
+
+- **Handshake:** an admin of A sends `POST /links {target_url, shared_groups,
+  connections}` (sending it is A's approval to share the members of
+  `shared_groups`); B's admin answers `POST /links/{id}/accept {relations,
+  derived_membership, connections}` (or `/refuse`), or B's
+  `links.Policy.set {auto_accept: [urls, client subjects or "*"],
+  default_grants}` accepts at once. Each org calls the other with its org
+  identity (`ORG_CLIENT_ID`, `secrets/org_client_secret`).
+- **What B grants**, written as tuples by `links.Link.Accepted` in B:
+  `relations` to the link principal (`entity:<id>#contributor@org:link:<id>`),
+  and `derived_membership` (`group:<local>#member@org:link:<id>#<remote>`).
+  B can only derive groups A shared.
+- **Derived members** sign in to B without an invitation (`GET /me` works, no
+  org role); B keeps `links_derived_members` from A's
+  `GET /links/{id}/members/stream`. When A removes someone from the group, B
+  drops them at the next event.
+- **The link principal:** A's org token at B resolves to a principal of kind
+  `link` whose only subject is `org:link:<id>`; the events it writes have A's
+  client as actor.
+- **Unlinking** (`POST /links/{id}/revoke`, either side) removes the link's
+  tuples and derived members in one transaction; open SSE streams of derived
+  members end with `tgzr.access_revoked`.
+- Grant to the link's groups like any group: `entity:<ep3>#contributor@
+  group:vendor-compositors#member`.
 
 ## Permissions and bindings
 

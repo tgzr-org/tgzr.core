@@ -92,6 +92,7 @@ def test_end_to_end_three_shots_two_environments(tmp_path, fake_org):
     store = MemoryTokenStore()
     store.save(fake_org.url, Tokens(access_token="t", expires_at=9e12))
     agent = Agent(tmp_path / "home", broker=TokenBroker(tmp_path / "locks", store=store))
+    agent.publisher_policy.approve("https://pypi.org/simple", "pypi")  # an unmanaged home (V3-D26)
     h1, t1 = _lock(tmp_path, "iniconfig==2.0.0", "3.12")
     h2, t2 = _lock(tmp_path, "iniconfig==1.1.1", "3.12")
     fake_org.add_context("SH010", h1, t1)

@@ -29,6 +29,8 @@ __all__ = [
     "parse_subject",
     "make_tuple",
     "parse_tuple",
+    "link_role_subject",
+    "link_subject",
     "service_subject",
     "user_subject",
 ]
@@ -41,7 +43,8 @@ _SEGMENT = re.compile(r"^[a-z][a-z0-9_]*$")
 _RELATION = re.compile(r"^(?:[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*$")
 _ID = re.compile(r"^[^\s#@]+$")
 
-SubjectKind = Literal["user", "service", "userset", "everyone"]
+SubjectKind = Literal["user", "service", "link", "userset", "everyone"]
+LINK_PREFIX = "org:link:"
 
 
 class TupleSyntaxError(ValueError):
@@ -114,7 +117,9 @@ def parse_object(text: str) -> ObjectRef:
 
 
 def parse_subject(text: str) -> Subject:
-    """``user:<iss>|<sub>``, ``service:<id>``, ``*`` or a userset ``<object>#<relation>``."""
+    """``user:<iss>|<sub>``, ``service:<id>``, ``*``, a linked org ``org:link:<id>``
+    (cross-org.md) or a userset ``<object>#<relation>`` (``org:link:<id>#<group>``:
+    the members of a linked org's group)."""
     if text == EVERY_MEMBER:
         return Subject("everyone", EVERY_MEMBER)
     if text.startswith("user:"):
@@ -129,6 +134,10 @@ def parse_subject(text: str) -> Subject:
         if not _ID.match(text[8:]):
             raise TupleSyntaxError(f"invalid service subject {text!r}: write 'service:<id>'")
         return Subject("service", text)
+    if text.startswith(LINK_PREFIX) and "#" not in text:
+        if not _ID.match(text[len(LINK_PREFIX) :]):
+            raise TupleSyntaxError(f"invalid link subject {text!r}: write 'org:link:<link id>'")
+        return Subject("link", text)
     obj, sep, relation = text.rpartition("#")
     if not sep or not _RELATION.match(relation):
         raise TupleSyntaxError(
@@ -165,3 +174,13 @@ def user_subject(issuer: str, subject: str) -> str:
 def service_subject(service_id: str) -> str:
     """``service:<id>``: a service principal (V3-D12)."""
     return f"service:{service_id}"
+
+
+def link_subject(link_id: str) -> str:
+    """``org:link:<id>``: a linked org acting as an org (cross-org.md, the link principal)."""
+    return f"{LINK_PREFIX}{link_id}"
+
+
+def link_role_subject(link_id: str, remote_group: str) -> str:
+    """``org:link:<id>#<group>``: the members of the linked org's group ``group`` (derived membership)."""
+    return f"{LINK_PREFIX}{link_id}#{remote_group}"

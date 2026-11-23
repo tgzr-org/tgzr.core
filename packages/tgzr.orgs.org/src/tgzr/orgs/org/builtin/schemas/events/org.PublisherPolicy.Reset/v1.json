@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "Reset",
+  "type": "object",
+  "x-tgzr-event-type": "org.PublisherPolicy.Reset",
+  "x-tgzr-schema-version": 1
+}

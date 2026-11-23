@@ -125,6 +125,14 @@ class EdgeModuleError(BaseModel):
     message: str
 
 
+class EdgeConnection(BaseModel):
+    """App ``for_app`` of this org's client may get ``org``'s tokens from the desktop's
+    token broker: declared by an established link whose target granted it."""
+
+    org: str
+    for_app: str
+
+
 class EdgeRequirements(BaseModel):
     client: str
     python_version: str
@@ -138,6 +146,10 @@ class EdgeRequirements(BaseModel):
     lock_hash: str | None = Field(default=None, description="sha256 of the UI lock; None on conflict")
     lock_text: str | None = Field(
         default=None, description="The UI lock: the plugins and the client, pinned with hashes; None on conflict"
+    )
+    connections: list[EdgeConnection] = Field(
+        default_factory=list,
+        description="Service connections (cross-org.md): this org's apps that may get another org's tokens",
     )
 
 
@@ -266,4 +278,12 @@ def edge_requirements(ctx: QueryCtx, params: EdgeQuery) -> EdgeRequirements:
     plugin's merged requirement and its exact version for the caller's
     platform, with any conflicts and module errors (D48). Open to any valid
     token; the modules may answer differently per role."""
-    return ctx.module.org.edge_requirements.get(params.edge_info(ctx.principal.roles))
+    org = ctx.module.org
+    answer = org.edge_requirements.get(params.edge_info(ctx.principal.roles))
+    connections = [
+        EdgeConnection(org=link.peer_url, for_app=c.for_app)
+        for link in org.link_book.all()
+        if link.direction == "outgoing" and link.state == "established"
+        for c in link.grants.connections
+    ]
+    return answer.model_copy(update={"connections": connections}) if connections else answer

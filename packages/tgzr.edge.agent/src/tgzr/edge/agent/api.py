@@ -122,14 +122,44 @@ def create_app(agent: Agent) -> Starlette:
         if "://" not in org and request.query_params.get("org"):
             org = request.query_params["org"]
         principal = _principal(request)
-        if principal.kind == "process" and principal.attrs.get("org", "").rstrip("/") != org.rstrip("/"):
-            # Other orgs' tokens need the edge requirements' declared connection (identity.md): M5.
-            return JSONResponse({"error": "this process may only get its own org's tokens"}, status_code=403)
+        home_org = principal.attrs.get("org", "").rstrip("/")
+        if principal.kind == "process" and home_org != org.rstrip("/"):
+            # A service connection (cross-org.md): another org's token for one app, only when
+            # the process's org declares that connection and the user is signed in there.
+            app = request.query_params.get("for_app", "")
+            try:
+                allowed = await run_in_threadpool(agent.connections.allowed, home_org, org, app)
+            except Exception as e:  # noqa: BLE001
+                return _error(e)
+            if not allowed:
+                return JSONResponse(
+                    {
+                        "error": f"{home_org} declares no service connection to {org} for app {app or '(none)'}: "
+                        "a process may only get its own org's tokens"
+                    },
+                    status_code=403,
+                )
         try:
             token = await run_in_threadpool(agent.broker.access_token, org)
         except Exception as e:  # noqa: BLE001
             return _error(e)
         return JSONResponse({"access_token": token, "token_type": "Bearer"}, headers={"cache-control": "no-store"})
+
+    async def policy(request: Request) -> Response:
+        """The managing org and the approvals of an unmanaged home."""
+        return JSONResponse({"managed_by": agent.managing.get(), "approvals": agent.publisher_policy.approvals()})
+
+    async def approve(request: Request) -> Response:
+        """``{url, name}``: the user approves a publisher (homes without a managing org)."""
+        refused = _user_only(request)
+        if refused is not None:
+            return refused
+        data = await _body(request)
+        url = str(data.get("url") or "")
+        if "://" not in url:
+            return JSONResponse({"error": "give the index url"}, status_code=400)
+        agent.publisher_policy.approve(url, str(data.get("name") or ""))
+        return JSONResponse({"approved": url})
 
     async def invalidate(request: Request) -> Response:
         data = await _body(request)
@@ -431,6 +461,8 @@ def create_app(agent: Agent) -> Starlette:
     routes = [
         Route("/health", health),
         Route("/tokens/invalidate", invalidate, methods=["POST"]),
+        Route("/policy", policy),
+        Route("/policy/approve", approve, methods=["POST"]),
         Route("/tokens/{org:path}", tokens),
         Route("/environments/ensure", ensure, methods=["POST"]),
         Route("/environments", environments),

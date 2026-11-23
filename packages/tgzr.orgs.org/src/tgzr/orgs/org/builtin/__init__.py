@@ -8,6 +8,8 @@
 * ``access``: relation tuples and permission bindings (V3-D16, :mod:`.access`).
 * ``environments``: inherited Python requirements on entities and their
   locks (V3-D18, V3-D19, :mod:`.environments`).
+* ``links``: links between orgs, derived membership (V3-D25, :mod:`.links`);
+  the ``org`` module also keeps the publisher policy (V3-D26, :mod:`.publisher_policy`).
 * ``user_documents``: documents a member's edge apps keep, synced across
   their machines (D62, :mod:`.user_documents`).
 
@@ -16,11 +18,13 @@ Their module contexts get the ``Org`` as ``ctx.module.org``.
 
 from tgzr.orgs.org.builtin import members as _members  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import module_changes as _module_changes  # noqa: F401  (registers on the module)
+from tgzr.orgs.org.builtin import publisher_policy as _publisher_policy  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import services as _services  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin.access import module as access_module
 from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_module
 from tgzr.orgs.org.builtin.entities import module as entities_module
 from tgzr.orgs.org.builtin.environments import module as environments_module
+from tgzr.orgs.org.builtin.links import module as links_module
 from tgzr.orgs.org.builtin.roles import module as org_module
 from tgzr.orgs.org.builtin.user_documents import module as user_documents_module
 
@@ -31,6 +35,7 @@ BUILTIN_MODULES = [
     edge_requirements_module,
     user_documents_module,
     environments_module,
+    links_module,
 ]
 
 __all__ = ["BUILTIN_MODULES"]

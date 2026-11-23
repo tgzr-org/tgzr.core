@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "subject_id": {
+      "title": "Subject Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "subject_id"
+  ],
+  "title": "Erased",
+  "type": "object",
+  "x-tgzr-event-type": "org.Subject.Erased",
+  "x-tgzr-schema-version": 1
+}

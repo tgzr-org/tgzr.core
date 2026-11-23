@@ -1,0 +1,135 @@
+"""Cross-org on the desktop (cross-org.md, M7): the publisher policy of the
+managing org (V3-D26) and service connections in the token broker.
+
+Goal 1, scenario 3 (the production org): P's SH010 needs packages from studio
+A's publisher. Vendor B's artist's home is managed by B: the build is refused
+while B's policy lacks A's publisher, and works once B accepts it. (Through
+the agent's ``ensure_context``, the path a DCC launch takes; Blender itself is
+not started here.)
+
+Goal 2, scenario 3 (Points): the points client of A's org client gets S's token
+without a second sign-in, only because A declares the connection.
+"""
+
+from __future__ import annotations
+
+import pytest
+from starlette.testclient import TestClient
+from tgzr.edge.agent import AgentClient, AgentError
+from tgzr.edge.agent.managed import Connections, ManagedPolicy, Managing, PublisherApprovalNeeded
+from tgzr.edge.agent.policy import PolicyRefused
+from tgzr.edge.agent.server import build_server
+from tgzr.libs.localserver import Principal
+from tgzr.orgs.connect import Tokens
+
+STUDIO_INDEX = "https://pkgs.studio-a.example/simple"
+LOCK = f"# index: studio-a={STUDIO_INDEX}\nstudio-pipe==1.0 --hash=sha256:00\n"
+H = "e5" + "3" * 62
+USER = "user-secret-for-tests"
+
+
+class Policies:
+    """The managing org's ``org.publisher_policy`` answers."""
+
+    def __init__(self) -> None:
+        self.accepted: dict[str, str] = {"vendorb": "https://pkgs.vendor-b.example/simple"}
+        self.calls = 0
+        self.offline = False
+
+    def __call__(self, org: str) -> dict:
+        self.calls += 1
+        if self.offline:
+            raise OSError("offline")
+        return {"org": "Vendor B", "accepted": dict(self.accepted), "default": False}
+
+
+def test_goal1_build_refused_until_the_managing_org_accepts_the_publisher(agent, fake_org, builder):
+    policies = Policies()
+    agent.managing.set("https://vendor-b.example")
+    agent.publisher_policy.fetch = policies
+    fake_org.add_context("SH010", H, LOCK)
+    with pytest.raises(PolicyRefused) as e:
+        agent.ensure_context(fake_org.url, "SH010", "python")
+    msg = str(e.value)
+    # The message names the org whose environment it is, the publisher and its index, and who refuses.
+    assert "SH010" in msg and fake_org.url in msg
+    assert "studio-a" in msg and STUDIO_INDEX in msg
+    assert "Vendor B does not accept" in msg and "Ask your admin" in msg
+    policies.accepted["studio-a"] = STUDIO_INDEX
+    agent.publisher_policy.invalidate()
+    _answer, info, _note = agent.ensure_context(fake_org.url, "SH010", "python")
+    assert info.ready
+
+
+def test_the_managing_org_defaults_to_the_first_org_and_its_policy_is_cached_offline(tmp_path):
+    managing = Managing(tmp_path, lambda: ["https://first.example/", "https://second.example"])
+    assert managing.get() == "https://first.example"
+    policies = Policies()
+    policy = ManagedPolicy(tmp_path, managing, policies, ttl=0)
+    from tgzr.edge.agent.policy import lock_indexes
+
+    policy.check(lock_indexes("# index: vendorb=https://pkgs.vendor-b.example/simple\n"), org="P", what="SH010")
+    policies.offline = True  # the cached policy still answers
+    policy.check(lock_indexes("# index: vendorb=https://pkgs.vendor-b.example/simple\n"), org="P", what="SH010")
+    with pytest.raises(PolicyRefused):
+        policy.check(lock_indexes(LOCK), org="P", what="SH010")
+    managing.set(None)
+    assert managing.get() is None
+
+
+def test_an_unmanaged_home_approves_each_new_publisher_once(tmp_path):
+    from tgzr.edge.agent.policy import lock_indexes
+
+    managing = Managing(tmp_path, list)
+    managing.set(None)
+    policy = ManagedPolicy(tmp_path, managing, Policies())
+    with pytest.raises(PublisherApprovalNeeded) as e:
+        policy.check(lock_indexes(LOCK), org="P", what="SH010")
+    assert STUDIO_INDEX in str(e.value) and "tgzr approve" in str(e.value)
+    policy.approve(STUDIO_INDEX + "/", "studio-a")
+    policy.check(lock_indexes(LOCK), org="P", what="SH010")  # remembered
+    assert ManagedPolicy(tmp_path, managing, Policies()).approvals()  # on disk
+
+
+def test_the_approve_command(tmp_path, monkeypatch):
+    from tgzr.edge.agent import cli
+
+    home = tmp_path / "home"
+    assert cli.main(["--home-dir", str(home), "approve", STUDIO_INDEX, "--name", "studio-a"]) == 0
+    assert ManagedPolicy(home / "agent", Managing(home / "agent", list), dict).approvals() == {
+        STUDIO_INDEX.lower(): "studio-a"
+    }
+
+
+@pytest.fixture
+def api(agent):
+    server, _ = build_server(agent.home, agent=agent, port=45998, secret=USER)
+    http = TestClient(server.config.app, base_url="http://127.0.0.1:45998")
+    return AgentClient("http://127.0.0.1:45998", USER, http=http), http
+
+
+def test_goal2_service_connection_hands_the_other_org_token_to_the_declared_app(api, agent, fake_org):
+    client, http = api
+    studio, points = fake_org.url, "https://points.example"
+    agent.broker.store.save(points, Tokens(access_token="points-tok", expires_at=9e12))
+    declared = {"connections": [{"org": points + "/", "for_app": "points_client"}]}
+    agent.connections = Connections(lambda org: declared if org == studio else {})
+    proc = agent.secrets.add(Principal("process", "client:studio", {"org": studio, "client": "1"}))
+    r = http.get(f"/tokens/{points}?for_app=points_client", headers={"authorization": f"Bearer {proc}"})
+    assert r.status_code == 200, r.text
+    assert r.json()["access_token"] == "points-tok"  # the user's own sign-in at S: no second sign-in
+    for query in ("", "?for_app=other_app"):
+        r = http.get(f"/tokens/{points}{query}", headers={"authorization": f"Bearer {proc}"})
+        assert r.status_code == 403 and "declares no service connection" in r.json()["error"]
+    # Not signed in to the other org: refused by the broker.
+    unknown = "https://unknown.example"
+    declared["connections"].append({"org": unknown, "for_app": "points_client"})
+    agent.connections = Connections(lambda org: declared if org == studio else {})
+    r = http.get(f"/tokens/{unknown}?for_app=points_client", headers={"authorization": f"Bearer {proc}"})
+    assert r.status_code >= 400
+    # Unlinked: A no longer declares the connection, S's token is refused at once.
+    agent.connections.remember(studio, {"connections": []})
+    r = http.get(f"/tokens/{points}?for_app=points_client", headers={"authorization": f"Bearer {proc}"})
+    assert r.status_code == 403
+    with pytest.raises(AgentError):
+        AgentClient(client.url, proc, http=http).token(points)
