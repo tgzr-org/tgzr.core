@@ -172,6 +172,50 @@ def test_validate_rejects(doc):
         validate(doc, RemoteUI.catalog(), custom_actions=())
 
 
+def test_command_action_shape():
+    ui_ = RemoteUI()
+    ui_.input("Name").mark("new-name")
+    ui_.button(
+        "Create",
+        on_click=ui_.actions.command("org.Role.create", values={"name": "new-name"}, payload={"permissions": []}),
+    )
+    ui_.button("Delete", on_click=ui_.actions.command("org.Role.delete", "r1", expected_version=3))
+    create, delete = (node["events"]["on_click"][0] for node in ui_.dump()["elements"][1:])
+    assert create == {
+        "action": "command",
+        "command": "org.Role.create",
+        "payload": {"permissions": []},
+        "values": {"name": "new-name"},
+    }
+    assert delete == {"action": "command", "command": "org.Role.delete", "aggregate_id": "r1", "expected_version": 3}
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        actions.command("Role.create"),  # no namespace
+        actions.command("org.Role.create-it"),
+        actions.command("org..create"),
+        {"action": "command", "command": "org.Role.create", "aggregate_id": 7},
+        {"action": "command", "command": "org.Role.create", "expected_version": -1},
+        {"action": "command", "command": "org.Role.create", "expected_version": True},
+        {"action": "command", "command": "org.Role.create", "url": "/elsewhere"},
+        {"action": "command"},
+    ],
+)
+def test_validate_rejects_a_bad_command(action):
+    doc = {"remote_ui": 1, "elements": [{"type": "button", "events": {"on_click": [action]}}]}
+    with pytest.raises(RemoteUIError):
+        validate(doc, RemoteUI.catalog())
+    with pytest.raises(RemoteUIError):
+        RemoteUI().button("x", on_click=action)
+
+
+def test_validate_accepts_a_null_aggregate_id():
+    action = {"action": "command", "command": "org.Role.create", "aggregate_id": None}
+    validate({"remote_ui": 1, "elements": [{"type": "button", "events": {"on_click": [action]}}]}, RemoteUI.catalog())
+
+
 # -- renderer ----------------------------------------------------------------------------------
 
 
@@ -184,7 +228,8 @@ class Backend:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        return httpx.Response(200, json=self.responses[request.url.path])
+        response = self.responses[request.url.path]
+        return response if isinstance(response, httpx.Response) else httpx.Response(200, json=response)
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url=BACKEND)
@@ -236,6 +281,79 @@ async def test_post_sends_values_and_renders_the_response_into_the_target(simula
         result = made["renderer"].find("result")
         assert [type(c) for c in result] == [ui.label]
         assert made["errors"] == []
+
+
+def command_doc() -> dict:
+    ui_ = RemoteUI()
+    ui_.input("Name", value="reactor").mark("new-name")
+    ui_.select(["a:read", "b:write"], value=["a:read"], multiple=True).mark("new-perms")
+    ui_.button(
+        "Create",
+        on_click=[
+            ui_.actions.command(
+                "org.Role.create",
+                values={"name": "new-name", "permissions": "new-perms"},
+                payload={"name": "static", "note": "kept"},
+            ),
+            ui_.actions.notify("Role created"),
+        ],
+    )
+    ui_.button("Delete", on_click=ui_.actions.command("org.Role.delete", "r1", expected_version=2))
+    return ui_.dump()
+
+
+async def test_command_posts_the_envelope_with_values_merged_over_payload(simulate):
+    backend, made = Backend(), {}
+    backend.responses["/commands"] = {"command_id": "c1", "aggregate_id": "r9", "position": 4, "events": ["e1"]}
+    async with simulate(renderer_page(backend, command_doc(), made)) as user:
+        await user.open("/")
+        user.find("Create").click()
+        await user.should_see("Role created")
+        request = backend.requests[-1]
+        assert request.method == "POST" and str(request.url) == f"{BACKEND}/commands"
+        assert request.headers["authorization"] == "Bearer t"
+        assert json.loads(request.content) == {
+            "command": "org.Role.create",
+            "aggregate_id": None,
+            "expected_version": None,
+            "payload": {"name": "reactor", "note": "kept", "permissions": ["a:read"]},
+        }
+        user.find("Delete").click()
+        await eventually(lambda: len(backend.requests) == 2)
+        assert json.loads(backend.requests[-1].content) == {
+            "command": "org.Role.delete",
+            "aggregate_id": "r1",
+            "expected_version": 2,
+            "payload": {},
+        }
+        assert made["errors"] == []
+
+
+async def test_command_keeps_the_base_url_path(simulate):
+    backend, made = Backend(), {}
+    backend.responses["/org/api/commands"] = {"command_id": "c1", "aggregate_id": "r1", "position": 1}
+    page = renderer_page(backend, command_doc(), made, base_url=f"{BACKEND}/org/api/")
+    async with simulate(page) as user:
+        await user.open("/")
+        user.find("Delete").click()
+        await eventually(lambda: len(backend.requests) == 1)
+        assert str(backend.requests[0].url) == f"{BACKEND}/org/api/commands"
+        assert made["errors"] == []
+
+
+async def test_command_problem_detail_is_shown(simulate):
+    backend, made = Backend(), {}
+    backend.responses["/commands"] = httpx.Response(
+        409,
+        json={"type": "about:blank", "title": "Conflict", "status": 409, "detail": "role 'reactor' already exists"},
+        headers={"content-type": "application/problem+json"},
+    )
+    async with simulate(renderer_page(backend, command_doc(), made)) as user:
+        await user.open("/")
+        user.find("Create").click()
+        await user.should_see("Action failed: role 'reactor' already exists")
+        await user.should_not_see("Role created")  # the actions after a failed one do not run
+        assert [str(e) for e in made["errors"]] == ["role 'reactor' already exists"]
 
 
 @pytest.mark.parametrize("target", [None, "missing", "name"])  # none, unknown, not a container

@@ -10,7 +10,7 @@
   "required": [
     "name"
   ],
-  "title": "Renamed",
+  "title": "PersonRenamed",
   "type": "object",
   "x-tgzr-event-type": "directory.Person.Renamed",
   "x-tgzr-schema-version": 1

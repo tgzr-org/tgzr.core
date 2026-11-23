@@ -4,29 +4,30 @@ log endpoint, rebuild, OpenAPI."""
 from __future__ import annotations
 
 import pytest
-import tgzr.orgs.modules.directory
-import tgzr.orgs.modules.tasks
-from org_conftest import bearer, member_token
+import tgzr.orgs.modules.directory.server
+import tgzr.orgs.modules.tasks.server
+from org_conftest import bearer, member_token, post_path
 from sqlalchemy import inspect, select
-from tgzr.orgs.modules.tasks import task_people, tasks_table
+from tgzr.orgs.modules.tasks.server import task_people, tasks_table
 from tgzr.orgs.org import migrations
 from tgzr.orgs.org.org import Org, OrgError
 
 
 def register(client, token, name="Ada", email="ada@example.com"):
-    r = client.post(
+    r = post_path(
+        client,
         "/aggregates/directory.Person/commands/register",
         json={"name": name, "email": email},
         headers=bearer(token),
     )
-    assert r.status_code == 201, r.text
+    assert r.status_code == 200, r.text
     return r.json()
 
 
 def test_health_and_info_are_public(client):
     assert client.get("/health").json()["status"] == "ok"
     info = client.get("/info").json()
-    assert info["module_api"] == "1.1"
+    assert info["module_api"] == "2.0" and info["client_api"] == "3.0"
     assert {m["namespace"]: m["version"] for m in info["modules"]} == {
         "directory": tgzr.orgs.modules.directory.__version__,
         "org": "1.1.0",  # built in (D46; members D52)
@@ -45,7 +46,8 @@ def test_command_then_query_with_read_your_writes(client, issuer):
     assert r.status_code == 200, r.text
     assert [p["name"] for p in r.json()] == ["Ada", "alice"]  # alice: the admin member (D52)
 
-    r = client.post(
+    r = post_path(
+        client,
         f"/aggregates/directory.Person/{created['aggregate_id']}/commands/rename",
         json={"name": "Ada L."},
         headers=bearer(tok),
@@ -60,27 +62,33 @@ def test_command_then_query_with_read_your_writes(client, issuer):
 def test_error_mapping(client, issuer):
     tok = issuer.token()
     # unknown aggregate -> 404
-    r = client.post(
+    r = post_path(
+        client,
         "/aggregates/directory.Person/00000000-0000-0000-0000-000000000000/commands/rename",
         json={"name": "x"},
         headers=bearer(tok),
     )
     assert r.status_code == 404
     # invalid payload -> 422
-    r = client.post(
-        "/aggregates/directory.Person/commands/register", json={"name": "", "email": "nope"}, headers=bearer(tok)
+    r = post_path(
+        client,
+        "/aggregates/directory.Person/commands/register",
+        json={"name": "", "email": "nope"},
+        headers=bearer(tok),
     )
     assert r.status_code == 422
     # domain rule -> 400
     pid = register(client, tok)["aggregate_id"]
-    client.post(f"/aggregates/directory.Person/{pid}/commands/archive", json={}, headers=bearer(tok))
-    r = client.post(f"/aggregates/directory.Person/{pid}/commands/rename", json={"name": "y"}, headers=bearer(tok))
+    post_path(client, f"/aggregates/directory.Person/{pid}/commands/archive", json={}, headers=bearer(tok))
+    r = post_path(
+        client, f"/aggregates/directory.Person/{pid}/commands/rename", json={"name": "y"}, headers=bearer(tok)
+    )
     assert r.status_code == 400 and "archived" in r.json()["detail"]
     # unknown query -> 404
     assert client.get("/queries/directory/nope", headers=bearer(tok)).status_code == 404
 
 
-def test_events_endpoint_is_privileged(client, issuer, org):
+def test_events_are_access_checked(client, issuer, org):
     admin = issuer.token()
     head = org.store.max_position()  # after the members' events
     register(client, admin)
@@ -89,8 +97,10 @@ def test_events_endpoint_is_privileged(client, issuer, org):
     ev = r.json()[0]
     assert ev["event_type"] == "directory.Person.Registered"
     assert ev["actor"] == "https://issuer.test|alice" and ev["app"] == "desktop-app"
-    staff = member_token(org, issuer, "bob", "member")
-    assert client.get("/events", headers=bearer(staff)).status_code == 403
+    # A member reads the events of the aggregates their roles may read, nothing else.
+    taskonly = member_token(org, issuer, "bob", "tasks_reader")
+    types = {e["stream_type"] for e in client.get("/events", params={"limit": 1000}, headers=bearer(taskonly)).json()}
+    assert "directory.Person" not in types and "org.Member" not in types
 
 
 def test_lagging_projection_returns_503(client, issuer, org):
@@ -125,21 +135,22 @@ def test_module_projection_rebuild_matches_incremental(client, issuer, org):
     tok = issuer.token()
     ids = [register(client, tok, f"P{i}", f"p{i}@x.io")["aggregate_id"] for i in range(4)]
     for i in range(6):
-        r = client.post(
+        r = post_path(
+            client,
             "/aggregates/tasks.Task/commands/create",
             json={"title": f"T{i}", "assignee_id": ids[i % 4]},
             headers=bearer(tok),
-            params={},
         )
         # assignee must be visible to the tasks projection first: retry once caught up
         if r.status_code == 400:
             org.catch_up()
-            r = client.post(
+            r = post_path(
+                client,
                 "/aggregates/tasks.Task/commands/create",
                 json={"title": f"T{i}", "assignee_id": ids[i % 4]},
                 headers=bearer(tok),
             )
-        assert r.status_code == 201, r.text
+        assert r.status_code == 200, r.text
     org.catch_up()
 
     def dump():
@@ -154,16 +165,14 @@ def test_module_projection_rebuild_matches_incremental(client, issuer, org):
     assert dump() == before
 
 
-def test_openapi_has_typed_module_routes(client):
+def test_openapi_is_generic_with_the_envelope_routes(client):
+    """V3-D9: typed access comes from module contracts; OpenAPI is correct but generic."""
     spec = client.get("/openapi.json").json()
     paths = spec["paths"]
-    assert "/aggregates/directory.Person/commands/register" in paths
-    assert "/aggregates/tasks.Task/{aggregate_id}/commands/assign" in paths
-    assert "/queries/tasks/board" in paths
-    schemas = spec["components"]["schemas"]
-    assert {"RegisterPerson", "CreateTask", "TaskRow", "PersonRow", "CommandResponse"} <= set(schemas)
-    params = {p["name"] for p in paths["/queries/tasks/board"]["get"]["parameters"]}
-    assert {"assignee_id", "include_done", "min_position"} <= params
+    assert {"/commands", "/queries", "/events", "/events/stream", "/schemas/{event_type}/v{version}"} <= set(paths)
+    assert "/queries/{namespace}/{name}" in paths and "/pages/{namespace}/{name}" in paths
+    assert not [p for p in paths if p.startswith("/aggregates/")]  # no per-command routes (D19 replaced)
+    assert {"CommandEnvelope", "QueryEnvelope", "CommandResponse"} <= set(spec["components"]["schemas"])
 
 
 def test_me_reflects_membership(client, org, issuer):
@@ -211,12 +220,13 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
     task = next(a for a in mods["tasks"]["aggregates"] if a["type"] == "tasks.Task")
     assert "tasks.Task.Created" in task["event_types"]  # a real creation event
     register_cmd = next(c for c in d["commands"] if c["name"] == "register")
-    assert register_cmd["path"] == "/aggregates/directory.Person/commands/register"
+    assert register_cmd["path"] == "/commands" and register_cmd["command"] == "directory.Person.register"
     assert register_cmd["creates"] and register_cmd["method"] == "POST"
     assert register_cmd["allowed"] is False  # readers cannot write
     assert set(register_cmd["payload_schema"]["required"]) == {"name", "email"}
     people = next(q for q in d["queries"] if q["name"] == "people")
-    assert people["path"] == "/queries/directory/people" and people["allowed"] is True
+    assert people["path"] == "/queries" and people["query"] == "directory.people" and people["allowed"] is True
+    assert people["get_path"] == "/queries/directory/people"
     assert people["params_schema"]["properties"]["include_archived"]["type"] == "boolean"
     assert mods["tasks"]["requires"] == ["directory"] and mods["tasks"]["reactions"]
 

@@ -8,9 +8,7 @@ import threading
 
 import pytest
 from fastapi.testclient import TestClient
-from org_conftest import ISSUER, add_member, bearer, make_org_settings, store_roles, sync_members
-from starlette.websockets import WebSocketDisconnect
-from tgzr.orgs.org.api import ws as ws_mod
+from org_conftest import ISSUER, add_member, bearer, make_org_settings, post_path, store_roles, sync_members
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import NotAMember, system_principal
 from tgzr.orgs.org.members import MEMBERS_ACTOR
@@ -26,7 +24,7 @@ def cmd(path_or_id: str, command: str | None = None) -> str:
 
 
 def invite(client, issuer, email, *roles, sub="alice"):
-    r = client.post(INVITE, json={"email": email, "roles": list(roles)}, headers=bearer(issuer.token(sub=sub)))
+    r = post_path(client, INVITE, json={"email": email, "roles": list(roles)}, headers=bearer(issuer.token(sub=sub)))
     return r
 
 
@@ -40,7 +38,7 @@ def events(org, topic):
 
 def test_invite_then_first_sign_in_activates(client, org, issuer):
     r = invite(client, issuer, "Bob@Test.Example", "reader")
-    assert r.status_code == 201, r.text
+    assert r.status_code == 200, r.text
     bob = issuer.token(sub="bob")  # email bob@test.example, verified
     got = me(client, bob)
     assert got.status_code == 200, got.text
@@ -85,22 +83,22 @@ def test_suspend_reactivate_remove_and_invite_again(client, org, issuer):
     admin = bearer(issuer.token())
     bob = issuer.token(sub="bob")
     assert me(client, bob).status_code == 200
-    assert client.post(cmd(mid, "suspend"), json={}, headers=admin).status_code == 200
+    assert post_path(client, cmd(mid, "suspend"), json={}, headers=admin).status_code == 200
     sync_members(org)
     r = me(client, bob)
     assert r.status_code == 403 and r.json()["detail"] == "membership suspended"
-    assert client.post(cmd(mid, "reactivate"), json={}, headers=admin).status_code == 200
+    assert post_path(client, cmd(mid, "reactivate"), json={}, headers=admin).status_code == 200
     sync_members(org)
     assert me(client, bob).status_code == 200
-    assert client.post(cmd(mid, "remove"), json={}, headers=admin).status_code == 200
+    assert post_path(client, cmd(mid, "remove"), json={}, headers=admin).status_code == 200
     sync_members(org)
     r = me(client, bob)
     assert r.status_code == 403 and "not a member" in r.json()["detail"]
-    r = client.post(cmd(mid, "set_roles"), json={"roles": ["admin"]}, headers=admin)
+    r = post_path(client, cmd(mid, "set_roles"), json={"roles": ["admin"]}, headers=admin)
     assert r.status_code == 400 and "removed" in r.json()["detail"]
     # Invited again: a new membership, bound at the next sign-in.
     r = invite(client, issuer, "bob@test.example", "reader")
-    assert r.status_code == 201 and r.json()["aggregate_id"] != mid
+    assert r.status_code == 200 and r.json()["aggregate_id"] != mid
     sync_members(org)
     got = me(client, issuer.token(sub="bob", extra={"jti": "again"}))
     assert got.status_code == 200 and got.json()["roles"] == ["reader"]
@@ -113,7 +111,7 @@ def test_suspend_reactivate_remove_and_invite_again(client, org, issuer):
 
 
 def test_invitation_rules(client, org, issuer):
-    assert invite(client, issuer, "bob@test.example", "reader").status_code == 201
+    assert invite(client, issuer, "bob@test.example", "reader").status_code == 200
     r = invite(client, issuer, "BOB@test.example", "member")
     assert r.status_code == 400 and "already a member" in r.json()["detail"]
     r = invite(client, issuer, "carol@test.example", "nope")
@@ -123,7 +121,8 @@ def test_invitation_rules(client, org, issuer):
     # Only the org activates a membership.
     sync_members(org)
     mid = org.member_book.by_email("bob@test.example").id
-    r = client.post(
+    r = post_path(
+        client,
         cmd(mid, "activate"),
         json={"issuer": ISSUER, "subject": "mallory", "name": "M", "email": "bob@test.example"},
         headers=bearer(issuer.token()),
@@ -143,23 +142,23 @@ def test_roles_cap_and_self_protection(client, org, issuer):
     ma = add_member(org, "ma", "members_admin")
     h = bearer(issuer.token(sub="ma"))
     # Only roles whose permissions the caller holds.
-    r = client.post(INVITE, json={"email": "x@test.example", "roles": ["member"]}, headers=h)
+    r = post_path(client, INVITE, json={"email": "x@test.example", "roles": ["member"]}, headers=h)
     assert r.status_code == 400 and "beyond your own permissions" in r.json()["detail"]
-    assert client.post(INVITE, json={"email": "x@test.example", "roles": "admin"}, headers=h).status_code == 400
-    r = client.post(INVITE, json={"email": "x@test.example", "roles": "tasks_reader"}, headers=h)
-    assert r.status_code == 201, r.text
+    assert post_path(client, INVITE, json={"email": "x@test.example", "roles": "admin"}, headers=h).status_code == 400
+    r = post_path(client, INVITE, json={"email": "x@test.example", "roles": "tasks_reader"}, headers=h)
+    assert r.status_code == 200, r.text
     # Not on members whose roles are beyond the caller: the admin.
     alice = org.member_book.by_identity(ISSUER, "alice").id
-    r = client.post(cmd(alice, "suspend"), json={}, headers=h)
+    r = post_path(client, cmd(alice, "suspend"), json={}, headers=h)
     assert r.status_code == 400 and "beyond your own permissions" in r.json()["detail"]
     # Never on yourself.
-    r = client.post(cmd(ma, "remove"), json={}, headers=h)
+    r = post_path(client, cmd(ma, "remove"), json={}, headers=h)
     assert r.status_code == 400 and "your own membership" in r.json()["detail"]
-    r = client.post(cmd(alice, "suspend"), json={}, headers=bearer(issuer.token()))
+    r = post_path(client, cmd(alice, "suspend"), json={}, headers=bearer(issuer.token()))
     assert r.status_code == 400 and "your own membership" in r.json()["detail"]
     # Without org:members:admin.
     add_member(org, "r", "tasks_reader")
-    r = client.post(INVITE, json={"email": "y@test.example", "roles": []}, headers=bearer(issuer.token(sub="r")))
+    r = post_path(client, INVITE, json={"email": "y@test.example", "roles": []}, headers=bearer(issuer.token(sub="r")))
     assert r.status_code == 403
 
 
@@ -193,24 +192,18 @@ def test_concurrent_first_sign_ins_bind_once(client, org, issuer):
     assert len(events(org, "org.Member.Activated")) == 2  # alice's, and bob's once
 
 
-def test_websocket_closes_when_the_member_is_suspended(client, org, issuer, monkeypatch):
-    monkeypatch.setattr(ws_mod, "TOKEN_RECHECK_EVERY", 0.0)
+def test_a_suspended_member_is_refused_with_the_reason(client, org, issuer):
+    """The SSE stream's re-check is tested in test_stream.py."""
     mid = add_member(org, "bob", "member")
-    with client.websocket_connect("/subscribe") as ws:
-        ws.send_json({"token": issuer.token(sub="bob"), "after": None})
-        assert ws.receive_json()["type"] == "ready"
-        org.commands.execute(SYSTEM, "org.Member", "suspend", {}, mid)
-        sync_members(org)
-        while (msg := ws.receive_json())["type"] != "error":
-            pass
-        assert msg["detail"] == "forbidden: membership suspended"
-        with pytest.raises(WebSocketDisconnect) as exc:
-            ws.receive_json()
-        assert exc.value.code == 4403
-    # A stranger is refused at subscribe time.
-    with client.websocket_connect("/subscribe") as ws:
-        ws.send_json({"token": issuer.token(sub="eve")})
-        assert ws.receive_json()["detail"].startswith("forbidden: eve@test.example is not a member")
+    bob = issuer.token(sub="bob")
+    assert me(client, bob).status_code == 200
+    org.commands.execute(SYSTEM, "org.Member", "suspend", {}, mid)
+    sync_members(org)
+    r = me(client, bob)
+    assert r.status_code == 403 and r.json()["type"].endswith("/membership_required")
+    assert r.json()["detail"] == "membership suspended"
+    r = me(client, issuer.token(sub="eve"))
+    assert r.status_code == 403 and r.json()["detail"].startswith("eve@test.example is not a member")
 
 
 def test_bootstrap_admin_only_when_the_org_has_no_members(config, tmp_path, issuer, first_party_modules):
@@ -266,7 +259,7 @@ def test_erasing_a_member(client, org, issuer):
     # Still the same (issuer, subject): erasure is not removal.
     assert me(client, issuer.token(sub="bob")).status_code == 200
     # The erased email no longer blocks an invitation.
-    assert invite(client, issuer, "bob@test.example", "reader").status_code == 201
+    assert invite(client, issuer, "bob@test.example", "reader").status_code == 200
 
 
 def test_cli_principal_cannot_activate(org):
@@ -315,7 +308,7 @@ def test_name_and_verified_email_follow_the_provider(client, org, issuer):
     # The identity is still (issuer, subject): another account with the old email gets nothing,
     # and the old email may be invited again.
     assert me(client, issuer.token(sub="mallory", extra={"email": "bob@test.example"})).status_code == 403
-    assert invite(client, issuer, "bob@test.example", "reader").status_code == 201
+    assert invite(client, issuer, "bob@test.example", "reader").status_code == 200
 
 
 def test_unchanged_profile_records_nothing(client, org, issuer):
@@ -335,7 +328,7 @@ def test_unverified_email_keeps_the_stored_one(client, org, issuer):
 
 def test_email_held_by_another_member_keeps_the_stored_one(client, org, issuer):
     bob = add_member(org, "bob", "reader")
-    assert invite(client, issuer, "carol@test.example", "reader").status_code == 201
+    assert invite(client, issuer, "carol@test.example", "reader").status_code == 200
     _fresh(org)
     tok = issuer.token(sub="bob", extra={"name": "Robert", "email": "carol@test.example"})
     assert me(client, tok).status_code == 200  # never blocks the sign-in
@@ -372,7 +365,10 @@ def test_a_failing_profile_never_blocks_the_sign_in(org, issuer, caplog):
 
 def test_only_the_org_refreshes_a_profile(client, org, issuer):
     bob = add_member(org, "bob", "reader")
-    r = client.post(
-        cmd(bob, "refresh_profile"), json={"name": "Evil", "email": "evil@x.example"}, headers=bearer(issuer.token())
+    r = post_path(
+        client,
+        cmd(bob, "refresh_profile"),
+        json={"name": "Evil", "email": "evil@x.example"},
+        headers=bearer(issuer.token()),
     )
     assert r.status_code == 400 and "only the org refreshes" in r.text

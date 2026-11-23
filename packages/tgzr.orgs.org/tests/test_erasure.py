@@ -8,13 +8,13 @@ import json
 import os
 
 import pytest
-import tgzr.orgs.modules.directory
+import tgzr.orgs.modules.directory.server
 from cryptography.exceptions import InvalidTag
-from org_conftest import bearer, make_org_settings, member_token
+from org_conftest import bearer, make_org_settings, member_token, post_path
 from sqlalchemy import select
 from tgzr.orgs.eventstore.schema import events
-from tgzr.orgs.modules.directory import people
-from tgzr.orgs.modules.tasks import task_people
+from tgzr.orgs.modules.directory.server import people
+from tgzr.orgs.modules.tasks.server import task_people
 from tgzr.orgs.org.auth import system_principal
 from tgzr.orgs.org.crypto import SqlKeyStore, generate_master_key, subject_keys
 from tgzr.orgs.org.org import Org, OrgError
@@ -86,20 +86,11 @@ def test_erasure_removes_personal_data_everywhere(client, org, issuer):
         assert c.execute(select(task_people.c.name).where(task_people.c.person_id == ada)).scalar_one() is None
 
     # Aggregate state.
-    p = org.store.load(tgzr.orgs.modules.directory.Person, ada)
+    p = org.store.load(tgzr.orgs.modules.directory.server.Person, ada)
     assert p.name is None and p.email is None
 
-    # Subscriptions.
-    with client.websocket_connect("/subscribe") as ws:
-        ws.send_json({"token": admin, "after": 0, "aggregate_ids": [ada]})
-        assert ws.receive_json()["type"] == "ready"
-        got = []
-        while True:
-            m = ws.receive_json()
-            if m["type"] == "event":
-                got.append(m["event"])
-            elif m["type"] == "checkpoint" and m["position"] >= org.store.max_position():
-                break
+    # The log as clients read it (/events; the SSE stream reads the same way).
+    got = client.get("/events", params={"after": 0, "limit": 1000, "stream_ids": ada}, headers=bearer(admin)).json()
     assert got and all(e["data"].get("name") is None and e["data"].get("email") is None for e in got)
 
     # The plaintext is gone from the whole database (log, keys, projections).
@@ -113,8 +104,8 @@ def test_erasure_removes_personal_data_everywhere(client, org, issuer):
         assert b"ada@x.io" not in raw
 
     # No new personal data for an erased subject.
-    r = client.post(
-        f"/aggregates/directory.Person/{ada}/commands/rename", json={"name": "Ada again"}, headers=bearer(admin)
+    r = post_path(
+        client, f"/aggregates/directory.Person/{ada}/commands/rename", json={"name": "Ada again"}, headers=bearer(admin)
     )
     assert r.status_code == 409
 

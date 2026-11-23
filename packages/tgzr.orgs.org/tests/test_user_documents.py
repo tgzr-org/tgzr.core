@@ -4,7 +4,7 @@ by (member, app, name), with revisions, deletion and erasure."""
 from __future__ import annotations
 
 import pytest
-from org_conftest import bearer, make_org_settings, member_token
+from org_conftest import add_service, bearer, make_org_settings, member_token, post_path, service_token
 from tgzr.orgs.org.builtin.user_documents import document_id
 
 AGG = "user_documents.Document"
@@ -22,7 +22,7 @@ class Caller:
         self.position = 0
 
     def _command(self, path: str, body: dict):
-        r = self.client.post(path, json=body, headers=self.headers)
+        r = post_path(self.client, path, json=body, headers=self.headers)
         if r.status_code in (200, 201):
             self.position = r.json()["position"]
         return r
@@ -63,7 +63,7 @@ def bob(client, org, issuer):
 
 def test_create_list_and_get(alice, org):
     r = alice.create("notes", "prefs", {"sort": "date"})
-    assert r.status_code == 201, r.text
+    assert r.status_code == 200, r.text
     doc_id = r.json()["aggregate_id"]
     member = org.member_book.by_identity("https://issuer.test", "alice")
     assert doc_id == str(document_id(member.id, "notes", "prefs"))
@@ -82,9 +82,9 @@ def test_create_list_and_get(alice, org):
 
 
 def test_several_documents_per_app(alice):
-    assert alice.create("notes", "prefs", {"a": 1}).status_code == 201
-    assert alice.create("notes", "layout", {"b": 2}).status_code == 201
-    assert alice.create("manage", "theme", {"c": 3}).status_code == 201
+    assert alice.create("notes", "prefs", {"a": 1}).status_code == 200
+    assert alice.create("notes", "layout", {"b": 2}).status_code == 200
+    assert alice.create("manage", "theme", {"c": 3}).status_code == 200
     assert alice.heads() == {
         ("manage", "theme"): (1, False),
         ("notes", "layout"): (1, False),
@@ -94,7 +94,7 @@ def test_several_documents_per_app(alice):
 
 
 def test_creating_the_same_document_twice_conflicts(alice):
-    assert alice.create("notes", "prefs", {"a": 1}).status_code == 201
+    assert alice.create("notes", "prefs", {"a": 1}).status_code == 200
     assert alice.create("notes", "prefs", {"a": 2}).status_code == 409
     assert alice.heads() == {("notes", "prefs"): (1, False)}
 
@@ -138,16 +138,16 @@ def test_documents_are_private_to_their_member(alice, bob):
     assert bob.delete(doc_id, 1).status_code == 404
     # The same app and name is another document for another member.
     r = bob.create("notes", "prefs", {"bob": True})
-    assert r.status_code == 201 and r.json()["aggregate_id"] != doc_id
+    assert r.status_code == 200 and r.json()["aggregate_id"] != doc_id
     assert alice.get(doc_id).json()["content"] == {"mine": True}
 
 
-def test_members_cannot_read_the_events(client, alice, bob, issuer):
+def test_members_read_only_their_own_documents_events(client, alice, bob, issuer):
     alice.create("notes", "prefs", {"secret": 1})
-    assert client.get("/events", headers=bob.headers).status_code == 403
-    (declared,) = client.get("/modules/user_documents", headers=bob.headers).json()["aggregates"]
-    # /subscribe filters by this permission, which only admins hold.
-    assert declared["read_permission"] == "user_documents:admin"
+    bob.create("notes", "prefs", {"mine": 1})
+    params = {"stream_types": "user_documents.Document"}
+    bobs = client.get("/events", params=params, headers=bob.headers).json()
+    assert [e["data"]["content"] for e in bobs] == [{"mine": 1}]  # access object user:<bob>, not alice's
 
 
 def test_names_and_size_are_checked(client, org, issuer, tmp_path, config):
@@ -164,10 +164,10 @@ def test_the_size_limit_is_a_setting(config, tmp_path):
     assert make_org_settings(config, tmp_path, user_document_max_bytes=10).user_document_max_bytes == 10
 
 
-def test_api_tokens_have_no_documents(client, org):
-    _, plaintext = org.tokens.create("bot", ["admin"], created_by="test")
-    h = bearer(plaintext)
-    r = client.post(CREATE, json={"app": "notes", "name": "prefs", "content": {}}, headers=h)
+def test_services_have_no_documents(client, org, issuer):
+    add_service(org, "bot", "admin")
+    h = bearer(service_token(issuer, "bot"))
+    r = post_path(client, CREATE, json={"app": "notes", "name": "prefs", "content": {}}, headers=h)
     assert r.status_code == 400
     assert r.json()["detail"] == "user documents belong to org members, and this caller is not one"
     assert client.get(LIST, headers=h).status_code == 400

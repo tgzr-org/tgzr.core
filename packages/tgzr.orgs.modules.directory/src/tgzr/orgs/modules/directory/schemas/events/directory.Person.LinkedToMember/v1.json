@@ -9,7 +9,7 @@
   "required": [
     "member_id"
   ],
-  "title": "LinkedToMember",
+  "title": "PersonLinkedToMember",
   "type": "object",
   "x-tgzr-event-type": "directory.Person.LinkedToMember",
   "x-tgzr-schema-version": 1

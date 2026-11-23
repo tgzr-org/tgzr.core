@@ -22,14 +22,12 @@ from nicegui.testing.general import nicegui_reset_globals  # noqa: E402
 from nicegui.testing.user import User  # noqa: E402
 from org_conftest import (  # noqa: E402  # noqa: E402
     AUDIENCE,
-    ROLE_PERMISSIONS,
     FakeProvider,
     RoutingTransport,
     add_member,
     bearer,
     make_org_settings,
     member_token,
-    store_roles,
     sync_members,
 )
 from tgzr.orgs.org.api.app import create_app  # noqa: E402
@@ -270,61 +268,40 @@ def test_admin_ui_needs_a_storage_secret(tmp_path, issuer, first_party_modules):
         n.close()
 
 
-# -- Tokens page (D40) ------------------------------------------------------------------
+# -- Services page (V3-D12) -----------------------------------------------------------
 
 
-async def test_tokens_need_org_tokens_admin(env):
+async def test_services_need_org_services_admin(env):
     add_member(env.org, "m", "member")
     await env.sign_in(sub="m")
     await env.user.should_see("Overview")
-    await env.user.should_not_see(marker="nav-tokens")
-    await env.user.open("/adminui/tokens")
+    await env.user.should_not_see(marker="nav-services")
+    await env.user.open("/adminui/services")
     await env.user.should_see(marker="forbidden")
 
 
-async def test_create_shows_the_token_once_then_revoke(env):
+async def test_register_with_the_manual_adapter_then_remove(env):
     await env.sign_in()
-    await env.user.should_see(marker="nav-tokens")
-    await env.user.open("/adminui/tokens")
-    await env.user.should_see(marker="no-tokens")
-    env.user.find(marker="token-name").type("reactor")
-    roles = env.user.find(marker="token-roles").elements.pop()
-    assert "member" in roles.options and "admin" in roles.options
+    await env.user.should_see(marker="nav-services")
+    await env.user.open("/adminui/services")
+    await env.user.should_see(marker="no-services")
+    env.user.find(marker="service-name").type("reactor")
+    env.user.find(marker="service-create").click()  # no client id: the manual adapter explains what to do
+    await _until(lambda: "client_credentials" in env.user.find(marker="service-error").elements.pop().text)
+    env.user.find(marker="service-client-id").type("reactor-client")
+    roles = env.user.find(marker="service-roles").elements.pop()
     roles.value = ["member"]
-    env.user.find(marker="token-create").click()
-    await env.user.should_see(marker="new-token", retries=50)
-    plaintext = env.user.find(marker="new-token").elements.pop().value
-    p = env.org.authenticator.authenticate(plaintext)
-    tid = p.subject.removeprefix("token:")
-    assert p.roles == {"member"} and env.org.tokens.get(tid).created_by == "https://issuer.test|alice"
-    env.user.find(marker="close-token").click()
-    await env.user.should_see(marker=f"token-{tid}", retries=20)
-    row = env.user.find(marker=f"token-{tid}").elements.pop()
-    texts = [getattr(e, "text", "") for e in row.descendants()]
-    assert tid in texts and plaintext not in str(texts)
-    env.user.find(marker=f"revoke-{tid}").click()
-    await env.user.should_see(marker="confirm-revoke", retries=20)
-    env.user.find(marker="confirm-revoke").click()
-    await _until(lambda: env.org.tokens.get(tid).status == "revoked")
-    await env.user.should_see(marker=f"status-{tid}", retries=20)
-    await _until(lambda: env.user.find(marker=f"status-{tid}").elements.pop().text == "revoked")
-
-
-async def test_create_refuses_roles_beyond_the_callers(env):
-    store_roles(
-        env.org,
-        {k: v for k, v in ROLE_PERMISSIONS.items() if k != "admin"}
-        | {"token_admin": ["org:tokens:admin", "tasks:read"]},
+    env.user.find(marker="service-create").click()
+    await _until(lambda: env.org.service_book.by_identity("https://issuer.test", "reactor-client") is not None)
+    sid = env.org.service_book.by_identity("https://issuer.test", "reactor-client").id
+    await env.user.should_see(marker=f"service-{sid}", retries=50)
+    env.user.find(marker=f"remove-{sid}").click()
+    await _until(
+        lambda: (
+            (env.org.service_book.refresh() or True)
+            and env.org.service_book.by_identity("https://issuer.test", "reactor-client") is None
+        )
     )
-    add_member(env.org, "ta", "token_admin")
-    await env.sign_in(sub="ta")
-    await env.user.open("/adminui/tokens")
-    roles = await _el(env, "token-roles")
-    assert "member" not in roles.options and "tasks_reader" in roles.options
-    env.user.find(marker="token-name").type("x")
-    roles.value = ["tasks_reader"]
-    env.user.find(marker="token-create").click()
-    await env.user.should_see(marker="new-token", retries=50)
 
 
 async def _el(env, marker):

@@ -10,7 +10,7 @@
   "required": [
     "email"
   ],
-  "title": "EmailChanged",
+  "title": "PersonEmailChanged",
   "type": "object",
   "x-tgzr-event-type": "directory.Person.EmailChanged",
   "x-tgzr-schema-version": 1

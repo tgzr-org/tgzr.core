@@ -10,8 +10,8 @@ import tomllib
 from pathlib import Path
 
 import httpx
-import tgzr.orgs.modules.directory
-import tgzr.orgs.modules.tasks
+import tgzr.orgs.modules.directory.server
+import tgzr.orgs.modules.tasks.server
 import tgzr.orgs.org.cli as cli_mod
 from click.testing import CliRunner
 from org_conftest import FakeProvider, RoutingTransport
@@ -71,7 +71,7 @@ def test_cli_lifecycle_sqlite(tmp_path, monkeypatch):
     backup_file = Path(cli("backup").strip())
     assert backup_file.exists() and backup_file.stat().st_size > 0
     spec = json.loads(cli("openapi"))
-    assert "/aggregates/directory.Person/commands/register" in spec["paths"]
+    assert "/commands" in spec["paths"] and "/events/stream" in spec["paths"]
 
 
 # -- sign-in tooling ------------------------------------------------------------

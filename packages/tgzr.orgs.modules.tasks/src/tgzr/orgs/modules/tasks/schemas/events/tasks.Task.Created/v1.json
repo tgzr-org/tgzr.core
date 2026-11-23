@@ -9,7 +9,7 @@
   "required": [
     "title"
   ],
-  "title": "Created",
+  "title": "TaskCreated",
   "type": "object",
   "x-tgzr-event-type": "tasks.Task.Created",
   "x-tgzr-schema-version": 1

@@ -1,0 +1,159 @@
+"""The ``org`` builtin's contract: members (D52), roles (D46) and module changes (D47).
+
+Services are in :mod:`.services`. Members and roles become groups and relations
+in M3; these handles cover the M2 org.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+from tgzr.orgs.contract.refs import CommandRef, NoParams, NoPayload, QueryRef
+
+__all__ = [
+    "ActivateMember",
+    "CompleteModuleChange",
+    "CreateRole",
+    "InviteMember",
+    "MemberRow",
+    "MembersParams",
+    "RefreshProfile",
+    "RequestModuleChange",
+    "RoleRow",
+    "SetMemberRoles",
+    "SetPermissions",
+    "activate_member",
+    "complete_module_change",
+    "create_role",
+    "delete_role",
+    "invite_member",
+    "list_members",
+    "list_roles",
+    "reactivate_member",
+    "refresh_profile",
+    "remove_member",
+    "request_module_change",
+    "set_member_roles",
+    "set_role_permissions",
+    "suspend_member",
+]
+
+
+def split_list(value: Any) -> Any:
+    """API callers may send ``"a:b, c:d"`` as well as a list."""
+    return re.split(r"[\s,]+", value) if isinstance(value, str) else value
+
+
+# -- members (D52) -------------------------------------------------------------------------
+
+
+class _Roles(BaseModel):
+    roles: list[str] = Field(default_factory=list[str])
+
+    @field_validator("roles", mode="before")
+    @classmethod
+    def split_roles(cls, v: Any) -> Any:
+        return split_list(v)
+
+
+class InviteMember(_Roles):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class SetMemberRoles(_Roles):
+    pass
+
+
+class ActivateMember(BaseModel):
+    issuer: str = Field(min_length=1, max_length=500)
+    subject: str = Field(min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320)
+
+
+class RefreshProfile(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320)
+
+
+class MemberRow(BaseModel):
+    id: str
+    email: str | None
+    name: str | None
+    issuer: str | None
+    subject: str | None
+    roles: list[str]
+    state: str
+    version: int
+
+
+class MembersParams(BaseModel):
+    include_removed: bool = False
+
+
+invite_member = CommandRef[InviteMember]("org.Member.invite", creates=True)
+set_member_roles = CommandRef[SetMemberRoles]("org.Member.set_roles")
+suspend_member = CommandRef[NoPayload]("org.Member.suspend")
+reactivate_member = CommandRef[NoPayload]("org.Member.reactivate")
+remove_member = CommandRef[NoPayload]("org.Member.remove")
+activate_member = CommandRef[ActivateMember]("org.Member.activate")  # the org itself only
+refresh_profile = CommandRef[RefreshProfile]("org.Member.refresh_profile")  # the org itself only
+list_members = QueryRef[MembersParams, list[MemberRow]]("org.members")
+
+# -- roles (D46) ---------------------------------------------------------------------------
+
+
+class CreateRole(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    permissions: list[str] = Field(default_factory=list[str])
+
+    @field_validator("permissions", mode="before")
+    @classmethod
+    def split_permissions(cls, v: Any) -> Any:
+        return split_list(v)
+
+
+class SetPermissions(BaseModel):
+    permissions: list[str] = Field(default_factory=list[str])
+
+    @field_validator("permissions", mode="before")
+    @classmethod
+    def split_permissions(cls, v: Any) -> Any:
+        return split_list(v)
+
+
+class RoleRow(BaseModel):
+    name: str
+    permissions: list[str]
+    source: str  # "builtin", "seed" or "events"
+    role_id: str | None = None
+
+
+create_role = CommandRef[CreateRole]("org.Role.create", creates=True)
+set_role_permissions = CommandRef[SetPermissions]("org.Role.set_permissions")
+delete_role = CommandRef[NoPayload]("org.Role.delete")
+list_roles = QueryRef[NoParams, list[RoleRow]]("org.roles")
+
+# -- module changes (D47) ------------------------------------------------------------------
+
+
+class RequestModuleChange(BaseModel):
+    op: Literal["install", "upgrade", "uninstall"]
+    requirement: str | None = Field(
+        default=None, description="install: a requirement ('name', 'name>=1.2') or, for development, a path"
+    )
+    index: str | None = Field(default=None, description="install: one of the trusted publishers' index URLs")
+    namespace: str | None = Field(default=None, description="upgrade, uninstall: the installed module")
+    version: str | None = Field(default=None, description="upgrade: the version to install (default: the latest)")
+
+
+class CompleteModuleChange(BaseModel):
+    ok: bool
+    error: str | None = None
+    backup: str | None = None
+
+
+request_module_change = CommandRef[RequestModuleChange]("org.ModuleChange.request", creates=True)
+complete_module_change = CommandRef[CompleteModuleChange]("org.ModuleChange.complete")  # the org itself only

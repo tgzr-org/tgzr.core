@@ -19,11 +19,12 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
-from pydantic import BaseModel, Field
+from tgzr.orgs.contract.builtins import org as contract
+from tgzr.orgs.contract.builtins.org import CompleteModuleChange, RequestModuleChange
 from tgzr.orgs.org.auth import system_principal
 from tgzr.orgs.org.builtin.roles import module
 from tgzr.orgs.org.module_ops import ModuleOp, ModuleOps, notify_supervisor, supervisor_pid
@@ -88,16 +89,6 @@ module.aggregate(ModuleChange, read_permission=PERM_MODULES_ADMIN)
 
 
 # -- request ----------------------------------------------------------------------
-
-
-class RequestModuleChange(BaseModel):
-    op: Literal["install", "upgrade", "uninstall"]
-    requirement: str | None = Field(
-        default=None, description="install: a requirement ('name', 'name>=1.2') or, for development, a path"
-    )
-    index: str | None = Field(default=None, description="install: one of the trusted publishers' index URLs")
-    namespace: str | None = Field(default=None, description="upgrade, uninstall: the installed module")
-    version: str | None = Field(default=None, description="upgrade: the version to install (default: the latest)")
 
 
 def _norm(url: str) -> str:
@@ -192,7 +183,7 @@ def _uninstall(org: Org, p: RequestModuleChange) -> ModuleChange:
     )
 
 
-@module.command(ModuleChange, "request", permission=PERM_MODULES_ADMIN, creates=True)
+@module.command(contract.request_module_change, aggregate=ModuleChange, permission=PERM_MODULES_ADMIN)
 def request(ctx: CommandCtx, payload: RequestModuleChange) -> ModuleChange:
     """Install, upgrade or uninstall a module. The org restarts to apply it
     (it must run under the supervisor, 'tgzr.orgs.org run'); the outcome is
@@ -215,13 +206,7 @@ def request(ctx: CommandCtx, payload: RequestModuleChange) -> ModuleChange:
             return _uninstall(org, payload)
 
 
-class CompleteModuleChange(BaseModel):
-    ok: bool
-    error: str | None = None
-    backup: str | None = None
-
-
-@module.command(ModuleChange, "complete", permission=PERM_MODULES_ADMIN)
+@module.command(contract.complete_module_change, aggregate=ModuleChange, permission=PERM_MODULES_ADMIN)
 def complete(ctx: CommandCtx, change: ModuleChange, payload: CompleteModuleChange) -> None:
     """Recorded by the org itself after a restart; refused for any other caller."""
     p = ctx.principal

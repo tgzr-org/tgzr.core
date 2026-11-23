@@ -78,11 +78,43 @@ from tgzr.libs.nice.tools.remote_ui import RemoteRenderer
 RemoteRenderer(base_url="https://backend").render(doc)  # in a NiceGUI page
 ```
 
-- Events carry **actions, never code**: `navigate`, `get`, `post`, `notify`,
-  `set_value`, `open`, `close`, `reload`, `custom` (in `ui.actions`). `values`
-  sends the values of the marked inputs.
-- A `get`/`post` response is either a document, which replaces the children
-  of the `target` container, or `{"actions": [...]}`, which is run.
+- Events carry **actions, never code**: `navigate`, `get`, `post`, `command`,
+  `notify`, `set_value`, `open`, `close`, `reload`, `custom` (in `ui.actions`).
+  `values` sends the values of the marked inputs (markers, or `{field: marker}`).
+- A list of actions runs in order and stops at the first failure, which is
+  shown as a negative notification "Action failed: ...".
+- A `get`/`post`/`command` response is either a document, which replaces the
+  children of the `target` container, or `{"actions": [...]}`, which is run;
+  anything else is ignored. An error answered as `application/problem+json`
+  fails the action with the problem's `detail`.
+
+### Running org commands from a page
+
+An org takes commands only as envelopes on `POST /commands` (the old
+`/aggregates/...` routes are gone), so a module page changes the org with
+`ui.actions.command`, never `post`:
+
+```python
+act = ui.actions
+ui.input("Name").mark("new-name")
+ui.button(
+    "Create",
+    on_click=[
+        act.command("org.Role.create", values={"name": "new-name"}, payload={"permissions": []}),
+        act.notify("Role created", type="positive"),
+        act.reload(),  # a command answers a CommandResult: reload the page to show the change
+    ],
+)
+ui.button("Delete", on_click=act.command("org.Role.delete", role_id, expected_version=3))
+```
+
+The renderer POSTs `{"command", "aggregate_id", "expected_version", "payload"}`
+to `<base_url>/commands` with the user's own headers (their token), where
+`payload` is the static `payload` with the collected `values` merged over it.
+The name must be `<ns>.<Aggregate>.<command>`; `aggregate_id` is `None` for a
+creating command. In the document the action is
+`{"action": "command", "command": "org.Role.delete", "aggregate_id": "r1", "expected_version": 3, "payload": {...}, "values": {"field": "marker"}, "target": "marker"}`
+(fields left at `None` are omitted). `post` stays for non-org backends.
 - The renderer validates each document before building it: only catalog
   elements and parameters, no `:prop` (JavaScript) props, no unsafe URLs, no
   `sanitize`. Requests go only to `base_url`'s origin and `allowed_origins`.

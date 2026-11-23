@@ -34,12 +34,13 @@ is a normal Python package, built with hatchling and managed with uv.
 
 | You want to... | Make a | Runs | Depends on | Declared by |
 |---|---|---|---|---|
-| add data, rules, commands, queries to the org | **org module** | inside the org process | `tgzr.orgs.org` | entry point `tgzr.orgs.modules` |
-| automate or integrate from outside the org (glue between modules, external systems) | **reactor** | anywhere, with an org API token | `tgzr.orgs.reactors.sdk` | a script you run |
+| add data, rules, commands, queries to the org | **org module** | inside the org process | `tgzr.orgs.contract` (its contract); `tgzr.orgs.org` in the `[org]` extra (its server side) | entry point `tgzr.orgs.modules` |
+| automate or integrate from outside the org (glue between modules, external systems) | **reactor** | anywhere, as a service of the org (client credentials) | `tgzr.orgs.reactors.sdk` | a script you run |
 | add pages, header items or widgets to the desktop client | **NiceApp** | inside the member's desktop client | nothing at runtime (the client provides it); `tgzr.edge.nice_client` as a dev dependency | entry point `tgzr.edge.nice_client.plugins` |
 
 A feature often needs two of them: a module owns the data and rules, and an
-app shows them on the desktop. The module also tells the desktops to install
+app shows them on the desktop. Apps and reactors call a module through its
+**contract**: they depend on the module's base package (without `[org]`). The module also tells the desktops to install
 the app (`edge_requirements`).
 
 ## 2. Create the project
@@ -64,14 +65,15 @@ url = "https://pi.alpha.tgzr.net/tgzr/beta"
 Then add the dependencies for your kind of package, plus the devops tools:
 
 ```sh
-uv add tgzr.orgs.org                                    # org module
+uv add tgzr.orgs.contract                               # org module: the contract
+uv add --optional org tgzr.orgs.org                     # org module: the server side ([org] extra)
 uv add tgzr.orgs.reactors.sdk                           # reactor
 uv add --dev tgzr.edge.nice_client                      # NiceApp (dev only: the client provides it at runtime)
 uv add --dev tgzr.tools.devops pytest
 ```
 
 `uv add` writes a lower bound only. Give each tgzr dependency an upper bound
-on the next major version, e.g. `tgzr.orgs.org>=3.2,<4`: all `tgzr.core`
+on the next major version, e.g. `tgzr.orgs.contract>=3.2,<4`: all `tgzr.core`
 packages share one version number, released together
 (`tgzr-packaging-release`, "Versions").
 
@@ -117,7 +119,7 @@ Two places, each with its own job:
 |---|---|
 | NiceApp | the launcher, on your dev home, with your app `--editable`: see `tgzr-nice-app`, "Running it in a real client" |
 | org module | an org of your own, with the module installed from its folder: see `tgzr-org-module`, "Trying it on a local org" |
-| reactor | `uv run <your script>` from your project, with an API token of the org: see `tgzr-org-reactor` |
+| reactor | `uv run <your script>` from your project, with the client id and secret of a service registered on the org (`tgzr.orgs.org services create`): see `tgzr-org-reactor` |
 
 You sign in to an org with your TGZR id. Use an org you are a member of, or
 create your own (`tgzr-org-module`).
@@ -125,7 +127,7 @@ create your own (`tgzr-org-module`).
 ## Reference packages
 
 Each kind has a working example to copy from:
-- org modules: [tgzr.orgs.modules.tasks](https://github.com/tgzr-org/tgzr.orgs.modules.tasks)
-  (builds on [tgzr.orgs.modules.directory](https://github.com/tgzr-org/tgzr.orgs.modules.directory));
-- reactors: [tgzr.orgs.reactors.example](https://github.com/tgzr-org/tgzr.orgs.reactors.example);
+- org modules: [tgzr.orgs.modules.tasks](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.orgs.modules.tasks)
+  (`contract.py` + `server.py`; builds on [tgzr.orgs.modules.directory](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.orgs.modules.directory));
+- reactors: [tgzr.orgs.reactors.example](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.orgs.reactors.example);
 - NiceApps: [tgzr.edge.nice_apps.example](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.edge.nice_apps.example); services between apps: [example_motd](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.edge.nice_apps.example_motd), [example_motd_emoji](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.edge.nice_apps.example_motd_emoji), [example_motd_widget](https://github.com/tgzr-org/tgzr.core/tree/main/packages/tgzr.edge.nice_apps.example_motd_widget).

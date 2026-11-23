@@ -1,6 +1,6 @@
 ---
 name: tgzr-overview
-description: The tgzr ecosystem's vocabulary, architecture and package map. Use when working on any tgzr code and you need to know what an org, module, event, projection, reaction, reactor, member, role, edge, home, client, app plugin, NiceApp, edge requirement or trusted publisher is, which tgzr package provides what, or how the org and the desktop fit together.
+description: The tgzr ecosystem's vocabulary, architecture and package map. Use when working on any tgzr code and you need to know what an org, module, contract, event, event store, projection, follower, reaction, dead letter, reactor, service, member, role, edge, home, client, app plugin, NiceApp, edge requirement or trusted publisher is, which tgzr package provides what, or how the org and the desktop fit together.
 ---
 
 # The tgzr ecosystem
@@ -8,34 +8,41 @@ description: The tgzr ecosystem's vocabulary, architecture and package map. Use 
 ## Two sides
 
 - **Org side** (server): one **org** per organization, `tgzr.orgs.org`. It is
-  event sourced: every change is an **event** in an append-only log. Features
-  come from **modules** installed by the org's operator.
+  event sourced: every change is an **event** in the append-only **event
+  store** (`tgzr.orgs.eventstore`). Features come from **modules** installed
+  by the org's operator.
 - **Edge side** (desktop): each member has a **home** folder. The
   **launcher** installs and starts a **client** for each org, each in its own
   uv project ("client venv"). Started without arguments, it launches the
   client used last; `--manage` shows its page of connections. The client (`tgzr.edge.nice_client`) is a NiceGUI
   app, extended by **app plugins** (NiceApps).
 
-The two sides talk over HTTP and WebSocket only: the generated SDK
-`tgzr.orgs.client`, and `tgzr.orgs.connect` for sign-in (OIDC with PKCE),
-token storage and event subscriptions.
+The two sides talk over HTTP only: command and query envelopes
+(`POST /commands`, `POST /queries`), errors as problem documents, and an SSE
+stream of events (`GET /events/stream`). `tgzr.orgs.connect` provides the
+generic `OrgSession` and sign-in (OIDC with PKCE for people, client
+credentials for services); typed calls come from each module's contract.
 
 ## Org vocabulary
 
 | Term | Meaning |
 |---|---|
-| module | A Python package that declares aggregates, commands, queries, projections, reactions and pages under one **namespace** (`tasks`). `org`, `edge_requirements` and `user_documents` are reserved for the built-in modules. |
+| module | A Python package that declares aggregates, commands, queries, projections, reactions and pages under one **namespace** (`tasks`): a **contract** (`contract.py`: event models, `CommandRef` / `QueryRef` handles, importable without the org) and a server side (`server.py`, the `[org]` extra). `org`, `edge_requirements` and `user_documents` are reserved for the built-in modules. |
 | aggregate | An event-sourced object type (`tasks.Task`). Its events are its only state. |
-| event | A fact (`tasks.Task.Created`). Events are **public API**: change them additively, or version them with upcasters. |
-| command | A write on one aggregate (`POST /aggregates/tasks.Task/commands/create`), checked against one permission before the handler runs. |
-| query | A read from the module's own projections (`/queries/tasks/board`). |
+| event | A fact (`tasks.Task.Created`), a pydantic model (`DomainEvent`) with a committed JSON Schema per version. Events are **public API**: change them additively, or version them with upcasters. |
+| event store | The append-only log of events, with positions, idempotency keys and per-person encryption (`tgzr.orgs.eventstore`). |
+| contract | A module's client-facing half (`contract.py`): event models, payload/params/result models, and `CommandRef` / `QueryRef` handles. Clients depend on the module's base package (without `[org]`) and call it typed. |
+| command | A write on one aggregate (`tasks.Task.create`, sent as an envelope to `POST /commands`), checked against one permission before the handler runs. An optional `Idempotency-Key` makes a retry return the original result. |
+| query | A read from the module's own projections (`tasks.board`, via `POST /queries` or `GET /queries/tasks/board`). |
 | projection | Tables (`tasks_*`) built from events, which can be rebuilt from the log at any time. A module reads other modules only through their events, into its own projections. |
+| follower | What reads the log in order and keeps a position: projections and reactions. A failing projection halts; admins manage followers with `tgzr.orgs.org followers`. |
 | reaction | Module code run once per matching event (exactly once), dispatching the module's own commands. |
+| dead letter | An event a reaction (or reactor) failed on after its retries, parked for an admin to retry or resolve once the cause is fixed. |
 | page | A UI document (remote_ui JSON, no code) a module serves to clients. |
-| reactor | An external process with an org API token: it subscribes to events and calls commands like any client (at-least-once delivery). |
+| reactor | An external process authenticated as a service of the org (OAuth client credentials): it follows events over SSE and calls commands like any client, with automatic idempotency keys (at-least-once delivery, applied once). |
 | member | A person with an org membership and org **roles**. Roles grant **permissions** (`tasks:write`, `tasks:*`, `*`). |
-| API token | An org-issued token with roles, for reactors and integrations. Shown once, revocable. |
-| actor | Who caused an event: `<issuer>\|<subject>` for people, `org\|token:<id>` for tokens. |
+| service | A **service principal** (reactor, integration): an identity provider client registered on the org with `tgzr.orgs.org services create`, with roles. It signs in with OAuth **client credentials**; its secret is shown once. There are no org API tokens. |
+| actor | Who caused an event: `<issuer>\|<subject>` for people, `<issuer>\|<client subject>` for services. |
 | personal data | Event fields declared `PERSONAL_FIELDS`: encrypted and erasable per person. |
 | publisher | Who ships a module. An org installs modules only from **trusted publishers**, each tied to one package index. `platform` is the tgzr publisher. |
 
@@ -56,9 +63,10 @@ token storage and event subscriptions.
 | Package | Role |
 |---|---|
 | `tgzr.orgs.org` | the org server, CLI, admin UI, and the module API (`tgzr.orgs.org.modules`) |
-| `tgzr.orgs.modules.directory`, `tgzr.orgs.modules.tasks` | first-party modules, and reference code |
-| `tgzr.orgs.client` | the HTTP SDK, generated from the org's OpenAPI |
-| `tgzr.orgs.connect` | sign-in, token storage, `OrgConnection.subscribe()` |
+| `tgzr.orgs.modules.directory`, `tgzr.orgs.modules.tasks` | first-party modules (contract-first: `contract.py` + `server.py`), and reference code |
+| `tgzr.orgs.contract` | the light contract (pydantic only): `DomainEvent`, `CommandRef` / `QueryRef`, envelopes, problem documents; what module contracts import |
+| `tgzr.orgs.eventstore` | the event store and aggregates under the org |
+| `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream) |
 | `tgzr.orgs.reactors.sdk` | helpers for reactors (the dependency of a reactor project) |
 | `tgzr.orgs.reactors.example` | the reference reactor, to copy |
 | `tgzr.edge.launcher`, `tgzr.edge.home_manager` | desktop install and home management |

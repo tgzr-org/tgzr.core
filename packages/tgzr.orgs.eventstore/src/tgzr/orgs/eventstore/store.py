@@ -214,6 +214,17 @@ class EventStore:
             )
         return result
 
+    def check_idempotency(self, idem: Idempotency) -> AppendResult | None:
+        """The stored result of an earlier request with this key, or None.
+
+        Raises :class:`IdempotencyKeyReused` for the same key with another
+        request. Command handlers call it before running, so a replay answers
+        the original result even when the aggregate has changed since (V3-D7);
+        ``append`` checks again in its transaction, which closes the race.
+        """
+        with self.engine.connect() as conn:
+            return self._check_idempotency(conn, idem)
+
     def _check_idempotency(self, conn: Connection, idem: Idempotency) -> AppendResult | None:
         row = conn.execute(
             select(idempotency.c.request_hash, idempotency.c.command_id, idempotency.c.response).where(

@@ -103,6 +103,9 @@ class OrgSettings(BaseSettings):
     max_request_bytes: int = 1_048_576
     rate_limit_per_minute: int = 600  # per client; 0 disables
     read_your_writes_timeout: float = 2.0
+    # The IdP adapter creating service clients (V3-D33): 'manual' or an installed
+    # tgzr.orgs.idp_adapters entry point.
+    idp_adapter: str = "manual"
     # /health is degraded when a follower lags more than this for a minute.
     health_lag_max: int = 1000
     # Idempotency keys are kept this long (V3-D7).

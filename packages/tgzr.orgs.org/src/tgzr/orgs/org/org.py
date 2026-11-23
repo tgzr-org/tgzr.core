@@ -10,7 +10,7 @@ from typing import Any
 from packaging.version import Version
 from sqlalchemy import Column, DateTime, MetaData, String, Table, delete, insert, select, update
 from tgzr.orgs.eventstore import EventFilter, EventStore, FollowerScheduler, SqlKeyStore
-from tgzr.orgs.org import MODULE_API_VERSION, __version__, migrations
+from tgzr.orgs.org import CLIENT_API_VERSION, MODULE_API_VERSION, __version__, migrations
 from tgzr.orgs.org.auth import Authenticator, system_principal
 from tgzr.orgs.org.blobs import LocalBlobStore
 from tgzr.orgs.org.builtin import BUILTIN_MODULES
@@ -24,7 +24,6 @@ from tgzr.orgs.org.projections import ModuleProjectionFollower, ProjectionManage
 from tgzr.orgs.org.reactions import ReactionFollower, ReactionManager
 from tgzr.orgs.org.roles import ROLES_PROJECTION, RoleBook
 from tgzr.orgs.org.settings import OBSOLETE_SETTINGS, OIDC_SCOPES, OrgSettings, obsolete_settings
-from tgzr.orgs.org.tokens import TokenService
 
 log = logging.getLogger(__name__)
 
@@ -96,12 +95,16 @@ class Org:
         self.members = Membership(
             self.member_book, self.commands, refresh_every=settings.member_profile_refresh_seconds
         )
-        self.tokens = TokenService(self.engine, settings, self.roles)
+        # Service principals (V3-D12), reloaded as soon as their projection moves.
+        from tgzr.orgs.org.builtin.services import SERVICES_PROJECTION, ServiceBook
+
+        self.service_book = ServiceBook(self.read_engine)
+        self.projections.get(SERVICES_PROJECTION).on_advance.append(self.service_book.refresh)
         self.authenticator = Authenticator(
             settings,
             jwks_fetch=jwks_fetch,
             userinfo_fetch=userinfo_fetch,
-            api_tokens=self.tokens.authenticate,
+            services=self.service_book,
             roles=self.roles,
             members=self.members,
         )
@@ -320,6 +323,8 @@ class Org:
             "org": "tgzr.orgs.org",
             "version": __version__,
             "module_api": MODULE_API_VERSION,
+            "client_api": CLIENT_API_VERSION,
+            "id": s.public_url or s.name,
             "organization": s.name,
             # Install sources (paths, index URLs) stay private: 'tgzr.orgs.org modules list'.
             "modules": [lm.module.info() for lm in self.registry.modules.values()],

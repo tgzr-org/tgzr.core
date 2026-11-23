@@ -40,15 +40,26 @@ PERM_SUBJECTS_ERASE = "org:subjects:erase"
 PERM_BLOBS_READ = "org:blobs:read"
 PERM_BLOBS_WRITE = "org:blobs:write"
 PERM_FOLLOWERS_ADMIN = "org:followers:admin"  # dead letters, skip/retry/rebuild (V3-D6)
-PERM_TOKENS_ADMIN = "org:tokens:admin"  # manage org API tokens over HTTP / admin UI (D40)
-ORG_PERMISSIONS = (PERM_EVENTS_READ, PERM_SUBJECTS_ERASE, PERM_BLOBS_READ, PERM_BLOBS_WRITE, PERM_TOKENS_ADMIN)
+PERM_SERVICES_ADMIN = "org:services:admin"  # register, rotate and remove service principals (V3-D12)
+PERM_SERVICES_READ = "org:services:read"
+ORG_PERMISSIONS = (
+    PERM_EVENTS_READ,
+    PERM_SUBJECTS_ERASE,
+    PERM_BLOBS_READ,
+    PERM_BLOBS_WRITE,
+    PERM_FOLLOWERS_ADMIN,
+    PERM_SERVICES_ADMIN,
+    PERM_SERVICES_READ,
+)
 # The built-in 'org' module (D46) declares org:roles:read and org:roles:admin.
 # Not a permission but a requirement any valid caller meets, like GET /modules.
 # Only tgzr.orgs.org's built-in modules may declare it (D48: edge_requirements).
 # It can never be granted: it does not match the '<ns>:<action>' form.
 AUTHENTICATED = "authenticated"
 
-API_TOKEN_PREFIX = "tgzr_"  # org-issued API tokens (tgzr.orgs.org.tokens), not JWTs
+# V2's org-issued API tokens (D40) are gone (V3-D12); they are recognized only to
+# refuse them with a clear reason.
+REMOVED_TOKEN_PREFIX = "tgzr_"
 
 
 class AuthError(Exception):
@@ -56,7 +67,13 @@ class AuthError(Exception):
 
 
 class Forbidden(Exception):
-    """403: authenticated but not permitted."""
+    """403: authenticated but not permitted. The message is the permission;
+    ``object`` is the object it was checked on (api.md ``permission_denied``)."""
+
+    def __init__(self, permission: str = "", object: str = "org:self"):  # noqa: A002 - the spec's word
+        super().__init__(permission)
+        self.permission = permission
+        self.object = object
 
 
 class NotAMember(Forbidden):
@@ -79,8 +96,10 @@ class Principal:
     subject: str
     app: str
     roles: frozenset[str] = frozenset()
+    # user, service or system (identity.md "Principals"); linked orgs come in M7.
     permissions: frozenset[str] = frozenset()
     claims: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
+    kind: str = "user"
 
     @property
     def actor(self) -> str:
@@ -89,9 +108,11 @@ class Principal:
     def allows(self, permission: str) -> bool:
         return permission == AUTHENTICATED or _grants(self.permissions, permission)
 
-    def require(self, permission: str) -> None:
+    def require(self, permission: str, object: str = "org:self") -> None:  # noqa: A002 - api.md's word
+        """Raise :class:`Forbidden` naming the permission and the object (M3 checks
+        relations on the object; M2 checks the permission org-wide)."""
         if not self.allows(permission):
-            raise Forbidden(permission)
+            raise Forbidden(permission, object)
 
 
 def system_principal(name: str, permissions: Iterable[str] = ("*",)) -> Principal:
@@ -102,6 +123,7 @@ def system_principal(name: str, permissions: Iterable[str] = ("*",)) -> Principa
         app="org",
         roles=frozenset({"system"}),
         permissions=frozenset(permissions),
+        kind="system",
     )
 
 
@@ -148,14 +170,14 @@ class Authenticator:
         settings: OrgSettings,
         jwks_fetch: Callable[[], dict] | None = None,
         userinfo_fetch: Callable[[str], dict] | None = None,
-        api_tokens: Callable[[str], Principal] | None = None,
+        services: Any = None,
         roles: RoleBook | None = None,
         members: Membership | None = None,
     ):
         self.settings = settings
         # Effective roles (D46); without a database, the ROLE_PERMISSIONS seed.
         self.roles = roles if roles is not None else RoleBook(settings.role_permissions)
-        self._api_tokens = api_tokens
+        self.services = services  # ServiceBook: active service principals (V3-D12)
         self.members = members  # None: no org database, nobody is a member
         self._jwks = JWKSCache(jwks_fetch or self._fetch_jwks)
         self._userinfo_fetch = userinfo_fetch or self._fetch_userinfo
@@ -227,10 +249,11 @@ class Authenticator:
     def authenticate(self, token: str) -> Principal:
         if not isinstance(token, str):
             raise AuthError("malformed token")
-        if token.startswith(API_TOKEN_PREFIX):  # org-issued API token (D40); JWTs start with "ey"
-            if self._api_tokens is None:
-                raise AuthError("API tokens are not accepted here")
-            return self._api_tokens(token)
+        if token.startswith(REMOVED_TOKEN_PREFIX):  # JWTs start with "ey"
+            raise AuthError(
+                "org API tokens were removed in tgzr V3: register a service "
+                "('tgzr.orgs.org services create') and use its client credentials"
+            )
         try:
             header = jwt.get_unverified_header(token)
         except jwt.PyJWTError as e:
@@ -267,13 +290,31 @@ class Authenticator:
     def principal_from_claims(
         self, claims: dict[str, Any], profile: Callable[[], dict[str, Any]] | None = None
     ) -> Principal:
-        """Raises :class:`NotAMember` when the identity has no active membership."""
+        """A registered service's client resolves to its service principal;
+        anyone else must be a member. Raises :class:`NotAMember` otherwise."""
+        issuer, subject = claims["iss"], str(claims["sub"])
+        app = str(claims.get("azp") or claims.get("client_id") or "")
+        svc = self.services.by_identity(issuer, subject) if self.services is not None else None
+        if svc is not None:
+            roles = frozenset(svc.roles)
+            return Principal(
+                issuer=issuer,
+                subject=subject,
+                app=app or svc.client_id,
+                roles=roles,
+                permissions=self.roles.permissions_for(roles),
+                claims=claims,
+                kind="service",
+            )
+        if self.services is not None and self.services.is_removed(issuer, subject):
+            raise NotAMember(
+                "this service was removed from the org; an admin can register it again "
+                "('tgzr.orgs.org services create')"
+            )
         if self.members is None:
             raise NotAMember("this org has no membership store")
-        issuer, subject = claims["iss"], str(claims["sub"])
         roles = self.members.roles_for(issuer, subject, profile or (lambda: claims))
         perms = self.roles.permissions_for(roles)
-        app = str(claims.get("azp") or claims.get("client_id") or "")
         return Principal(
             issuer=issuer,
             subject=subject,

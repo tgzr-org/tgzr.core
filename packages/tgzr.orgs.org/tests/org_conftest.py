@@ -10,14 +10,15 @@ in which case they fail.
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import uuid
 from collections.abc import Iterator
 
 import psycopg
 import pytest
-import tgzr.orgs.modules.directory
-import tgzr.orgs.modules.tasks
+import tgzr.orgs.modules.directory.server
+import tgzr.orgs.modules.tasks.server
 from fastapi.testclient import TestClient
 from org_testing import TestStore
 from sqlalchemy.engine import make_url
@@ -262,7 +263,7 @@ def org_settings(config, tmp_path):
 
 @pytest.fixture
 def first_party_modules():
-    return [tgzr.orgs.modules.directory.module, tgzr.orgs.modules.tasks.module]
+    return [tgzr.orgs.modules.directory.server.module, tgzr.orgs.modules.tasks.server.module]
 
 
 @pytest.fixture
@@ -457,3 +458,92 @@ def only_suite_modules(monkeypatch):
         return eps
 
     monkeypatch.setattr(loader, "entry_points", entry_points)
+
+
+# -- commands through the envelope (api.md) ----------------------------------------------
+
+
+def command(
+    client,
+    name: str,
+    payload: dict | None = None,
+    aggregate_id: str | None = None,
+    *,
+    headers: dict | None = None,
+    key: str | None = None,
+    expected_version: int | None = None,
+):
+    """``POST /commands`` with the envelope; ``key`` is the Idempotency-Key."""
+    h = dict(headers or {})
+    if key:
+        h["Idempotency-Key"] = key
+    body = {"command": name, "payload": payload or {}}
+    if aggregate_id is not None:
+        body["aggregate_id"] = aggregate_id
+    if expected_version is not None:
+        body["expected_version"] = expected_version
+    return client.post("/commands", json=body, headers=h)
+
+
+def post_path(client, path: str, json: dict | None = None, headers: dict | None = None, **kw):
+    """Run a command given in the compact V2 notation ``/aggregates/<type>[/<id>]/commands/<name>``:
+    sends the V3 ``POST /commands`` envelope (api.md). Tests written for V2 keep their shape."""
+    m = re.fullmatch(r"/aggregates/([^/]+)/(?:([^/]+)/)?commands/([^/]+)", path)
+    assert m, f"not a command path: {path}"
+    agg, aggregate_id, name = m.groups()
+    return command(client, f"{agg}.{name}", json, aggregate_id, headers=headers, **kw)
+
+
+# -- a live org on a free port (uvicorn in a thread) ------------------------------------------
+
+
+def free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def live_org(org):
+    import uvicorn
+
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(create_app(org), host="127.0.0.1", port=port, log_level="warning"))
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    deadline = _time.monotonic() + 10
+    while not server.started and _time.monotonic() < deadline:
+        _time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    t.join(timeout=10)
+
+
+def add_service(org: Org, client_id: str, *roles: str, iss: str = ISSUER) -> str:
+    """Register a service principal (V3-D12) and wait until authentication sees it."""
+    from tgzr.orgs.org.auth import system_principal
+
+    res = org.commands.execute(
+        system_principal("test"),
+        "org.Service",
+        "register",
+        {"name": client_id, "issuer": iss, "client_id": client_id, "roles": list(roles)},
+    )
+    runner = org.projections.get("org.services")
+    if org.followers.running:
+        assert runner.wait_for(res.position, 5.0)
+    else:
+        runner.catch_up()
+    for _ in range(250):
+        org.service_book.refresh()
+        if org.service_book.by_identity(iss, client_id) is not None:
+            return res.aggregate_id
+        _time.sleep(0.02)
+    raise AssertionError("service book did not load the service")
+
+
+def service_token(issuer, client_id: str, **kw) -> str:
+    """A client-credentials token: no email or profile claims."""
+    return issuer.token(sub=client_id, azp=client_id, extra={"email": None, "email_verified": None}, **kw)

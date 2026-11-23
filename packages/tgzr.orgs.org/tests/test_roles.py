@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 import pytest
-from org_conftest import ROLE_PERMISSIONS, bearer, member_token, store_roles
+from org_conftest import ROLE_PERMISSIONS, add_service, bearer, member_token, post_path, service_token, store_roles
 from sqlalchemy import delete, update
 from tgzr.libs.nice.tools.remote_ui import RemoteUI, validate
 from tgzr.orgs.org.auth import Principal, system_principal
@@ -94,13 +94,13 @@ def test_edits_are_capped_to_the_callers_permissions(org):
         _run(org, editor, "delete", {}, rid)
 
 
-def test_api_tokens_follow_stored_roles(org):
-    tok, plaintext = org.tokens.create("proc", ["reader"], created_by="test")
-    assert org.authenticator.authenticate(plaintext).allows("tasks:read")
+def test_services_follow_stored_roles(org, issuer):
+    add_service(org, "proc", "reader")
+    tok = service_token(issuer, "proc")
+    assert org.authenticator.authenticate(tok).allows("tasks:read")
     store_roles(org, {"reader": ["directory:read"]})
-    p = org.authenticator.authenticate(plaintext)
-    assert p.allows("directory:read") and not p.allows("tasks:read")
-    assert org.tokens.grantable_roles(None) == ["admin", "reader"]
+    p = org.authenticator.authenticate(tok)
+    assert p.kind == "service" and p.allows("directory:read") and not p.allows("tasks:read")
 
 
 def test_seed_admin_entry_is_ignored(org_settings, caplog):
@@ -144,13 +144,18 @@ def test_admin_page(client, org, issuer):
     assert "seed-banner" in text and "keep-seed" in text and "save-member" in text
 
     # The page's actions post to the command routes: do what "Save" on a seed role does.
-    r = client.post(
-        "/aggregates/org.Role/commands/create", json={"name": "member", "permissions": ["tasks:read"]}, headers=admin
+    r = post_path(
+        client,
+        "/aggregates/org.Role/commands/create",
+        json={"name": "member", "permissions": ["tasks:read"]},
+        headers=admin,
     )
-    assert r.status_code == 201, r.text
+    assert r.status_code == 200, r.text
     doc = client.get("/pages/org/admin", headers=admin).json()  # waits for the projection
     text = str(doc)
     assert "seed-banner" not in text and "delete-member" in text and "save-reader" not in text
     assert client.get("/me", headers=member).json()["permissions"] == ["tasks:read"]
-    r = client.post("/aggregates/org.Role/commands/create", json={"name": "member", "permissions": []}, headers=admin)
+    r = post_path(
+        client, "/aggregates/org.Role/commands/create", json={"name": "member", "permissions": []}, headers=admin
+    )
     assert r.status_code == 400 and "already exists" in r.json()["detail"]

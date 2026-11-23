@@ -115,7 +115,13 @@ def test_verify_wheels(tmp_path):
 
 @pytest.mark.slow
 def test_dry_run_release_builds_every_wheel_without_touching_the_checkout(tmp_path):
-    before = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout
+    # What a release could change in the checkout: the members' pyproject files and the root's.
+    # (Comparing the whole `git status` fails whenever someone edits other files meanwhile.)
+    def pyprojects() -> dict[str, bytes]:
+        files = [ROOT / "pyproject.toml", *sorted(ROOT.glob("packages/*/pyproject.toml"))]
+        return {str(f): f.read_bytes() for f in files}
+
+    before = pyprojects()
     out = tmp_path / "dist"
     proc = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "release.py"), "build", "--version", "3.0.0.dev0", "--out", str(out)],
@@ -127,5 +133,4 @@ def test_dry_run_release_builds_every_wheel_without_touching_the_checkout(tmp_pa
     assert "nothing uploaded" in proc.stdout
     wheels = list(out.glob("*.whl"))
     assert len(wheels) == len(release.members(ROOT))
-    after = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout
-    assert before == after
+    assert pyprojects() == before

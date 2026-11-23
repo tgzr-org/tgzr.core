@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "client_id": {
+      "title": "Client Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "client_id"
+  ],
+  "title": "Rotated",
+  "type": "object",
+  "x-tgzr-event-type": "org.Service.Rotated",
+  "x-tgzr-schema-version": 1
+}

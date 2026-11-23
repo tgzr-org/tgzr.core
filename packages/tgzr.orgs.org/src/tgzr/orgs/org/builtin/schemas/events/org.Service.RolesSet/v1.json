@@ -1,0 +1,19 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "roles": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+    }
+  },
+  "required": [
+    "roles"
+  ],
+  "title": "RolesSet",
+  "type": "object",
+  "x-tgzr-event-type": "org.Service.RolesSet",
+  "x-tgzr-schema-version": 1
+}

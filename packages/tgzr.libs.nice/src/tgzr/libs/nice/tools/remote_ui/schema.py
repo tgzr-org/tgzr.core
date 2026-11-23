@@ -23,6 +23,9 @@ STYLE_KEY = re.compile(r"^-?[a-z][a-z-]*$")
 STYLE_BAD_VALUE = re.compile(r"url\(|expression\(|javascript:|[<>{};]", re.IGNORECASE)
 CLASS_NAME = re.compile(r"^[\w:/.\[\]%#-]+$")
 MARKER = re.compile(r"^[A-Za-z_][\w.-]*$")
+# "<ns>.<Aggregate>.<command>", as tgzr.orgs.contract.envelopes.COMMAND_NAME_PATTERN
+_SEGMENT = r"[A-Za-z_][A-Za-z0-9_]*"
+COMMAND_NAME = re.compile(rf"^{_SEGMENT}(?:\.{_SEGMENT}){{2,}}$")
 SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):")
 
 NOTIFY_TYPES = {"positive", "negative", "warning", "info", "ongoing"}
@@ -33,6 +36,14 @@ ACTION_FIELDS: dict[str, dict[str, tuple[bool, str]]] = {
     "navigate": {"url": (True, "url"), "new_tab": (False, _BOOL)},
     "get": {"url": (True, "url"), "params": (False, _DICT), "values": (False, "values"), "target": (False, "marker")},
     "post": {"url": (True, "url"), "json": (False, _DICT), "values": (False, "values"), "target": (False, "marker")},
+    "command": {
+        "command": (True, "command_name"),
+        "aggregate_id": (False, "aggregate_id"),
+        "expected_version": (False, "version"),
+        "payload": (False, _DICT),
+        "values": (False, "values"),
+        "target": (False, "marker"),
+    },
     "notify": {"message": (True, _STR), "type": (False, "notify_type")},
     "set_value": {"marker": (True, "marker"), "value": (True, _ANY)},
     "open": {"marker": (True, "marker")},
@@ -102,6 +113,15 @@ def _check_field(kind: str, value: Any, path: str) -> None:
         check_marker(value, path)
     elif kind == "notify_type" and value not in NOTIFY_TYPES:
         raise RemoteUIError(f"{path}: must be one of {sorted(NOTIFY_TYPES)}")
+    elif kind == "command_name" and not (isinstance(value, str) and COMMAND_NAME.match(value)):
+        raise RemoteUIError(
+            f"{path}: {value!r} is not a command name: write it '<ns>.<Aggregate>.<command>', "
+            "for example 'org.Role.create'"
+        )
+    elif kind == "aggregate_id" and value is not None and not isinstance(value, str):
+        raise RemoteUIError(f"{path}: must be a string, or null for a creating command")
+    elif kind == "version" and (not isinstance(value, int) or isinstance(value, bool) or value < 0):
+        raise RemoteUIError(f"{path}: must be an integer >= 0")
     elif kind == "values":
         if not isinstance(value, dict):
             raise RemoteUIError(f"{path}: must be an object {{field: marker}}")

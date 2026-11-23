@@ -23,6 +23,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, CliApp, CliSubCommand, CliToggleFlag, SettingsConfigDict
 from tgzr.tools.devops.hub_data import HubDataError, check_project, check_wheel, init_hub_data
+from tgzr.tools.devops.module_check import ModuleCheckError
 from tgzr.tools.devops.skills import SkillError, check_skill, discover, stale, sync, synced
 
 DISTRIBUTION = "tgzr.tools.devops"
@@ -166,6 +167,30 @@ class HubData(BaseModel):
         CliApp.run_subcommand(self)
 
 
+class ModuleCheck(BaseModel):
+    """Check that your org module's contract imports without the org ([org] extra not installed)."""
+
+    project_dir: Path = Field(Path("."), description="the module project folder, with its pyproject.toml")
+
+    def cli_cmd(self) -> None:
+        from tgzr.tools.devops.module_check import check_module_project
+
+        result = check_module_project(self.project_dir)
+        if not result.ok:
+            print(result.output)
+            raise ModuleCheckError(f"{result.contract} does not import without the org")
+        print(f"ok: {result.contract} imports without tgzr.orgs.org")
+
+
+class ModuleCmd(BaseModel):
+    """Org module packages (contract-first, V3-D10)."""
+
+    check: CliSubCommand[ModuleCheck]
+
+    def cli_cmd(self) -> None:
+        CliApp.run_subcommand(self)
+
+
 class DevopsCli(BaseSettings):
     """Developer tools for the tgzr ecosystem."""
 
@@ -181,6 +206,7 @@ class DevopsCli(BaseSettings):
 
     skills: CliSubCommand[Skills]
     hub_data: CliSubCommand[HubData]
+    module: CliSubCommand[ModuleCmd]
 
     def cli_cmd(self) -> None:
         CliApp.run_subcommand(self)
@@ -190,7 +216,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = list(argv) if argv is not None else sys.argv[1:]
     try:
         CliApp.run(DevopsCli, cli_args=args)
-    except (SkillError, HubDataError) as exc:
+    except (SkillError, HubDataError, ModuleCheckError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 

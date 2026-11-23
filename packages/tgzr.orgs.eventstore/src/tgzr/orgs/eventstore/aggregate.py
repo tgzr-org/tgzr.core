@@ -91,15 +91,17 @@ def registered_event_classes() -> dict[str, type[DomainEvent]]:
     return dict(_EVENT_CLASSES)
 
 
-def _nested_events(cls: type) -> Iterable[type[OrgAggregate.Event]]:
+def _nested_events(cls: type) -> Iterable[type[DomainEvent]]:
+    """The aggregate's event classes: declared inside it, or defined in the
+    module's contract and assigned on it (``Created = contract.TaskCreated``)."""
     for value in vars(cls).values():
-        if isinstance(value, type) and issubclass(value, OrgAggregate.Event) and value.TOPIC:
+        if isinstance(value, type) and issubclass(value, DomainEvent) and value.TOPIC:
             yield value
 
 
 def event_types(cls: type[OrgAggregate]) -> list[str]:
     """Event types (``TOPIC``) an aggregate class can emit, sorted."""
-    return sorted(e.TOPIC for e in _nested_events(cls) if not e.PLACEHOLDER)
+    return sorted(e.TOPIC for e in _nested_events(cls) if not getattr(e, "PLACEHOLDER", False))
 
 
 def event(event_cls: type[DomainEvent]) -> Callable[[_F], _F]:
@@ -125,8 +127,7 @@ def event(event_cls: type[DomainEvent]) -> Callable[[_F], _F]:
             return values
 
         if fn.__name__ == "__init__":
-            if not issubclass(event_cls, OrgAggregate.Created):
-                raise TypeError(f"{fn.__qualname__}: @event on __init__ needs a Created event")
+            # Any event may create an aggregate (contract events are plain DomainEvents).
 
             @functools.wraps(fn)
             def init(self: OrgAggregate, *args: Any, **kwargs: Any) -> None:

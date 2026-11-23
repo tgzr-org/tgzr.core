@@ -12,6 +12,7 @@ Their module contexts get the ``Org`` as ``ctx.module.org``.
 
 from tgzr.orgs.org.builtin import members as _members  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import module_changes as _module_changes  # noqa: F401  (registers on the module)
+from tgzr.orgs.org.builtin import services as _services  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_module
 from tgzr.orgs.org.builtin.roles import module as org_module
 from tgzr.orgs.org.builtin.user_documents import module as user_documents_module

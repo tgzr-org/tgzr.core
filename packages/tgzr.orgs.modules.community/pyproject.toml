@@ -5,10 +5,14 @@ description = "Configures an Org with modules and apps suitable for a Community.
 readme = "README.md"
 authors = [{ name = "Dee", email = "dee.sometech@gmail.com" }]
 requires-python = ">=3.12"
-dependencies = ["tgzr.orgs.org"]
+# The base install is the contract only (V3-D10); the org installs tgzr.orgs.modules.community[org].
+dependencies = ["tgzr.orgs.contract"]
+
+[project.optional-dependencies]
+org = ["tgzr.orgs.org"]
 
 [project.entry-points."tgzr.orgs.modules"]
-community_module = "tgzr.orgs.modules.community:module"
+community_module = "tgzr.orgs.modules.community.server:module"
 
 [project.urls]
 Homepage = "https://github.com/tgzr-org/tgzr.core"

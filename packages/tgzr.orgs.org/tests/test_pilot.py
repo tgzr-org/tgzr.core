@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-import tgzr.orgs.modules.directory
+import tgzr.orgs.modules.directory.server
 from fastapi.testclient import TestClient
 from org_conftest import add_member, bearer, make_org_settings, member_token
 from tgzr.orgs.org.api.app import create_app
@@ -63,7 +63,7 @@ def test_backup_and_restore(org, org_settings, issuer, first_party_modules, tmp_
         restore_postgres(settings, out)
     n2 = Org(org_settings, modules=first_party_modules, jwks_fetch=issuer.jwks)
     try:
-        assert n2.store.load(tgzr.orgs.modules.directory.Person, pid).name == "Ada"
+        assert n2.store.load(tgzr.orgs.modules.directory.server.Person, pid).name == "Ada"
         assert n2.pending_migrations() == []
     finally:
         n2.close()

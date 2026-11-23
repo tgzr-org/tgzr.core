@@ -5,7 +5,11 @@ description = "First-party tgzr.orgs.org module: the organization's people direc
 readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]
-dependencies = ["tgzr.orgs.org"]
+# The base install is the contract only (V3-D10); the org installs tgzr.orgs.modules.directory[org].
+dependencies = ["tgzr.orgs.contract"]
+
+[project.optional-dependencies]
+org = ["tgzr.orgs.org"]
 
 [project.urls]
 Homepage = "https://github.com/tgzr-org/tgzr.core"
@@ -13,7 +17,7 @@ Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 
 [project.entry-points."tgzr.orgs.modules"]
-directory = "tgzr.orgs.modules.directory:module"
+directory = "tgzr.orgs.modules.directory.server:module"
 
 [build-system]
 requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]

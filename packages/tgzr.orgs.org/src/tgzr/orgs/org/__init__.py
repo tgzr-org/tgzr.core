@@ -4,4 +4,10 @@ from ._version import __version__ as __version__  # written by hatch-vcs from th
 
 # Version of the interface modules are written against (tgzr.orgs.org.modules).
 # Modules declare a compatible range, e.g. org_api=">=1,<2".
-MODULE_API_VERSION = "1.1"  # 1.1: Module.edge_requirements (D48)
+# 2.0 (V3-D30): pydantic events with schemas, contract-bound commands and queries
+# (CommandRef/QueryRef), on= access objects, automatic idempotency keys.
+MODULE_API_VERSION = "2.0"
+
+# Version of the contract org clients (NiceApps) are written against: checked
+# against NiceApp(client_api=...) by tgzr.edge.nice_client (V3-D23), published in /info.
+CLIENT_API_VERSION = "3.0"

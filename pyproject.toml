@@ -46,6 +46,8 @@ members = ["packages/*"]
 "tgzr.orgs.modules.directory" = {workspace = true}
 "tgzr.orgs.modules.tasks" = {workspace = true}
 "tgzr.orgs.org" = {workspace = true}
+"tgzr.orgs.reactors.example" = {workspace = true}
+"tgzr.orgs.reactors.sdk" = {workspace = true}
 "tgzr.tools.devops" = {workspace = true}
 
 [tool.pytest.ini_options]
@@ -89,9 +91,8 @@ exclude = [
     "packages/tgzr.libs.nice",
     "packages/tgzr.edge.nice_apps.*",
     "packages/tgzr.edge.nice_brandings.*",
-    # V2 type debt carried by the port (~50 errors, mostly api/app.py and
-    # connect, both rewritten in M2): typed when they are adapted (handoff M1).
+    # V2 type debt carried by the port (~50 errors in tgzr.orgs.org): typed
+    # when its remaining V2 modules are adapted (handoffs M1, M2).
     "packages/tgzr.orgs.org",
-    "packages/tgzr.orgs.connect",
 ]
-strict = ["packages/tgzr.orgs.eventstore/src", "packages/tgzr.orgs.contract/src"]
+strict = ["packages/tgzr.orgs.eventstore/src", "packages/tgzr.orgs.contract/src", "packages/tgzr.orgs.connect/src"]

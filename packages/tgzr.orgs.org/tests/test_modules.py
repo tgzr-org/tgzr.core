@@ -10,13 +10,13 @@ import sys
 from pathlib import Path
 
 import pytest
-import tgzr.orgs.modules.directory
-import tgzr.orgs.modules.tasks
+import tgzr.orgs.modules.directory.server
+import tgzr.orgs.modules.tasks.server
 from org_conftest import make_org_settings
 from org_testing import command_context
 from sqlalchemy import Column, MetaData, String, Table, inspect, select
 from tgzr.orgs.eventstore import AppendContext, ConcurrencyError, FollowerScheduler, Tracking
-from tgzr.orgs.modules.tasks import Task
+from tgzr.orgs.modules.tasks.server import Task
 from tgzr.orgs.org.auth import system_principal
 from tgzr.orgs.org.db import StoreConfig
 from tgzr.orgs.org.modules import Module, NoPayload, OrgAggregate, Projection, event
@@ -47,13 +47,13 @@ def test_module_cannot_command_another_modules_aggregate(org):
     ctx = ReactionCtx(org.commands.module_context("tasks"), ADMIN, ev)
     with pytest.raises(OwnershipError):
         ctx.dispatch("directory.Person", "archive", {}, aggregate_id=pid)
-    assert org.store.load(tgzr.orgs.modules.directory.Person, pid).archived is False
+    assert org.store.load(tgzr.orgs.modules.directory.server.Person, pid).archived is False
 
 
 def test_module_cannot_load_another_modules_aggregate(org):
     pid = person(org)
     with pytest.raises(OwnershipError):
-        org.commands.module_context("tasks").load(tgzr.orgs.modules.directory.Person, pid)
+        org.commands.module_context("tasks").load(tgzr.orgs.modules.directory.server.Person, pid)
     with pytest.raises(OwnershipError):
         org.commands.module_context("tasks").wait_for_projection("directory.people", 1)
 
@@ -80,13 +80,13 @@ rogue.aggregate(Thing, read_permission="rogue:read")
 @rogue.command(Thing, "spoof", permission="rogue:write", creates=True)
 def spoof(ctx, payload: NoPayload) -> Thing:
     t = Thing()
-    t._tgzr_pending.append(tgzr.orgs.modules.directory.Person.Archived())  # an event type rogue does not own
+    t._tgzr_pending.append(tgzr.orgs.modules.directory.server.Person.Archived())  # an event type rogue does not own
     return t
 
 
 @rogue.command(Thing, "steal", permission="rogue:write", creates=True)
 def steal(ctx, payload: NoPayload):
-    return tgzr.orgs.modules.directory.Person(name="x", email="x@y.z")
+    return tgzr.orgs.modules.directory.server.Person(name="x", email="x@y.z")
 
 
 def test_handler_emitting_foreign_events_is_refused(org_settings, issuer, first_party_modules):
@@ -156,14 +156,14 @@ def test_publisher_allowlist(tmp_path):
 
 
 def test_org_api_compatibility(tmp_path):
-    m = Module("future", "1.0.0", publisher="platform", org_api=">=2,<3")
-    with pytest.raises(ModuleLoadError, match="supports org module API >=2,<3"):
+    m = Module("future", "1.0.0", publisher="platform", org_api=">=3,<4")
+    with pytest.raises(ModuleLoadError, match="supports org module API >=3,<4"):
         build_registry(_settings(tmp_path), [m])
 
 
 def test_requires_and_load_order(tmp_path, first_party_modules):
     with pytest.raises(ModuleLoadError, match="requires module 'directory'"):
-        build_registry(_settings(tmp_path), [tgzr.orgs.modules.tasks.module])
+        build_registry(_settings(tmp_path), [tgzr.orgs.modules.tasks.server.module])
     reg = build_registry(_settings(tmp_path), list(reversed(first_party_modules)))
     assert list(reg.modules) == ["directory", "tasks"]
     a = Module("aaa", "1.0.0", publisher="platform", requires=("bbb",))

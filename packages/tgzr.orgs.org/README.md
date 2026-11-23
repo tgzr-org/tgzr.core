@@ -15,12 +15,18 @@ and serve desktop apps.
   - Events are public API with committed JSON Schemas (`schemas export|check`).
   - SQLite by default; PostgreSQL with the same code.
 - Extensible through ordinary Python packages ("modules"), which can build on each other's events.
+- One HTTP API for every module (api.md): `POST /commands` and `POST /queries` envelopes,
+  `Idempotency-Key` on commands, RFC 9457 problem documents, event JSON Schemas at
+  `/schemas/<type>/v<N>`. Typed access comes from each module's contract (`contract.py`,
+  `CommandRef`/`QueryRef`), not from OpenAPI.
+- Services (reactors, integrations) authenticate with OAuth client credentials at the org's IdP
+  (`tgzr.orgs.org services create`, admin UI Services page); V2's org API tokens are gone.
 - OIDC resource server with deny-by-default, role-based authorization. Org membership (invite by email, first verified sign-in binds the identity, suspend, remove), roles and their permissions are stored in the org as events and edited at runtime (built-in `org` module); `.env` only seeds the roles and names the first admin.
 - Modules can ship UI pages (remote_ui documents from `tgzr.libs.nice`) that clients render.
 - Optional browser admin UI at `/adminui` (NiceGUI, extra `tgzr.orgs.org[admin-ui]`), including module install, upgrade and uninstall: `run` supervises the org and restarts it to apply them (D47).
 - Client introspection: `/me` (who you are, your roles and permissions) and `/modules` (what each module offers and what you may call).
 - User documents (built-in `user_documents` module): what a member's edge apps keep for them (settings, the client's theme), private to the member, with revisions, synced by the clients across the member's machines.
-- Realtime, resumable WebSocket subscriptions.
+- Realtime, resumable Server-Sent Events subscriptions (`GET /events/stream`), filtered by access.
 - `/health` reports each follower and the dead letter count; `/metrics` (Prometheus) when
   `TGZR_TELEMETRY_METRICS_ENABLED=true`.
 - Per-person encryption of personal data, with erasure by key destruction.
@@ -46,12 +52,12 @@ Related packages in this repository:
 | --- | --- |
 | [`tgzr.orgs.modules.directory`](../tgzr.orgs.modules.directory), [`tgzr.orgs.modules.tasks`](../tgzr.orgs.modules.tasks), [`tgzr.orgs.modules.community`](../tgzr.orgs.modules.community) | First-party modules (tasks builds on directory) |
 | [`tgzr.orgs.eventstore`](../tgzr.orgs.eventstore) | The event store and the follower scheduler |
-| [`tgzr.orgs.connect`](../tgzr.orgs.connect) | Client helpers: PKCE sign-in, OS credential store, resumable subscriptions, API tokens. `tgzr.orgs.org login` uses it |
+| [`tgzr.orgs.contract`](../tgzr.orgs.contract) | The light contract: envelopes, problems, `CommandRef`/`QueryRef`, events, builtins' contracts |
+| [`tgzr.orgs.connect`](../tgzr.orgs.connect) | `OrgSession` (typed commands and queries, SSE stream), PKCE sign-in, client credentials. `tgzr.orgs.org login` uses it |
+| [`tgzr.orgs.reactors.sdk`](../tgzr.orgs.reactors.sdk), [`tgzr.orgs.reactors.example`](../tgzr.orgs.reactors.example) | Reactors: external processes reacting to the org's events |
 
 The generated client SDK (`tgzr.orgs.client`) and the old desktop client
-(`tgzr.edge.home`) are not part of tgzr.core (V3-D10, V3-D29): typed module
-contracts and `OrgSession` arrive in milestone M2. The example reactor
-(`tgzr.orgs.reactors.example`) also comes in M2.
+(`tgzr.edge.home`) are not part of tgzr.core (V3-D10, V3-D29).
 
 ## Installation
 

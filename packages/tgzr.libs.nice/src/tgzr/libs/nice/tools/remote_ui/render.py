@@ -36,7 +36,8 @@ class RemoteRenderer:
     A document is validated whole before anything is built. Actions can only reach the origin of
     ``base_url`` (or of ``client.base_url``) and ``allowed_origins``.
 
-    :param base_url: base of relative ``get``/``post`` URLs (default: ``client.base_url``)
+    :param base_url: base of relative ``get``/``post`` URLs, and of ``<base_url>/commands`` where
+        ``command`` actions post (default: ``client.base_url``)
     :param client: the ``httpx.AsyncClient`` to use (default: a new one per request)
     :param headers: headers added to each request, or a (possibly async) function returning them,
         e.g. to send a fresh bearer token
@@ -161,6 +162,16 @@ class RemoteRenderer:
             else:
                 data = await self._request("POST", action["url"], json={**action.get("json", {}), **values})
             await self._handle_response(data, action.get("target"), sender)
+        elif name == "command":
+            values = {field: self._value_element(marker).value for field, marker in action.get("values", {}).items()}
+            envelope = {
+                "command": action["command"],
+                "aggregate_id": action.get("aggregate_id"),
+                "expected_version": action.get("expected_version"),
+                "payload": {**action.get("payload", {}), **values},
+            }
+            data = await self._request("POST", self._commands_url(), json=envelope)
+            await self._handle_response(data, action.get("target"), sender)
         elif name == "reload":
             if self._source is None or self._source[1].is_deleted:
                 raise RemoteUIError("reload: nothing was rendered with render_url")
@@ -220,6 +231,13 @@ class RemoteRenderer:
             raise RemoteUIError(f"{target.scheme}://{target.host} is not an allowed origin")
         return target
 
+    def _commands_url(self) -> str:
+        """``<base_url>/commands``: where ``command`` actions post their envelope."""
+        if self.base_url is None:
+            raise RemoteUIError("a command action needs a base_url (the org's API)")
+        path = self.base_url.path.rstrip("/") + "/commands"
+        return str(self.base_url.copy_with(path=path, query=None, fragment=None))
+
     async def _headers(self) -> dict[str, str]:
         if self.headers is None:
             return {}
@@ -236,6 +254,8 @@ class RemoteRenderer:
         else:
             async with httpx.AsyncClient() as client:
                 response = await client.request(method, target, headers=headers, **kwargs)
+        if response.is_error and response.headers.get("content-type", "").startswith("application/problem+json"):
+            raise RemoteUIError(_problem_message(response))
         response.raise_for_status()
         if not response.content:
             return None
@@ -249,6 +269,19 @@ class RemoteRenderer:
             pass  # no client context (e.g. called from outside a page)
         if self.on_error is not None:
             self.on_error(error)
+
+
+def _problem_message(response: httpx.Response) -> str:
+    """The ``detail`` of a problem+json error (its ``title``, or the status, when it has none)."""
+    try:
+        problem = response.json()
+    except ValueError:
+        problem = None
+    if isinstance(problem, dict):
+        for key in ("detail", "title"):
+            if isinstance(problem.get(key), str) and problem[key]:
+                return problem[key]
+    return f"HTTP {response.status_code}"
 
 
 def _resolve(path: str) -> Callable[..., Element]:

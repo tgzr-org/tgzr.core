@@ -30,7 +30,7 @@ def event_classes(module: Module) -> list[type[DomainEvent]]:
     for spec in module.aggregates.values():
         agg: type[OrgAggregate] = spec.cls
         for value in vars(agg).values():
-            if isinstance(value, type) and issubclass(value, OrgAggregate.Event) and value.TOPIC:
+            if isinstance(value, type) and issubclass(value, DomainEvent) and value.TOPIC:
                 found[value.TOPIC] = value
     return [found[t] for t in sorted(found)]
 
@@ -84,3 +84,28 @@ def check_module(module: Module) -> list[str]:
     if not classes:
         return []
     return [f"{module.namespace}: {p}" for p in check_schemas(classes, package_dir(module))]
+
+
+def schema_document(org, event_type: str, version: int) -> dict | None:
+    """The committed schema of ``event_type`` v``version`` (``GET /schemas``), or
+    the generated one for the current version of a loaded class without files."""
+    import json
+
+    from tgzr.orgs.eventstore import aggregate_type_of_event, event_class
+    from tgzr.orgs.eventstore.schemas import event_schema, schema_path
+
+    agg_type = aggregate_type_of_event(event_type)
+    spec = org.registry.aggregates.get(agg_type)
+    cls = event_class(event_type)
+    if spec is None or cls is None:
+        return None
+    module = org.registry.modules[spec.module].module
+    try:
+        path = schema_path(package_dir(module), event_type, version)
+    except ValueError:
+        path = None
+    if path is not None and path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    if version == cls.class_version:
+        return event_schema(cls)
+    return None

@@ -13,7 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
-from org_conftest import bearer, member_token
+from org_conftest import bearer, member_token, post_path
 from tgzr.orgs.org.auth import system_principal
 from tgzr.orgs.org.builtin import module_changes
 from tgzr.orgs.org.builtin.module_changes import ModuleChange, record_results
@@ -197,12 +197,13 @@ def test_start_records_outcomes(org, supervised):
 
 def test_changes_endpoint(org, client, issuer, supervised):
     admin_h = bearer(member_token(org, issuer, "a", "admin"))
-    r = client.post(
+    r = post_path(
+        client,
         "/aggregates/org.ModuleChange/commands/request",
         json={"op": "install", "requirement": "acme.notes"},
         headers=admin_h,
     )
-    assert r.status_code == 201, r.text
+    assert r.status_code == 200, r.text
     org.catch_up()
     body = client.get("/admin/modules/changes", headers=admin_h).json()
     assert body["supervised"] is True

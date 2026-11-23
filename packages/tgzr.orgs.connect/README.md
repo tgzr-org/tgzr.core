@@ -1,94 +1,155 @@
 # tgzr.orgs.connect
 
-Client-side helpers for talking to a [tgzr.orgs.org](../tgzr.orgs.org) org:
-the parts of a connection that the OpenAPI document cannot describe.
+The client side of a [tgzr.orgs.org](../tgzr.orgs.org) org:
 
-- **Sign-in for desktop apps**: `OrgConnection.login()` runs the OAuth 2
-  authorization code flow with PKCE for native apps (RFC 8252 / RFC 7636). It
-  uses a loopback redirect on `127.0.0.1` with a random port, and opens the
-  system browser once.
-- **Token storage**: `KeyringTokenStore` keeps tokens in the operating system's
-  credential store, one entry per org URL, so one client can be connected to
-  several organizations' orgs at once. `MemoryTokenStore` is for tests and
-  short-lived scripts.
-- **Resumable subscriptions**: `OrgConnection.subscribe()` wraps the org's
-  `/subscribe` WebSocket and resumes from the last position after a
-  disconnect, so events are neither missed nor repeated.
-- **Headless processes**: `OrgConnection(url, api_token="tgzr_...")` uses a
-  org API token (from `tgzr.orgs.org tokens create`) instead of signing in. No
-  browser, keyring or identity provider is involved.
-
-Typed API calls (module commands and queries) come in milestone M2, with typed
-module contracts and `OrgSession`. The generated client SDK `tgzr.orgs.client`
-is not part of tgzr.core (V3-D10), so `OrgConnection.client()`, which returns
-one of its clients, does not work here and is going away in M2.
+- **`OrgSession`**: the generic client of the org API. It runs commands and
+  queries, fetches module pages, pages through the event log and follows it
+  live (Server-Sent Events). Typed calls come from module contracts
+  (`CommandRef` / `QueryRef` from [tgzr.orgs.contract](../tgzr.orgs.contract)).
+- **Token sources**: where a session gets its access tokens.
+  - `OrgConnection`: a person signs in with OAuth 2 authorization code + PKCE
+    (standalone tools). Tokens are kept in the OS credential store and refreshed.
+  - `ClientCredentials`: a service (reactor, integration) authenticates with an
+    identity provider client id and secret (OAuth client credentials grant).
+  - `StaticToken`: a token you already have (tests, one-off tools).
+  - On desktops, the agent's **token broker** will hand out tokens to org
+    clients, DCC sessions and scripts. It comes in milestone M4, as one more token source.
+- **`idempotency_key_for(...)`**: deterministic idempotency keys, so a retried
+  reaction is replayed by the org instead of running twice.
 
 ## Installation
 
 ```bash
-uv add tgzr.orgs.connect             # core: httpx + websockets
-uv add "tgzr.orgs.connect[keyring]"  # + OS credential store
+uv add tgzr.orgs.connect             # httpx + tgzr.orgs.contract (pydantic)
+uv add "tgzr.orgs.connect[keyring]"  # + OS credential store for OrgConnection
 ```
 
-| Extra     | Adds                                                     |
-|-----------|---------|
+| Extra     | Adds |
+|-----------|------|
 | `keyring` | `KeyringTokenStore`, the default store of `OrgConnection` for interactive use |
+
+OpenTelemetry is optional: when `opentelemetry-api` is installed and a span is
+current, every request carries its W3C `traceparent`. connect does not depend on it.
 
 ## Usage
 
-### Interactive (a desktop app)
+### Commands and queries with a module contract
+
+A module package's base install is its contract: pydantic models and typed
+`CommandRef` / `QueryRef` handles. Depend on it (for example `acme.tickets`)
+and call the org through it:
 
 ```python
-from tgzr.orgs.connect import OrgConnection
+from acme_tickets import contract  # CommandRef / QueryRef declared by the module
+from tgzr.orgs.connect import ClientCredentials, OrgSession, idempotency_key_for
+
+tokens = ClientCredentials.for_org(ORG_URL, CLIENT_ID, CLIENT_SECRET)
+with OrgSession(ORG_URL, tokens) as session:
+    result = session.command(
+        contract.open_ticket,
+        contract.OpenTicket(subject="Fix the build"),
+        idempotency_key=idempotency_key_for("mail-gateway", message_id),
+    )
+    print(result.aggregate_id, result.position, result.replayed)
+
+    rows = session.query(contract.open_tickets, contract.TicketFilter())  # list[TicketRow]
+    answer = session.query_response(contract.open_tickets, min_position=result.position)
+    print(answer.position, answer.result)
+```
+
+- The payload and params are validated by the contract's models before anything is sent.
+- `command(...)` on an existing aggregate needs `aggregate_id=`; `expected_version=`
+  refuses the command if the aggregate moved on.
+- `query(...)` with a `QueryRef` parses the result into the declared result
+  type. With a plain name (`session.query("tickets.open_tickets", {...})`) it
+  returns the raw JSON.
+- `min_position=` makes the org wait until the query's projections have caught
+  up to that position (read your writes).
+
+`session.page(ns, name)`, `session.info()` and `session.me()` return the JSON
+documents of `GET /pages/{ns}/{name}`, `GET /info` and `GET /me`.
+
+### Errors, retries and idempotency
+
+- **Errors:** every error answer raises `ProblemError` from `tgzr.orgs.contract`.
+  `err.code` is the stable problem code (`permission_denied`, `rejected`, `conflict`...),
+  `str(err)` is the detail, written for a person, and `err.problem.get("permission")`
+  reads the extra members.
+- **Expired tokens:** a 401 makes the session ask its token source for a new
+  token once, then retry the request.
+- **Network errors** (and 429/503 answers) are retried with backoff
+  (`retries=3`) only when repeating the request is safe:
+  - queries and reads are always retried;
+  - a command is retried only when it carries an `idempotency_key`. The org
+    then replays the first result (`result.replayed`) instead of running the
+    command twice.
+
+  Without a key, a command that failed on the network may or may not have run.
+- **Deriving keys:** reactors and agents derive the key from what caused the
+  call: `idempotency_key_for(reactor_name, event.event_id)`.
+
+### Following the log
+
+```python
+stream = session.stream(event_types=["tickets.Ticket.Opened"], last_event_id=saved_position)
+for event in stream:  # StoredEvent, in log order
+    handle(event)
+    save(stream.position)
+```
+
+- **Start points:**
+  - `last_event_id=` resumes after a saved position;
+  - `after=` does the same for a first connection;
+  - with neither, the stream starts at the org's current head (new events only).
+- **Filters:** `event_types`, `stream_types`, `stream_ids` and `access_objects`.
+- **Position:** `stream.position` is the last position reached. It includes the
+  org's checkpoints past events you may not see or did not ask for.
+  `on_checkpoint=callback` is called when the position moves without an event.
+- **Reconnects:** after a dropped connection the stream reconnects with
+  `Last-Event-ID` and backoff, so no event is missed or repeated. When the
+  token expires, it reconnects at once with a fresh token.
+- **Revoked access** (a suspended member, a removed service) raises
+  `AccessRevoked`, with the position to resume from once access is restored.
+- **Stopping:** `stream.close()`, a `with` block, or breaking out of the loop.
+
+`session.events(after=0, limit=100, event_types=[...])` reads one page of the
+log instead (`GET /events`).
+
+### Services: client credentials
+
+A service registered on the org (`tgzr.orgs.org services create <name>`) gets
+an identity provider client id and secret. `ClientCredentials.for_org(...)`
+reads the issuer and the audience from the org's `/info`. You can also give
+them yourself: `ClientCredentials(client_id, secret, issuer=..., audience=...)`,
+or `token_url=` to skip OIDC discovery. The token is cached until shortly
+before it expires, and fetched under one lock.
+
+### People: PKCE sign-in
+
+```python
+from tgzr.orgs.connect import OrgConnection, OrgSession
 
 conn = OrgConnection("https://org.acme.example")
 conn.login()  # opens the browser once; tokens kept in the keyring
-print(conn.info())  # GET /info: organization name, modules, OIDC settings
+session = OrgSession(conn.org_url, conn)
 
-token = conn.access_token()  # a valid access token, refreshed as needed
-
-conn.userinfo()  # the provider's OIDC UserInfo: name, email, email_verified, picture...
+conn.userinfo()  # the provider's OIDC UserInfo: name, email, picture...
 conn.logout()  # forget this org's tokens
 ```
 
-`login()` reads the identity provider, the public client id and the scopes from
-the org's `/info`, so the only thing an app needs to know is the org URL.
-
-### Headless (a reactor, a script, CI)
-
-```python
-import os
-from tgzr.orgs.connect import OrgConnection
-
-conn = OrgConnection("https://org.acme.example", api_token=os.environ["TGZR_API_TOKEN"])
-print(conn.info())
-```
-
-An API token carries the roles it was created with. Create one with
-`tgzr.orgs.org tokens create` on the org, or on the admin UI's Tokens page. The
-token is shown once; the org only keeps its SHA-256.
-
-### Following events
-
-```python
-for event in conn.subscribe(event_types=["tasks.Task.Created"]):
-    print(event["position"], event["event_type"], event["aggregate_id"])
-```
-
-`subscribe()` remembers the last position it delivered and resumes from there
-when the connection drops. `after=<position>` starts from a stored checkpoint,
-and `after=None` starts at the org's current head (new events only).
-`on_position=callback` reports positions the stream moved past without yielding
-an event: the starting head, and checkpoints past filtered-out events. Saving
-both lets a consumer resume exactly. Without the keyring extra, pass
-`token_store=MemoryTokenStore()` or your own store.
-
-### Low-level pieces
-
-`pkce_pair()`, `discover(issuer, http)`, `token_request(meta, form, http)` and
-`native_login(...)` are exported for apps that drive the flow themselves.
-`LoginError` is raised when sign-in fails, when no tokens are stored
-("call login()"), or when the org rejects an API token.
+- **Org settings:** `login()` reads the identity provider, the public client id
+  and the scopes from the org's `/info`, so an app only needs the org URL.
+- **Token stores:** without the keyring extra, pass `token_store=MemoryTokenStore()`
+  or your own store.
+- **Refresh:** `access_token()` refreshes under one lock per org in the process.
+  `invalidate()` forgets a refused access token and keeps the refresh token.
+- **Desktop apps:** in V3, desktop apps will get tokens from the agent's broker
+  instead (milestone M4). The agent itself uses this sign-in code.
+- **Low-level pieces:** `pkce_pair()`, `discover(issuer, http)`,
+  `token_request(meta, form, http)` and `native_login(...)` are exported for
+  apps that drive the flow themselves.
+- **Errors:** `LoginError` is raised when sign-in fails, when no tokens are
+  stored ("call login()"), or when a token endpoint refuses a client.
 
 ## Development
 
@@ -100,8 +161,8 @@ uv sync --all-packages
 uv run pytest packages/tgzr.orgs.connect
 ```
 
-The end-to-end tests of this package run against a live org, so they live in
-`tgzr.orgs.org` (`tests/test_org_connect.py`): `uv run pytest packages/tgzr.orgs.org`.
+The unit tests use `httpx.MockTransport`, with no server. The end-to-end tests
+against a live org live in `tgzr.orgs.org` (`tests/test_org_connect.py`).
 
 ## Versioning
 
@@ -114,5 +175,4 @@ not committed. Releases are made with `tools/release.py` at the repository root.
 ## Related packages
 
 - [`tgzr.orgs.org`](../tgzr.orgs.org): the org itself.
-- Typed module contracts, `OrgSession` and an example reactor using an API
-  token come in milestone M2.
+- [`tgzr.orgs.contract`](../tgzr.orgs.contract): envelopes, problems, `CommandRef` / `QueryRef`, `StoredEvent`.

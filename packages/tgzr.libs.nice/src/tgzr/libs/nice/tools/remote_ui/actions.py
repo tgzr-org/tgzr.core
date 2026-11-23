@@ -26,6 +26,10 @@ class Action(TypedDict):
     value: NotRequired[Any]
     name: NotRequired[str]
     args: NotRequired[dict[str, Any]]
+    command: NotRequired[str]
+    aggregate_id: NotRequired[str | None]
+    expected_version: NotRequired[int]
+    payload: NotRequired[dict[str, Any]]
 
 
 def _values(values: Values | None) -> dict[str, str] | None:
@@ -59,9 +63,46 @@ def post(
 ) -> Action:
     """HTTP POST ``url`` with a JSON body: ``json`` plus ``values`` (markers, or ``{field: marker}``).
 
-    The response is handled like :func:`get`'s.
+    The response is handled like :func:`get`'s. To run an org command, use :func:`command`:
+    an org takes commands only as envelopes on ``POST /commands``.
     """
     return _clean({"action": "post", "url": url, "json": json, "values": _values(values), "target": target})
+
+
+def command(
+    name: str,
+    aggregate_id: str | None = None,
+    *,
+    values: Values | None = None,
+    payload: dict[str, Any] | None = None,
+    expected_version: int | None = None,
+    target: str | None = None,
+) -> Action:
+    """Run the org command ``name`` (``"<ns>.<Aggregate>.<command>"``): the way to change an org.
+
+    The renderer POSTs the command envelope to ``<base_url>/commands``, with the user's own
+    headers (their bearer token)::
+
+        {"command": name, "aggregate_id": aggregate_id, "expected_version": expected_version,
+         "payload": {**payload, **values}}
+
+    ``aggregate_id`` is ``None`` for a creating command. ``values`` (markers, or
+    ``{field: marker}``) are read from the marked inputs and merged over the static ``payload``.
+    The response is handled like :func:`get`'s (a ``CommandResult`` is neither a document nor
+    actions, so it is ignored: follow with ``notify`` and ``reload``). An error answered as
+    ``application/problem+json`` fails the action with the problem's ``detail``.
+    """
+    return _clean(
+        {
+            "action": "command",
+            "command": name,
+            "aggregate_id": aggregate_id,
+            "expected_version": expected_version,
+            "payload": payload,
+            "values": _values(values),
+            "target": target,
+        }
+    )
 
 
 def notify(message: str, *, type: NotifyType | None = None) -> Action:  # noqa: A002

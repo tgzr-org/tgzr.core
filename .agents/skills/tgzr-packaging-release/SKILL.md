@@ -1,6 +1,6 @@
 ---
 name: tgzr-packaging-release
-description: Package, version and publish a tgzr package (org module, reactor or NiceApp), or release the tgzr.core platform packages. Use when editing the pyproject.toml of a tgzr package, setting up hatch-vcs versions from git tags, choosing a version bump or dependency ranges on tgzr packages, building wheels, publishing to a package index, making an org trust your packages (trusted publishers), or running tools/release.py in the tgzr.core repository.
+description: Package, version and publish a tgzr package (org module, reactor or NiceApp), or release the tgzr.core platform packages. Use when editing the pyproject.toml of a tgzr package, setting up hatch-vcs versions from git tags, choosing a version bump or dependency ranges on tgzr packages, building wheels, publishing to a package index, packaging an org module contract-first (the [org] extra, event schemas), making an org trust your packages (trusted publishers), or running tools/release.py in the tgzr.core repository.
 ---
 
 # Packaging and releasing a tgzr package
@@ -24,7 +24,7 @@ hatch-vcs:
 name = "acme.tickets"
 dynamic = ["version"]
 requires-python = ">=3.12"
-dependencies = ["tgzr.orgs.org>=3.2,<4"]
+dependencies = ["tgzr.orgs.contract>=3.2,<4"]   # a module: plus an [org] extra (below)
 
 [build-system]
 requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
@@ -46,6 +46,10 @@ name = "tgzr"
 url = "https://pi.alpha.tgzr.net/tgzr/beta"
 ```
 
+An **org module** is packaged contract-first: its base install is the
+contract only, and the server side needs the `[org]` extra (see
+"Org modules: contract-first" below).
+
 Read the version in code from the generated file, never hard-coded:
 
 ```python no-check
@@ -54,10 +58,46 @@ from ._version import __version__
 
 Between tags, builds get a development version (`X.Y.Z.devN+g<hash>`).
 
+## Org modules: contract-first
+
+A module package has two installs (the `tgzr-org-module` skill shows the code):
+
+```toml
+[project]
+name = "acme.tickets"
+dependencies = ["tgzr.orgs.contract>=3,<4"]       # base install: contract.py only
+
+[project.optional-dependencies]
+org = ["tgzr.orgs.org>=3,<4"]                      # what server.py needs
+
+[project.entry-points."tgzr.orgs.modules"]
+tickets = "acme_tickets.server:module"
+```
+
+- **The org installs `<name>[org]`** (`tgzr.orgs.org modules install "acme.tickets[org]"`).
+  The publisher and `uv.lock` provenance checks apply to the distribution as usual.
+- **Clients depend on the base package** (NiceApps, reactors, DCC plugins:
+  `"acme.tickets>=1.2,<2"`), never on `[org]`. The range a client declares on
+  a module package is the **contract version**: a major bump of the module
+  is a breaking change of its contract (events, commands, queries, models).
+- Put modules you build on in both lists: their base package in
+  `dependencies` and `"<module>[org]"` in the `org` extra (as
+  `tgzr.orgs.modules.tasks` does with the directory module).
+- `contract.py` (and `__init__.py`) must import without the `[org]` extra.
+  Test it (the module skill has a test); in the `tgzr.core` monorepo,
+  `uv run python tools/check_contracts.py` (CI job `contracts`) imports each
+  first-party module's contract in a clean venv with pydantic and
+  `tgzr.orgs.contract` only.
+- **Event schemas are exported and committed.** After any event change, run
+  `uv run tgzr.orgs.org schemas export <pkg>` (with the `[org]` extra installed)
+  and commit `src/<pkg>/schemas/events/`; `uv run tgzr.orgs.org schemas check`
+  in CI fails on a missing or stale schema, or an incompatible change without
+  a `class_version` bump.
+
 ## Versions
 
 Use semantic versions. Compatibility is declared in both directions:
-- A module declares the org module API it supports: `Module(org_api=">=1,<2")`.
+- A module declares the org module API it supports: `Module(org_api=">=2,<3")` (module API 2).
 - A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=2,<3")`.
 - Dependencies on tgzr packages use ranges: a lower bound on the features
   you use and an upper bound on the next major version
@@ -69,7 +109,8 @@ Use semantic versions. Compatibility is declared in both directions:
 
 **A module's events are public API.** Adding a field with a default is a
 minor change. Renaming, removing or retyping a field needs an upcaster or a
-new event type, **and a major version bump**. A module can mark the
+new event type, **and a major version bump**. Export and commit the
+event schemas before each release (above). A module can mark the
 projections to rebuild when upgrading to a version
 (`Module(rebuild_on_upgrade=(...))`). Orgs do not support downgrades.
 
@@ -90,6 +131,7 @@ uvx tgzr.tools.devops hub-data check     # builds the wheel; exit 1 on a problem
 
 ```sh
 uv run pytest
+uv run tgzr.orgs.org schemas check       # org modules: committed event schemas are current
 uvx tgzr.tools.devops hub-data check     # apps and brandings
 git tag v1.2.0
 uv build --out-dir dist/            # wheel + sdist with version 1.2.0
@@ -111,7 +153,8 @@ came from its publisher's index:
 2. Set `Module(publisher="acme-dev", ...)`.
 3. The org's operator adds you:
    `TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.alpha.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'`
-4. The operator installs the module: `tgzr.orgs.org modules install acme.tickets`,
+4. The operator installs the module with its server extra:
+   `tgzr.orgs.org modules install "acme.tickets[org]"`,
    or from the admin UI's Modules page.
 
 NiceApps reach the desktops through a module's `edge_requirements`. The org
@@ -135,7 +178,7 @@ In the repository:
   (`dependencies = ["tgzr.libs.package_management"]`); the root
   `[tool.uv.sources]` resolves them to the workspace with one
   `{ workspace = true }` line per member. Never add version floors between
-  siblings.
+  siblings, in `[org]` extras either (`org = ["tgzr.orgs.org"]`).
 
 `tools/release.py`, run from the repository root:
 

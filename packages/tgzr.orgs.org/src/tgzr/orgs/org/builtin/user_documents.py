@@ -16,12 +16,12 @@ their other machines and clients.
   goes on: the deletion is a revision the other machines sync, and a later
   ``replace`` brings the document back.
 * Commands and queries are open to any member (``authenticated``): each one
-  only ever reaches the caller's own documents. API tokens are not members
-  and have no documents.
+  only ever reaches the caller's own documents. Services are not members and
+  have no documents.
 * The content is personal data (data subject: the member): encrypted in the
-  log and erased with the member. Reading the events needs
-  ``user_documents:admin``, because ``/events`` and ``/subscribe`` filter by
-  aggregate type only, not by owner.
+  log and erased with the member. The events' access object is
+  ``user:<member id>``: ``/events`` and ``/events/stream`` deliver them to their
+  owner only (and to ``org:events:read``).
 """
 
 from __future__ import annotations
@@ -29,11 +29,20 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
 from sqlalchemy import JSON, Boolean, Column, DateTime, Index, Integer, MetaData, String, Table, insert, select, update
+from tgzr.orgs.contract.builtins import user_documents as contract  # noqa: E402
+from tgzr.orgs.contract.builtins.user_documents import (  # noqa: E402
+    NAME_PATTERN,
+    CreateDocument,
+    DeleteDocument,
+    DocumentBody,
+    DocumentHead,
+    GetParams,
+    ListParams,
+    ReplaceDocument,
+)
 from tgzr.orgs.eventstore import AggregateNotFound
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.modules import (
@@ -51,8 +60,6 @@ NAMESPACE = "user_documents"
 DOCUMENTS_PROJECTION = "user_documents.documents"
 PERM_ADMIN = "user_documents:admin"
 
-# App and document names: the edge clients' app-name pattern.
-NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,63}$"
 NAME_RE = re.compile(NAME_PATTERN)
 
 _ID_NAMESPACE = uuid.UUID("6f0f3a52-6a1b-4f0e-9a43-2d1c7c2b6d62")
@@ -73,6 +80,12 @@ def document_id(owner: str, app: str, name: str) -> uuid.UUID:
 
 class Document(OrgAggregate):
     TOPIC = "user_documents.Document"
+    # Events carry the access object user:<owner>: only the owner reads them
+    # from /events and the SSE stream (api.md, closes the gap of D62).
+    OWNER_READABLE = True
+
+    def access_object(self) -> str:
+        return f"user:{self.owner}"
 
     class Created(OrgAggregate.Created):
         TOPIC = "user_documents.Document.Created"
@@ -122,21 +135,6 @@ module.aggregate(Document, read_permission=PERM_ADMIN)
 # -- commands ---------------------------------------------------------------------
 
 
-class CreateDocument(BaseModel):
-    app: str = Field(pattern=NAME_PATTERN, description="The edge app the document belongs to")
-    name: str = Field(pattern=NAME_PATTERN, description="The document's name, unique within the app")
-    content: dict[str, Any]
-
-
-class ReplaceDocument(BaseModel):
-    base_revision: int = Field(ge=1, description="The revision this change is based on")
-    content: dict[str, Any]
-
-
-class DeleteDocument(BaseModel):
-    base_revision: int = Field(ge=1, description="The revision this deletion is based on")
-
-
 def _member_id(ctx: CommandCtx | QueryCtx) -> str:
     p = ctx.principal
     record = ctx.module.org.member_book.by_identity(p.issuer, p.subject)
@@ -164,7 +162,7 @@ def _check_mine(ctx: CommandCtx, doc: Document, base_revision: int) -> str:
     return owner
 
 
-@module.command(Document, "create", permission=AUTHENTICATED, creates=True)
+@module.command(contract.create_document, aggregate=Document, permission=AUTHENTICATED)
 def create(ctx: CommandCtx, payload: CreateDocument) -> Document:
     """Store a new document of the caller (revision 1). Refused with 409 when
     the caller already has (or had) a document of that app and name: use
@@ -173,7 +171,7 @@ def create(ctx: CommandCtx, payload: CreateDocument) -> Document:
     return Document(owner=_member_id(ctx), app_name=payload.app, name=payload.name, content=payload.content)
 
 
-@module.command(Document, "replace", permission=AUTHENTICATED)
+@module.command(contract.replace_document, aggregate=Document, permission=AUTHENTICATED)
 def replace(ctx: CommandCtx, doc: Document, payload: ReplaceDocument) -> None:
     """Replace the content of one of the caller's documents (also brings a
     deleted one back). Always makes a new revision: ``base_revision`` + 1."""
@@ -182,7 +180,7 @@ def replace(ctx: CommandCtx, doc: Document, payload: ReplaceDocument) -> None:
     doc._replace(owner=owner, content=payload.content)
 
 
-@module.command(Document, "delete", permission=AUTHENTICATED)
+@module.command(contract.delete_document, aggregate=Document, permission=AUTHENTICATED)
 def delete_document(ctx: CommandCtx, doc: Document, payload: DeleteDocument) -> None:
     """Delete one of the caller's documents. A new revision (``base_revision``
     + 1), unless the document is already deleted."""
@@ -246,28 +244,7 @@ module.projection(DocumentsProjection())
 # -- queries ----------------------------------------------------------------------
 
 
-class DocumentHead(BaseModel):
-    id: str
-    app: str
-    name: str
-    revision: int
-    deleted: bool
-    updated_at: datetime
-
-
-class DocumentBody(DocumentHead):
-    content: dict[str, Any] | None  # None when deleted (or erased)
-
-
-class ListParams(BaseModel):
-    app: str | None = Field(default=None, pattern=NAME_PATTERN, description="Only this app's documents")
-
-
-class GetParams(BaseModel):
-    id: str = Field(min_length=1, max_length=36)
-
-
-@module.query("list", permission=AUTHENTICATED)
+@module.query(contract.list_documents, permission=AUTHENTICATED)
 def list_documents(ctx: QueryCtx, params: ListParams) -> list[DocumentHead]:
     """The caller's documents, deleted ones included, without their content."""
     t = user_documents
@@ -277,7 +254,7 @@ def list_documents(ctx: QueryCtx, params: ListParams) -> list[DocumentHead]:
     return [DocumentHead.model_validate(r._mapping) for r in ctx.conn.execute(q.order_by(t.c.app, t.c.name))]
 
 
-@module.query("get", permission=AUTHENTICATED)
+@module.query(contract.get_document, permission=AUTHENTICATED)
 def get_document(ctx: QueryCtx, params: GetParams) -> DocumentBody:
     """One of the caller's documents, with its content."""
     t = user_documents

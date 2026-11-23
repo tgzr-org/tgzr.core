@@ -5,28 +5,33 @@
   "skills": {
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev0+d20261122",
-      "digest": "20af11a29fa83e8c387bbc3e83be05bc9fd8d14bd0100526202ecba68b7e1a7e"
+      "version": "3.0.0.dev2+g45a101407.d20261123",
+      "digest": "2243a1970d1666d82e5d8390e61a7b7712e953706493c0f4d749b6f8383b4542"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",
-      "version": "3.0.0.dev0+d20261122",
-      "digest": "d54e16733c44ace94e08f526332a010355293bbdbfaba652e223f4b0e15e2c9a"
+      "version": "3.0.0.dev2+g45a101407.d20261123",
+      "digest": "457a1028530653bebf2f6649f4789741aec2418c838e420846b602f124fb8221"
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
-      "version": "3.0.0.dev1+gcab319fb8.d20261122",
-      "digest": "4d4a64415f52c1b4b103b7cd41a9fe5744e0e878be9c403669aa0eee58731553"
+      "version": "3.0.0.dev2+g45a101407.d20261123",
+      "digest": "4d9e751d0e3aaed42368e2988f25922fd695c671955b305253fac3d3ad8051fe"
+    },
+    "tgzr-org-reactor": {
+      "distribution": "tgzr.orgs.reactors.sdk",
+      "version": "3.0.0.dev2+g45a101407.d20261123",
+      "digest": "f0ffb0b85b4ee6cc4bc23af458eeeccdb9f6d2f6d568ba29d7ae92566987fc30"
     },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev0+d20261122",
-      "digest": "a40e9a62e26f89b5628e70f9da706b93b86d788ef4524b6aeee797cde62f70b6"
+      "version": "3.0.0.dev2+g45a101407.d20261123",
+      "digest": "ba94b784d94144fe6a0b4ceb129a57b3f36eca8112cb2659a0d6aee9334452c4"
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",
-      "version": "3.0.0.dev0+d20261122",
-      "digest": "0275ad677335906723844f8ebd6ce4e8be89a6af95944cefabac71af640fe05c"
+      "version": "3.0.0.dev2+g45a101407.d20261123",
+      "digest": "a4ca0c7f650c660bbf4063128f541ac035c47e26126a2d1ae3c7a6d73ebdf4bb"
     }
   }
 }

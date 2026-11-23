@@ -1,0 +1,44 @@
+[project]
+name = "tgzr.orgs.reactors.sdk"
+dynamic = ["version"]
+description = "Helpers for tgzr reactors: external processes that react to org events and call module commands"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "tgzr.orgs.connect",  # OrgSession, ClientCredentials, SSE stream
+    "tgzr.orgs.contract",
+    "httpx>=0.27",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.4",
+]
+
+# Agent skills for developers writing reactors: synced into their project by
+# `tgzr.tools.devops skills sync`, checked by tests/test_agent_skills.py.
+[project.entry-points."tgzr.agent_skills"]
+reactors_sdk = "tgzr.orgs.reactors.sdk.agent_skills"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "3.0.0.dev0"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/orgs/reactors/sdk/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

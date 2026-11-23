@@ -9,7 +9,7 @@
   org's own :class:`~tgzr.orgs.org.auth.Authenticator`, so the UI applies exactly
   the API's checks and permissions (fail closed).
 * Pages: Overview (any member with an org role), Events
-  (``org:events:read``), Tokens (``org:tokens:admin``, D40), Roles
+  (``org:events:read``), Services (``org:services:admin``, V3-D12), Roles
   (``org:roles:admin``, D46), Members (``org:members:admin``, D52) and
   Modules (``org:modules:admin``, D47).
 * A valid sign-in without an active membership (D52) is refused with the
@@ -34,12 +34,12 @@ import re
 import secrets
 import time
 import urllib.parse
-from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import ValidationError
+from sqlalchemy import select
 from tgzr.orgs.connect import discover, pkce_pair, token_request
 
 try:
@@ -52,7 +52,7 @@ except ImportError as e:  # pragma: no cover - depends on the environment
 from tgzr.orgs.org.auth import (
     PERM_EVENTS_READ,
     PERM_FOLLOWERS_ADMIN,
-    PERM_TOKENS_ADMIN,
+    PERM_SERVICES_ADMIN,
     AuthError,
     Forbidden,
     NotAMember,
@@ -61,12 +61,12 @@ from tgzr.orgs.org.auth import (
 from tgzr.orgs.org.builtin.edge_requirements import EdgeQuery, EdgeRequirements
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN, ModuleChange
 from tgzr.orgs.org.builtin.roles import PERM_ROLES_ADMIN
+from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
 from tgzr.orgs.org.members import PERM_MEMBERS_ADMIN
 from tgzr.orgs.org.module_ops import ModuleOps, OpResult, supervisor_pid
 from tgzr.orgs.org.modules.api import CommandRejected
 from tgzr.orgs.org.modules.catalog import UpdateChecker, UpdateInfo
 from tgzr.orgs.org.settings import OIDC_SCOPES
-from tgzr.orgs.org.tokens import TokenError, UnknownToken
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -288,7 +288,7 @@ async def root() -> None:
                 "/": overview,
                 "/events": events,
                 "/followers": followers,
-                "/tokens": tokens,
+                "/services": services,
                 "/roles": roles,
                 "/members": members,
                 "/modules": modules,
@@ -324,8 +324,8 @@ class Shell:
                     ui.link("Events", "/events").mark("nav-events")
                 if p.allows(PERM_FOLLOWERS_ADMIN):
                     ui.link("Followers", "/followers").mark("nav-followers")
-                if p.allows(PERM_TOKENS_ADMIN):
-                    ui.link("Tokens", "/tokens").mark("nav-tokens")
+                if p.allows(PERM_SERVICES_ADMIN):
+                    ui.link("Services", "/services").mark("nav-services")
                 if p.allows(PERM_ROLES_ADMIN):
                     ui.link("Roles", "/roles").mark("nav-roles")
                 if p.allows(PERM_MEMBERS_ADMIN):
@@ -648,110 +648,121 @@ async def members() -> None:
         ui.label(f"Cannot load the members page: {e}").classes("text-negative").mark("members-error")
 
 
-async def tokens() -> None:
-    """Org API tokens (D40): list, create (shown once), revoke."""
+async def services() -> None:
+    """Service principals (V3-D12): list, register (with the IdP adapter), remove."""
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_TOKENS_ADMIN):
-        ui.label(f"Forbidden: needs {PERM_TOKENS_ADMIN}").classes("text-negative").mark("forbidden")
+    if not p.allows(PERM_SERVICES_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_SERVICES_ADMIN}").classes("text-negative").mark("forbidden")
         return
-    svc = org().tokens
-    ui.label("API tokens").classes("text-2xl")
+    n = org()
+    ui.label("Services").classes("text-2xl")
     ui.label(
-        "Tokens let headless processes (reactors, scripts) call this org with the org roles you give them."
+        "Services (reactors, integrations) call this org with OAuth client credentials of the org's "
+        "identity provider, and get the roles you give them."
     ).classes("opacity-70")
 
     async def fresh_principal() -> Principal | None:
-        # Re-validate before every action (fail closed, like a page build).
-        q = await current_principal()
-        if q is None or not q.allows(PERM_TOKENS_ADMIN):
-            ui.notify("Your session ended or lost org:tokens:admin", type="negative")
+        q = await current_principal()  # re-validate before every action (fail closed)
+        if q is None or not q.allows(PERM_SERVICES_ADMIN):
+            ui.notify(f"Your session ended or lost {PERM_SERVICES_ADMIN}", type="negative")
             return None
         return q
 
+    def rows() -> list[Any]:
+        from tgzr.orgs.org.builtin.services import SERVICES_PROJECTION, org_services
+
+        n.projections.get(SERVICES_PROJECTION).wait_for(n.store.max_position(), 2.0)
+        with n.read_engine.connect() as conn:
+            return list(conn.execute(select(org_services).order_by(org_services.c.name)).all())
+
+    async def execute(q: Principal, command: str, payload: dict[str, Any], service_id: str | None) -> bool:
+        try:
+            await run.io_bound(n.commands.execute, q, "org.Service", command, payload, service_id)
+        except (CommandRejected, Forbidden, ValidationError) as e:
+            error.set_text(str(e))
+            return False
+        return True
+
     @ui.refreshable
-    async def token_list() -> None:
-        rows = await run.io_bound(svc.list)
-        if not rows:
-            ui.label("No tokens yet.").classes("opacity-70").mark("no-tokens")
+    async def service_list() -> None:
+        found = [r for r in await run.io_bound(rows) if r.state == "active"]
+        if not found:
+            ui.label("No services yet.").classes("opacity-70").mark("no-services")
             return
-        with ui.column().classes("w-full gap-1").mark("tokens"):
-            for t in rows:
-                with ui.row().classes("w-full items-center gap-4 border-b py-1").mark(f"token-{t.id}"):
-                    ui.label(t.name).classes("font-medium min-w-40")
-                    ui.label(t.id).classes("font-mono text-xs")
-                    ui.label(", ".join(t.roles)).classes("min-w-32")
-                    ui.label(t.status).classes("text-positive" if t.status == "active" else "text-negative").mark(
-                        f"status-{t.id}"
-                    )
-                    ui.label(f"created {t.created_at:%Y-%m-%d %H:%M} by {t.created_by}").classes("text-xs opacity-70")
-                    ui.label(f"expires {t.expires_at:%Y-%m-%d %H:%M}" if t.expires_at else "no expiry").classes(
-                        "text-xs opacity-70"
-                    )
-                    if t.status == "active":
-                        ui.button("Revoke", on_click=lambda t=t: confirm_revoke(t.id, t.name)).props(
-                            "flat dense color=negative"
-                        ).mark(f"revoke-{t.id}")
+        with ui.column().classes("w-full gap-1").mark("services"):
+            for r in found:
+                with ui.row().classes("w-full items-center gap-4 border-b py-1").mark(f"service-{r.id}"):
+                    ui.label(r.name).classes("font-medium min-w-40")
+                    ui.label(r.client_id).classes("font-mono text-xs")
+                    ui.label(", ".join(r.roles) or "-").classes("min-w-32")
 
-    def confirm_revoke(token_id: str, name: str) -> None:
-        with ui.dialog() as dialog, ui.card():
-            ui.label(f"Revoke {name} ({token_id})? Processes using it lose access within 30 s.")
-            with ui.row():
-                ui.button("Cancel", on_click=dialog.close).props("flat")
+                    async def do_remove(r: Any = r) -> None:
+                        q = await fresh_principal()
+                        if q is None or not await execute(q, "remove", {}, r.id):
+                            return
+                        try:
+                            await run.io_bound(load_adapter(n.settings).delete_client, r.client_id)
+                        except IdpAdapterError as e:
+                            ui.notify(f"The IdP client was not deleted: {e}", type="warning")
+                        service_list.refresh()
 
-                async def do_revoke() -> None:
-                    dialog.close()
-                    if await fresh_principal() is None:
-                        return
-                    try:
-                        await run.io_bound(svc.revoke, token_id)
-                    except UnknownToken as e:
-                        ui.notify(str(e), type="negative")
-                    token_list.refresh()
+                    ui.button("Remove", on_click=do_remove).props("flat dense color=negative").mark(f"remove-{r.id}")
 
-                ui.button("Revoke", on_click=do_revoke).props("color=negative").mark("confirm-revoke")
-        dialog.open()
-
-    ui.label("New token").classes("text-lg mt-4")
+    ui.label("New service").classes("text-lg mt-4")
     with ui.row().classes("items-end gap-2"):
-        name = ui.input("Name").mark("token-name")
-        roles = ui.select(svc.grantable_roles(p), multiple=True, label="Roles").classes("min-w-48").mark("token-roles")
-        days = ui.number("Expires in days (empty: never)", min=1, max=3650, format="%d").mark("token-expiry")
-        create_btn = ui.button("Create").mark("token-create")
-    error = ui.label("").classes("text-negative").mark("token-error")
+        name = ui.input("Name").mark("service-name")
+        client_id = ui.input("IdP client id (manual adapter)").mark("service-client-id")
+        roles = (
+            ui.select(sorted(n.roles.snapshot()), multiple=True, label="Roles")
+            .classes("min-w-48")
+            .mark("service-roles")
+        )
+        create_btn = ui.button("Register").mark("service-create")
+    error = ui.label("").classes("text-negative").mark("service-error")
 
     async def create() -> None:
         error.set_text("")
         q = await fresh_principal()
         if q is None:
             return
-        expires = timedelta(days=int(days.value)) if days.value else None
         try:
-            tok, plaintext = await run.io_bound(
-                lambda: svc.create(
-                    name.value or "", list(roles.value or []), created_by=q.actor, expires_in=expires, grantor=q
-                )
+            client = await run.io_bound(
+                load_adapter(n.settings).create_client,
+                name.value or "",
+                n.settings.oidc_audience,
+                client_id.value or None,
             )
-        except (TokenError, Forbidden) as e:
+        except ManualStepRequired as e:
+            error.set_text(e.instructions)
+            return
+        except IdpAdapterError as e:
             error.set_text(str(e))
             return
-        name.value, roles.value, days.value = "", [], None
-        token_list.refresh()
-        with ui.dialog().props("persistent") as dialog, ui.card().classes("gap-2"):
-            ui.label(f"Token {tok.name} created").classes("text-lg")
-            ui.label("Copy it now: it will not be shown again.").classes("text-warning")
-            ui.input(value=plaintext).props("readonly").classes("w-[36rem] font-mono").mark("new-token")
-            with ui.row():
-                ui.button("Copy", icon="content_copy", on_click=lambda: ui.clipboard.write(plaintext)).mark(
-                    "copy-token"
-                )
-                ui.button("Close", on_click=dialog.close).props("flat").mark("close-token")
-        dialog.open()
+        payload = {
+            "name": name.value or "",
+            "issuer": n.settings.oidc_issuer,
+            "client_id": client.client_id,
+            "subject": client.subject,
+            "roles": list(roles.value or []),
+        }
+        if not await execute(q, "register", payload, None):
+            return
+        name.value, client_id.value, roles.value = "", "", []
+        service_list.refresh()
+        if client.client_secret is not None:
+            secret = client.client_secret.get_secret_value()
+            with ui.dialog().props("persistent") as dialog, ui.card().classes("gap-2"):
+                ui.label("Client secret").classes("text-lg")
+                ui.label("Copy it now: it will not be shown again.").classes("text-warning")
+                ui.input(value=secret).props("readonly").classes("w-[36rem] font-mono").mark("new-secret")
+                ui.button("Close", on_click=dialog.close).props("flat")
+            dialog.open()
 
     create_btn.on_click(create)
-    ui.label("Tokens").classes("text-lg mt-4")
-    await token_list()
+    ui.label("Services").classes("text-lg mt-4")
+    await service_list()
 
 
 # -- modules (D47) ----------------------------------------------------------------

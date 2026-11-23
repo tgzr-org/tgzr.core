@@ -6,7 +6,7 @@ activated by their first sign-in, which binds (issuer, subject). See
 
 * ``invite``, ``set_roles``, ``suspend``, ``reactivate``, ``remove`` need
   ``org:members:admin``. A caller may only grant, change or act on roles
-  whose permissions they hold themselves (as for roles and API tokens), and
+  whose permissions they hold themselves (as for roles and services), and
   may not suspend or remove their own membership.
 * ``activate`` and ``refresh_profile`` are refused to anyone but the org
   itself: the first sign-in binds the member, and later sign-ins keep the
@@ -19,11 +19,19 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, insert, select, update
 from tgzr.libs.nice.tools.remote_ui import RemoteUI
+from tgzr.orgs.contract.builtins import org as contract
+from tgzr.orgs.contract.builtins.org import (
+    ActivateMember,
+    InviteMember,
+    MemberRow,
+    MembersParams,
+    RefreshProfile,
+    SetMemberRoles,
+)
 from tgzr.orgs.org.auth import _grants
-from tgzr.orgs.org.builtin.roles import _check_cap, _split, module
+from tgzr.orgs.org.builtin.roles import _check_cap, module
 from tgzr.orgs.org.members import (
     MEMBERS_ACTOR,
     MEMBERS_PROJECTION,
@@ -125,35 +133,6 @@ module.aggregate(Member, read_permission=PERM_MEMBERS_READ)
 # -- commands ---------------------------------------------------------------------
 
 
-class _Roles(BaseModel):
-    roles: list[str] = Field(default_factory=list)
-
-    @field_validator("roles", mode="before")
-    @classmethod
-    def split_roles(cls, v: Any) -> Any:
-        return _split(v)
-
-
-class InviteMember(_Roles):
-    email: str = Field(min_length=3, max_length=320)
-
-
-class SetMemberRoles(_Roles):
-    pass
-
-
-class ActivateMember(BaseModel):
-    issuer: str = Field(min_length=1, max_length=500)
-    subject: str = Field(min_length=1, max_length=255)
-    name: str = Field(min_length=1, max_length=200)
-    email: str = Field(min_length=3, max_length=320)
-
-
-class RefreshProfile(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    email: str = Field(min_length=3, max_length=320)
-
-
 def _only_the_org(ctx: CommandCtx, what: str) -> None:
     p = ctx.principal
     if not (p.issuer == "org" and p.subject == MEMBERS_ACTOR and "system" in p.roles):
@@ -203,7 +182,7 @@ def live_emails(ctx: CommandCtx) -> dict[str, str]:
     return {e: mid for mid, e in emails.items()}
 
 
-@module.command(Member, "invite", permission=PERM_MEMBERS_ADMIN, creates=True)
+@module.command(contract.invite_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
 def invite(ctx: CommandCtx, payload: InviteMember) -> Member:
     """Invite someone by email. Their first sign-in with that (verified) email activates the membership."""
     email = normalize_email(payload.email)
@@ -215,7 +194,7 @@ def invite(ctx: CommandCtx, payload: InviteMember) -> Member:
     return Member(email=email, roles=roles)
 
 
-@module.command(Member, "set_roles", permission=PERM_MEMBERS_ADMIN)
+@module.command(contract.set_member_roles, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
 def set_roles(ctx: CommandCtx, member: Member, payload: SetMemberRoles) -> None:
     """Replace a member's org roles."""
     _not_removed(member)
@@ -225,9 +204,9 @@ def set_roles(ctx: CommandCtx, member: Member, payload: SetMemberRoles) -> None:
         member._set_roles(roles)
 
 
-@module.command(Member, "suspend", permission=PERM_MEMBERS_ADMIN)
+@module.command(contract.suspend_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
 def suspend(ctx: CommandCtx, member: Member, payload: NoPayload) -> None:
-    """Refuse the member's requests until reactivated (API tokens are separate)."""
+    """Refuse the member's requests until reactivated (services are separate)."""
     _not_removed(member)
     _check_cap_on(ctx, member)
     _not_self(ctx, member, "suspend")
@@ -237,7 +216,7 @@ def suspend(ctx: CommandCtx, member: Member, payload: NoPayload) -> None:
         member._suspend()
 
 
-@module.command(Member, "reactivate", permission=PERM_MEMBERS_ADMIN)
+@module.command(contract.reactivate_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
 def reactivate(ctx: CommandCtx, member: Member, payload: NoPayload) -> None:
     """Lift a suspension."""
     _not_removed(member)
@@ -246,7 +225,7 @@ def reactivate(ctx: CommandCtx, member: Member, payload: NoPayload) -> None:
         member._reactivate()
 
 
-@module.command(Member, "remove", permission=PERM_MEMBERS_ADMIN)
+@module.command(contract.remove_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
 def remove(ctx: CommandCtx, member: Member, payload: NoPayload) -> None:
     """End the membership (or cancel an invitation). The person can be invited again."""
     _check_cap_on(ctx, member)
@@ -255,7 +234,7 @@ def remove(ctx: CommandCtx, member: Member, payload: NoPayload) -> None:
         member._remove()
 
 
-@module.command(Member, "activate", permission=PERM_MEMBERS_ADMIN)
+@module.command(contract.activate_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
 def activate(ctx: CommandCtx, member: Member, payload: ActivateMember) -> None:
     """Recorded by the org at the member's first sign-in; refused for any other caller."""
     _only_the_org(ctx, "activates a membership, at the member's first sign-in")
@@ -266,7 +245,7 @@ def activate(ctx: CommandCtx, member: Member, payload: ActivateMember) -> None:
     member._activate(payload.issuer, payload.subject, payload.name, normalize_email(payload.email))
 
 
-@module.command(Member, "refresh_profile", permission=PERM_MEMBERS_ADMIN)
+@module.command(contract.refresh_profile, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
 def refresh_profile(ctx: CommandCtx, member: Member, payload: RefreshProfile) -> None:
     """Recorded by the org when a member's name or verified email changed at
     the identity provider; refused for any other caller. Nothing is recorded
@@ -343,21 +322,6 @@ module.projection(MembersProjection())
 # -- query ------------------------------------------------------------------------
 
 
-class MemberRow(BaseModel):
-    id: str
-    email: str | None
-    name: str | None
-    issuer: str | None
-    subject: str | None
-    roles: list[str]
-    state: str
-    version: int
-
-
-class MembersParams(BaseModel):
-    include_removed: bool = False
-
-
 def _member_rows(conn, include_removed: bool = False) -> list[MemberRow]:
     q = select(org_members).order_by(org_members.c.email, org_members.c.id)
     if not include_removed:
@@ -365,7 +329,7 @@ def _member_rows(conn, include_removed: bool = False) -> list[MemberRow]:
     return [MemberRow.model_validate(dict(r._mapping)) for r in conn.execute(q)]
 
 
-@module.query("members", permission=PERM_MEMBERS_READ)
+@module.query(contract.list_members, permission=PERM_MEMBERS_READ)
 def members(ctx: QueryCtx, params: MembersParams) -> list[MemberRow]:
     """Org members and pending invitations (erased members show null email and name)."""
     return _member_rows(ctx.conn, params.include_removed)
@@ -380,7 +344,7 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
     org = ctx.module.org
     me = ctx.principal
     roles = org.roles.known()
-    base = f"/aggregates/{Member.TOPIC}"
+    member = Member.TOPIC
     ui = RemoteUI()
     act = ui.actions
 
@@ -412,7 +376,7 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                 ui.button(
                     icon="save",
                     on_click=[
-                        act.post(f"{base}/{key}/commands/set_roles", values={"roles": roles_marker}),
+                        act.command(f"{member}.set_roles", key, values={"roles": roles_marker}),
                         act.notify("Roles saved", type="positive"),
                         act.reload(),
                     ],
@@ -424,13 +388,13 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                     ui.button(
                         icon="block",
                         color="warning",
-                        on_click=[act.post(f"{base}/{key}/commands/suspend"), act.notify("Suspended"), act.reload()],
+                        on_click=[act.command(f"{member}.suspend", key), act.notify("Suspended"), act.reload()],
                     ).props("flat round").tooltip("Suspend").mark(f"suspend-{key}")
                 elif m.state == "suspended":
                     ui.button(
                         icon="play_arrow",
                         on_click=[
-                            act.post(f"{base}/{key}/commands/reactivate"),
+                            act.command(f"{member}.reactivate", key),
                             act.notify("Reactivated"),
                             act.reload(),
                         ],
@@ -438,7 +402,7 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                 ui.button(
                     icon="person_remove",
                     color="negative",
-                    on_click=[act.post(f"{base}/{key}/commands/remove"), act.notify("Removed"), act.reload()],
+                    on_click=[act.command(f"{member}.remove", key), act.notify("Removed"), act.reload()],
                 ).props("flat round").tooltip("Cancel the invitation" if m.state == "invited" else "Remove").mark(
                     f"remove-{key}"
                 )
@@ -454,7 +418,7 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                 "Invite",
                 icon="person_add",
                 on_click=[
-                    act.post(f"{base}/commands/invite", values={"email": "invite-email", "roles": "invite-roles"}),
+                    act.command(f"{member}.invite", values={"email": "invite-email", "roles": "invite-roles"}),
                     act.notify("Invited", type="positive"),
                     act.reload(),
                 ],

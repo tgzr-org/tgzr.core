@@ -9,7 +9,7 @@
   "required": [
     "title"
   ],
-  "title": "Renamed",
+  "title": "TaskRenamed",
   "type": "object",
   "x-tgzr-event-type": "tasks.Task.Renamed",
   "x-tgzr-schema-version": 1

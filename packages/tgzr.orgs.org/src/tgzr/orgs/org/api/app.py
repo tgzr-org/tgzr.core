@@ -1,76 +1,89 @@
-"""HTTP and WebSocket API (spec: HTTP API, Realtime).
+"""The org's HTTP API (api.md, V3-D9, V3-D11).
 
-Routes for commands and queries are generated per module declaration with
-their real payload/params models, so the OpenAPI document is exact and the
-client SDK can be generated from it.
+- ``POST /commands`` and ``POST /queries`` take typed envelopes; module specs
+  and their JSON Schemas come from ``/modules``. Typed access comes from module
+  contracts (V3-D10), not from OpenAPI, which stays correct but generic.
+- Commands accept an ``Idempotency-Key`` (V3-D7).
+- Every error is RFC 9457 ``application/problem+json`` with a stable ``type``.
+- ``GET /events/stream`` is the SSE subscription (replaces the WebSocket).
 """
 
-import inspect
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, ValidationError
-from tgzr.orgs.eventstore import AggregateNotFound, ConcurrencyError, StoredEvent, SubjectErased
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from tgzr.orgs.contract import (
+    IDEMPOTENCY_KEY_HEADER,
+    IDEMPOTENT_REPLAYED_HEADER,
+    PROBLEM_MEDIA_TYPE,
+    CommandEnvelope,
+    Problem,
+    ProblemCode,
+    ProblemError,
+    QueryEnvelope,
+)
+from tgzr.orgs.eventstore import (
+    AggregateNotFound,
+    ConcurrencyError,
+    EventFilter,
+    IdempotencyKeyReused,
+    StoredEvent,
+    SubjectErased,
+)
 from tgzr.orgs.org import __version__
+from tgzr.orgs.org.api.access import read_scope, split_csv
 from tgzr.orgs.org.api.middleware import BodySizeLimit, RateLimit
-from tgzr.orgs.org.api.ws import add_subscribe_route
+from tgzr.orgs.org.api.stream import add_stream_route
 from tgzr.orgs.org.auth import (
     PERM_BLOBS_READ,
     PERM_BLOBS_WRITE,
     PERM_EVENTS_READ,
     PERM_SUBJECTS_ERASE,
-    PERM_TOKENS_ADMIN,
     AuthError,
     Forbidden,
+    NotAMember,
     Principal,
 )
 from tgzr.orgs.org.blobs import BlobRef, BlobTooLarge
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN
 from tgzr.orgs.org.bus import ProjectionLagging, UnknownCommand, UnknownPage, UnknownQuery
 from tgzr.orgs.org.module_ops import ModuleOps, supervisor_pid
-from tgzr.orgs.org.modules.api import CommandRejected, CommandSpec, PageSpec, QuerySpec
+from tgzr.orgs.org.modules.api import CommandRejected
 from tgzr.orgs.org.modules.catalog import UpdateChecker
 from tgzr.orgs.org.modules.context import OwnershipError
 from tgzr.orgs.org.org import Org
-from tgzr.orgs.org.tokens import TokenError, UnknownToken
+from tgzr.orgs.org.projections import ProjectionRebuilding
 
 
 class CommandResponse(BaseModel):
+    """``POST /commands`` answer (api.md)."""
+
+    command_id: str
     aggregate_id: str
     position: int
+    events: list[str] = Field(default_factory=list)
+    replayed: bool = False
+
+
+class QueryAnswer(BaseModel):
+    """``POST /queries`` answer: the projection position and the result."""
+
+    position: int
+    result: Any
 
 
 class ErasureResponse(BaseModel):
     subject_id: str
     key_existed: bool
     rebuilt: list[str]
-
-
-class ApiTokenInfo(BaseModel):
-    id: str
-    name: str
-    roles: list[str]
-    created_at: datetime
-    created_by: str
-    expires_at: datetime | None
-    revoked_at: datetime | None
-    status: Literal["active", "revoked", "expired"]
-
-
-class ApiTokenCreated(ApiTokenInfo):
-    token: str  # the plaintext token: returned once, never stored
-
-
-class CreateApiToken(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    roles: list[str] = Field(min_length=1)
-    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
 
 
 class FollowerHealth(BaseModel):
@@ -108,6 +121,7 @@ class AuthInfo(BaseModel):
 
 
 class MeResponse(BaseModel):
+    kind: str  # user, service or system
     issuer: str
     subject: str
     app: str
@@ -115,14 +129,22 @@ class MeResponse(BaseModel):
     permissions: list[str]
 
 
+class EventTypeDetail(BaseModel):
+    type: str
+    version: int
+    schema_: str = Field(alias="schema", serialization_alias="schema")  # GET /schemas/<type>/v<N>
+
+
 class AggregateDetail(BaseModel):
     type: str
     read_permission: str
     event_types: list[str]
-    allowed: bool  # the caller may read it, so /subscribe delivers its events
+    events: list[EventTypeDetail] = []
+    allowed: bool  # the caller may read it, so /events and /events/stream deliver its events
 
 
 class CommandDetail(BaseModel):
+    command: str  # the envelope's "command": <stream type>.<name>
     aggregate_type: str
     name: str
     description: str
@@ -135,6 +157,8 @@ class CommandDetail(BaseModel):
 
 
 class QueryDetail(BaseModel):
+    query: str  # the envelope's "query": <ns>.<name>
+    get_path: str
     name: str
     description: str
     permission: str
@@ -209,8 +233,10 @@ class ModuleUpdate(BaseModel):
 
 class InfoResponse(BaseModel):
     org: str
+    id: str
     version: str
     module_api: str
+    client_api: str
     organization: str
     modules: list[ModuleInfo]
     auth: AuthInfo
@@ -219,27 +245,87 @@ class InfoResponse(BaseModel):
 _bearer = HTTPBearer(auto_error=False)
 
 
+def problem_response(problem: Problem, headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(problem.body(), status_code=problem.status, headers=headers, media_type=PROBLEM_MEDIA_TYPE)
+
+
+def _detail(exc: Exception, fallback: str) -> str:
+    return str(exc) or fallback
+
+
 def _error_handlers(app: FastAPI) -> None:
-    def h(code: int, headers: dict | None = None) -> Callable:
+    """Every error is application/problem+json with a stable type (RFC 9457)."""
+
+    def code_handler(code: ProblemCode, fallback: str, headers: dict[str, str] | None = None) -> Callable:
         async def handler(_req: Request, exc: Exception) -> JSONResponse:
-            return JSONResponse({"detail": str(exc) or exc.__class__.__name__}, status_code=code, headers=headers)
+            return problem_response(Problem.of(code, _detail(exc, fallback)), headers)
 
         return handler
 
-    app.add_exception_handler(AuthError, h(401, {"WWW-Authenticate": "Bearer"}))
-    app.add_exception_handler(Forbidden, h(403))
-    app.add_exception_handler(OwnershipError, h(403))
-    app.add_exception_handler(UnknownCommand, h(404))
-    app.add_exception_handler(UnknownQuery, h(404))
-    app.add_exception_handler(UnknownPage, h(404))
-    app.add_exception_handler(AggregateNotFound, h(404))
-    app.add_exception_handler(ConcurrencyError, h(409))
-    app.add_exception_handler(SubjectErased, h(409))
-    app.add_exception_handler(CommandRejected, h(400))
-    app.add_exception_handler(ProjectionLagging, h(503, {"Retry-After": "1"}))
-    app.add_exception_handler(ValidationError, h(422))
-    app.add_exception_handler(TokenError, h(422))
-    app.add_exception_handler(UnknownToken, h(404))
+    async def problem_error(_req: Request, exc: Exception) -> JSONResponse:
+        assert isinstance(exc, ProblemError)
+        return problem_response(exc.problem)
+
+    async def forbidden(_req: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, NotAMember):  # D52: 403 with the reason
+            return problem_response(Problem.of(ProblemCode.MEMBERSHIP_REQUIRED, _detail(exc, "membership required")))
+        permission = str(exc) or "?"
+        obj = getattr(exc, "object", None) or "org:self"
+        return problem_response(
+            Problem.of(
+                ProblemCode.PERMISSION_DENIED,
+                f"{permission} is needed on {obj}",
+                permission=permission,
+                object=obj,
+            )
+        )
+
+    async def validation(_req: Request, exc: Exception) -> JSONResponse:
+        errors = exc.errors() if isinstance(exc, (ValidationError, RequestValidationError)) else []
+        detail = "; ".join(
+            f"{'.'.join(str(x) for x in e.get('loc', ()) if x not in ('body', 'query'))}: {e.get('msg')}"
+            for e in errors
+        ) or str(exc)
+        return problem_response(Problem.of(ProblemCode.VALIDATION, detail, errors=jsonable_encoder(errors)))
+
+    async def http_error(_req: Request, exc: Exception) -> JSONResponse:
+        assert isinstance(exc, StarletteHTTPException)
+        code = {
+            404: ProblemCode.NOT_FOUND,
+            413: ProblemCode.PAYLOAD_TOO_LARGE,
+            429: ProblemCode.RATE_LIMITED,
+            401: ProblemCode.UNAUTHENTICATED,
+            403: ProblemCode.PERMISSION_DENIED,
+        }.get(exc.status_code)
+        if code is None:
+            body = Problem(type="about:blank", title=str(exc.detail), status=exc.status_code, detail=str(exc.detail))
+            return problem_response(body, dict(exc.headers or {}))
+        return problem_response(Problem.of(code, str(exc.detail)), dict(exc.headers or {}))
+
+    app.add_exception_handler(ProblemError, problem_error)
+    app.add_exception_handler(
+        AuthError, code_handler(ProblemCode.UNAUTHENTICATED, "unauthenticated", {"WWW-Authenticate": "Bearer"})
+    )
+    app.add_exception_handler(Forbidden, forbidden)
+    app.add_exception_handler(OwnershipError, code_handler(ProblemCode.PERMISSION_DENIED, "not the owning module"))
+    app.add_exception_handler(UnknownCommand, code_handler(ProblemCode.NOT_FOUND, "unknown command"))
+    app.add_exception_handler(UnknownQuery, code_handler(ProblemCode.NOT_FOUND, "unknown query"))
+    app.add_exception_handler(UnknownPage, code_handler(ProblemCode.NOT_FOUND, "unknown page"))
+    app.add_exception_handler(AggregateNotFound, code_handler(ProblemCode.NOT_FOUND, "no such aggregate"))
+    app.add_exception_handler(ConcurrencyError, code_handler(ProblemCode.CONFLICT, "conflict: reload and retry"))
+    app.add_exception_handler(SubjectErased, code_handler(ProblemCode.CONFLICT, "the data subject was erased"))
+    app.add_exception_handler(IdempotencyKeyReused, code_handler(ProblemCode.IDEMPOTENCY_KEY_REUSED, "key reused"))
+    app.add_exception_handler(CommandRejected, code_handler(ProblemCode.REJECTED, "rejected"))
+    app.add_exception_handler(
+        ProjectionLagging, code_handler(ProblemCode.PROJECTION_LAGGING, "projection lagging", {"Retry-After": "1"})
+    )
+    app.add_exception_handler(
+        ProjectionRebuilding,
+        code_handler(ProblemCode.PROJECTION_REBUILDING, "projection rebuilding", {"Retry-After": "5"}),
+    )
+    app.add_exception_handler(ValidationError, validation)
+    app.add_exception_handler(RequestValidationError, validation)
+    app.add_exception_handler(StarletteHTTPException, http_error)
 
 
 def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
@@ -250,20 +336,15 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         try:
             yield
         finally:
-            # Signal the broadcaster first so it winds down while the org's
-            # followers stop; it is joined before the org can close the store.
-            _app.state.broadcaster.request_stop()
-            try:
-                if manage_lifecycle:
-                    org.stop()
-            finally:
-                _app.state.broadcaster.join()
+            if manage_lifecycle:
+                org.stop()
 
     app = FastAPI(
         title=f"tgzr.orgs.org ({org.settings.name})",
         version=__version__,
         lifespan=lifespan,
-        description="Org API. All routes except /health and /info need a bearer token: an OIDC access token or an org API token.",
+        description="Org API (api.md). All routes except /health, /info and /schemas need a bearer token: "
+        "an OIDC access token of a member, or a service's client-credentials token.",
     )
     app.state.org = org
     _error_handlers(app)
@@ -302,6 +383,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     def me(p: Auth) -> dict[str, Any]:
         """Who the token belongs to, and what the org's roles grant them."""
         return {
+            "kind": p.kind,
             "issuer": p.issuer,
             "subject": p.subject,
             "app": p.app,
@@ -333,12 +415,96 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     @app.get("/events", tags=["org"], response_model=list[StoredEvent], operation_id="events")
     def events(
         p: Auth,
+        response: Response,
         after: Annotated[int, Query(ge=0)] = 0,
         limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+        event_types: Annotated[list[str] | None, Query()] = None,
+        stream_types: Annotated[list[str] | None, Query()] = None,
+        stream_ids: Annotated[list[str] | None, Query()] = None,
+        access_objects: Annotated[list[str] | None, Query()] = None,
     ) -> list[StoredEvent]:
-        """Read the log. Privileged: requires ``org:events:read``."""
-        p.require(PERM_EVENTS_READ)
-        return list(org.store.read(after=after, limit=limit))
+        """Page through the log after a position: only the events the caller may read.
+
+        The ``Tgzr-Next-After`` header is the position to continue from: past the
+        events read, including the ones the caller may not see."""
+        requested = EventFilter.of(
+            event_types=split_csv(event_types),
+            stream_types=split_csv(stream_types),
+            stream_ids=split_csv(stream_ids),
+            access_objects=split_csv(access_objects),
+        )
+        head = org.store.max_position()
+        scope = read_scope(org, p, requested)
+        if scope is None:
+            response.headers["Tgzr-Next-After"] = str(max(after, head))
+            return []
+        page = org.store.read(after=after, limit=limit, filter=scope.filter)
+        # A short page means everything up to the head was scanned.
+        next_after = page[-1].position if len(page) == limit else max(after, head)
+        response.headers["Tgzr-Next-After"] = str(next_after)
+        return [e for e in page if scope.allows(e)]
+
+    # -- commands and queries: the envelope (api.md) ---------------------------------
+
+    @app.post("/commands", tags=["org"], response_model=CommandResponse, operation_id="command")
+    def command(
+        envelope: CommandEnvelope,
+        p: Auth,
+        response: Response,
+        idempotency_key: Annotated[str | None, Header(alias=IDEMPOTENCY_KEY_HEADER, max_length=200)] = None,
+    ) -> CommandResponse:
+        """Run one command. Send an ``Idempotency-Key`` for calls you may retry."""
+        r = org.commands.execute(
+            p,
+            envelope.stream_type,
+            envelope.command_name,
+            envelope.payload,
+            envelope.aggregate_id,
+            idempotency_key=idempotency_key,
+            expected_version=envelope.expected_version,
+        )
+        if r.replayed:
+            response.headers[IDEMPOTENT_REPLAYED_HEADER] = "true"
+        return CommandResponse(
+            command_id=r.command_id,
+            aggregate_id=r.aggregate_id,
+            position=r.position,
+            events=list(r.events),
+            replayed=r.replayed,
+        )
+
+    @app.post("/queries", tags=["org"], response_model=QueryAnswer, operation_id="query")
+    def query(envelope: QueryEnvelope, p: Auth) -> dict[str, Any]:
+        """Run one query; ``min_position`` waits for its projections (503 after 2 s)."""
+        ns, _, name = envelope.query.rpartition(".")  # the namespace is everything before the last dot
+        result = org.queries.run(p, ns, name, envelope.params, envelope.min_position)
+        return {"position": org.queries.position(ns, name), "result": jsonable_encoder(result)}
+
+    @app.get("/queries/{namespace}/{name}", tags=["org"], operation_id="query_get")
+    def query_get(namespace: str, name: str, request: Request, p: Auth) -> Any:
+        """The same query with flat params in the query string (browser-friendly)."""
+        params = {k: v for k, v in request.query_params.items() if k != "min_position"}
+        raw_min = request.query_params.get("min_position")
+        try:
+            min_position = int(raw_min) if raw_min else None
+        except ValueError as e:
+            raise ProblemError.of(ProblemCode.VALIDATION, "min_position must be an integer") from e
+        return jsonable_encoder(org.queries.run(p, namespace, name, params, min_position))
+
+    @app.get("/pages/{namespace}/{name}", tags=["org"], operation_id="page")
+    def page(namespace: str, name: str, p: Auth) -> dict[str, Any]:
+        """A module page: a tgzr.libs.nice remote_ui document (D46)."""
+        return org.pages.render(p, namespace, name)
+
+    @app.get("/schemas/{event_type}/v{version}", tags=["org"], operation_id="event_schema")
+    def event_schema(event_type: str, version: int) -> dict[str, Any]:
+        """One event JSON Schema (V3-D8)."""
+        from tgzr.orgs.org.event_schemas import schema_document
+
+        doc = schema_document(org, event_type, version)
+        if doc is None:
+            raise ProblemError.of(ProblemCode.NOT_FOUND, f"no schema for {event_type} v{version}")
+        return doc
 
     @app.post(
         "/admin/subjects/{subject_id}/erase", tags=["org"], response_model=ErasureResponse, operation_id="erase_subject"
@@ -347,40 +513,6 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         """Crypto-shred a person's personal data. Requires ``org:subjects:erase``."""
         p.require(PERM_SUBJECTS_ERASE)
         return org.erase_subject(subject_id)
-
-    # -- org API tokens (D40) ---------------------------------------------------
-
-    @app.get("/admin/tokens", tags=["org"], response_model=list[ApiTokenInfo], operation_id="list_api_tokens")
-    def list_api_tokens(p: Auth) -> list[dict[str, Any]]:
-        """Org API tokens (never their secrets). Requires ``org:tokens:admin``."""
-        p.require(PERM_TOKENS_ADMIN)
-        return [t.as_dict() for t in org.tokens.list()]
-
-    @app.post(
-        "/admin/tokens",
-        tags=["org"],
-        response_model=ApiTokenCreated,
-        status_code=201,
-        operation_id="create_api_token",
-    )
-    def create_api_token(body: CreateApiToken, p: Auth) -> dict[str, Any]:
-        """Create a token; the response is the only time its plaintext is shown.
-        Requires ``org:tokens:admin``; you may grant only roles whose
-        permissions you hold; API tokens cannot create tokens."""
-        tok, plaintext = org.tokens.create(
-            body.name,
-            body.roles,
-            created_by=p.actor,
-            expires_in=timedelta(days=body.expires_in_days) if body.expires_in_days else None,
-            grantor=p,
-        )
-        return tok.as_dict() | {"token": plaintext}
-
-    @app.delete("/admin/tokens/{token_id}", tags=["org"], status_code=204, operation_id="revoke_api_token")
-    def revoke_api_token(token_id: str, p: Auth) -> None:
-        """Revoke a token (idempotent). Requires ``org:tokens:admin``."""
-        p.require(PERM_TOKENS_ADMIN)
-        org.tokens.revoke(token_id)
 
     # -- module changes (D47) ---------------------------------------------------
 
@@ -395,7 +527,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     )
     def module_changes(p: Auth, limit: Annotated[int, Query(ge=1, le=200)] = 20) -> dict[str, Any]:
         """The pending module change and the latest results. Request one with
-        ``POST /aggregates/org.ModuleChange/commands/request``. Requires ``org:modules:admin``."""
+        ``POST /commands`` with ``org.ModuleChange.request``. Requires ``org:modules:admin``."""
         p.require(PERM_MODULES_ADMIN)
         ops = ModuleOps(org.settings.project_dir)
         pending = ops.pending()
@@ -461,16 +593,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
                 },
             )
 
-    # -- module commands and queries ---------------------------------------
-
-    for spec in org.registry.commands.values():
-        _add_command_route(app, org, spec, principal)
-    for spec in org.registry.queries.values():
-        _add_query_route(app, org, spec, principal)
-    for page in org.registry.pages.values():
-        _add_page_route(app, org, page, principal)
-
-    add_subscribe_route(app, org)
+    add_stream_route(app, org, Depends(principal))
 
     # Order matters: outermost first.
     if org.settings.rate_limit_per_minute > 0:
@@ -485,113 +608,10 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
             CORSMiddleware,
             allow_origins=org.settings.cors_origins,
             allow_methods=["GET", "POST"],
-            allow_headers=["Authorization", "Content-Type"],
+            allow_headers=["Authorization", "Content-Type", IDEMPOTENCY_KEY_HEADER, "Last-Event-ID", "traceparent"],
         )
     if org.settings.admin_ui:
         from tgzr.orgs.org.ui.admin import mount
 
         mount(app, org)
     return app
-
-
-def _op_id(*parts: str) -> str:
-    return "_".join(p.replace(".", "_") for p in parts)
-
-
-def _add_command_route(app: FastAPI, org: Org, spec: CommandSpec, principal_dep: Callable) -> None:
-    model = spec.payload_model
-    tags = [spec.module]
-    summary = f"{spec.aggregate_type}: {spec.name}"
-    description = (spec.description + "\n\n" if spec.description else "") + f"Requires `{spec.permission}`."
-
-    if spec.creates:
-
-        def endpoint(payload: Any, p: Principal) -> CommandResponse:
-            r = org.commands.execute(p, spec.aggregate_type, spec.name, payload)
-            return CommandResponse(aggregate_id=r.aggregate_id, position=r.position)
-
-        params = [
-            inspect.Parameter("payload", inspect.Parameter.KEYWORD_ONLY, annotation=model),
-            inspect.Parameter(
-                "p", inspect.Parameter.KEYWORD_ONLY, annotation=Annotated[Principal, Depends(principal_dep)]
-            ),
-        ]
-        code = status.HTTP_201_CREATED
-    else:
-
-        def endpoint(aggregate_id: str, payload: Any, p: Principal) -> CommandResponse:  # type: ignore[misc]
-            r = org.commands.execute(p, spec.aggregate_type, spec.name, payload, aggregate_id)
-            return CommandResponse(aggregate_id=r.aggregate_id, position=r.position)
-
-        params = [
-            inspect.Parameter("aggregate_id", inspect.Parameter.KEYWORD_ONLY, annotation=str),
-            inspect.Parameter("payload", inspect.Parameter.KEYWORD_ONLY, annotation=model),
-            inspect.Parameter(
-                "p", inspect.Parameter.KEYWORD_ONLY, annotation=Annotated[Principal, Depends(principal_dep)]
-            ),
-        ]
-        code = status.HTTP_200_OK
-
-    endpoint.__signature__ = inspect.Signature(params, return_annotation=CommandResponse)  # type: ignore[attr-defined]
-    endpoint.__name__ = _op_id("command", spec.aggregate_type, spec.name)
-    app.add_api_route(
-        spec.path,
-        endpoint,
-        methods=["POST"],
-        response_model=CommandResponse,
-        status_code=code,
-        tags=tags,
-        summary=summary,
-        description=description,
-        operation_id=_op_id(spec.aggregate_type, spec.name),
-    )
-
-
-def _add_query_route(app: FastAPI, org: Org, spec: QuerySpec, principal_dep: Callable) -> None:
-    model = spec.params_model
-
-    def endpoint(params: Any, p: Principal, min_position: int | None = None) -> Any:
-        return org.queries.run(p, spec.module, spec.name, params, min_position)
-
-    sig_params = [
-        inspect.Parameter("params", inspect.Parameter.KEYWORD_ONLY, annotation=Annotated[model, Query()]),
-        inspect.Parameter("p", inspect.Parameter.KEYWORD_ONLY, annotation=Annotated[Principal, Depends(principal_dep)]),
-        inspect.Parameter(
-            "min_position",
-            inspect.Parameter.KEYWORD_ONLY,
-            annotation=Annotated[
-                int | None, Query(ge=0, description="Wait until projections reach this position (read-your-writes)")
-            ],
-            default=None,
-        ),
-    ]
-    endpoint.__signature__ = inspect.Signature(sig_params)  # type: ignore[attr-defined]
-    endpoint.__name__ = _op_id("query", spec.module, spec.name)
-    response_model = spec.response_type if spec.response_type is not Any else None
-    app.add_api_route(
-        spec.path,
-        endpoint,
-        methods=["GET"],
-        response_model=response_model,
-        tags=[spec.module],
-        summary=f"{spec.module}: {spec.name}",
-        description=(spec.description + "\n\n" if spec.description else "") + f"Requires `{spec.permission}`.",
-        operation_id=_op_id(spec.module, "query", spec.name),
-    )
-
-
-def _add_page_route(app: FastAPI, org: Org, spec: PageSpec, principal_dep: Callable) -> None:
-    def endpoint(p: Annotated[Principal, Depends(principal_dep)]) -> dict[str, Any]:
-        return org.pages.render(p, spec.module, spec.name)
-
-    endpoint.__name__ = _op_id("page", spec.module, spec.name)
-    app.add_api_route(
-        spec.path,
-        endpoint,
-        methods=["GET"],
-        tags=[spec.module],
-        summary=f"{spec.module}: {spec.name} page",
-        description=(spec.description + "\n\n" if spec.description else "")
-        + f"A remote_ui document (tgzr.libs.nice). Requires `{spec.permission}`.",
-        operation_id=_op_id(spec.module, "page", spec.name),
-    )

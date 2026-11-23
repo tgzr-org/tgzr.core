@@ -1,0 +1,44 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "client_id": {
+      "title": "Client Id",
+      "type": "string"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "issuer": {
+      "title": "Issuer",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "roles": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+    },
+    "subject": {
+      "title": "Subject",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "description",
+    "issuer",
+    "client_id",
+    "subject",
+    "roles"
+  ],
+  "title": "Registered",
+  "type": "object",
+  "x-tgzr-event-type": "org.Service.Registered",
+  "x-tgzr-schema-version": 1
+}

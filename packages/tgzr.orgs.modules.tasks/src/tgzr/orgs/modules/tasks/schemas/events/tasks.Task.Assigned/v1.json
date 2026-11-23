@@ -9,7 +9,7 @@
   "required": [
     "person_id"
   ],
-  "title": "Assigned",
+  "title": "TaskAssigned",
   "type": "object",
   "x-tgzr-event-type": "tasks.Task.Assigned",
   "x-tgzr-schema-version": 1

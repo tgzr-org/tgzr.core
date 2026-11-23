@@ -1,7 +1,7 @@
 {
   "additionalProperties": false,
   "properties": {},
-  "title": "Completed",
+  "title": "TaskCompleted",
   "type": "object",
   "x-tgzr-event-type": "tasks.Task.Completed",
   "x-tgzr-schema-version": 1

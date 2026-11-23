@@ -13,8 +13,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import tgzr.orgs.modules.directory
-import tgzr.orgs.modules.tasks
+import tgzr.orgs.modules.directory.server
+import tgzr.orgs.modules.tasks.server
 from click.testing import CliRunner
 from sqlalchemy import create_engine, inspect
 from tgzr.orgs.org.cli import main
@@ -44,7 +44,7 @@ build-backend = "hatchling.build"
 """
 BAD_MODULE = """\
 from tgzr.orgs.org.modules import Module
-module = Module("futuremod", "1.0.0", publisher="platform", org_api=">=2,<3")
+module = Module("futuremod", "1.0.0", publisher="platform", org_api=">=3,<4")
 """
 
 
@@ -94,7 +94,7 @@ def test_install_conflict_incompatible_and_uninstall(project, tmp_path):
     (bad / "src" / "tgzr_futuremod").mkdir(parents=True)
     (bad / "pyproject.toml").write_text(BAD_PYPROJECT)
     (bad / "src" / "tgzr_futuremod" / "__init__.py").write_text(BAD_MODULE)
-    with pytest.raises(InstallError, match="supports org module API >=2,<3"):
+    with pytest.raises(InstallError, match="supports org module API >=3,<4"):
         install(settings, str(bad))
     assert ((project / "pyproject.toml").read_text(), (project / "uv.lock").read_text()) == before
     # The project environment is clean again (checked in a fresh process).
@@ -111,3 +111,13 @@ def test_install_conflict_incompatible_and_uninstall(project, tmp_path):
     assert "directory_people" not in inspect(db).get_table_names()
     assert "tgzr.orgs.modules.directory" not in (project / "pyproject.toml").read_text()
     db.dispose()
+
+
+def test_the_org_installs_the_org_extra():
+    """api.md: a module package's base install is its contract; the org installs <name>[org]."""
+    from tgzr.orgs.org.installer import with_org_extra
+
+    assert with_org_extra("acme.tickets") == "acme.tickets[org]"
+    assert with_org_extra("acme.tickets>=1.2") == "acme.tickets[org]>=1.2"
+    assert with_org_extra("acme.tickets[extra]>=1") == "acme.tickets[extra,org]>=1"
+    assert with_org_extra("../acme-tickets") == "../acme-tickets"  # a local checkout, unchanged

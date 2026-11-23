@@ -10,7 +10,7 @@ reads, through the in-memory :class:`~tgzr.orgs.org.roles.RoleBook`.
   tokens; only role -> permissions lives here. ``ROLE_PERMISSIONS`` is the
   seed, in effect until the first role event.
 * A caller may only manage a role whose permissions (before and after the
-  change) they hold themselves, like API token grants (D40).
+  change) they hold themselves, like service grants (V3-D12).
 * The ``admin`` page is a remote_ui document; the admin UI renders it and its
   buttons call this module's command routes with the user's own token.
 """
@@ -20,9 +20,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, insert, select, update
 from tgzr.libs.nice.tools.remote_ui import RemoteUI
+from tgzr.orgs.contract import NoParams
+from tgzr.orgs.contract.builtins import org as contract
+from tgzr.orgs.contract.builtins.org import CreateRole, RoleRow, SetPermissions
 from tgzr.orgs.org.auth import ORG_PERMISSIONS, _grants
 from tgzr.orgs.org.modules import (
     CommandCtx,
@@ -104,25 +106,6 @@ module.aggregate(Role, read_permission=PERM_ROLES_READ)
 # -- commands ---------------------------------------------------------------------
 
 
-class CreateRole(BaseModel):
-    name: str = Field(min_length=1, max_length=64)
-    permissions: list[str] = Field(default_factory=list)
-
-    @field_validator("permissions", mode="before")
-    @classmethod
-    def split_permissions(cls, v: Any) -> Any:
-        return _split(v)
-
-
-class SetPermissions(BaseModel):
-    permissions: list[str] = Field(default_factory=list)
-
-    @field_validator("permissions", mode="before")
-    @classmethod
-    def split_permissions(cls, v: Any) -> Any:
-        return _split(v)
-
-
 def _check(ctx: CommandCtx, perms: list[str]) -> list[str]:
     try:
         perms = check_permissions(perms)
@@ -154,7 +137,7 @@ def _live_names(ctx: CommandCtx) -> set[str]:
     return set(names.values())
 
 
-@module.command(Role, "create", permission=PERM_ROLES_ADMIN, creates=True)
+@module.command(contract.create_role, aggregate=Role, permission=PERM_ROLES_ADMIN)
 def create(ctx: CommandCtx, payload: CreateRole) -> Role:
     """Create an org role (or re-create a deleted one)."""
     name = payload.name.strip()
@@ -173,7 +156,7 @@ def _live(role: Role) -> None:
         raise CommandRejected(f"role {role.name!r} was deleted")
 
 
-@module.command(Role, "set_permissions", permission=PERM_ROLES_ADMIN)
+@module.command(contract.set_role_permissions, aggregate=Role, permission=PERM_ROLES_ADMIN)
 def set_permissions(ctx: CommandCtx, role: Role, payload: SetPermissions) -> None:
     """Replace the permissions a role grants."""
     _live(role)
@@ -183,7 +166,7 @@ def set_permissions(ctx: CommandCtx, role: Role, payload: SetPermissions) -> Non
         role._set_permissions(perms)
 
 
-@module.command(Role, "delete", permission=PERM_ROLES_ADMIN)
+@module.command(contract.delete_role, aggregate=Role, permission=PERM_ROLES_ADMIN)
 def delete_role(ctx: CommandCtx, role: Role, payload: NoPayload) -> None:
     """Delete a role. Members and tokens holding it no longer get anything from it."""
     _live(role)
@@ -226,13 +209,6 @@ module.projection(RolesProjection())
 # -- query ------------------------------------------------------------------------
 
 
-class RoleRow(BaseModel):
-    name: str
-    permissions: list[str]
-    source: str  # "builtin", "seed" or "events"
-    role_id: str | None = None
-
-
 def _rows(ctx: QueryCtx) -> tuple[list[RoleRow], str]:
     stored = ctx.conn.execute(select(org_roles).order_by(org_roles.c.name)).all()
     out = [RoleRow(name=ADMIN_ROLE, permissions=["*"], source="builtin")]
@@ -248,8 +224,8 @@ def _rows(ctx: QueryCtx) -> tuple[list[RoleRow], str]:
     return out, "events"
 
 
-@module.query("roles", permission=PERM_ROLES_READ)
-def roles(ctx: QueryCtx, params: NoPayload) -> list[RoleRow]:
+@module.query(contract.list_roles, permission=PERM_ROLES_READ)
+def roles(ctx: QueryCtx, params: NoParams) -> list[RoleRow]:
     """Effective org roles: built-in admin, then the seed or the stored roles."""
     return _rows(ctx)[0]
 
@@ -269,14 +245,14 @@ def admin_page(ctx: QueryCtx) -> dict[str, Any]:
     """Manage org roles and the permissions they grant."""
     rows, source = _rows(ctx)
     me = ctx.principal.permissions
-    create_url = f"/aggregates/{Role.TOPIC}/commands/create"
+    create_role = f"{Role.TOPIC}.create"
     ui = RemoteUI()
     act = ui.actions
 
     ui.label("Roles").classes("text-2xl")
     ui.markdown(
         "Each org role grants permissions. Who has which role is set on the Members page, "
-        "and on API tokens. Changes apply within a second, without a restart."
+        "and on services. Changes apply within a second, without a restart."
     ).classes("opacity-70")
     if source == "seed":
         with ui.card().classes("w-full bg-amber-100 dark:bg-amber-900").mark("seed-banner"):
@@ -290,7 +266,7 @@ def admin_page(ctx: QueryCtx) -> dict[str, Any]:
                 icon="save",
                 on_click=[
                     *[
-                        act.post(create_url, json={"name": r.name, "permissions": r.permissions})
+                        act.command(create_role, payload={"name": r.name, "permissions": r.permissions})
                         for r in rows
                         if r.source == "seed"
                     ],
@@ -322,12 +298,9 @@ def admin_page(ctx: QueryCtx) -> dict[str, Any]:
                     )
                     continue
                 if r.source == "seed":
-                    save = act.post(create_url, json={"name": r.name}, values={"permissions": perms_marker})
+                    save = act.command(create_role, payload={"name": r.name}, values={"permissions": perms_marker})
                 else:
-                    save = act.post(
-                        f"/aggregates/{Role.TOPIC}/{r.role_id}/commands/set_permissions",
-                        values={"permissions": perms_marker},
-                    )
+                    save = act.command(f"{Role.TOPIC}.set_permissions", r.role_id, values={"permissions": perms_marker})
                 ui.button(
                     icon="save", on_click=[save, act.notify(f"Saved {r.name}", type="positive"), act.reload()]
                 ).props("flat round").tooltip("Save").mark(f"save-{r.name}")
@@ -336,7 +309,7 @@ def admin_page(ctx: QueryCtx) -> dict[str, Any]:
                         icon="delete",
                         color="negative",
                         on_click=[
-                            act.post(f"/aggregates/{Role.TOPIC}/{r.role_id}/commands/delete"),
+                            act.command(f"{Role.TOPIC}.delete", r.role_id),
                             act.notify(f"Deleted {r.name}"),
                             act.reload(),
                         ],
@@ -353,7 +326,7 @@ def admin_page(ctx: QueryCtx) -> dict[str, Any]:
                 "Create",
                 icon="add",
                 on_click=[
-                    act.post(create_url, values={"name": "new-name", "permissions": "new-perms"}),
+                    act.command(create_role, values={"name": "new-name", "permissions": "new-perms"}),
                     act.notify("Role created", type="positive"),
                     act.reload(),
                 ],

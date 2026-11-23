@@ -342,7 +342,7 @@ def _serve(host: str | None, port: int | None) -> None:
 )
 @click.pass_context
 def run(ctx: click.Context, host: str | None, port: int | None, no_supervisor: bool) -> None:
-    """Serve the org (HTTP + WebSocket). TLS is terminated by the reverse proxy.
+    """Serve the org (HTTP, SSE). TLS is terminated by the reverse proxy.
 
     The org runs as a child of a small supervisor process, which applies the
     module changes requested from the admin UI (stop, install, start, D47)."""
@@ -678,79 +678,159 @@ def subjects_erase(subject_id: str) -> None:
 
 
 @main.group()
-def tokens() -> None:
-    """Org API tokens for headless processes (D40)."""
+def services() -> None:
+    """Service principals (V3-D12): reactors and integrations authenticating
+    with client credentials at the org's IdP. Acts as the org itself."""
 
 
-@tokens.command("create")
+def _service_cmd(command: str, service_id: str | None, payload: dict | None = None) -> str:
+    from tgzr.orgs.org.auth import system_principal
+    from tgzr.orgs.org.bus import UnknownCommand
+    from tgzr.orgs.org.modules import CommandRejected
+
+    org = _org()
+    try:
+        try:
+            res = org.commands.execute(system_principal("cli"), "org.Service", command, payload or {}, service_id)
+        except (CommandRejected, UnknownCommand) as e:
+            raise click.ClickException(str(e)) from None
+        except Exception as e:  # AggregateNotFound, ...
+            raise click.ClickException(f"{type(e).__name__}: {e}") from None
+        return res.aggregate_id
+    finally:
+        org.close()
+
+
+@services.command("create")
 @click.argument("name")
-@click.option(
-    "--role",
-    "roles",
-    multiple=True,
-    required=True,
-    help="Org role (see the admin UI Roles page, or ROLE_PERMISSIONS while it is the seed); repeatable.",
-)
-@click.option("--expires-in", default=None, help="Lifetime, e.g. 90d, 12h or 30m (default: never expires).")
-def tokens_create(name: str, roles: tuple[str, ...], expires_in: str | None) -> None:
-    """Create a token and print it ONCE (the org keeps only its hash)."""
-    from tgzr.orgs.org.tokens import TokenError, parse_duration
+@click.option("--role", "roles", multiple=True, help="Role granted to the service (repeatable).")
+@click.option("--client-id", default=None, help="The IdP client's id (needed with the manual IdP adapter).")
+@click.option("--subject", default=None, help="The client's token 'sub' when it is not the client id.")
+@click.option("--description", default="")
+def services_create(
+    name: str, roles: tuple[str, ...], client_id: str | None, subject: str | None, description: str
+) -> None:
+    """Register a service and obtain its IdP client through the IdP adapter."""
+    from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
+
+    settings = _settings()
+    adapter = load_adapter(settings)
+    try:
+        client = adapter.create_client(name, settings.oidc_audience, client_id)
+    except ManualStepRequired as e:
+        raise click.ClickException(e.instructions) from None
+    except IdpAdapterError as e:
+        raise click.ClickException(str(e)) from None
+    sid = _service_cmd(
+        "register",
+        None,
+        {
+            "name": name,
+            "description": description,
+            "issuer": settings.oidc_issuer,
+            "client_id": client.client_id,
+            "subject": subject or client.subject,
+            "roles": list(roles),
+        },
+    )
+    click.echo(f"service {sid} registered: client {client.client_id} of {settings.oidc_issuer}")
+    if client.client_secret is not None:
+        click.echo("client secret (shown once, store it where the service runs):")
+        click.echo(client.client_secret.get_secret_value())
+    click.echo(
+        "The service gets tokens with the client_credentials grant at the IdP's token endpoint "
+        f"(audience {settings.oidc_audience}); reactors read TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET."
+    )
+
+
+@services.command("list")
+@click.option("--all", "all_", is_flag=True, help="Include removed services.")
+def services_list(all_: bool) -> None:
+    """Registered services (never secrets: the org does not keep them)."""
+    from sqlalchemy import select
+    from tgzr.orgs.org.builtin.services import SERVICES_PROJECTION, org_services
 
     org = _org()
     try:
-        try:
-            tok, plaintext = org.tokens.create(
-                name,
-                list(roles),
-                created_by="org|cli",
-                expires_in=parse_duration(expires_in) if expires_in else None,
-            )
-        except TokenError as e:
-            raise click.ClickException(str(e)) from None
-        _err(
-            f"created token {tok.id} ({tok.name}) with roles {', '.join(tok.roles)}"
-            + (f", expires {tok.expires_at:%Y-%m-%d %H:%M} UTC" if tok.expires_at else ", no expiry")
-        )
-        _err("Store it now, it will not be shown again:")
-        click.echo(plaintext)
+        org.projections.get(SERVICES_PROJECTION).catch_up()
+        with org.read_engine.connect() as conn:
+            rows = conn.execute(select(org_services).order_by(org_services.c.name)).all()
     finally:
         org.close()
-
-
-@tokens.command("list")
-def tokens_list() -> None:
-    """List tokens (never their secrets)."""
-    org = _org()
-    try:
-        rows = org.tokens.list()
-    finally:
-        org.close()
+    rows = [r for r in rows if all_ or r.state == "active"]
     if not rows:
-        click.echo("no tokens")
+        click.echo("no services")
         return
-    for t in rows:
-        expires = f"{t.expires_at:%Y-%m-%d %H:%M}" if t.expires_at else "never"
-        click.echo(
-            f"{t.id}  {t.status:<7}  {t.name}  roles={','.join(t.roles)}  "
-            f"created={t.created_at:%Y-%m-%d %H:%M} by {t.created_by}  expires={expires}"
-        )
+    for r in rows:
+        click.echo(f"{r.id}  {r.state:8} {r.name:24} client={r.client_id} roles={','.join(r.roles) or '-'}")
 
 
-@tokens.command("revoke")
-@click.argument("token_id")
-def tokens_revoke(token_id: str) -> None:
-    """Revoke a token now (open subscriptions close within 30 s)."""
-    from tgzr.orgs.org.tokens import UnknownToken
+@services.command("set-roles")
+@click.argument("service_id")
+@click.argument("roles", nargs=-1)
+def services_set_roles(service_id: str, roles: tuple[str, ...]) -> None:
+    """Replace a service's roles."""
+    _service_cmd("set_roles", service_id, {"roles": list(roles)})
+    click.echo(f"service {service_id}: roles {', '.join(roles) or '(none)'}")
+
+
+@services.command("rotate")
+@click.argument("service_id")
+@click.option("--client-id", default=None, help="The client id after rotation (default: unchanged).")
+def services_rotate(service_id: str, client_id: str | None) -> None:
+    """Rotate the service's client secret through the IdP adapter, and record it."""
+    from sqlalchemy import select
+    from tgzr.orgs.org.builtin.services import org_services
+    from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
 
     org = _org()
     try:
-        try:
-            tok = org.tokens.revoke(token_id)
-        except UnknownToken as e:
-            raise click.ClickException(str(e)) from None
-        click.echo(f"revoked {tok.id} ({tok.name})")
+        org.catch_up()
+        with org.read_engine.connect() as conn:
+            row = conn.execute(select(org_services).where(org_services.c.id == service_id)).first()
     finally:
         org.close()
+    if row is None:
+        raise click.ClickException(f"no service {service_id}")
+    adapter = load_adapter(_settings())
+    secret = None
+    try:
+        client = adapter.rotate_secret(row.client_id)
+        client_id = client_id or client.client_id
+        secret = client.client_secret
+    except ManualStepRequired as e:
+        click.echo(e.instructions)
+    except IdpAdapterError as e:
+        raise click.ClickException(str(e)) from None
+    _service_cmd("rotate", service_id, {"client_id": client_id or row.client_id})
+    click.echo(f"service {service_id}: rotation recorded")
+    if secret is not None:
+        click.echo("new client secret (shown once):")
+        click.echo(secret.get_secret_value())
+
+
+@services.command("remove")
+@click.argument("service_id")
+def services_remove(service_id: str) -> None:
+    """Refuse the service's tokens from now on, and delete its IdP client."""
+    from sqlalchemy import select
+    from tgzr.orgs.org.builtin.services import org_services
+    from tgzr.orgs.org.idp import IdpAdapterError, load_adapter
+
+    _service_cmd("remove", service_id, {})
+    org = _org()
+    try:
+        org.catch_up()
+        with org.read_engine.connect() as conn:
+            row = conn.execute(select(org_services).where(org_services.c.id == service_id)).first()
+    finally:
+        org.close()
+    click.echo(f"service {service_id} removed: its tokens are refused")
+    if row is not None:
+        try:
+            load_adapter(_settings()).delete_client(row.client_id)
+        except IdpAdapterError as e:
+            click.echo(f"warning: the IdP client {row.client_id} was not deleted: {e}", err=True)
 
 
 @main.group()

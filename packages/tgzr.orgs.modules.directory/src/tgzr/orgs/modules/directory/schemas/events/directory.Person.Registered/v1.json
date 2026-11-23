@@ -28,7 +28,7 @@
     "name",
     "email"
   ],
-  "title": "Registered",
+  "title": "PersonRegistered",
   "type": "object",
   "x-tgzr-event-type": "directory.Person.Registered",
   "x-tgzr-schema-version": 1

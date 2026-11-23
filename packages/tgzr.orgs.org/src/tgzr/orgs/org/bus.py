@@ -8,14 +8,16 @@ and each calls
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from opentelemetry import metrics, trace
 from pydantic import BaseModel
 from sqlalchemy import Engine
-from tgzr.orgs.eventstore import AppendContext, EventStore
+from tgzr.orgs.eventstore import AppendContext, ConcurrencyError, EventStore, Idempotency
 from tgzr.orgs.org.auth import Principal
 from tgzr.orgs.org.domain import OrgAggregate
 from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, OwnershipError, QueryCtx
@@ -44,6 +46,29 @@ class ProjectionLagging(Exception):
 class CommandResult:
     aggregate_id: str
     position: int
+    command_id: str = ""
+    events: tuple[str, ...] = ()
+    replayed: bool = False
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def request_hash(
+    aggregate_type: str, command: str, aggregate_id: str | None, expected_version: int | None, payload: Any
+) -> str:
+    """What an idempotency key stands for: the whole request, canonical JSON (V3-D7)."""
+    body = payload.model_dump(mode="json") if isinstance(payload, BaseModel) else payload
+    canonical = json.dumps(
+        {
+            "command": f"{aggregate_type}.{command}",
+            "aggregate_id": aggregate_id,
+            "expected_version": expected_version,
+            "payload": body,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 class CommandBus:
@@ -65,6 +90,8 @@ class CommandBus:
         *,
         issuer_module: str | None = None,
         buffer: list[Any] | None = None,
+        idempotency_key: str | None = None,
+        expected_version: int | None = None,
     ) -> CommandResult:
         name = f"{aggregate_type}/{command}"
         start = time.perf_counter()
@@ -83,8 +110,10 @@ class CommandBus:
                     aggregate_id,
                     issuer_module=issuer_module,
                     buffer=buffer,
+                    idempotency_key=idempotency_key,
+                    expected_version=expected_version,
                 )
-                outcome = "ok"
+                outcome = "replayed" if result.replayed else "ok"
                 return result
             finally:
                 _command_duration.record(time.perf_counter() - start, {"command": name, "outcome": outcome})
@@ -99,6 +128,8 @@ class CommandBus:
         *,
         issuer_module: str | None = None,
         buffer: list[Any] | None = None,
+        idempotency_key: str | None = None,
+        expected_version: int | None = None,
     ) -> CommandResult:
         spec = self.registry.commands.get((aggregate_type, command))
         if spec is None or spec.creates != (aggregate_id is None):
@@ -106,23 +137,45 @@ class CommandBus:
         # Rule 1: only the owning module issues commands to its aggregates.
         if issuer_module is not None and issuer_module != spec.module:
             raise OwnershipError(f"module {issuer_module!r} may not command {aggregate_type!r}")
-        # The central policy check.
-        principal.require(spec.permission)
-
         model = spec.payload_model
         data = (
             payload
             if isinstance(payload, model)
             else model.model_validate(payload.model_dump() if isinstance(payload, BaseModel) else payload)
         )
-        agg_cls = self.registry.aggregates[aggregate_type].cls
+        # The central policy check, on the command's object (on=, default org:self).
         cctx = CommandCtx(self._contexts[spec.module], principal)
+        if callable(spec.on) and not spec.creates:
+            loaded = self.store.load(self.registry.aggregates[aggregate_type].cls, aggregate_id)  # type: ignore[arg-type]
+            principal.require(spec.permission, str(spec.on(cctx, data, loaded)))
+        else:
+            principal.require(spec.permission, str(spec.on(cctx, data, None)) if callable(spec.on) else spec.on)
+        idem = None
+        if idempotency_key:
+            # Scoped to the principal; a replay answers the original result even
+            # if the aggregate changed since. A reused key raises IdempotencyKeyReused.
+            idem_hash = request_hash(aggregate_type, command, aggregate_id, expected_version, data)
+            idem = Idempotency(principal.actor, idempotency_key, idem_hash)
+            stored = self.store.check_idempotency(idem)
+            if stored is not None:
+                return CommandResult(
+                    str(stored.response.get("aggregate_id", aggregate_id or "")),
+                    stored.position,
+                    stored.command_id,
+                    stored.event_ids,
+                    replayed=True,
+                )
+        agg_cls = self.registry.aggregates[aggregate_type].cls
         if spec.creates:
             agg = spec.handler(cctx, data)
             if not isinstance(agg, agg_cls):
                 raise TypeError(f"{spec.handler.__qualname__} must return a new {aggregate_type}")
         else:
             agg = self.store.load(agg_cls, aggregate_id)  # type: ignore[arg-type]
+            if expected_version is not None and agg.version != expected_version:
+                raise ConcurrencyError(
+                    f"{aggregate_type} {aggregate_id} is at version {agg.version}, not {expected_version}"
+                )
             spec.handler(cctx, agg, data)
         self._check_owned(agg, spec.module)
         if buffer is not None:
@@ -130,8 +183,16 @@ class CommandBus:
             return CommandResult(str(agg.id), 0)
         # Who acted is recorded in the event's columns (V3: no contextvar stamping).
         context = AppendContext(actor=principal.actor, module=spec.module, app=principal.app)
-        result = self.store.append_aggregates(agg, context=context)
-        return CommandResult(str(agg.id), result.position)
+        if idem is not None:
+            idem = Idempotency(idem.principal, idem.key, idem.request_hash, {"aggregate_id": str(agg.id)})
+        result = self.store.append_aggregates(agg, context=context, idempotency=idem)
+        return CommandResult(
+            str(result.response.get("aggregate_id", agg.id)),
+            result.position,
+            result.command_id,
+            result.event_ids,
+            replayed=result.replayed,
+        )
 
     @staticmethod
     def _check_owned(agg: OrgAggregate, module: str) -> None:
@@ -167,15 +228,27 @@ class QueryBus:
         spec = self.registry.queries.get((namespace, name))
         if spec is None:
             raise UnknownQuery(f"{namespace}/{name}")
-        principal.require(spec.permission)
         model = spec.params_model
         data = params if isinstance(params, model) else model.model_validate(params)
+        obj = spec.on(None, data, None) if callable(spec.on) else spec.on
+        principal.require(spec.permission, str(obj))
         if min_position:
             names = spec.projections or tuple(self.registry.projections_of(namespace))
             if not self.projections.wait_for(names, min_position, self.timeout):
                 raise ProjectionLagging(f"{namespace}/{name} has not reached position {min_position}")
         with self.read_engine.connect() as conn:
-            return spec.handler(QueryCtx(self.commands.module_context(namespace), principal, conn), data)
+            result = spec.handler(QueryCtx(self.commands.module_context(namespace), principal, conn), data)
+        return spec.validate_result(result)
+
+    def position(self, namespace: str, name: str) -> int:
+        """The log position the query's projections have reached (the lowest)."""
+        spec = self.registry.queries.get((namespace, name))
+        if spec is None:
+            raise UnknownQuery(f"{namespace}/{name}")
+        names = spec.projections or tuple(self.registry.projections_of(namespace))
+        status = self.projections.status()
+        positions = [status[n]["position"] for n in names if n in status]
+        return min(positions) if positions else 0
 
 
 class UnknownPage(LookupError):

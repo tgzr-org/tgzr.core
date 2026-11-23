@@ -12,6 +12,21 @@ Everything a module defines is namespaced by ``Module.namespace``:
 * permissions ``<ns>:<action>``
 * projection names ``<ns>.<name>`` and table names ``<ns>_<name>``
 
+Module API 2 (V3-D30): commands and queries are bound to the typed handles of
+the module's **contract** (``contract.py``, importable without the org: V3-D10),
+so names and models cannot drift between the server and its clients::
+
+    @module.command(contract.create_task, aggregate=Task, permission="tasks:write")
+    def create(ctx: CommandCtx, payload: CreateTask) -> Task: ...
+
+    @module.query(contract.board, permission="tasks:read")
+    def board(ctx: QueryCtx, params: BoardParams) -> list[TaskRow]: ...
+
+``on=`` names the object the permission is checked on: a string, or a
+callable ``(ctx, payload, aggregate | None) -> str``; default ``org:self``
+(entities come in M3). The V1 form ``command(Task, "create", ...)`` is still
+accepted.
+
 Handler signatures::
 
     @module.command(Task, "create", permission="tasks:write", creates=True)
@@ -42,8 +57,9 @@ from typing import Any
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 from tgzr.libs.package_management.resolve import Target
+from tgzr.orgs.contract import CommandRef, NoPayload, QueryRef
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.domain import OrgAggregate, event_types
 from tgzr.orgs.org.projections import Projection
@@ -83,8 +99,9 @@ class CommandRejected(Exception):
     """Raised by a command handler when domain rules refuse the command (HTTP 400)."""
 
 
-class EmptyPayload(BaseModel):
-    pass
+# The contract's empty payload (frozen, refuses unknown fields), so handlers and
+# contracts name the same class.
+EmptyPayload = NoPayload
 
 
 @dataclass(frozen=True)
@@ -105,13 +122,19 @@ class CommandSpec:
     permission: str
     creates: bool
     description: str
+    # The object the permission is checked on (str, or callable(ctx, payload, aggregate)).
+    on: Any = "org:self"
+    ref: CommandRef[Any] | None = None
+
+    @property
+    def command(self) -> str:
+        """The envelope's command name: ``<stream type>.<name>``."""
+        return f"{self.aggregate_type}.{self.name}"
 
     @property
     def path(self) -> str:
-        """HTTP route of this command (the API and ``/modules`` use the same format)."""
-        if self.creates:
-            return f"/aggregates/{self.aggregate_type}/commands/{self.name}"
-        return f"/aggregates/{self.aggregate_type}/{{aggregate_id}}/commands/{self.name}"
+        """Every command goes through ``POST /commands`` (V3-D9)."""
+        return "/commands"
 
 
 @dataclass(frozen=True)
@@ -124,10 +147,22 @@ class QuerySpec:
     projections: tuple[str, ...]
     response_type: Any
     description: str
+    on: Any = "org:self"
+    ref: QueryRef[Any, Any] | None = None
+
+    @property
+    def query(self) -> str:
+        return f"{self.module}.{self.name}"
 
     @property
     def path(self) -> str:
         return f"/queries/{self.module}/{self.name}"
+
+    def validate_result(self, result: Any) -> Any:
+        """The handler's result checked against the declared result model (api.md)."""
+        if self.response_type is Any or self.response_type is None:
+            return result
+        return TypeAdapter(self.response_type).validate_python(result, from_attributes=True)
 
 
 @dataclass(frozen=True)
@@ -165,7 +200,7 @@ class Module:
     namespace: str
     version: str
     publisher: str
-    org_api: str = ">=1,<2"
+    org_api: str = ">=2,<3"
     description: str = ""
     # Directory of Alembic revision files for this module's projection tables.
     migrations: Path | str | None = None
@@ -223,21 +258,52 @@ class Module:
 
     def command(
         self,
-        aggregate_cls: type[OrgAggregate],
-        name: str,
+        target: CommandRef[Any] | type[OrgAggregate],
+        name: str | None = None,
         *,
         permission: str,
-        creates: bool = False,
+        creates: bool | None = None,
+        aggregate: type[OrgAggregate] | None = None,
+        on: Any = "org:self",
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """Declare a command handler: ``command(contract_ref, aggregate=Agg, ...)``
+        (module API 2) or ``command(Agg, "name", ...)``."""
         self._check_permission(permission)
+        ref: CommandRef[Any] | None = None
+        if isinstance(target, CommandRef):
+            ref = target
+            if aggregate is None:
+                raise ModuleDefinitionError(f"{ref.name}: pass aggregate=<the aggregate class>")
+            if ref.stream_type != aggregate.TOPIC:
+                raise ModuleDefinitionError(
+                    f"{ref.name} names stream type {ref.stream_type!r}, not {aggregate.TOPIC!r}"
+                )
+            if creates is not None and creates != ref.creates:
+                raise ModuleDefinitionError(f"{ref.name}: creates= disagrees with the contract")
+            aggregate_cls, name, creates = aggregate, ref.command_name, ref.creates
+        else:
+            aggregate_cls = target
+            if name is None:
+                raise ModuleDefinitionError("command(Aggregate, name, ...) needs a name")
+            creates = bool(creates)
+        cmd_name: str = name
+        cmd_creates: bool = creates
 
         def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
             if aggregate_cls.TOPIC not in self.aggregates:
                 raise ModuleDefinitionError(f"Declare {aggregate_cls.TOPIC} with module.aggregate() first")
             hints = typing.get_type_hints(fn)
             model = hints.get("payload", EmptyPayload)
+            if ref is not None:
+                if "payload" in hints and model is not ref.payload_model:
+                    raise ModuleDefinitionError(
+                        f"{fn.__qualname__}: payload is {model.__name__}, the contract says {ref.payload_model.__name__}"
+                    )
+                model = ref.payload_model
             if not (isinstance(model, type) and issubclass(model, BaseModel)):
                 raise ModuleDefinitionError(f"{fn.__qualname__}: 'payload' must be a pydantic model")
+            name = cmd_name
+            creates = cmd_creates
             key = (aggregate_cls.TOPIC, name)
             if key in self.commands:
                 raise ModuleDefinitionError(f"Duplicate command {key}")
@@ -250,6 +316,8 @@ class Module:
                 permission=permission,
                 creates=creates,
                 description=(fn.__doc__ or "").strip(),
+                on=on,
+                ref=ref,
             )
             return fn
 
@@ -257,16 +325,29 @@ class Module:
 
     def query(
         self,
-        name: str,
+        target: QueryRef[Any, Any] | str,
         *,
         permission: str,
         projections: Iterable[str] | None = None,
+        on: Any = "org:self",
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """Declare a query handler: ``query(contract_ref, ...)`` (module API 2) or ``query("name", ...)``."""
         self._check_permission(permission)
+        ref = target if isinstance(target, QueryRef) else None
+        if ref is not None and ref.namespace != self.namespace:
+            raise ModuleDefinitionError(f"{ref.name} is not a query of module {self.namespace!r}")
+        name = ref.query_name if ref is not None else str(target)
 
         def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
             hints = typing.get_type_hints(fn)
             model = hints.get("params", EmptyPayload)
+            response = hints.get("return", Any)
+            if ref is not None:
+                if "params" in hints and model is not ref.params_model:
+                    raise ModuleDefinitionError(
+                        f"{fn.__qualname__}: params is {model.__name__}, the contract says {ref.params_model.__name__}"
+                    )
+                model, response = ref.params_model, ref.result_model
             if not (isinstance(model, type) and issubclass(model, BaseModel)):
                 raise ModuleDefinitionError(f"{fn.__qualname__}: 'params' must be a pydantic model")
             self.queries[name] = QuerySpec(
@@ -276,8 +357,10 @@ class Module:
                 params_model=model,
                 permission=permission,
                 projections=tuple(projections) if projections is not None else (),
-                response_type=hints.get("return", Any),
+                response_type=response,
                 description=(fn.__doc__ or "").strip(),
+                on=on,
+                ref=ref,
             )
             return fn
 
@@ -355,29 +438,54 @@ class Module:
             "requires": list(self.requires),
             "edge_requirements": self.edge_requirements is not None,
             "aggregates": [
-                {"type": a.type, "read_permission": a.read_permission, "event_types": event_types(a.cls)}
+                {
+                    "type": a.type,
+                    "read_permission": a.read_permission,
+                    "event_types": event_types(a.cls),
+                    "events": [
+                        {
+                            "type": e.TOPIC,
+                            "version": e.class_version,
+                            "schema": f"/schemas/{e.TOPIC}/v{e.class_version}",
+                        }
+                        for e in sorted(
+                            (
+                                v
+                                for v in vars(a.cls).values()
+                                if isinstance(v, type)
+                                and getattr(v, "TOPIC", "")
+                                and v.TOPIC.startswith(a.type + ".")
+                                and hasattr(v, "class_version")
+                            ),
+                            key=lambda v: v.TOPIC,
+                        )
+                    ],
+                }
                 for a in self.aggregates.values()
             ],
             "commands": [
                 {
+                    "command": f"{c.aggregate_type}.{c.name}",
                     "aggregate_type": c.aggregate_type,
                     "name": c.name,
                     "description": c.description,
                     "permission": c.permission,
                     "creates": c.creates,
                     "method": "POST",
-                    "path": c.path,
+                    "path": "/commands",
                     "payload_schema": c.payload_model.model_json_schema(),
                 }
                 for c in self.commands.values()
             ],
             "queries": [
                 {
+                    "query": f"{self.namespace}.{q.name}",
                     "name": q.name,
                     "description": q.description,
                     "permission": q.permission,
-                    "method": "GET",
-                    "path": q.path,
+                    "method": "POST",
+                    "path": "/queries",
+                    "get_path": f"/queries/{self.namespace}/{q.name}",
                     "params_schema": q.params_model.model_json_schema(),
                 }
                 for q in self.queries.values()

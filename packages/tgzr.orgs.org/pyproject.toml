@@ -20,6 +20,7 @@ dependencies = [
     "click>=8.1",
     "cryptography>=43",
     "packaging>=24",
+    "jsonschema>=4.20",  # entity attribute schemas (entities builtin)
     "psycopg[binary]>=3.2",
     "tgzr.orgs.connect",
     "tgzr.libs.package_management",  # reads devpi stages given without +simple (module updates)

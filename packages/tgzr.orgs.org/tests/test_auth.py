@@ -17,7 +17,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from org_conftest import add_member, bearer, make_org_settings, sync_members
+from org_conftest import add_member, bearer, make_org_settings, post_path, sync_members
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import AUTHENTICATED, Authenticator, AuthError
 from tgzr.orgs.org.org import Org
@@ -39,6 +39,10 @@ SAMPLE_PAYLOADS = {
     ("org.Role", "delete"): {},
     ("org.ModuleChange", "request"): {"op": "install", "requirement": "acme.notes"},
     ("org.ModuleChange", "complete"): {"ok": True},
+    ("org.Service", "register"): {"name": "svc", "issuer": "https://issuer.test", "client_id": "c1"},
+    ("org.Service", "set_roles"): {"roles": ["member"]},
+    ("org.Service", "rotate"): {"client_id": "c1"},
+    ("org.Service", "remove"): {},
     ("org.Member", "invite"): {"email": "new@test.example", "roles": ["member"]},
     ("org.Member", "set_roles"): {"roles": ["member"]},
     ("org.Member", "suspend"): {},
@@ -71,7 +75,7 @@ def all_routes(org):
         routes.append(
             (
                 f"command {agg}.{name}",
-                lambda c, h, p=path, b=payload: c.post(p, json=b, headers=h),
+                lambda c, h, p=path, b=payload: post_path(c, p, json=b, headers=h),
                 spec.permission == AUTHENTICATED,
             )
         )
@@ -88,7 +92,7 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 34  # 25 commands + 7 queries + 2 pages: update when modules change
+    assert len(routes) == 39  # 29 commands + 8 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command user_documents.Document.create",
         "command user_documents.Document.replace",
@@ -141,11 +145,17 @@ def test_permissions_come_from_roles_not_scopes(client, org, issuer):
     # Reader role: may read, may not write, whatever scopes the token carries.
     reader = bearer(issuer.token(sub="r", scope="openid tasks:* directory:*"))
     assert client.get("/queries/tasks/board", headers=reader).status_code == 200
-    assert client.post("/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=reader).status_code == 403
+    assert (
+        post_path(client, "/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=reader).status_code
+        == 403
+    )
     # Admin user: the token's scopes do not narrow the role (D37).
     narrow = bearer(issuer.token(scope="openid"))
     assert client.get("/queries/directory/people", headers=narrow).status_code == 200
-    assert client.post("/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=narrow).status_code == 201
+    assert (
+        post_path(client, "/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=narrow).status_code
+        == 200
+    )
 
 
 def test_groups_claims_grant_nothing(client, issuer):
@@ -207,8 +217,8 @@ def test_identity_is_issuer_and_subject_not_email(client, org, issuer):
     a = issuer.token(sub="user-1", extra={"email": "same@example.com"})
     b = issuer.token(sub="user-2", extra={"email": "same@example.com"})
     for tok in (a, b):
-        r = client.post("/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=bearer(tok))
-        assert r.status_code == 201
+        r = post_path(client, "/aggregates/tasks.Task/commands/create", json={"title": "x"}, headers=bearer(tok))
+        assert r.status_code == 200
     tasks = [e for e in org.store.read(after=0) if e.module == "tasks"]
     assert [e.actor for e in tasks] == ["https://issuer.test|user-1", "https://issuer.test|user-2"]
     assert all(e.app == "desktop-app" for e in tasks)
@@ -226,7 +236,9 @@ def _client(config, tmp_path, issuer, first_party_modules, *, members=True, **ov
 def test_request_size_limit(config, tmp_path, issuer, first_party_modules):
     n, c = _client(config, tmp_path, issuer, first_party_modules, max_request_bytes=200)
     with c:
-        r = c.post("/aggregates/tasks.Task/commands/create", json={"title": "x" * 400}, headers=bearer(issuer.token()))
+        r = post_path(
+            c, "/aggregates/tasks.Task/commands/create", json={"title": "x" * 400}, headers=bearer(issuer.token())
+        )
         assert r.status_code == 413
     n.close()
 
@@ -321,7 +333,8 @@ def test_first_sign_in_reads_the_email_from_userinfo(config, tmp_path, issuer, f
         assert n.member_book.by_identity("https://issuer.test", "alice").name == "Alice"
         calls.clear()
         # UserInfo answering for another subject: refused.
-        c.post(
+        post_path(
+            c,
             "/aggregates/org.Member/commands/invite",
             json={"email": "bob@test.example", "roles": ["reader"]},
             headers=bearer(issuer.token()),

@@ -72,7 +72,7 @@ def export_schemas(classes: Iterable[type[DomainEvent]], package_dir: Path) -> l
         text = _dump(event_schema(cls))
         if not path.exists() or path.read_text(encoding="utf-8") != text:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="\n")  # LF on every OS (committed files)
             written.append(path)
     return written
 

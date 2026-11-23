@@ -9,7 +9,7 @@
   "required": [
     "reason"
   ],
-  "title": "Unassigned",
+  "title": "TaskUnassigned",
   "type": "object",
   "x-tgzr-event-type": "tasks.Task.Unassigned",
   "x-tgzr-schema-version": 1

@@ -68,6 +68,21 @@ def _package_name(requirement: str) -> str | None:
         return None  # a path or URL
 
 
+def with_org_extra(requirement: str) -> str:
+    """``acme.tickets>=1.2`` -> ``acme.tickets[org]>=1.2`` (api.md: the org installs
+    ``<name>[org]``; the base install of a module package is its contract only).
+    Paths and URLs are returned unchanged: a local checkout is installed editable
+    and the org already provides what its ``[org]`` extra would add."""
+    try:
+        req = Requirement(requirement)
+    except InvalidRequirement:
+        return requirement
+    if req.url:
+        return requirement
+    req.extras = set(req.extras) | {"org"}
+    return str(req)
+
+
 def install(
     settings: OrgSettings,
     requirement: str,
@@ -88,6 +103,7 @@ def install(
         report.log.append(f"database backed up to {report.backup}")
 
     name = _package_name(requirement) if upgrade else None
+    requirement = with_org_extra(requirement)
     try:
         project.add(
             [requirement],

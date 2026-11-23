@@ -104,17 +104,19 @@ def test_event_decorator_errors() -> None:
             def __init__(self, title: str, extra: int) -> None:
                 pass
 
-    with pytest.raises(TypeError, match="needs a Created event"):
+    # Module API 2: any event class may create an aggregate (contract events
+    # are plain DomainEvents assigned on the aggregate).
+    class Fine(OrgAggregate):  # pyright: ignore[reportUnusedClass]
+        TOPIC = "estest.Fine"
 
-        class Bad2(OrgAggregate):  # pyright: ignore[reportUnusedClass]
-            TOPIC = "estest.Bad2"
+        class Changed(OrgAggregate.Event):
+            TOPIC = "estest.Fine.Changed"
 
-            class Changed(OrgAggregate.Event):
-                TOPIC = "estest.Bad2.Changed"
+        @event(Changed)
+        def __init__(self) -> None:
+            pass
 
-            @event(Changed)
-            def __init__(self) -> None:
-                pass
+    assert Fine().version == 1
 
     with pytest.raises(TypeError, match="needs an event class"):
         event(int)  # pyright: ignore[reportArgumentType]

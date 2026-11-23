@@ -1,0 +1,120 @@
+"""The example reactor against a live org (milestone M2, "Reactors").
+
+A real org (uvicorn in a thread, the directory and tasks modules), a service
+principal registered like ``tgzr.orgs.org services create`` does, and the
+example reactor from ``tgzr.orgs.reactors.example`` following the log over SSE.
+The service token comes from the test issuer (``StaticToken``), which stands in
+for the identity provider's client credentials grant.
+
+Acceptance: "the example reactor processes a duplicated event once". The
+replay sends the same ``Idempotency-Key`` to ``POST /commands``, and the org
+answers with the first result (``replayed``) instead of creating a second task.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+
+pytest.importorskip("tgzr.orgs.reactors.example")
+
+from org_conftest import ISSUER, add_service, service_token  # noqa: E402
+from tgzr.orgs.connect import OrgSession, StaticToken  # noqa: E402
+from tgzr.orgs.org.auth import system_principal  # noqa: E402
+from tgzr.orgs.reactors.example.config import Settings  # noqa: E402
+from tgzr.orgs.reactors.example.rules import reactor  # noqa: E402
+
+CLIENT_ID = "onboarding-reactor"
+HR = system_principal("hr")  # stands in for people using the desktop apps
+
+
+def _until(check: Callable[[], Any], timeout: float = 20.0) -> Any:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.1)
+    raise AssertionError("condition not reached")
+
+
+class Running:
+    """The reactor in a background thread, as ``tgzr.orgs.reactors.example run`` runs it."""
+
+    def __init__(self, settings: Settings, session: OrgSession) -> None:
+        self.stop = threading.Event()
+        self.errors: list[BaseException] = []
+
+        def target() -> None:
+            try:
+                reactor.run(settings, session=session, stop=self.stop, reconnect_delay=0.1)
+            except BaseException as e:  # noqa: BLE001
+                self.errors.append(e)
+
+        self.thread = threading.Thread(target=target, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.stop.set()
+        self.thread.join(timeout=15)
+        assert not self.thread.is_alive()
+        assert not self.errors, self.errors
+
+
+def test_the_example_reactor_processes_a_duplicated_event_once(org, live_org, issuer, tmp_path, caplog):
+    add_service(org, CLIENT_ID, "member")
+    session = OrgSession(live_org, StaticToken(service_token(issuer, CLIENT_ID, exp_in=600)))
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        org_url=live_org,
+        state_file=tmp_path / "state.json",
+        dead_letter_file=tmp_path / "dead.json",
+        start="beginning",
+        backoff_start=0.05,
+        backoff_max=0.5,
+    )
+
+    def board() -> list[dict[str, Any]]:
+        return session.query("tasks.board", {"include_done": True})
+
+    def checkpoint() -> int:
+        try:
+            return json.loads(settings.state_file.read_text())["position"]
+        except (OSError, ValueError):  # missing, or being replaced (Windows)
+            return -1
+
+    ada = org.commands.execute(HR, "directory.Person", "register", {"name": "Ada", "email": "ada@acme.test"})
+
+    # 1. a new person gets an onboarding task, created by the service
+    with caplog.at_level(logging.INFO, logger="tgzr.orgs.reactors.example"):
+        run = Running(settings, session)
+        rows = _until(lambda: [r for r in board() if r["title"] == "Onboard Ada"])
+        _until(lambda: checkpoint() >= ada.position)
+        run.close()
+    assert rows[0]["assignee_id"] == ada.aggregate_id
+    created = [e for e in org.store.read(after=0) if e.event_type == "tasks.Task.Created"]
+    assert {e.actor for e in created} == {f"{ISSUER}|{CLIENT_ID}"}
+    first_titles = sorted(r["title"] for r in board())
+    assert "was already created" not in caplog.text
+
+    # 2. the same events again (a crash before the checkpoint was saved, a restore):
+    #    same idempotency keys, the org replays, nothing is created twice
+    caplog.clear()
+    # the last event the reactor receives (later ones may be of other types)
+    last = max(e.position for e in org.store.read(after=0) if e.event_type in reactor.event_types)
+    settings.state_file.write_text(json.dumps({"org": live_org, "position": 0}))
+    with caplog.at_level(logging.INFO, logger="tgzr.orgs.reactors.example"):
+        run = Running(settings, session)
+        _until(lambda: checkpoint() >= last)
+        run.close()
+    assert sorted(r["title"] for r in board()) == first_titles
+    assert len([e for e in org.store.read(after=0) if e.event_type == "tasks.Task.Created"]) == len(created)
+    assert "Onboard Ada" in caplog.text and "was already created" in caplog.text
+    assert not settings.dead_letter_file.exists()  # nothing was parked
+    session.close()
