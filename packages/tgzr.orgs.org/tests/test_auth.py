@@ -71,6 +71,27 @@ SAMPLE_PAYLOADS = {
     ("environments.Lock", "refresh"): {"profile": "python"},
     ("environments.Lock", "record_resolved"): {"spec_hash": "s", "target": "t", "lock_hash": "h", "text": ""},
     ("environments.Lock", "record_failed"): {"spec_hash": "s", "target": "t", "error": "e"},
+    ("links.Link", "record_outgoing"): {
+        "target_url": "https://b.test",
+        "link_id": "link-0001",
+        "peer_issuer": "https://issuer.test",
+    },
+    ("links.Link", "record_incoming"): {
+        "link_id": "link-0001",
+        "requester_url": "https://a.test",
+        "peer_issuer": "https://issuer.test",
+        "peer_subject": "org-a",
+    },
+    ("links.Link", "accept"): {},
+    ("links.Link", "refuse"): {},
+    ("links.Link", "revoke"): {},
+    ("links.Link", "record_established"): {"peer_subject": "org-b", "grants": {}},
+    ("links.Link", "record_peer_revoked"): {},
+    ("links.Link", "sync_members"): {"remote_group": "g", "subjects": []},
+    ("links.Policy", "set"): {},
+    ("org.PublisherPolicy", "set"): {"accepted": {}},
+    ("org.PublisherPolicy", "reset"): {},
+    ("org.Subject", "record_erased"): {"subject_id": "s1"},
 }
 SAMPLE_PARAMS = {
     ("entities", "get"): {"id": "x"},
@@ -116,14 +137,21 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 67  # 47 commands + 18 queries + 2 pages: update when modules change
+    assert len(routes) == 83  # 59 commands + 22 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command user_documents.Document.create",
         "command user_documents.Document.replace",
         "command user_documents.Document.delete",
         "query access.check",
         "query edge_requirements.edge_requirements",
+        # row-filtered (V3-D37): any principal asks, the rows are what it may read
+        "query entities.types",
+        "query entities.children",
+        "query entities.get",
+        "query entities.search",
+        "query entities.path",
         "query org.attention",
+        "query org.publisher_policy",  # every member's agent reads its managing org's policy (V3-D26)
         "query user_documents.list",
         "query user_documents.get",
     ]

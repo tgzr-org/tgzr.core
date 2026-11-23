@@ -172,3 +172,75 @@ def test_unlinking_from_either_side_removes_tuples_and_members(orgs, side):
     assert b.get("/me", sub="carol").status_code == 403
     tuples = b.query("access.who", {"object": "group:vc"}).json()["result"]
     assert tuples == []
+
+
+# -- the handshake binds identities to real tokens (M7 review) ----------------------------------
+
+
+def _incoming(b, token: str, requester_url: str, link_id: str = "1" * 36):
+    body = {"link_id": link_id, "requester_url": requester_url}
+    return b.http.post(b.url + "/links/requests", json=body, headers={"Authorization": f"Bearer {token}"})
+
+
+def test_a_person_cannot_send_a_link_request_in_an_orgs_name(orgs, issuer):
+    a, b = orgs("a"), orgs("b")
+    b.run("links.Policy", "set", {"auto_accept": [a.url]})  # A would be accepted at once
+    mallory = issuer.token(sub="mallory", aud=b.audience)
+    r = _incoming(b, mallory, a.url)
+    assert r.status_code == 409, r.text
+    assert "does not publish mallory as its org identity" in r.json()["detail"]
+    assert b.org.link_book.all() == []
+    # mallory is not locked out of B either: a refused request records nothing
+    assert not b.org.link_book.is_former_peer(ISSUER, "mallory")
+
+
+def test_another_org_cannot_claim_a_requesters_url(orgs, issuer):
+    a, b, _c = orgs("a"), orgs("b"), orgs("c")
+    org_c = issuer.token(sub="org-c", aud=b.audience, extra={"email": None, "email_verified": None})
+    r = _incoming(b, org_c, a.url)  # C's real client, A's URL
+    assert r.status_code == 409 and "does not publish org-c" in r.json()["detail"]
+
+
+def test_a_member_cannot_be_turned_into_a_link_peer(orgs, issuer):
+    a, b = orgs("a"), orgs("b")
+    # a-admin is a member of A; B (malicious) answers that it *is* a-admin and proves it with
+    # its own real token: A refuses, the subjects differ.
+    b.org.settings.org_client_subject = "a-admin"
+    b.run("links.Policy", "set", {"auto_accept": ["*"]})
+    r = a.post("/links", {"target_url": b.url, "shared_groups": []})
+    assert r.status_code == 409, r.text
+    assert "names another client than its answer" in r.json()["detail"]
+    # ... and B does not keep a link A never established
+    wait_until(
+        lambda: not any(lk.state == "established" for lk in b.org.link_book.all()),
+        what="the target to drop the refused link",
+    )
+    # Even with a proof naming a-admin (an issuer would never sign that for B's client),
+    # A refuses to let a link take over its member's identity.
+    b.org.links.token = lambda audience: issuer.token(
+        sub="a-admin", aud=audience, extra={"email": None, "email_verified": None}
+    )
+    r = a.post("/links", {"target_url": b.url, "shared_groups": []})
+    assert r.status_code == 409, r.text
+    assert "a-admin is a member of this org" in r.json()["detail"]
+    me = a.get("/me").json()
+    assert me["kind"] == "user" and me["permissions"]  # A's admin still is A's admin
+
+
+def test_a_refused_request_reaches_the_requester(orgs):
+    a, b = orgs("a"), orgs("b")
+    r = a.post("/links", {"target_url": b.url, "shared_groups": []})
+    link_id = r.json()["id"]
+    assert a.org.links.get(link_id).state == "pending"
+    r = b.post(f"/links/{link_id}/refuse", {"reason": "no thanks"})
+    assert r.status_code == 200, r.text
+    wait_until(lambda: a.org.links.get(link_id).state == "refused", what="the refusal on the requesting side")
+    assert not b.org.link_book.is_former_peer(ISSUER, "org-a")  # A may ask again later
+
+
+def test_one_established_link_per_pair_of_orgs(orgs):
+    a, b = orgs("a"), orgs("b")
+    link(a, b, accept={})
+    r = b.post("/links", {"target_url": a.url, "shared_groups": []})  # the other direction
+    assert r.status_code == 409, r.text
+    assert "already linked with that org" in r.json()["detail"]

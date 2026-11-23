@@ -31,6 +31,8 @@ from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAgg
 
 PERM_POLICY_ADMIN = "org:publishers:admin"
 PERM_SUBJECTS_ERASE = "org:subjects:erase"
+# Seeing erasures (a bridge forwarding them, cross-org.md): narrower than erasing.
+PERM_SUBJECTS_READ = "org:subjects:read"
 POLICY_PROJECTION = "org.publisher_policy"
 
 
@@ -66,7 +68,7 @@ class Subject(OrgAggregate):
 
 
 module.aggregate(PublisherPolicy, read_permission=AUTHENTICATED)
-module.aggregate(Subject, read_permission=PERM_SUBJECTS_ERASE)
+module.aggregate(Subject, read_permission=PERM_SUBJECTS_READ)
 
 
 def _load(ctx: CommandCtx, cls: Any, stream_id: str) -> Any:

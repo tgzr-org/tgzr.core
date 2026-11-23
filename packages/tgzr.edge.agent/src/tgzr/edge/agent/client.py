@@ -50,13 +50,19 @@ class AgentClient:
             raise AgentError(str(message or r.text.strip() or r.status_code), r.status_code, payload)
         return payload
 
-    def token(self, org: str, audience: str | None = None) -> str:
-        params = {"org": org, **({"audience": audience} if audience else {})}
+    def token(self, org: str, audience: str | None = None, for_app: str | None = None) -> str:
+        """An access token for ``org``. ``for_app``: another org's token through a service
+        connection that the calling client's org declares for that app (cross-org.md)."""
+        params = {
+            "org": org,
+            **({"audience": audience} if audience else {}),
+            **({"for_app": for_app} if for_app else {}),
+        }
         slug = urllib.parse.quote(urllib.parse.urlparse(org).netloc or org, safe="")
         return self._json("GET", f"/tokens/{slug}?{urllib.parse.urlencode(params)}")["access_token"]
 
-    def invalidate(self, org: str, token: str | None) -> None:
-        self._json("POST", "/tokens/invalidate", {"org": org, "token": token or ""})
+    def invalidate(self, org: str, token: str | None, for_app: str | None = None) -> None:
+        self._json("POST", "/tokens/invalidate", {"org": org, "token": token or "", "for_app": for_app or ""})
 
     def environments(self) -> list[dict[str, Any]]:
         return self._json("GET", "/environments")["environments"]
@@ -191,4 +197,26 @@ class BrokerTokenSource:
     def invalidate(self) -> None:
         """Tell the broker the org refused the last token: the next one is refreshed."""
         self.client.invalidate(self.org, self._last)
+        self._last = None
+
+
+class ServiceConnectionTokens:
+    """A :class:`tgzr.orgs.connect.TokenSource` for another org through a service
+    connection (cross-org.md): the user's own token for ``org``, handed by the broker to
+    the client of an org that declares the connection for ``for_app``."""
+
+    def __init__(self, client: AgentClient, org: str, for_app: str) -> None:
+        if not for_app:
+            raise ValueError("a service connection is declared for one app: give its name")
+        self.client = client
+        self.org = org
+        self.for_app = for_app
+        self._last: str | None = None
+
+    def access_token(self) -> str:
+        self._last = self.client.token(self.org, for_app=self.for_app)
+        return self._last
+
+    def invalidate(self) -> None:
+        self.client.invalidate(self.org, self._last, for_app=self.for_app)
         self._last = None

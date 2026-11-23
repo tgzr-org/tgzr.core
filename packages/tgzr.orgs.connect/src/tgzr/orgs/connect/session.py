@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import socket
 import threading
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping
@@ -488,6 +489,21 @@ class OrgSession:
         )
 
 
+def _shutdown_socket(response: httpx.Response) -> None:
+    """Wake a reader blocked on ``response`` in another thread. Closing the response
+    alone does not: the read returns only when the server sends something (its
+    keep-alive checkpoint, every 15 s), so ``close()`` took up to that long."""
+    stream = response.extensions.get("network_stream")
+    get_extra_info = getattr(stream, "get_extra_info", None)
+    sock = get_extra_info("socket") if get_extra_info is not None else None
+    if sock is None:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # already closed
+
+
 class EventStream(Iterator[StoredEvent]):
     """A live, resumable subscription: iterate it to get :class:`StoredEvent` in order.
 
@@ -545,6 +561,7 @@ class EventStream(Iterator[StoredEvent]):
         self._closed.set()
         response = self._response
         if response is not None:
+            _shutdown_socket(response)
             try:
                 response.close()
             except Exception:  # noqa: BLE001 - closing from another thread may race the reader

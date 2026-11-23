@@ -107,6 +107,16 @@ class ClientAgent:
     def processes(self) -> list[dict[str, Any]]:
         return self.client.processes()
 
+    def connection(self, org_url: str, *, app: str) -> Any:
+        """An ``OrgSession`` on another org through a service connection (cross-org.md): this
+        org declares it for ``app`` (its ``edge_requirements`` answer) and has an established
+        link to ``org_url``. Calls use the user's own identity there, with no second sign-in.
+        The agent refuses when the connection is not declared."""
+        from tgzr.edge.agent.client import ServiceConnectionTokens
+        from tgzr.orgs.connect import OrgSession
+
+        return OrgSession(org_url, ServiceConnectionTokens(self.client, org_url, app))
+
     # -- the client's own calls ------------------------------------------------------
 
     def ready(self, port: int, version: str, client_api: str) -> None:

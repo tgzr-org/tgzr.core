@@ -34,7 +34,17 @@ from typing import Any, Literal
 from filelock import FileLock
 from tgzr.edge.home_manager.home import read_json, write_json
 
-from .policy import AcceptAll, CredentialLookup, IndexRef, PublisherPolicy, index_env, keyring_credentials, lock_indexes
+from .policy import (
+    AcceptAll,
+    CredentialLookup,
+    IndexRef,
+    PolicyRefused,
+    PublisherPolicy,
+    index_env,
+    keyring_credentials,
+    lock_indexes,
+    lock_other_sources,
+)
 
 __all__ = [
     "BuildFailed",
@@ -190,6 +200,10 @@ class UvBuilder:
     def commands(self, req: BuildRequest, folder: Path, indexes: Sequence[IndexRef]) -> list[list[str]]:
         lock = str(folder / "lock.txt")
         index_args = [arg for ix in indexes for arg in ("--index", f"{ix.name}={ix.url}")]
+        if not index_args:
+            # A lock naming no index must not fall back to uv's default index (PyPI): no
+            # publisher policy ever accepted it (V3-D26).
+            index_args = ["--no-index"]
         if req.kind == "venv":
             venv = str(folder / "venv")
             cmds = []
@@ -350,6 +364,13 @@ class EnvStore:
 
     def _build(self, req: BuildRequest, progress: Progress) -> EnvInfo:
         indexes = lock_indexes(req.lock_text)
+        others = lock_other_sources(req.lock_text)
+        if others:
+            raise PolicyRefused(
+                f"{req.what} of {req.org or 'this org'} has a lock that installs from {others[0]}, outside any "
+                "package index: refused (an org's locks only name its trusted indexes)",
+                IndexRef("direct", others[0]),
+            )
         self.policy.check(indexes, org=req.org or "this org", what=req.what)
         folder = self.folder(req.lock_hash)
         if folder.exists():  # a failed or interrupted build: start again

@@ -117,28 +117,42 @@ def create_app(agent: Agent) -> Starlette:
     async def health(request: Request) -> Response:
         return JSONResponse({"ok": True})
 
+    async def _connection_refused(principal: Any, org: str, app: str) -> Response | None:
+        """A service connection (cross-org.md): another org's token for one app, only for
+        the org client of an org that declares that connection. ``tgzr run`` and DCC
+        processes never get one (the client hands it to the declared app only)."""
+        home_org = principal.attrs.get("org", "").rstrip("/")
+        if principal.attrs.get("client") != "1":
+            return JSONResponse(
+                {
+                    "error": f"only the org client of {home_org} may use its service connections: "
+                    "a process may only get its own org's tokens"
+                },
+                status_code=403,
+            )
+        try:
+            allowed = await run_in_threadpool(agent.connections.allowed, home_org, org, app)
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+        if not allowed:
+            return JSONResponse(
+                {
+                    "error": f"{home_org} declares no service connection to {org} for app {app or '(none)'}: "
+                    "a process may only get its own org's tokens"
+                },
+                status_code=403,
+            )
+        return None
+
     async def tokens(request: Request) -> Response:
         org = request.path_params["org"]
         if "://" not in org and request.query_params.get("org"):
             org = request.query_params["org"]
         principal = _principal(request)
-        home_org = principal.attrs.get("org", "").rstrip("/")
-        if principal.kind == "process" and home_org != org.rstrip("/"):
-            # A service connection (cross-org.md): another org's token for one app, only when
-            # the process's org declares that connection and the user is signed in there.
-            app = request.query_params.get("for_app", "")
-            try:
-                allowed = await run_in_threadpool(agent.connections.allowed, home_org, org, app)
-            except Exception as e:  # noqa: BLE001
-                return _error(e)
-            if not allowed:
-                return JSONResponse(
-                    {
-                        "error": f"{home_org} declares no service connection to {org} for app {app or '(none)'}: "
-                        "a process may only get its own org's tokens"
-                    },
-                    status_code=403,
-                )
+        if principal.kind == "process" and principal.attrs.get("org", "").rstrip("/") != org.rstrip("/"):
+            refused = await _connection_refused(principal, org, request.query_params.get("for_app", ""))
+            if refused is not None:
+                return refused
         try:
             token = await run_in_threadpool(agent.broker.access_token, org)
         except Exception as e:  # noqa: BLE001
@@ -166,7 +180,11 @@ def create_app(agent: Agent) -> Starlette:
         org, token = str(data.get("org") or ""), str(data.get("token") or "")
         principal = _principal(request)
         if principal.kind == "process" and principal.attrs.get("org", "").rstrip("/") != org.rstrip("/"):
-            return JSONResponse({"error": "this process may only manage its own org's tokens"}, status_code=403)
+            if not data.get("for_app"):
+                return JSONResponse({"error": "this process may only manage its own org's tokens"}, status_code=403)
+            refused = await _connection_refused(principal, org, str(data["for_app"]))
+            if refused is not None:
+                return refused
         await run_in_threadpool(agent.broker.invalidate, org, token or None)
         return JSONResponse({"org": org, "invalidated": True})
 

@@ -120,7 +120,11 @@ different issuers is refused.
   derived_membership, connections}` (or `/refuse`), or B's
   `links.Policy.set {auto_accept: [urls, client subjects or "*"],
   default_grants}` accepts at once. Each org calls the other with its org
-  identity (`ORG_CLIENT_ID`, `secrets/org_client_secret`).
+  identity (`ORG_CLIENT_ID`, `secrets/org_client_secret`), which its `/info`
+  publishes (`links.org_subject`): B accepts a request only from the client A
+  publishes, and A records B's subject only from B's own token (`proof`). A
+  peer subject that is a member or service is refused, and two orgs have at
+  most one established link.
 - **What B grants**, written as tuples by `links.Link.Accepted` in B:
   `relations` to the link principal (`entity:<id>#contributor@org:link:<id>`),
   and `derived_membership` (`group:<local>#member@org:link:<id>#<remote>`).
@@ -128,7 +132,10 @@ different issuers is refused.
 - **Derived members** sign in to B without an invitation (`GET /me` works, no
   org role); B keeps `links_derived_members` from A's
   `GET /links/{id}/members/stream`. When A removes someone from the group, B
-  drops them at the next event.
+  drops them at the next event. They are in their groups only, **not** "every
+  member" (V3-D37): grants to `org:self#member` do not reach them. A query
+  gated on `org:self` refuses them unless it filters rows and is open (the
+  built-in entity queries are); grant their group what they need.
 - **The link principal:** A's org token at B resolves to a principal of kind
   `link` whose only subject is `org:link:<id>`; the events it writes have A's
   client as actor.

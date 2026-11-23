@@ -37,6 +37,7 @@ which run these commands and call the peer org. The ``record_*`` and
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
 from tgzr.orgs.contract.builtins.access import OBJECT_PATTERN, RELATION_PATTERN
@@ -92,6 +93,9 @@ __all__ = [
 # A group name (``compositors``, ``vendor-compositors``): what follows ``group:``.
 GROUP_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 APP_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
+LINK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9-]*$"  # a uuid in practice: never '/' or '#' (it lands in tuples)
+GroupName = Annotated[str, Field(pattern=GROUP_PATTERN, max_length=100)]
+AppName = Annotated[str, Field(pattern=APP_PATTERN, max_length=100)]
 POLICY_STREAM_ID = str(uuid.uuid5(uuid.UUID("0b6f1f62-52a4-4f0e-8d55-6c1e2f3a4b5c"), "links.Policy"))
 
 
@@ -222,8 +226,10 @@ class RequestLink(BaseModel):
 
     target_url: str = Field(min_length=8, max_length=500, examples=["https://p.tgzr.net"])
     message: str = Field(default="", max_length=2000)
-    shared_groups: list[str] = Field(default_factory=list[str])
-    connections: list[str] = Field(default_factory=list[str], description="Apps asking for service connections")
+    shared_groups: list[GroupName] = Field(default_factory=list, max_length=100)
+    connections: list[AppName] = Field(
+        default_factory=list, max_length=100, description="Apps asking for service connections"
+    )
 
     _url = field_validator("target_url", mode="before")(_norm_url)
 
@@ -249,12 +255,12 @@ class RecordOutgoing(RequestLink):
 class IncomingRequest(BaseModel):
     """The body of ``POST /links/requests`` (sent by the requesting org)."""
 
-    link_id: str = Field(min_length=8, max_length=64)
+    link_id: str = Field(min_length=8, max_length=64, pattern=LINK_ID_PATTERN)
     requester_url: str = Field(min_length=8, max_length=500)
     requester_name: str = Field(default="", max_length=200)
     message: str = Field(default="", max_length=2000)
-    shared_groups: list[str] = Field(default_factory=list[str])
-    connections: list[str] = Field(default_factory=list[str])
+    shared_groups: list[GroupName] = Field(default_factory=list, max_length=100)
+    connections: list[AppName] = Field(default_factory=list, max_length=100)
 
     _url = field_validator("requester_url", mode="before")(_norm_url)
 
@@ -332,6 +338,9 @@ class LinkStatus(BaseModel):
     grants: Grants
     org_subject: str  # this org's own client subject
     org_name: str = ""
+    # This org's own access token for the asking org's audience: it binds ``org_subject`` to a
+    # real client of the shared issuer (the asking org verifies it before trusting the subject).
+    proof: str | None = None
 
 
 class SharedMembers(BaseModel):

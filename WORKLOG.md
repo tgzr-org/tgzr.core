@@ -6,7 +6,9 @@ Working status for whoever continues (human or agent). The binding plan is
 
 ## Ground rules for this build (set by the project owner, 2026-11-22)
 
-- This repository: local git only, one commit (or a few) per milestone, never pushed.
+- This repository: one commit (or a few) per milestone on `main`. **Commit only after the project
+  owner confirms**, and push to `origin` (`tgzr-org/tgzr.core`) only when the owner says so. History up
+  to `0b4be36` is pushed.
 - Handoffs: `tgzr.pm.claude`, branch `implem-1`, committed and pushed to `origin/implem-1`.
 - At most two helper agents at a time besides the main one.
 - Allowed local installs: `pgserver` (PostgreSQL for the postgres tests), Blender 5.3 portable, rustup.
@@ -24,7 +26,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M4 Requirements, environments, agent | done (handoff-2026-11-23-M4) |
 | M5 Desktop and client API 3 | done (handoff-2026-11-23-M5); manual desktop check and PyApp exe open |
 | M6 Blender | done (handoff-2026-11-23-M6); desktop clicking check and blender.yml CI run open |
-| M7 Cross-org primitives | in progress |
+| M7 Cross-org primitives | done (handoff-2026-11-23-M7); not committed until the owner confirms |
 
 ## M1 progress (2026-11-23)
 
@@ -48,12 +50,23 @@ Working status for whoever continues (human or agent). The binding plan is
 - Owner instruction 2026-11-23: PostgreSQL tests are skipped (`-m "not postgres"`) until the
   end of the build, then run once over everything.
 
+## Decisions (M7)
+
+- V3-D37 (owner, 2026-11-23): a derived member is in its group only, not "every member";
+  the built-in entity read queries are open to any authenticated principal (rows filtered).
+- The link handshake is token-bound both ways (the target checks the requester's published
+  `links.org_subject`, the requester verifies the target's `proof` token); a peer subject that
+  is a member or service is refused; one established link per pair of orgs.
+
+## Notes for whoever continues
+
+- After a commit, run `uv sync --all-packages`: the editable installs keep the old hatch-vcs
+  version and `test_installer.py` then fails on a version mismatch.
+- `test_nc_live_org.py::test_environments_through_the_agent_api` can fail under a full
+  concurrent run (timing); it passes alone.
+
 ## Next step
 
-M7 (cross-org.md) is IN PROGRESS and committed as a work-in-progress snapshot ("WIP M7"): the
-helper building it stopped at a usage limit before reporting. Present in the tree: links builtin
-(contract builtins/links.py, org builtin/links.py, api/links.py), builtin/publisher_policy.py,
-changes in access (closure/model/tuples), auth, members, org.py, settings, stream, and
-tests/xorg_helpers.py. Untested as a whole: first run
-`uv run --no-sync pytest -q -p no:cacheprovider -m "not postgres" packages/tgzr.orgs.org/tests`,
-then finish the M7 scope (milestones.md M7, cross-org.md tests), amend into an "M7" commit.
+M8 (headless-and-farm.md), after the owner confirms the M7 commit. Open from M7: a module API
+way to declare row-filtered queries (V3-D37, `tasks.board` refuses derived members); revocation
+notices are retried while the org runs but not across a restart.

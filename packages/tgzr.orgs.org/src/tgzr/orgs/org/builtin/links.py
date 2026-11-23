@@ -257,7 +257,8 @@ def accept(ctx: CommandCtx, link: Link, payload: AcceptLink) -> None:
 
 @module.command(contract.refuse, aggregate=Link, permission=PERM_ADMIN)
 def refuse(ctx: CommandCtx, link: Link, payload: RefuseLink) -> None:
-    if link.direction != "incoming" or link.state != "pending":
+    told_by_peer = link.direction == "outgoing" and ctx.principal.kind == "system"  # the target refused
+    if link.state != "pending" or (link.direction != "incoming" and not told_by_peer):
         raise CommandRejected(f"only a pending incoming request can be refused (this link is {link.state})")
     link._refused(reason=payload.reason)
 
@@ -511,11 +512,14 @@ class LinkBook:
         return self._by_peer.get((issuer, subject))
 
     def is_former_peer(self, issuer: str, subject: str) -> bool:
-        """A linked org whose links were all revoked or refused (refused at once)."""
+        """A linked org whose links were all revoked (refused at once). A pending or refused
+        request never locks its sender out: only a link that was revoked does."""
         self._maybe_refresh()
         if (issuer, subject) in self._by_peer:
             return False
-        return any(r.peer_issuer == issuer and r.peer_subject == subject for r in self._links.values())
+        return any(
+            r.peer_issuer == issuer and r.peer_subject == subject and r.state == "revoked" for r in self._links.values()
+        )
 
     def roles_of(self, issuer: str, subject: str) -> frozenset[str]:
         """A person's linked-org roles (``org:link:<id>#<group>``) on established links."""
@@ -752,16 +756,65 @@ class LinkService:
         )
         r = self._call("POST", payload.target_url, "/links/requests", json=body.model_dump())
         status = LinkStatus.model_validate(r.json())
-        if status.state == "established":
-            self._established(link_id, status)
-        elif status.state == "refused":
-            self.org.commands.execute(self.system, "links.Link", "refuse", {"reason": "refused"}, link_id)
+        try:
+            self._follow(link_id, status)
+        except LinkError:
+            # This org refuses the target's answer: end the link on both sides, so the target
+            # does not keep a link this org never established.
+            self.revoke(self.system, link_id, "the requesting org refused the target's answer")
+            raise
         return self.get(link_id)
 
-    def _established(self, link_id: str, status: LinkStatus) -> None:
+    def _follow(self, link_id: str, status: LinkStatus) -> None:
+        """Record what the target says about an outgoing link (its answer to the request,
+        or ``GET /links/{id}``)."""
+        link = self.org.link_book.get(link_id)
+        if link is None:
+            return
+        if status.state == "established" and link.state == "pending":
+            self._established(link_id, status, self._proven_subject(status))
+        elif status.state == "refused" and link.state == "pending":
+            res = self._run("refuse", RefuseLink(reason="refused by the target org"), link_id)
+            self._wait(res.position)
+        elif status.state in ("refused", "revoked") and link.state == "established":
+            self.peer_revoked(link_id, "revoked by the target org")
+
+    def _proven_subject(self, status: LinkStatus) -> str:
+        """The target's client subject, proven by its token for this org's audience (never
+        taken from its word alone: a target could otherwise name anyone, a member included)."""
+        from tgzr.orgs.org.auth import AuthError
+
+        if not status.proof:
+            raise LinkError("the target org sent no proof of its identity: it must run a tgzr.orgs.org with links")
+        try:
+            claims = self.org.authenticator.verify(status.proof)
+        except AuthError as e:
+            raise LinkError(f"the target org's proof of identity was refused: {e}") from None
+        if str(claims["sub"]) != status.org_subject:
+            raise LinkError("the target org's proof of identity names another client than its answer")
+        return status.org_subject
+
+    def check_peer_identity(self, issuer: str, subject: str, link_id: str) -> None:
+        """A peer org's client must not be someone this org already knows otherwise (a
+        member or a service: the link would take over their identity), nor the peer of
+        another established link (one link per pair of orgs)."""
+        if not subject:
+            raise LinkError("the peer org has no client subject")
+        if self.org.member_book.by_identity(issuer, subject) is not None:
+            raise LinkError(f"{subject} is a member of this org, not another org's identity: link refused")
+        if self.org.service_book.by_identity(issuer, subject) is not None:
+            raise LinkError(f"{subject} is a service of this org, not another org's identity: link refused")
+        other = self.org.link_book.by_peer(issuer, subject)
+        if other is not None and other != link_id:
+            raise LinkError(f"this org is already linked with that org (link {other}): revoke that link first")
+
+    def _established(self, link_id: str, status: LinkStatus, peer_subject: str) -> None:
+        link = self.org.link_book.get(link_id)
+        assert link is not None
+        self.check_peer_identity(link.peer_issuer, peer_subject, link_id)
         res = self._run(
             "record_established",
-            RecordEstablished(peer_subject=status.org_subject, peer_name=status.org_name, grants=status.grants),
+            RecordEstablished(peer_subject=peer_subject, peer_name=status.org_name, grants=status.grants),
             link_id,
         )
         self._wait(res.position)
@@ -779,24 +832,41 @@ class LinkService:
             raise LinkError(f"the target says the link is {status.state}")
         if status.org_subject != str(claims.get("sub")):
             raise LinkError("the caller is not the org this link was requested from")
-        self._established(link_id, status)
+        self._established(link_id, status, status.org_subject)  # proven by the caller's own token
 
     def refresh(self, link_id: str) -> LinkRow:
-        """Ask the peer where the link stands (after a lost notification)."""
+        """Ask the peer where the link stands (after a lost notification): an outgoing request
+        it accepted or refused, or a link it revoked."""
         link = self.org.link_book.get(link_id)
         if link is None:
             raise LinkError("unknown link")
-        if link.direction == "outgoing" and link.state == "pending":
-            status = LinkStatus.model_validate(self._call("GET", link.peer_url, f"/links/{link_id}").json())
-            if status.state == "established":
-                self._established(link_id, status)
+        if link.state not in ("pending", "established") or (
+            link.direction == "incoming" and link.state != "established"
+        ):
+            return self.get(link_id)
+        status = LinkStatus.model_validate(self._call("GET", link.peer_url, f"/links/{link_id}").json())
+        if link.direction == "outgoing":
+            self._follow(link_id, status)
+        elif status.state in ("refused", "revoked"):
+            self.peer_revoked(link_id, "revoked by the requesting org")
         return self.get(link_id)
 
     # -- target side -----------------------------------------------------------------
 
     def incoming(self, claims: dict[str, Any], body: IncomingRequest) -> LinkStatus:
-        """``POST /links/requests`` from another org (its token is verified: same issuer)."""
-        record = RecordIncoming(**body.model_dump(), peer_issuer=str(claims["iss"]), peer_subject=str(claims["sub"]))
+        """``POST /links/requests`` from another org. Its token is verified (same issuer), and
+        the org at ``requester_url`` must publish that token's subject as its link identity:
+        a person's token, or another org claiming this URL, is refused."""
+        issuer, subject = str(claims["iss"]), str(claims["sub"])
+        info = self.info(body.requester_url)
+        published = str(((info.get("links") or {}).get("org_subject")) or "")
+        if str((info.get("auth") or {}).get("issuer") or "") != issuer or published != subject:
+            raise LinkError(
+                f"{body.requester_url} does not publish {subject} as its org identity: a link request must come "
+                "from the org at that URL, with its own client"
+            )
+        self.check_peer_identity(issuer, subject, body.link_id)
+        record = RecordIncoming(**body.model_dump(), peer_issuer=issuer, peer_subject=subject)
         res = self._run("record_incoming", record)
         self._wait(max(res.position, self.org.store.max_position()))  # the policy is read below
         policy = self._policy()
@@ -843,18 +913,27 @@ class LinkService:
     def refuse(self, principal: Any, link_id: str, reason: str = "") -> LinkRow:
         res = self.org.commands.execute(principal, "links.Link", "refuse", {"reason": reason}, link_id)
         self._wait(res.position)
+        link = self.org.link_book.get(link_id)
+        if link is not None:
+            self._notify(link, f"/links/{link_id}/revoked", {"reason": reason})
         return self.get(link_id)
 
     def status(self, link_id: str) -> LinkStatus:
         link = self.org.link_book.get(link_id)
         if link is None:
             raise LinkError("unknown link")
+        try:
+            proof: str | None = self.peer_token(link.peer_url)
+        except LinkError as e:  # no org identity: the asking org refuses to trust the answer
+            log.warning("link %s: no proof of identity for %s: %s", link_id, link.peer_url, e)
+            proof = None
         return LinkStatus(
             id=link_id,
             state=link.state,
             grants=link.grants,
             org_subject=self.own_subject,
             org_name=self.org.settings.name,
+            proof=proof,
         )
 
     # -- both sides ---------------------------------------------------------------------
@@ -867,11 +946,32 @@ class LinkService:
         res = self.org.commands.execute(principal, "links.Link", "revoke", {"reason": reason}, link_id)
         self._wait(res.position)
         self.stop_sync(link_id)
-        try:
-            self._call("POST", link.peer_url, f"/links/{link_id}/revoked", json={"reason": reason})
-        except LinkError as e:
-            log.warning("link %s: could not tell %s it was revoked: %s", link_id, link.peer_url, e)
+        self._notify(link, f"/links/{link_id}/revoked", {"reason": reason})
         return self.get(link_id)
+
+    def _notify(self, link: LinkRecord, path: str, body: dict[str, Any]) -> None:
+        """Tell the peer; while the org runs, a failed notice is retried in the background
+        (with backoff, for a day) so the peer's side ends too."""
+        try:
+            self._call("POST", link.peer_url, path, json=body)
+            return
+        except LinkError as e:
+            log.warning("link %s: could not tell %s (%s): %s; retrying", link.id, link.peer_url, path, e)
+        if not self.org.followers.running:
+            return
+
+        def retry() -> None:
+            delay, deadline = 5.0, time.monotonic() + 86400
+            while not self._stop.wait(delay) and time.monotonic() < deadline:
+                try:
+                    self._call("POST", link.peer_url, path, json=body)
+                    log.info("link %s: told %s (%s)", link.id, link.peer_url, path)
+                    return
+                except LinkError as e:
+                    log.info("link %s: still cannot tell %s: %s", link.id, link.peer_url, e)
+                delay = min(delay * 2, 600.0)
+
+        threading.Thread(target=retry, name=f"link-notice-{link.id[:8]}", daemon=True).start()
 
     def peer_revoked(self, link_id: str, reason: str = "") -> None:
         res = self._run("record_peer_revoked", RecordPeerRevoked(reason=reason), link_id)
@@ -976,6 +1076,7 @@ class LinkService:
                 self.start_sync(link.id)
 
     def stop(self) -> None:
+        self._stop.set()  # ends the notice retries too
         with self._guard:
             syncers, self._syncers = list(self._syncers.values()), {}
         for s in syncers:
@@ -1012,6 +1113,10 @@ class LinkSyncer:
                 token = self.service.peer_token(link.peer_url)
                 headers = {"Authorization": f"Bearer {token}", "Accept": "text/event-stream"}
                 with self.service.http.stream("GET", url, headers=headers, timeout=None) as r:
+                    if r.status_code in (403, 404):
+                        # The requesting org no longer shares: ask where the link stands (a
+                        # revocation whose notice was lost ends the link here too).
+                        self.service.refresh(self.link_id)
                     if r.status_code >= 400:
                         raise LinkError(f"{url} refused ({r.status_code})")
                     backoff = 1.0

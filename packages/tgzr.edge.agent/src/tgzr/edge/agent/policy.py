@@ -38,6 +38,7 @@ __all__ = [
     "index_env",
     "keyring_credentials",
     "lock_indexes",
+    "lock_other_sources",
     "normalize_index_url",
 ]
 
@@ -45,6 +46,10 @@ INDEX_KEYRING_SERVICE = "tgzr.agent.index"
 
 _COMMENT = re.compile(r"^#\s*(?:index|indexes|index-url|indexes-urls)\s*:\s*(.+)$", re.IGNORECASE)
 _DIRECTIVE = re.compile(r"^(--index-url|-i|--extra-index-url|--index|--default-index)[ =]\s*(\S+)")
+
+
+_FIND_LINKS = re.compile(r"^(-f|--find-links)[ =]\s*(\S+)")
+_DIRECT_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[^\]]*\])?\s*@\s*(\S+)")
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,21 @@ def _ref(token: str) -> IndexRef:
     if sep and "://" not in name:
         return IndexRef(name.strip(), url.strip())
     return IndexRef(_name_for(token), token)
+
+
+def lock_other_sources(lock_text: str) -> list[str]:
+    """Package sources a lock names outside its indexes: ``--find-links`` lines and
+    direct references (``name @ <url or path>``). The org never resolves to these (specs
+    refuse URL requirements), so a lock that has them was not made by ``compile_lock``:
+    the publisher policy cannot vouch for them and the agent refuses it."""
+    out: list[str] = []
+    for line in lock_text.splitlines():
+        line = line.strip()
+        if m := _FIND_LINKS.match(line):
+            out.append(m.group(2))
+        elif not line.startswith(("#", "-")) and (m := _DIRECT_REF.match(line)):
+            out.append(m.group(2).rstrip("\\").strip())
+    return out
 
 
 def lock_indexes(lock_text: str) -> list[IndexRef]:

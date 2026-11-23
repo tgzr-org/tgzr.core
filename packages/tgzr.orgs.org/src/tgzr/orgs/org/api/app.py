@@ -239,6 +239,12 @@ class ModuleUpdate(BaseModel):
     update_available: bool
 
 
+class LinksInfo(BaseModel):
+    # The subject this org's own client authenticates as when it calls a linked org
+    # (None: the org has no org identity, so it cannot link).
+    org_subject: str | None = None
+
+
 class InfoResponse(BaseModel):
     org: str
     id: str
@@ -248,6 +254,7 @@ class InfoResponse(BaseModel):
     organization: str
     modules: list[ModuleInfo]
     auth: AuthInfo
+    links: LinksInfo = Field(default_factory=LinksInfo)
 
 
 _bearer = HTTPBearer(auto_error=False)

@@ -97,6 +97,12 @@ def test_goal1_compositor_signs_in_without_invitation_and_sees_episode_3_only(pr
     assert codes(p, "bob", ids["show"]) == ["EP03"]
     assert codes(p, "bob", ids["EP03"]) == ["comp"]
     assert codes(p, "bob", ids["EP04"]) == []
+    # A derived member is in its group only, not "every member" of P (V3-D37): P's member
+    # directory and access tuples stay closed to him.
+    for permission in ("directory:read", "access:read"):
+        r = p.query("access.check", {"permission": permission, "object": "org:self"}, sub="bob")
+        assert r.status_code == 200, r.text
+        assert r.json()["result"]["allowed"] is False, permission
     # A's supervisor sees everything.
     assert codes(p, "sup", ids["show"]) == ["EP03", "EP04"]
 

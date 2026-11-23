@@ -59,16 +59,34 @@ class Managing:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         write_json(self.file, {"managed_by": _norm(org) if org else None})
 
-    def get(self) -> str | None:
+    def _recorded(self) -> tuple[bool, str | None]:
         try:
             data: Any = read_json(self.file)
         except (OSError, ValueError):
-            data = None
+            return False, None
         if isinstance(data, dict) and "managed_by" in data:
             value = data["managed_by"]
-            return _norm(str(value)) if value else None
+            return True, (_norm(str(value)) if value else None)
+        return False, None
+
+    def observe(self, orgs: Sequence[str]) -> None:
+        """Record the first org added as the managing org (desktop.md, V3-D26): called
+        while the home has exactly one org, so a later org never takes its place."""
+        if len(orgs) == 1 and not self._recorded()[0]:
+            self.set(orgs[0])
+
+    def get(self) -> str | None:
+        """The managing org; ``None``: an unmanaged home (the user approves each publisher).
+        A home that has several orgs and never recorded its first one is treated as
+        unmanaged rather than guessed (``tgzr --managed-by`` sets it)."""
+        recorded, value = self._recorded()
+        if recorded:
+            return value
         orgs = list(self.known_orgs())
-        return _norm(orgs[0]) if orgs else None
+        if len(orgs) == 1:
+            self.set(orgs[0])
+            return _norm(orgs[0])
+        return None
 
 
 class ManagedPolicy:
@@ -146,7 +164,7 @@ class ManagedPolicy:
 
     def check(self, indexes: Sequence[IndexRef], *, org: str, what: str) -> None:
         if not indexes:
-            return
+            return  # nothing to vouch for: the build runs with --no-index (store.py)
         managing = self.managing.get()
         if managing is None:
             approved = self.approvals()

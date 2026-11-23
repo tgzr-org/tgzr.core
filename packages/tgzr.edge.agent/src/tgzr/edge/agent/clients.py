@@ -941,7 +941,9 @@ class ClientManager:
                     if self.clock() - last_budget >= budget_every:
                         last_budget = self.clock()
                         self.enforce_budget()
-                    for org in self.known_orgs():
+                    known = self.known_orgs()
+                    self.agent.managing.observe(known)  # the first org added manages the home
+                    for org in known:
                         if org not in self._badge_threads and self.agent.broker.signed_in(org):
                             self.watch_badges(org)
                 except Exception as e:  # noqa: BLE001 - the monitor must keep running

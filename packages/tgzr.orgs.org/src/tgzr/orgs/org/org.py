@@ -277,8 +277,13 @@ class Org:
         if principal.kind == "link":
             return principal_subjects(link_id=principal.link_id)
         if principal.kind == "user":
+            # A derived member (through a link) is in its local groups only: what the org grants
+            # "every member" on org:self does not apply to them (V3-D37).
             own = principal_subjects(
-                issuer=principal.issuer, subject=principal.subject, member=True, link_roles=principal.link_roles
+                issuer=principal.issuer,
+                subject=principal.subject,
+                member=principal.membership != "derived",
+                link_roles=principal.link_roles,
             )
             # Roles act as groups (entities-and-access.md "Roles become groups"): a member
             # with role R is in group:R, so relations can be granted to role groups.
@@ -473,4 +478,7 @@ class Org:
                 "client_id": s.oidc_client_id,
                 "scopes": list(OIDC_SCOPES),
             },
+            # The subject this org's own client authenticates as when it calls a linked org: a
+            # target checks a link request's token against it (cross-org.md, the handshake).
+            "links": {"org_subject": s.org_client_subject or s.org_client_id or None},
         }

@@ -60,6 +60,7 @@ from tgzr.orgs.contract.builtins.entities import (
 )
 from tgzr.orgs.eventstore import AggregateNotFound
 from tgzr.orgs.org.access import ACCESS_EVENT_TYPES, BUILTIN_MODEL, AccessClosure, access_md
+from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, Module, OrgAggregate, Projection, QueryCtx, event
 
 NAMESPACE = "entities"
@@ -576,6 +577,12 @@ def _rows(ctx: QueryCtx, stmt) -> list[EntityRow]:
     return [EntityRow.model_validate(dict(r._mapping)) for r in ctx.conn.execute(stmt)]
 
 
+# Row-filtered reads (V3-D37): any authenticated principal may ask, the rows decide (only
+# the entities it may read, ``_visible``). A derived member, who is not "every member" of the
+# org, lists what its group was granted; everyone else sees exactly what they saw before.
+ROWS_FILTERED = AUTHENTICATED
+
+
 def _visible(ctx: QueryCtx, stmt):
     """Only the entities the caller may read (the access closure; see ``QueryCtx.visible``)."""
     return stmt.where(ctx.visible(tree.c.id, PERM_READ))
@@ -595,13 +602,13 @@ _cols = [
 ]
 
 
-@module.query(contract.entity_types, permission=PERM_READ)
+@module.query(contract.entity_types, permission=ROWS_FILTERED)
 def types_query(ctx: QueryCtx, params: NoPayload) -> list[EntityTypeRow]:
     rows = ctx.conn.execute(select(entity_types_table).order_by(entity_types_table.c.name)).all()
     return [EntityTypeRow.model_validate(dict(r._mapping)) for r in rows]
 
 
-@module.query(contract.children, permission=PERM_READ)
+@module.query(contract.children, permission=ROWS_FILTERED)
 def children_query(ctx: QueryCtx, params: ChildrenParams) -> list[EntityRow]:
     """The children of an entity (or the top level)."""
     stmt = select(*_cols).where(
@@ -614,7 +621,7 @@ def children_query(ctx: QueryCtx, params: ChildrenParams) -> list[EntityRow]:
     return _rows(ctx, _visible(ctx, stmt.order_by(tree.c.code)))
 
 
-@module.query(contract.get_entity, permission=PERM_READ)
+@module.query(contract.get_entity, permission=ROWS_FILTERED)
 def get_query(ctx: QueryCtx, params: GetEntityParams) -> EntityRow:
     rows = _rows(ctx, _visible(ctx, select(*_cols).where(tree.c.id == params.id)))
     if not rows:
@@ -622,7 +629,7 @@ def get_query(ctx: QueryCtx, params: GetEntityParams) -> EntityRow:
     return rows[0]
 
 
-@module.query(contract.search, permission=PERM_READ)
+@module.query(contract.search, permission=ROWS_FILTERED)
 def search_query(ctx: QueryCtx, params: SearchParams) -> list[EntityRow]:
     """Entities whose code or name contains the text (case-insensitive)."""
     like = f"%{params.text.lower()}%"
@@ -632,7 +639,7 @@ def search_query(ctx: QueryCtx, params: SearchParams) -> list[EntityRow]:
     return _rows(ctx, _visible(ctx, stmt.order_by(tree.c.depth, tree.c.code).limit(params.limit)))
 
 
-@module.query(contract.path, permission=PERM_READ)
+@module.query(contract.path, permission=ROWS_FILTERED)
 def path_query(ctx: QueryCtx, params: PathParams) -> list[EntityRow]:
     """The entity's ancestors, root first, then the entity."""
     stmt = (

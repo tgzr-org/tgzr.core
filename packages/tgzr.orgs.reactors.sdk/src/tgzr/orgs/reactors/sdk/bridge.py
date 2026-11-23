@@ -19,7 +19,12 @@ bridges are written by hand; these are the parts every one of them needs:
   event's schema marks ``x-tgzr-personal`` unless the rule declares that field
   (``personal=``). A rule declaring personal fields **forwards erasures**: when
   the source org records ``org.Subject.Erased`` for a subject it copied, the
-  bridge erases it on the target (:attr:`BridgeSide.erase`).
+  bridge erases it on the target (:attr:`BridgeSide.erase`). The subjects it
+  copied are kept in ``copied_file`` so a restart forgets none; the bridge's
+  service needs ``org:subjects:read`` on the source org to see erasures. The
+  check compares values (nested ones too): a copy the rule transforms (for
+  example upper-cased) is not detected, so declare what a rule derives from
+  personal fields.
 
 :class:`Bridge` is transport-free: feed it each side's events (from a
 :class:`~tgzr.orgs.reactors.sdk.Reactor`, an SSE reader, or a test) with
@@ -28,6 +33,8 @@ bridges are written by hand; these are the parts every one of them needs:
 
 from __future__ import annotations
 
+import json
+import os
 import threading
 from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable, Mapping
@@ -140,7 +147,8 @@ class Bridge:
         b: BridgeSide,
         rules: Iterable[MirrorRule],
         *,
-        personal_fields: Callable[[str], Iterable[str]] = lambda _t: (),
+        personal_fields: Callable[[str], Iterable[str]],
+        copied_file: Path | None = None,
         remember: int = 10_000,
     ) -> None:
         self.name = name
@@ -154,7 +162,9 @@ class Bridge:
         self.personal_fields = personal_fields
         self._produced: dict[str, OrderedDict[str, str]] = {n: OrderedDict() for n in self.sides}
         self._remember = remember
+        self.copied_file = copied_file
         self._copied: dict[str, set[str]] = {n: set() for n in self.sides}  # target -> subject ids
+        self._load_copied()
         self._lock = threading.Lock()
         self.ignored: deque[str] = deque(maxlen=100)  # event ids ignored as echoes (diagnostics)
 
@@ -203,7 +213,9 @@ class Bridge:
                     while len(produced) > self._remember:
                         produced.popitem(last=False)
                     if rule.forwards_erasures and mirror.subject_id:
-                        self._copied[target.name].add(mirror.subject_id)
+                        if mirror.subject_id not in self._copied[target.name]:
+                            self._copied[target.name].add(mirror.subject_id)
+                            self._save_copied()
                 out.append(_Outcome(rule.name, mirror.command, result, mark))
         if source.checkpoint is not None:
             source.checkpoint.save(ev.position)
@@ -213,8 +225,8 @@ class Bridge:
         undeclared = set(self.personal_fields(ev.event_type)) - set(rule.personal)
         values = {repr(v) for v in _leaves(mirror.payload)}
         for name in sorted(undeclared):
-            value = ev.data.get(name)
-            if value is not None and repr(value) in values:
+            leaves = [v for v in _leaves(ev.data.get(name)) if v is not None and v != ""]
+            if any(repr(v) in values for v in leaves):
                 raise PersonalDataRefused(
                     f"rule {rule.name} copies the personal field {name!r} of {ev.event_type}: "
                     "declare it (personal=...) to copy it, and its erasures will be forwarded"
@@ -223,9 +235,28 @@ class Bridge:
     def _forward_erasure(self, target: BridgeSide, subject_id: str) -> None:
         with self._lock:
             copied = subject_id in self._copied[target.name]
-            self._copied[target.name].discard(subject_id)
         if copied and target.erase is not None:
             target.erase(subject_id)
+            with self._lock:  # forgotten only once erased (a failure retries on replay)
+                self._copied[target.name].discard(subject_id)
+                self._save_copied()
+
+    def _load_copied(self) -> None:
+        if self.copied_file is None or not self.copied_file.is_file():
+            return
+        data = json.loads(self.copied_file.read_text(encoding="utf-8"))
+        for name, ids in (data.get("copied") or {}).items():
+            if name in self._copied:
+                self._copied[name] = set(map(str, ids))
+
+    def _save_copied(self) -> None:
+        if self.copied_file is None:
+            return
+        self.copied_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.copied_file.with_suffix(self.copied_file.suffix + ".tmp")
+        body = {"bridge": self.name, "copied": {n: sorted(ids) for n, ids in self._copied.items()}}
+        tmp.write_text(json.dumps(body), encoding="utf-8")
+        os.replace(tmp, self.copied_file)
 
 
 def _leaves(value: Any) -> Iterable[Any]:

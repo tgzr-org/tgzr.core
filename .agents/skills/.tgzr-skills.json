@@ -10,8 +10,8 @@
     },
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",
-      "version": "3.0.0.dev6+g22af8f91d.d20261123",
-      "digest": "2de2a77ea83426f4c724203b1fbfa8d6b1f59ee2c979b9506f0cd879c5dc77a6"
+      "version": "3.0.0.dev9+g0b4be3643.d20261123",
+      "digest": "caaead454b86c22dbf63949294f2ac2bc38a33f9bb1c31d27768926cb2fc8f67"
     },
     "tgzr-environments": {
       "distribution": "tgzr.orgs.org",
@@ -40,8 +40,8 @@
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",
-      "version": "3.0.0.dev6+g22af8f91d.d20261123",
-      "digest": "12a8bfe49d67b2753ab6ee02b1ab9923118317d1ce0845c5e92deaab67bf650e"
+      "version": "3.0.0.dev9+g0b4be3643.d20261123",
+      "digest": "82d301a3a4bc38eb1c170804c9d4c7414d10d868efc096acd7560bddcec594f2"
     },
     "tgzr-orgs-connections": {
       "distribution": "tgzr.edge.nice_apps.orgs_connections",

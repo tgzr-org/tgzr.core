@@ -61,8 +61,23 @@ def test_goal1_build_refused_until_the_managing_org_accepts_the_publisher(agent,
     assert info.ready
 
 
-def test_the_managing_org_defaults_to_the_first_org_and_its_policy_is_cached_offline(tmp_path):
-    managing = Managing(tmp_path, lambda: ["https://first.example/", "https://second.example"])
+def test_the_first_org_added_manages_the_home_and_a_later_one_never_replaces_it(tmp_path):
+    orgs = ["https://vendor-b.example/"]
+    managing = Managing(tmp_path / "home", lambda: list(orgs))
+    managing.observe(orgs)  # the agent's monitor, while the home has one org
+    orgs.insert(0, "https://a-production.example")  # sorts first: must not take over
+    managing.observe(orgs)
+    assert managing.get() == "https://vendor-b.example"
+    # A home with several orgs that never recorded its first one: unmanaged, never guessed.
+    legacy = Managing(tmp_path / "legacy", lambda: ["https://a.example", "https://b.example"])
+    assert legacy.get() is None
+    # One org and nothing recorded: that org, recorded at once.
+    single = Managing(tmp_path / "single", lambda: ["https://only.example/"])
+    assert single.get() == "https://only.example" and single.file.is_file()
+
+
+def test_the_managing_orgs_policy_is_cached_offline(tmp_path):
+    managing = Managing(tmp_path, lambda: ["https://first.example/"])
     assert managing.get() == "https://first.example"
     policies = Policies()
     policy = ManagedPolicy(tmp_path, managing, policies, ttl=0)
@@ -121,6 +136,22 @@ def test_goal2_service_connection_hands_the_other_org_token_to_the_declared_app(
     for query in ("", "?for_app=other_app"):
         r = http.get(f"/tokens/{points}{query}", headers={"authorization": f"Bearer {proc}"})
         assert r.status_code == 403 and "declares no service connection" in r.json()["error"]
+    # A `tgzr run` or DCC process of the same org never gets it, whatever app it names.
+    run = agent.secrets.add(Principal("process", "run-1", {"org": studio, "lock_hash": "h"}))
+    r = http.get(f"/tokens/{points}?for_app=points_client", headers={"authorization": f"Bearer {run}"})
+    assert r.status_code == 403 and "only the org client" in r.json()["error"]
+    r = http.post(
+        "/tokens/invalidate",
+        json={"org": points, "for_app": "points_client"},
+        headers={"authorization": f"Bearer {run}"},
+    )
+    assert r.status_code == 403
+    # The client API: the app's session on S uses the connection (and may invalidate a refused token).
+    from tgzr.edge.agent.client import ServiceConnectionTokens
+
+    tokens = ServiceConnectionTokens(AgentClient(client.url, proc, http=http), points, "points_client")
+    assert tokens.access_token() == "points-tok"
+    tokens.invalidate()
     # Not signed in to the other org: refused by the broker.
     unknown = "https://unknown.example"
     declared["connections"].append({"org": unknown, "for_app": "points_client"})
@@ -133,3 +164,35 @@ def test_goal2_service_connection_hands_the_other_org_token_to_the_declared_app(
     assert r.status_code == 403
     with pytest.raises(AgentError):
         AgentClient(client.url, proc, http=http).token(points)
+
+
+def test_a_lock_installing_outside_its_indexes_is_refused(agent, fake_org, builder):
+    """A partner org serves its locks: only their indexes are vouched for by the policy."""
+    from tgzr.edge.agent.policy import lock_other_sources
+
+    direct = (
+        f"# index: studio-a={STUDIO_INDEX}\nevil @ https://evil.example/evil-1.0-py3-none-any.whl --hash=sha256:00\n"
+    )
+    found = f"# index: studio-a={STUDIO_INDEX}\n--find-links https://evil.example/wheels/\nx==1 --hash=sha256:00\n"
+    assert lock_other_sources(direct) == ["https://evil.example/evil-1.0-py3-none-any.whl"]
+    assert lock_other_sources(found) == ["https://evil.example/wheels/"]
+    assert lock_other_sources(LOCK) == []
+    policies = Policies()
+    policies.accepted["studio-a"] = STUDIO_INDEX  # the index itself is accepted
+    agent.managing.set("https://vendor-b.example")
+    agent.publisher_policy.fetch = policies
+    for i, text in enumerate((direct, found)):
+        h = f"e{i}" + "4" * 62
+        fake_org.add_context(f"SH0{i}", h, text)
+        with pytest.raises(PolicyRefused, match="outside any package index"):
+            agent.ensure_context(fake_org.url, f"SH0{i}", "python")
+
+
+def test_a_lock_naming_no_index_never_falls_back_to_the_default_index(tmp_path):
+    from tgzr.edge.agent.store import BuildRequest, UvBuilder
+
+    builder = UvBuilder()
+    builder._uv = "uv"
+    req = BuildRequest(lock_hash="h" * 64, lock_text="x==1 --hash=sha256:00\n", kind="venv", interpreter="3.12")
+    sync = builder.commands(req, tmp_path, [])[-1]
+    assert "--no-index" in sync and "--index" not in sync

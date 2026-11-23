@@ -83,13 +83,14 @@ def setup():
         MirrorRule("notes p->a", "p", frozenset({"notes.Note.Added"}), lambda ev: Mirror("notes.Note.add", ev.data)),
     ]
 
-    def make(extra_rules=(), personal=lambda _t: ()):
+    def make(extra_rules=(), personal=lambda _t: (), copied_file=None):
         bridge = Bridge(
             "test-bridge",
             BridgeSide("a", a.url, BRIDGE_ACTOR, a.session(BRIDGE_ACTOR), erase=a.erased.append),
             BridgeSide("p", p.url, BRIDGE_ACTOR, p.session(BRIDGE_ACTOR), erase=p.erased.append),
             [*rules, *extra_rules],
             personal_fields=personal,
+            copied_file=copied_file,
         )
         return bridge
 
@@ -165,3 +166,35 @@ def test_two_org_configuration(monkeypatch, tmp_path):
     assert ca.path != cb.path
     ca.save(5)
     assert cb.position != 5
+
+
+def test_a_restarted_bridge_still_forwards_erasures_and_checks_nested_personal_values(setup, tmp_path):
+    a, p, make = setup
+    personal = {"people.Person.Registered": {"contact"}}
+    rule = MirrorRule(
+        "people",
+        "a",
+        frozenset({"people.Person.Registered"}),
+        lambda ev: Mirror(
+            "people.Person.copy", {"email": ev.data["contact"]["email"]}, subject_id=ev.data["person_id"]
+        ),
+        personal=frozenset({"contact"}),
+    )
+    state = tmp_path / "bridge-copied.json"
+    bridge = make([rule], lambda t: personal.get(t, ()), copied_file=state)
+    data = {"person_id": "x2", "contact": {"email": "y@a.example"}}
+    bridge.handle("a", a.append("people.Person.Registered", data, "https://issuer.test|hr"))
+    # the process restarts: a new Bridge reads what the old one copied
+    restarted = make([rule], lambda t: personal.get(t, ()), copied_file=state)
+    restarted.handle("a", a.append("org.Subject.Erased", {"subject_id": "x2"}, "org|erasure"))
+    assert p.erased == ["x2"]
+    # a nested personal value copied by a rule that did not declare it is refused
+    undeclared = MirrorRule(
+        "people-undeclared",
+        "a",
+        frozenset({"people.Person.Registered"}),
+        lambda ev: Mirror("people.Person.copy", {"email": ev.data["contact"]["email"]}),
+    )
+    strict = make([undeclared], lambda t: personal.get(t, ()))
+    with pytest.raises(PersonalDataRefused, match="contact"):
+        strict.handle("a", a.append("people.Person.Registered", data, "https://issuer.test|hr"))

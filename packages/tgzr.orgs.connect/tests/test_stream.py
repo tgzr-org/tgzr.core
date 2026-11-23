@@ -202,3 +202,54 @@ def test_close_ends_the_iteration():
     assert stream.closed
     with pytest.raises(StopIteration):
         next(stream)
+
+
+def test_close_from_another_thread_wakes_a_blocked_read():
+    """A reader blocked on a silent connection (the org sends keep-alives only every
+    15 s) stops at once when another thread closes the stream (a reactor's stop)."""
+    import socket
+    import threading
+    import time
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    accepted: list[socket.socket] = []
+
+    def serve() -> None:
+        conn, _ = server.accept()
+        accepted.append(conn)
+        conn.recv(65536)
+        conn.sendall(
+            b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n"
+            + b"%x\r\n%s\r\n" % (len(event_frame(1)), event_frame(1).encode())
+        )
+        # then silence: no keep-alive, the connection stays open
+
+    threading.Thread(target=serve, daemon=True).start()
+    session = OrgSession(f"http://127.0.0.1:{port}", StaticToken("t"))
+    stream = session.stream(after=0, read_timeout=60)
+    seen: list[int] = []
+    ended = threading.Event()
+
+    def read() -> None:
+        for event in stream:
+            seen.append(event.position)
+        ended.set()
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    deadline = time.monotonic() + 5
+    while not seen and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert seen == [1]
+    time.sleep(0.2)  # the reader is now blocked on the silent socket
+    started = time.monotonic()
+    stream.close()
+    assert ended.wait(2), "close() did not wake the blocked reader"
+    assert time.monotonic() - started < 2
+    session.close()
+    for conn in accepted:
+        conn.close()
+    server.close()

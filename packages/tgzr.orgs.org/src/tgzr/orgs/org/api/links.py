@@ -17,6 +17,7 @@ an org using another issuer is refused):
   groups this org agreed to share, for the target's derived membership.
 """
 
+import time
 from collections.abc import Iterator
 from typing import Annotated, Any
 
@@ -129,6 +130,14 @@ def add_links_routes(app: FastAPI, org: Any, authenticate: Any) -> None:
 
     @app.post("/links/{link_id}/revoked", tags=["links"], operation_id="links_revoked")
     def revoked(link_id: str, body: PeerRevoked, claims: Peer) -> dict[str, str]:
+        link = org.link_book.get(link_id)
+        if link is not None and link.direction == "outgoing" and link.state == "pending":
+            # A refused (or revoked) request: its target's identity is not recorded yet, so this
+            # org asks the target itself, over the URL it sent the request to.
+            try:
+                return {"state": org.links.refresh(link_id).state}
+            except LinkError as e:
+                raise fail(e) from None
         own_link(link_id, claims)
         org.links.peer_revoked(link_id, body.reason)
         return {"state": "revoked"}
@@ -147,8 +156,12 @@ def add_links_routes(app: FastAPI, org: Any, authenticate: Any) -> None:
     @app.get("/links/{link_id}/members/stream", tags=["links"], operation_id="links_members_stream")
     async def members_stream(link_id: str, claims: Peer) -> StreamingResponse:
         link = shared_link(link_id, claims)
+        expires = float(claims.get("exp", 0)) or None
 
         def allowed() -> bool:
+            # The peer reconnects with a fresh token (and a full resync) once this one expires.
+            if expires is not None and time.time() >= expires:
+                return False
             current = org.link_book.get(link_id)
             return current is not None and current.state == "established"
 

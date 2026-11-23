@@ -211,11 +211,24 @@ bridge with `tgzr.orgs.reactors.sdk.bridge`:
 ```python
 from tgzr.orgs.reactors.sdk import Bridge, BridgeSettings, BridgeSide, Mirror, MirrorRule
 
-settings = BridgeSettings.from_env()        # TGZR_BRIDGE_A_* and TGZR_BRIDGE_B_*: two clients, two checkpoints
-rules = [MirrorRule("approvals", "p", frozenset({"reviews.Review.Approved"}),
-                    lambda ev: Mirror("archive.Record.add", {"ref": ev.data["review_id"]}))]
-bridge = Bridge("archive-bridge", side_p, side_a, rules, personal_fields=schema_personal_fields)
-bridge.handle("p", event)                   # feed it each side's events
+settings = BridgeSettings.from_env()  # TGZR_BRIDGE_A_* and TGZR_BRIDGE_B_*: two clients, two checkpoints
+rules = [
+    MirrorRule(
+        "approvals",
+        "p",
+        frozenset({"reviews.Review.Approved"}),
+        lambda ev: Mirror("archive.Record.add", {"ref": ev.data["review_id"]}),
+    )
+]
+bridge = Bridge(
+    "archive-bridge",
+    side_p,
+    side_a,
+    rules,
+    personal_fields=schema_personal_fields,  # required: the x-tgzr-personal fields of an event type
+    copied_file=Path("bridge-copied.json"),  # the subjects copied, kept across restarts
+)
+bridge.handle("p", event)  # feed it each side's events
 ```
 
 - **No echo loops:** events written with the bridge's own identity, or that a
@@ -225,7 +238,10 @@ bridge.handle("p", event)                   # feed it each side's events
 - **Personal data:** a rule copying a field marked `x-tgzr-personal` raises
   `PersonalDataRefused` unless it declares it (`personal={"email"}`); such a
   rule forwards erasures (`org.Subject.Erased` on the source erases the copy
-  through `BridgeSide.erase`).
+  through `BridgeSide.erase`). Give the bridge's service `org:subjects:read`
+  on the source org so it sees erasures, and a `copied_file` so a restart
+  forgets no copied subject. Values are compared (nested ones too): a rule
+  that transforms a personal value must declare it.
 
 ## Calling the org
 
