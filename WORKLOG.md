@@ -50,6 +50,19 @@ Working status for whoever continues (human or agent). The binding plan is
 - Owner instruction 2026-11-23: PostgreSQL tests are skipped (`-m "not postgres"`) until the
   end of the build, then run once over everything.
 
+## Releases
+
+Built by hand with `tools/release.py build --version <v> --out <dir>` (siblings pinned `==<v>`)
+and uploaded with twine to `https://pi.alpha.tgzr.net/tgzr/beta/` (owner decision 2026-11-24: no
+GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, V3 0.3xx.
+
+| Version | Date | Commit | What |
+|---|---|---|---|
+| 0.300 | 2026-11-24 | 6d0b707 (tag `v0.300`) | First V3 upload: the 28 tgzr.core wheels (no sdists), M0 to M7b. A fresh install of `tgzr.orgs.org[admin-ui]==0.300` and `tgzr.edge.desktop==0.300` resolves every tgzr package to 0.300. |
+
+V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
+installs with open ranges could upgrade to V3.
+
 ## Decisions (M7)
 
 - V3-D38 (owner, 2026-11-23, replaces V3-D37): links are between orgs only (the link
