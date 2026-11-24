@@ -60,6 +60,7 @@ GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, 
 |---|---|---|---|
 | 0.300 | 2026-11-24 | 6d0b707 (tag `v0.300`) | First V3 upload: the 28 tgzr.core wheels (no sdists), M0 to M7b. A fresh install of `tgzr.orgs.org[admin-ui]==0.300` and `tgzr.edge.desktop==0.300` resolves every tgzr package to 0.300. |
 | 0.301 | 2026-11-24 | 10a2ebb (tag `v0.301`) | The org always gives its UI lock (0.300 orgs with no home plugin gave none, so the `tgzr` executable could not start their client); the agent builds the client alone from the org's indexes; the desktop's Restart button. Fresh installs from the beta index alone resolve every tgzr package to 0.301; the org image starts a fresh org. |
+| 0.302 | 2026-11-24 | 8fc58e5 (tag `v0.302`) | The org stops at once (event streams end on stop, a 5 s graceful-shutdown limit, no supervisor traceback); Manage > Publishers tab; `tgzr approve` forwarded, new `tgzr managed-by`. A fresh install from the beta index alone resolves every tgzr package to 0.302. The GitHub release builds the executables and the image. |
 
 V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
 installs with open ranges could upgrade to V3.
