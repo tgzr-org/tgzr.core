@@ -63,14 +63,14 @@ jobs:
     runs-on: ubuntu-latest
     container: quay.io/pypa/manylinux_2_28_x86_64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rust
         run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
       - name: build the executable
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: /opt/python/cp312-cp312/bin/python packaging/pyapp/build.py --version "$VERSION" --index-url "$INDEX" --cargo "$HOME/.cargo/bin/cargo" --out dist/pyapp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tgzr-linux
           path: dist/pyapp/
@@ -80,8 +80,8 @@ jobs:
     needs: version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: build the executable (MSVC and Rust come with the runner)
@@ -89,7 +89,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: python packaging/pyapp/build.py --version "$VERSION" --index-url "$INDEX" --out dist/pyapp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tgzr-windows
           path: dist/pyapp/
@@ -102,7 +102,7 @@ jobs:
     permissions:
       contents: write  # upload to the release
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
