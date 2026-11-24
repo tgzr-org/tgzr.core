@@ -18,9 +18,21 @@ serves your desktop apps.
 
 ### With Docker (recommended)
 
-The root `Dockerfile` installs a released `tgzr.orgs.org` from the package index
-`https://pi.alpha.tgzr.net/tgzr/beta`, which serves the tgzr packages and all their
-dependencies (nothing comes from PyPI). Build arguments:
+**The published image.** Every release has a public image,
+`ghcr.io/tgzr-org/tgzr-org:<version>` (and `:latest`), built from `deploy/Dockerfile`
+by the `image` workflow:
+
+```sh
+docker volume create acme-org
+docker run -d --name acme-org --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 -v acme-org:/org \
+  -e TGZR_ORG_NAME="Acme" -e TGZR_ORG_INIT_ARGS="--admin-ui" ghcr.io/tgzr-org/tgzr-org:0.300
+```
+
+**Building it yourself.** `deploy/Dockerfile` installs a released `tgzr.orgs.org` from
+the package index `https://pi.alpha.tgzr.net/tgzr/beta`, which serves the tgzr packages
+and all their dependencies (`tgzr/beta` inherits the curated `pypi/allowed`; nothing
+comes from PyPI). Build it with `deploy/` as the context. Build arguments:
 - `TGZR_ORG_VERSION`: the version to install. Empty (the default) means the latest on the index.
 - `TGZR_ORG_INDEX`: another index.
 
@@ -28,7 +40,7 @@ The org project the image creates uses that index as its only index, and is
 pinned to the image's version (`init --org-index … --org-version …`).
 
 ```sh
-docker build -t tgzr.orgs.org --build-arg TGZR_ORG_VERSION=0.101 .
+docker build -t tgzr.orgs.org --build-arg TGZR_ORG_VERSION=0.300 deploy/
 docker volume create acme-org
 docker run -d --name acme-org --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v acme-org:/org \
@@ -56,7 +68,8 @@ The `/org` volume holds everything that must persist:
 
 Run every `tgzr.orgs.org` command the same way, for example `docker run --rm -v acme-org:/org tgzr.orgs.org modules list`.
 
-**Unreleased code.** `scripts/docker_build.sh [IMAGE]` builds wheels of
+**Unreleased code** (not yet adapted to the monorepo: it still expects V2-style sibling
+checkouts). `deploy/docker_build.sh [IMAGE]` builds wheels of
 `tgzr.orgs.org`, `tgzr.orgs.connect`, `tgzr.libs.nice` and
 `tgzr.libs.package_management` from the sibling checkouts, then an image from
 `docker/Dockerfile.wheels` that installs them. Its org projects are pinned to
@@ -65,8 +78,7 @@ the same way.
 
 ### On CapRover
 
-The repository has a `captain-definition` that builds the root `Dockerfile`, so
-you can deploy the `tgzr.orgs.org` repository directly.
+Deploy the published image: nothing is built on the CapRover server.
 
 1. **Create the app.** Tick **Has Persistent Data**.
 2. **App Configs.**
@@ -75,18 +87,25 @@ you can deploy the `tgzr.orgs.org` repository directly.
    - **Environment variables:**
      - `TGZR_ORG_NAME=Acme`: creates the org on the first start.
      - `TGZR_ORG_PUBLIC_URL=https://<app domain>`.
-     - `TGZR_ORG_ADMIN_EMAIL=you@example.com`: invited as the first admin (§5). **Required**, also for an org created before D52: without it, nobody can sign in.
-     - The OIDC settings, if not the platform's (§4, §5): `TGZR_ORG_OIDC_ISSUER`, `TGZR_ORG_OIDC_AUDIENCE`, `TGZR_ORG_OIDC_CLIENT_ID`…
-     - For the admin UI: `TGZR_ORG_INIT_ARGS=--admin-ui` (read only on the first start) and `TGZR_ORG_ADMIN_UI=true`.
-     - If you build with another `TGZR_ORG_INDEX`: `TGZR_ORG_TRUSTED_PUBLISHERS={"platform": "<that index>"}` (§6, "Trust").
-     - Optional: `TGZR_ORG_VERSION=0.101` to deploy that version rather than the latest on the index. CapRover's docs show app variables reaching the build as `ARG`s; check the build log for the version installed.
+     - `TGZR_ORG_ADMIN_EMAIL=you@example.com`: invited as the first admin (§5). Without it, nobody can sign in.
+     - The OIDC settings (§4, §5): `TGZR_ORG_OIDC_ISSUER`, `TGZR_ORG_OIDC_AUDIENCE`, `TGZR_ORG_OIDC_CLIENT_ID`…
+     - For the admin UI: `TGZR_ORG_INIT_ARGS=--admin-ui` (read only on the first start; `init` then writes `TGZR_ORG_ADMIN_UI=true`).
+     - To link this org with other orgs (cross-org.md): its own identity, `TGZR_ORG_ORG_CLIENT_ID=<client id>` (a confidential client with client credentials at the same issuer), and the secret in `/org/secrets/org_client_secret`.
 3. **HTTP Settings.** Enable HTTPS (and **Force HTTPS**) and **Websocket Support**: the realtime API and the admin UI use WebSockets.
-4. **Deploy.** Use a git webhook on the repository, or `caprover deploy` from a checkout. The first start installs the org's environment into the volume before it answers, so it takes a minute or two.
+4. **Deploy** the image of the version you want:
+
+   ```sh
+   caprover deploy -i ghcr.io/tgzr-org/tgzr-org:0.300      # asks for the server and the app, or use -u/-a/-p
+   ```
+
+   Or, in the app's **Deployment** tab, "Deploy via ImageName" with the same name. The first start installs the org's environment into the volume before it answers, so it takes a minute or two.
 
 Notes:
+- **Pin a version.** Deploy `:<version>`, not `:latest`, so an org changes version only when you deploy another tag.
+- **Upgrading.** Deploy the next version's image. The container upgrades the org on start (§8). Take a backup first.
+- **V2 orgs are not upgraded to V3.** V3 orgs start fresh (V3-D2): deploy V3 as a new app, or on a new persistent directory. Never deploy a V3 image (0.3xx) on a V2 org's volume.
 - **Settings.** `TGZR_ORG_*` variables override the project's `.env`. Prefer setting them in CapRover over editing `/org/.env`.
-- **Upgrading.** Redeploy. Without `TGZR_ORG_VERSION`, a redeploy installs the latest version on the index, and the container upgrades the org on start (§8).
-- **Commands** (modules, backups, tokens): use the admin UI, or on the host run `docker exec -it $(docker ps -q -f name=srv-captain--<app>) tgzr-org-entrypoint modules list` (any `tgzr.orgs.org` command).
+- **Commands** (modules, backups, members): use the admin UI, or on the host run `docker exec -it $(docker ps -q -f name=srv-captain--<app>) tgzr-org-entrypoint modules list` (any `tgzr.orgs.org` command).
 - **Backups.** Back up the `captain--<label>` volume, and run `tgzr.orgs.org backup` on a schedule (§7).
 - **Run one instance.** Keep the app's instance count at 1, as with any SQLite org and the admin UI.
 
@@ -105,7 +124,7 @@ and `tgzr.orgs.connect`; add modules with `tgzr.orgs.org modules install`.
 
 ```sh
 uvx --index-url https://pi.alpha.tgzr.net/tgzr/beta tgzr.orgs.org init /srv/acme-org \
-  --organization "Acme" --org-index https://pi.alpha.tgzr.net/tgzr/beta --org-version 0.101
+  --organization "Acme" --org-index https://pi.alpha.tgzr.net/tgzr/beta --org-version 0.300
 cd /srv/acme-org
 uv run tgzr.orgs.org migrate
 uv run tgzr.orgs.org run            # put it under systemd, see below

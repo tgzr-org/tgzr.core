@@ -41,7 +41,7 @@ This package lives in `packages/tgzr.orgs.org` of the tgzr.core monorepo.
 | `src/tgzr/orgs/org/builtin/schemas/events/` | JSON Schemas of the built-in modules' events (`tgzr.orgs.org schemas export`) |
 | `tests/` | The test suite (SQLite and PostgreSQL), including end-to-end tests of the first-party modules and of `tgzr.orgs.connect` |
 | `src/tgzr/orgs/org/agent_skills/tgzr-org-module/SKILL.md` | Writing modules (an agent skill, also for humans; synced into module projects by `tgzr.tools.devops skills sync`) |
-| [`deploy/`](../../deploy) | `Dockerfile`, `captain-definition`, `docker/entrypoint.sh`, `docker/Dockerfile.wheels`, `docker_build.sh`, `docker_smoke.sh`, `compose.yaml`. Not yet adapted to the monorepo (milestone M9) |
+| [`deploy/`](../../deploy) | `Dockerfile` (the image published as `ghcr.io/tgzr-org/tgzr-org:<version>`, deployed on CapRover with `caprover deploy -i`), `docker/entrypoint.sh`, `docker/Dockerfile.wheels`, `docker_build.sh`, `docker_smoke.sh`, `compose.yaml`. The unreleased-code path (`docker_build.sh`, `Dockerfile.wheels`) is not yet adapted to the monorepo |
 | [`docs/deployment.md`](../../docs/deployment.md) | Operator guide |
 | [`docs/security-review.md`](../../docs/security-review.md) | External review packet (review still **pending**) |
 | [tgzr.pm.claude](https://github.com/tgzr-org/tgzr.pm.claude) | The design (V3), decision log and handoff notes |

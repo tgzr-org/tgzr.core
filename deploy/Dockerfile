@@ -1,12 +1,14 @@
 # tgzr.orgs.org image: installs a released tgzr.orgs.org from the package
-# index (spec: distributed as a Docker image). Also what CapRover builds
-# (captain-definition). For unreleased code, see docker/Dockerfile.wheels.
+# index (spec: distributed as a Docker image). Published for every release as
+# ghcr.io/tgzr-org/tgzr-org:<version> by .github/workflows/image.yml, and deployed
+# on CapRover with `caprover deploy -i <image>` (docs/deployment.md). For
+# unreleased code, see docker/Dockerfile.wheels.
 #
 # The org project (pyproject.toml, uv.lock, .env, secrets/, data/, the
 # environment with installed modules) lives in the /org volume, so module
 # installs and upgrades persist and stay pinned by the lockfile:
 #
-#   docker build -t tgzr.orgs.org [--build-arg TGZR_ORG_VERSION=0.101] .
+#   docker build -t tgzr.orgs.org [--build-arg TGZR_ORG_VERSION=0.300] deploy/
 #   docker volume create acme-org
 #   docker run -d -p 127.0.0.1:8080:8080 -v acme-org:/org -e TGZR_ORG_NAME="Acme" tgzr.orgs.org
 #
