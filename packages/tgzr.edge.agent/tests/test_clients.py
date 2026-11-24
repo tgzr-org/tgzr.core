@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
 from starlette.testclient import TestClient
 from tgzr.edge.agent import BuildRequest, ClientStartFailed
 from tgzr.edge.agent.api import create_app
-from tgzr.edge.agent.clients import ClientSettings, NoDesktop, lock_pins
+from tgzr.edge.agent.clients import ClientSettings, NoDesktop, _default_resolver, lock_pins
 from tgzr.libs.localserver import Principal
 
 LOCK = "iniconfig==2.0.0 --hash=sha256:00\n"
@@ -276,13 +277,18 @@ def test_ui_lock_from_edge_requirements_and_overlay(manager, agent, monkeypatch)
         return Lock()
 
     manager.resolver = resolver
-    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: {"lock_hash": h(41), "lock_text": text})
+    monkeypatch.setattr(
+        agent.org_api,
+        "edge_requirements",
+        lambda o, p: {"lock_hash": h(41), "lock_text": text, "indexes": ["https://pkgs.new.example/simple"]},
+    )
     assert manager.refresh_ui_lock(org) == h(41)
     assert agent.ui.chain(org).current == h(41)
     manager.set_user_packages(org, ["my-tool>=1"])
     assert manager.refresh_ui_lock(org) == h(42)
     assert seen["reqs"] == ["acme-plugin==1.4.0", "tgzr-edge-nice-client==3.0.0", "my-tool>=1"]
     assert seen["constraints"] == ["acme-plugin==1.4.0", "tgzr-edge-nice-client==3.0.0"]
+    assert seen["indexes"] == ["https://pkgs.new.example/simple"]  # the org's
     agent.ui._threads[org].join(5)
     chain = agent.ui.chain(org)
     assert chain.current == h(41) and chain.pending == h(42)  # offered, not forced
@@ -350,7 +356,8 @@ def test_client_alone_before_sign_in(manager, agent):
 
 def test_overlay_and_restart(manager, agent, monkeypatch):
     text = "acme==1.0 --hash=sha256:aa\n"
-    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: {"lock_hash": h(1), "lock_text": text})
+    answer = {"lock_hash": h(1), "lock_text": text, "indexes": ["https://pkgs.a.example/simple"]}
+    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: answer)
 
     class Lock:
         lock_hash = h(60)
@@ -368,6 +375,36 @@ def test_overlay_and_restart(manager, agent, monkeypatch):
     c = manager.client(ORG)
     assert c.state == "running" and c.lock_hash == h(60) and c.port != first_port and c.shown
     assert manager.set_overlay(ORG, []) == h(1)  # back to the org lock
+
+
+def test_overlay_without_an_index_says_so(manager, agent, monkeypatch):
+    text = "acme==1.0 --hash=sha256:aa\n"
+    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: {"lock_hash": h(1), "lock_text": text})
+    manager.client_alone_indexes = []
+    with pytest.raises(ValueError, match="left out: no package index to install them from"):
+        manager.set_overlay(ORG, ["my-tool"])
+
+
+def test_overlay_resolves_for_real_against_the_org_index(manager, agent, monkeypatch, tmp_path):
+    """The real resolver (uv) with a local index: a missing index fails here."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parents[2] / "tgzr.libs.package_management" / "tests"))
+    from pm_wheels import make_wheel
+
+    simple = tmp_path / "simple"
+    for name, version, requires in (("acme-plugin", "1.4.0", ()), ("my-tool", "1.0", ("acme-plugin",))):
+        folder = simple / name
+        folder.mkdir(parents=True)
+        wheel = make_wheel(folder, name, version, requires)
+        (folder / "index.html").write_text(f'<a href="{wheel.name}">{wheel.name}</a>')
+    text = "acme-plugin==1.4.0 --hash=sha256:aa\n"
+    answer = {"lock_hash": h(1), "lock_text": text, "indexes": [simple.as_uri()]}
+    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: answer)
+    monkeypatch.setattr(agent.ui, "prefetch_in_background", lambda *a, **kw: None)  # no build
+    manager.resolver = _default_resolver
+    lock_hash = manager.set_overlay(ORG, ["my-tool"])
+    assert lock_hash != h(1)
 
 
 def test_overlay_refused_when_org_gives_no_lock(manager):

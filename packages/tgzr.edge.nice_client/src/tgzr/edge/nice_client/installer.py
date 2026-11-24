@@ -124,6 +124,7 @@ _PLAIN = (
         "It is not available from your organization's sources.",
     ),
     (r"requires-python|Python>=|incompatible with the current Python", "It does not support this computer's Python."),
+    (r"no package index", "Your organization gives no source to install apps from."),
     (
         r"(Connect|Read)(Error|Timeout)|Failed to fetch|Could not connect|Network|timed out",
         "The package source could not be reached: check your connection.",

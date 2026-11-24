@@ -428,7 +428,7 @@ class ClientManager:
         lock_hash = self.refresh_ui_lock(org, note)
         if lock_hash is None:
             raise ValueError("; ".join(notes) or f"{org} gave no UI lock")
-        if packages and any("do not resolve" in n for n in notes):
+        if packages and any("your own packages" in n and "left out" in n for n in notes):
             raise ValueError(notes[-1])
         self._changed()
         return lock_hash
@@ -532,10 +532,13 @@ class ClientManager:
             what=f"the {org} client",
         )
 
-    def overlay(self, lock_text: str, user: Sequence[str]) -> tuple[str, str]:
-        """``org lock + user packages``, constrained by the org lock (V3-D22)."""
+    def overlay(self, lock_text: str, user: Sequence[str], indexes: Sequence[str]) -> tuple[str, str]:
+        """``org lock + user packages``, constrained by the org lock (V3-D22),
+        resolved against ``indexes`` (the org's, in priority order)."""
+        if not indexes:
+            raise ValueError("no package index to install them from: the org gave none (set TGZR_INDEX_URL to use one)")
         pins = lock_pins(lock_text)
-        lock = self.resolver([*pins, *user], self._target(), constraints=pins)
+        lock = self.resolver([*pins, *user], self._target(), constraints=pins, indexes=list(indexes))
         return lock.lock_hash, lock.text
 
     def edge_params(self) -> dict[str, str]:
@@ -577,7 +580,10 @@ class ClientManager:
         user = self.user_packages(org)
         if user:
             try:
-                lock_hash, lock_text = self.overlay(lock_text, user)
+                indexes = self.org_indexes[org] or self.client_alone_indexes
+                lock_hash, lock_text = self.overlay(lock_text, user, indexes)
+            except ValueError as e:  # nothing to resolve against: not a conflict
+                progress(f"your own packages are left out: {e}")
             except Exception as e:  # noqa: BLE001 - the user's packages must not block the client
                 progress(f"your own packages do not resolve with the org's lock, left out: {e}")
         chain = self.agent.ui.chain(org)
