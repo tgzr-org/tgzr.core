@@ -144,17 +144,35 @@ def state_file(home: Path) -> Path:
     return home / "desktop" / "state.json"
 
 
-def last_org(home: Path) -> str | None:
+def _state(home: Path) -> dict[str, Any]:
     try:
         data: Any = read_json(state_file(home))
     except ValueError:
-        return None
-    return str(data["last_org"]) if isinstance(data, dict) and data.get("last_org") else None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _remember(home: Path, **values: Any) -> None:
+    state_file(home).parent.mkdir(parents=True, exist_ok=True)
+    write_json(state_file(home), {**_state(home), **values})
+
+
+def last_org(home: Path) -> str | None:
+    org = _state(home).get("last_org")
+    return str(org) if org else None
 
 
 def remember_org(home: Path, org: str) -> None:
-    state_file(home).parent.mkdir(parents=True, exist_ok=True)
-    write_json(state_file(home), {"last_org": org})
+    _remember(home, last_org=org)
+
+
+def rail_hidden(home: Path) -> bool:
+    """The org rail is hidden unless shown from the tray menu (kept across restarts)."""
+    return bool(_state(home).get("rail_hidden", True))
+
+
+def remember_rail_hidden(home: Path, hidden: bool) -> None:
+    _remember(home, rail_hidden=hidden)
 
 
 def orgs_to_open(opts: DesktopOptions, known: Sequence[str]) -> tuple[list[str], str | None]:

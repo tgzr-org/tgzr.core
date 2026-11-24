@@ -161,6 +161,10 @@ class AgentClient:
     def host_reply(self, request_id: str, result: Any = None, error: str | None = None) -> None:
         self._json("POST", f"/clients/host/{request_id}/reply", {"result": result, "error": error})
 
+    def shutdown(self) -> None:
+        """``POST /shutdown``: stop the agent and its org clients."""
+        self._json("POST", "/shutdown")
+
     def desktop_open(self, link: str) -> bool:
         """Hand a deep link to the running desktop; False when none is attached."""
         try:

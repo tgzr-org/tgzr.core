@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 import threading
 import time
@@ -130,6 +132,76 @@ def test_cli_run_and_envs(api, fake_org, tmp_path, monkeypatch, capsys):
     assert "removed 0 environment(s)" in capsys.readouterr().out
     assert cli.main([*home, "run", "--org", fake_org.url, "--context", "nope", "--", "x"]) == 1
     assert "refused" in capsys.readouterr().err
+
+
+def test_shutdown_is_for_the_command_line_and_needs_a_server(api, agent, fake_org):
+    client, http = api
+    with pytest.raises(AgentError) as e:  # not started by serve(): nothing to stop
+        client.shutdown()
+    assert e.value.status == 409
+    stopped = []
+    agent.stop_server = lambda: stopped.append(True)
+    child = agent.secrets.add(Principal("process", "p", {"org": fake_org.url, "client": "1"}))
+    with pytest.raises(AgentError) as e:  # an org client or a spawned process may not stop the agent
+        AgentClient(client.url, child, http=http).shutdown()
+    assert e.value.status == 403 and stopped == []
+    client.shutdown()
+    assert stopped == [True]
+
+
+def test_shutdown_stops_a_served_agent(tmp_path, memory_keyring):
+    home = tmp_path / "home"
+    t = threading.Thread(target=serve, args=(home,), daemon=True)
+    t.start()
+    deadline = time.monotonic() + 15
+    while instance(home) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    inst = instance(home)
+    assert inst is not None
+    AgentClient(inst.url, user_secret(create=False) or "").shutdown()
+    t.join(15)
+    assert not t.is_alive()
+    assert not (home / "agent" / "instance.json").exists()
+
+
+def test_ensure_running_waits_for_a_stopping_agent(tmp_path, monkeypatch):
+    """After the desktop's Quit, the old agent holds its lock while its clients stop:
+    the agent started meanwhile exits (AlreadyRunning) and is started again."""
+    from tgzr.edge.agent import server
+
+    home = tmp_path / "home"
+    (home / "agent").mkdir(parents=True)
+    held = home / "held"
+    hold = (  # the old agent: holds the lock for a moment, then ends
+        "import sys, time; from pathlib import Path; from filelock import FileLock; "
+        f"lock = FileLock({str(home / 'agent' / 'agent.lock')!r}); lock.acquire(); "
+        f"Path({str(held)!r}).touch(); time.sleep(1); lock.release()"
+    )
+    old_agent = subprocess.Popen([sys.executable, "-c", hold])
+    deadline = time.monotonic() + 10
+    while not held.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    spawned = []
+
+    class Proc:
+        def __init__(self, holds_lock):
+            self.holds_lock = holds_lock
+
+        def poll(self):
+            return None if self.holds_lock else 3
+
+    def spawn(h):
+        got = server._lock_free(h)
+        spawned.append(got)
+        if got:
+            server.write_json(server.instance_file(h), {"port": 1, "pid": os.getpid()})
+        return Proc(got)
+
+    monkeypatch.setattr(server, "_spawn", spawn)
+    monkeypatch.setattr(server, "_healthy", lambda inst: inst.port == 1)
+    assert server.ensure_running(home, timeout=5).port == 1
+    assert spawned[0] is False and spawned[-1] is True
+    old_agent.wait(10)
 
 
 def test_the_agent_writes_only_port_and_pid(tmp_path, memory_keyring):

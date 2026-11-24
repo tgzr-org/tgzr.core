@@ -23,7 +23,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -176,6 +176,8 @@ class Agent:
         self.ui = UiEnvironments(self.agent_dir / "ui", self.store)
         self.secrets = secrets if secrets is not None else Secrets()
         self.url = url  # set by the server once it listens
+        # Stops the server this agent runs in (set by ``serve``; ``POST /shutdown``).
+        self.stop_server: Callable[[], None] | None = None
         self._processes: dict[str, ProcessRecord] = {}
         self._lock = threading.Lock()
         self.clients = ClientManager(self)  # managed org clients (desktop.md, M5)

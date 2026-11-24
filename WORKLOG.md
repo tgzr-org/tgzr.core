@@ -97,11 +97,29 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
-Read `tgzr.pm.claude/handoff-2026-11-24.md` first. In order:
-1. Install the community module in `DevOrgV3` and check the `tgzr` executable's client gets its
-   four NiceApps (the owner is testing the executable by hand).
-2. The first real GitHub CI runs (`ci.yml`, `blender.yml`) had failing jobs that were never
-   examined: test-sqlite, test-postgres, test-slow, blender. Go through them.
+Read `tgzr.pm.claude/handoff-2026-11-24-b.md` first (then `handoff-2026-11-24.md`).
+0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
+a ready pending UI environment at a cold start (D63 unchanged).
+
+Unreleased on `main` (after 0.306): the window's close button hides TGZR to the tray (it closes
+only when the system has no tray); the tray's **Quit** closes the desktop and stops the agent
+(new user-only `POST /shutdown`, `AgentClient.shutdown()`), which stops every org client and the
+badge subscriptions. An agent up to 0.306 has no `/shutdown`: Quit then leaves it running.
+The tray menu lists every org and "Manage…" (they act like the rail's buttons and bring the
+window up) and shows or hides the org rail, which is **hidden by default** (kept in
+`<home>/desktop` state with the last org; not offered with `--single`).
+The rail (now 120 px wide) and the tray show each org's name, read from its public `/info`
+(`fetch_org_info`) at each start and stored in the home; the host until it is known.
+`ensure_running` no longer times out when `tgzr` starts while an agent is still stopping (it
+holds `agent.lock` until its clients stop; the new agent exited on `AlreadyRunning`): it starts
+the agent again once the lock is free.
+
+In order:
+1. The owner checks close/Quit and the tray menu (orgs, Manage, rail) by hand (close hides, a tray click restores
+   the view; Quit leaves no agent and no `nice_client` process, and `instance.json` is gone), then
+   release 0.307.
+2. The GitHub CI runs (`ci.yml`, `blender.yml`) have failing jobs never examined: test-sqlite,
+   test-postgres, test-slow, blender. Go through them.
 3. M8 (headless-and-farm.md).
 
 Open from M7: revocation notices are retried while the org runs, not across a restart.

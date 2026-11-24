@@ -22,6 +22,7 @@ class FakeAgent:
         self.shown = []
         self.started = []
         self.replies = []
+        self.shutdowns = 0
         self._stop = threading.Event()
 
     def client_events(self):
@@ -34,6 +35,9 @@ class FakeAgent:
 
     def client_shown(self, org, shown):
         self.shown.append((org, shown))
+
+    def shutdown(self):
+        self.shutdowns += 1
 
     def host_reply(self, rid, result=None, error=None):
         self.replies.append((rid, result))
@@ -76,11 +80,17 @@ class FakeAgent:
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
+    from tgzr.edge.desktop import window as window_module
     from tgzr.edge.desktop.cli import DesktopOptions
     from tgzr.edge.desktop.window import MainWindow
-    from tgzr.edge.home_manager import Home
+    from tgzr.edge.home_manager import Home, OrgUnreachable
+
+    def unreachable(url, timeout=5.0):
+        raise OrgUnreachable(f"{url}: no network in the tests")
+
+    monkeypatch.setattr(window_module, "fetch_org_info", unreachable)
 
     app = QApplication.instance() or QApplication([])
     home = Home.create(tmp_path / "home")
@@ -92,6 +102,7 @@ def window(tmp_path):
     agent._stop.set()
     w.events.stop()
     w.events.wait(6000)
+    w._quitting = True  # really close (the close button only hides)
     w.close()
 
 
@@ -240,3 +251,161 @@ def test_the_manage_title_shows_the_agent_version(window):
     agent.health = lambda: {"ok": True}  # an agent before 0.306
     w.show_manage()
     assert _process(app, lambda: "agent version unknown" in w.manage.title.text())
+
+
+def test_the_close_button_hides_to_the_tray(window, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+
+    monkeypatch.setattr(window_module, "tray_available", lambda: True)
+    w, agent, app = window
+    w.select("https://a.example", "/")
+    w.show()
+    agent.shown.clear()
+    assert w.close() is False  # the close event was ignored
+    assert not w.isVisible() and agent.shutdowns == 0
+    assert w.events.isRunning()  # still connected to the agent
+    assert _process(app, lambda: ("https://a.example", False) in agent.shown)
+    w.on_tray_activated(QtWidgets.QSystemTrayIcon.ActivationReason.Trigger)
+    assert w.isVisible()
+    assert _process(app, lambda: ("https://a.example", True) in agent.shown)
+
+
+def test_without_a_tray_the_close_button_closes(window, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+
+    monkeypatch.setattr(window_module, "tray_available", lambda: False)
+    w, agent, _app = window
+    w.show()
+    assert w.close() is True
+    assert not w.isVisible() and agent.shutdowns == 0
+
+
+def test_quit_closes_and_stops_the_agent(window, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+
+    monkeypatch.setattr(window_module, "tray_available", lambda: True)
+    quits = []
+    monkeypatch.setattr(window_module.QApplication, "quit", staticmethod(lambda: quits.append(True)))
+    w, agent, _app = window
+    w.show()
+    w.pop_out("https://b.example")
+    [popout] = w.popouts
+    w.quit()
+    assert not w.isVisible() and not popout.isVisible()
+    assert agent.shutdowns == 1 and quits == [True]
+
+
+def test_quit_survives_an_agent_without_shutdown(window, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+
+    monkeypatch.setattr(window_module.QApplication, "quit", staticmethod(lambda: None))
+    w, agent, _app = window
+
+    def gone():
+        raise RuntimeError("404: no /shutdown before 0.307")
+
+    agent.shutdown = gone
+    w.show()
+    w.quit()
+    assert not w.isVisible()
+
+
+def test_the_tray_menu_toggles_the_org_rail_and_remembers_it(window, tmp_path):
+    from tgzr.edge.desktop.cli import DesktopOptions, last_org
+    from tgzr.edge.desktop.window import MainWindow
+
+    w, agent, _app = window
+    home = tmp_path / "home"
+    w.select("https://b.example", "/")
+    w.update_toggle_action()
+    assert w.rail.isHidden() and w.rail_action.text() == "Show the org rail"  # hidden by default
+    w.toggle_rail()
+    w.update_toggle_action()
+    assert not w.rail.isHidden() and w.rail_action.text() == "Hide the org rail"
+    w.select("https://a.example", "/")  # switching orgs keeps the setting
+    assert last_org(home) == "https://a.example"
+    again = MainWindow(DesktopOptions(home=home), agent)
+    try:
+        assert not again.rail.isHidden()
+        again.toggle_rail()
+        assert again.rail.isHidden()
+    finally:
+        again.events.stop()
+        again.events.wait(6000)
+        again._quitting = True
+        again.close()
+    single = MainWindow(DesktopOptions(home=home, single=True, org="https://a.example"), agent)
+    try:
+        assert single.rail.isHidden() and not single.rail_action.isVisible()
+    finally:
+        single.events.stop()
+        single.events.wait(6000)
+        single._quitting = True
+        single.close()
+
+
+def test_the_tray_menu_opens_each_org_and_manage(window):
+    w, agent, _app = window
+    w.select("https://a.example", "/")
+    w.hide()
+    w.update_toggle_action()
+    assert [a.text() for a in w.tray_menu.actions() if a.text()] == [
+        "Show TGZR",
+        "Alpha",
+        "Beta",
+        "Manage…",
+        "Show the org rail",
+        "Quit",
+    ]
+    assert w.org_actions["https://a.example"].isChecked()
+    assert not w.org_actions["https://b.example"].isChecked()
+    w.org_actions["https://b.example"].trigger()  # like Beta's rail button, and the window comes up
+    assert w.isVisible() and w.current == "https://b.example"
+    assert w.buttons["https://b.example"].isChecked()
+    assert w.stack.currentWidget() is w.views["https://b.example"]
+    w.hide()
+    w.update_toggle_action()
+    w.manage_action.trigger()  # like the rail's ⚙
+    assert w.isVisible() and w.stack.currentWidget() is w.manage
+    w.update_toggle_action()
+    assert not any(a.isChecked() for a in w.org_actions.values())  # Manage is shown, no org
+    w.add_rail("https://c.example")  # a new connection gets its item
+    w.update_toggle_action()
+    assert "https://c.example" in w.org_actions
+
+
+def test_rail_and_tray_learn_the_org_name_from_its_info(window, tmp_path, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.home_manager import Home, OrgInfo
+
+    monkeypatch.setattr(window_module, "fetch_org_info", lambda url, timeout=5.0: OrgInfo(url, "Gamma", "0.307"))
+    w, _agent, app = window
+    w.add_rail("https://c.example")
+    button = w.buttons["https://c.example"]
+    assert _process(app, lambda: button.text().startswith("Gamma"))
+    assert Home.create(tmp_path / "home").org("https://c.example").name == "Gamma"
+    assert "Gamma" in button.toolTip()
+    w.update_toggle_action()
+    assert w.org_actions["https://c.example"].text() == "Gamma"
+    button.set_badge(2, "running")  # the state mark and the badge follow the name
+    assert button.text() == "Gamma ● 2"
+
+
+def test_an_unknown_name_shows_the_host_and_long_names_are_elided(window, tmp_path):
+    from tgzr.edge.home_manager import Home
+
+    w, _agent, app = window
+    w.add_rail("http://127.0.0.1:8081")  # unreachable in the tests: no name learned
+    app.processEvents()
+    assert w.buttons["http://127.0.0.1:8081"].text() == "127.0.0.1:8081"
+    w.update_toggle_action()
+    assert w.org_actions["http://127.0.0.1:8081"].text() == "127.0.0.1:8081"
+    long = "The Very Long Name Of A Production Studio Org"
+    Home.create(tmp_path / "home").add_org("https://a.example", long)
+    button = w.buttons["https://a.example"]
+    button.set_name(w.display_name("https://a.example"))
+    button.set_badge(5, "running")
+    assert button.text().endswith("… ● 5") and len(button.text()) < len(long)
+    assert long in button.toolTip()
+    w.update_toggle_action()
+    assert w.org_actions["https://a.example"].text() == long

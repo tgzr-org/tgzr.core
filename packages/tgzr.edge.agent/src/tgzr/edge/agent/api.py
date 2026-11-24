@@ -508,6 +508,15 @@ def create_app(agent: Agent) -> Starlette:
 
         return StreamingResponse(events(), media_type="text/event-stream", headers={"cache-control": "no-store"})
 
+    async def shutdown(request: Request) -> Response:
+        """Stop the agent and its org clients (the desktop's tray Quit)."""
+        if denied := _user_only(request):
+            return denied
+        if agent.stop_server is None:
+            return JSONResponse({"error": "this agent was not started by `tgzr agent`"}, status_code=409)
+        agent.stop_server()
+        return JSONResponse({"ok": True})
+
     async def desktop_open(request: Request) -> Response:
         if denied := _user_only(request):
             return denied
@@ -548,5 +557,6 @@ def create_app(agent: Agent) -> Starlette:
         Route("/clients/{org:path}/link", client_link, methods=["POST"]),
         Route("/clients/{org:path}/shown", client_shown, methods=["POST"]),
         Route("/desktop/open", desktop_open, methods=["POST"]),
+        Route("/shutdown", shutdown, methods=["POST"]),
     ]
     return Starlette(routes=routes)

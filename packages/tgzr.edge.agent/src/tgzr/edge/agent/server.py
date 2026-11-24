@@ -89,7 +89,14 @@ def build_server(home: Path, agent: Agent | None = None, port: int = 0, secret: 
         app_name="the TGZR agent",
         public_paths={"/health"},
     )
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off")
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        lifespan="off",
+        timeout_graceful_shutdown=5,  # open SSE streams would hold a shutdown forever
+    )
     return uvicorn.Server(config), agent
 
 
@@ -104,6 +111,7 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
         raise AlreadyRunning(f"an agent already runs for {home}") from None
     try:
         server, agent = build_server(home, port=port)
+        agent.stop_server = lambda: setattr(server, "should_exit", True)
         if on_server is not None:
             on_server(server)
         stop = threading.Event()
@@ -137,16 +145,31 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
 
 def ensure_running(home: Path, timeout: float = 20) -> Instance:
     """The running agent, started (detached) when there is none: ``tgzr run``
-    and DCC launches start it on demand."""
+    and DCC launches start it on demand. An agent still stopping (the desktop's
+    Quit) holds its lock until its clients are stopped: the new one is started
+    again once that lock is free."""
     found = instance(home)
     if found is not None and _healthy(found):
         return found
+    proc = _spawn(home)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        found = instance(home)
+        if found is not None and _healthy(found):
+            return found
+        if proc.poll() is not None and _lock_free(home):
+            proc = _spawn(home)  # it lost the lock to a stopping agent, now gone
+        time.sleep(0.1)
+    raise TimeoutError(f"the agent did not start within {timeout:.0f}s")
+
+
+def _spawn(home: Path) -> subprocess.Popen[Any]:
     flags: dict[str, Any] = {}
     if sys.platform == "win32":
         flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
     else:
         flags["start_new_session"] = True
-    subprocess.Popen(
+    return subprocess.Popen(
         [sys.executable, "-m", "tgzr.edge.agent", "--home-dir", str(home), "agent"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -154,13 +177,16 @@ def ensure_running(home: Path, timeout: float = 20) -> Instance:
         close_fds=True,
         **flags,
     )
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        found = instance(home)
-        if found is not None and _healthy(found):
-            return found
-        time.sleep(0.1)
-    raise TimeoutError(f"the agent did not start within {timeout:.0f}s")
+
+
+def _lock_free(home: Path) -> bool:
+    lock = FileLock(str(home / "agent" / "agent.lock"), timeout=0)
+    try:
+        lock.acquire()
+    except Timeout:
+        return False
+    lock.release()
+    return True
 
 
 def _healthy(inst: Instance) -> bool:

@@ -10,11 +10,11 @@ import threading
 import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from filelock import FileLock, Timeout
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QMouseEvent
+from PySide6.QtGui import QAction, QDesktopServices, QFontMetrics, QIcon, QMouseEvent
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -31,9 +31,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from tgzr.edge.home_manager import Home, org_slug
+from tgzr.edge.home_manager import Home, fetch_org_info, org_slug
 
-from .cli import DesktopOptions, orgs_to_open, remember_org, with_path
+from .cli import DesktopOptions, orgs_to_open, rail_hidden, remember_org, remember_rail_hidden, with_path
 from .deeplink import DeepLinkError, allowed_navigation, origin_of, parse_link
 
 __all__ = ["MainWindow", "OrgPage", "app_icon", "run_window"]
@@ -44,6 +44,11 @@ ICON_PATH = Path(__file__).parent / "icons" / "tgzr.png"
 def app_icon() -> QIcon:
     """The TGZR icon: the window's, the taskbar's and the tray's."""
     return QIcon(str(ICON_PATH))
+
+
+def tray_available() -> bool:
+    """A system tray to come back from: without one, closing the window quits TGZR."""
+    return QSystemTrayIcon.isSystemTrayAvailable()
 
 
 class Invoker(QObject):
@@ -166,6 +171,9 @@ class OrgView(QWidget):
         self.view.load(QUrl(self.page.client_origin + path))
 
 
+RAIL_WIDTH = 120  # the rail's buttons show each org's full name (elided when too long)
+
+
 class RailButton(QToolButton):
     popout = Signal(str)
 
@@ -173,17 +181,26 @@ class RailButton(QToolButton):
         super().__init__()
         self.org = org
         self.name = name
+        self.badge: int | None = None
+        self.state = "stopped"
         self.setCheckable(True)
-        self.setFixedSize(48, 48)
-        self.setToolTip(f"{name}\n{org}\n(middle-click: pop out)")
-        self.set_badge(None, "stopped")
+        self.setFixedSize(RAIL_WIDTH, 36)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
+        self.set_name(name)
+
+    def set_name(self, name: str) -> None:
+        self.name = name
+        self.setToolTip(f"{name}\n{self.org}\n(middle-click: pop out)")
+        self.set_badge(self.badge, self.state)
 
     def set_badge(self, badge: int | None, state: str) -> None:
-        initials = "".join(w[0] for w in self.name.replace("https://", "").replace(".", " ").split()[:2]).upper() or "?"
+        self.badge, self.state = badge, state
         mark = {"running": "●", "starting": "…", "crashed": "!", "failed": "!"}.get(state, "")
-        self.setText(f"{initials}{mark}\n{badge}" if badge else f"{initials}{mark}")
+        suffix = (f" {mark}" if mark else "") + (f" {badge}" if badge else "")
+        metrics = QFontMetrics(self.font())
+        room = self.width() - 16 - metrics.horizontalAdvance(suffix)
+        self.setText(metrics.elidedText(self.name, Qt.TextElideMode.ElideRight, room) + suffix)
 
     def mousePressEvent(self, e: QMouseEvent) -> None:  # noqa: N802
         if e.button() == Qt.MouseButton.MiddleButton:
@@ -212,6 +229,7 @@ class MainWindow(QMainWindow):
         self.popouts: list[QMainWindow] = []
         self.rows: dict[str, dict[str, Any]] = {}
         self.current: str | None = None
+        self._quitting = False
         self.setWindowTitle("TGZR")
         self.resize(1400, 900)
 
@@ -225,12 +243,12 @@ class MainWindow(QMainWindow):
         self.rail_layout.addStretch()
         add = QToolButton()
         add.setText("+")
-        add.setFixedSize(48, 32)
+        add.setFixedSize(RAIL_WIDTH, 32)
         add.setToolTip("Add an org")
         add.clicked.connect(lambda: self.show_manage(tab=0))
         gear = QToolButton()
         gear.setText("⚙")
-        gear.setFixedSize(48, 32)
+        gear.setFixedSize(RAIL_WIDTH, 32)
         gear.setToolTip("Manage")
         gear.clicked.connect(lambda: self.show_manage())
         self.rail_layout.addWidget(add)
@@ -243,16 +261,15 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.rail)
         outer.addWidget(self.stack, 1)
         self.setCentralWidget(central)
-        self.rail.setVisible(not opts.single)
+        self.rail.setVisible(not opts.single and not rail_hidden(opts.home))
 
         self.setWindowIcon(app_icon())
         self.tray = QSystemTrayIcon(app_icon(), self)
         self.tray.setToolTip("TGZR")
-        menu = QMenu(self)
-        self.toggle_action = menu.addAction("Hide TGZR", self.toggle_visible)
-        menu.addAction("Quit", self.quit)
-        menu.aboutToShow.connect(self.update_toggle_action)
-        self.tray.setContextMenu(menu)
+        self.tray_menu = QMenu(self)
+        self.tray_menu.aboutToShow.connect(self.update_toggle_action)
+        self.update_toggle_action()
+        self.tray.setContextMenu(self.tray_menu)
         self.tray.activated.connect(self.on_tray_activated)
         self.tray.show()
 
@@ -276,16 +293,38 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001
             return org
 
+    def display_name(self, org: str) -> str:
+        """The org's name, or its host while the name is not known (stored as the URL)."""
+        name = self.org_name(org)
+        if name.rstrip("/") == org.rstrip("/"):
+            return urllib.parse.urlsplit(org).netloc or org
+        return name
+
     def add_rail(self, org: str) -> None:
         if org in self.buttons:
             return
         if not self.home.has_org(org):
             self.home.add_org(org)
-        button = RailButton(org, self.org_name(org))
+        button = RailButton(org, self.display_name(org))
         button.clicked.connect(lambda _=False, o=org: self.select(o))
         button.popout.connect(self.pop_out)
         self.rail_layout.insertWidget(len(self.buttons), button)
         self.buttons[org] = button
+        self.learn_name(org)
+
+    def learn_name(self, org: str) -> None:
+        """Ask the org its name (its public ``/info``) and keep it in the home: the rail,
+        the tray menu, Manage and pop-out titles show it. An unreachable org keeps its label."""
+
+        def done(info: Any, error: Exception | None) -> None:
+            if error is not None or info is None or not info.name:
+                return
+            if info.name != self.org_name(org):
+                self.home.add_org(org, info.name)
+            if org in self.buttons:
+                self.buttons[org].set_name(self.display_name(org))
+
+        self.invoker.run(lambda: fetch_org_info(org, timeout=3), done)
 
     def remove_rail(self, org: str) -> None:
         button = self.buttons.pop(org, None)
@@ -366,28 +405,82 @@ class MainWindow(QMainWindow):
     def show_and_raise(self) -> None:
         if self.isMinimized():
             self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        was_hidden = not self.isVisible()
         self.show()
         self.raise_()
         self.activateWindow()
+        if was_hidden and self.current:
+            org = self.current
+            self.invoker.run(lambda: self.client.client_shown(org, True), lambda _r, _e: None)
+
+    def hide_to_tray(self) -> None:
+        """Hide the window (TGZR keeps running in the tray); the agent sees the view hidden."""
+        self.hide()
+        if self.current:
+            org = self.current
+            self.invoker.run(lambda: self.client.client_shown(org, False), lambda _r, _e: None)
 
     def toggle_visible(self) -> None:
         """Hide the window when it is shown; show and raise it when hidden or minimized."""
         if self.isVisible() and not self.isMinimized():
-            self.hide()
+            self.hide_to_tray()
         else:
             self.show_and_raise()
 
+    def toggle_rail(self) -> None:
+        """Show or hide the org rail (remembered for the next start)."""
+        hidden = not self.rail.isHidden()
+        self.rail.setHidden(hidden)
+        remember_rail_hidden(self.opts.home, hidden)
+
     def update_toggle_action(self) -> None:
+        """Rebuild the tray menu: show/hide, one item per org (like the rail's
+        buttons), Manage, the rail toggle and Quit."""
+        menu = self.tray_menu
+        menu.clear()
         shown = self.isVisible() and not self.isMinimized()
-        self.toggle_action.setText("Hide TGZR" if shown else "Show TGZR")
+        self.toggle_action = menu.addAction("Hide TGZR" if shown else "Show TGZR", self.toggle_visible)
+        menu.addSeparator()
+        self.org_actions: dict[str, QAction] = {}
+        for org in self.buttons:
+            act = menu.addAction(self.display_name(org), lambda o=org: self.open_org(o))
+            act.setCheckable(True)
+            act.setChecked(org == self.current and self.stack.currentWidget() is not self.manage)
+            act.setToolTip(org)
+            self.org_actions[org] = act
+        self.manage_action = menu.addAction("Manage…", self.open_manage)
+        menu.addSeparator()
+        self.rail_action = menu.addAction(
+            "Show the org rail" if self.rail.isHidden() else "Hide the org rail", self.toggle_rail
+        )
+        self.rail_action.setVisible(not self.opts.single)  # --single: one org, never a rail
+        menu.addAction("Quit", self.quit)
+
+    def open_org(self, org: str) -> None:
+        """A tray item: like the org's rail button, and the window comes up."""
+        self.show_and_raise()
+        self.select(org)
+
+    def open_manage(self) -> None:
+        """The tray's Manage: like the rail's ⚙ button, and the window comes up."""
+        self.show_and_raise()
+        self.show_manage()
 
     def on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:  # a left click
             self.toggle_visible()
 
     def quit(self) -> None:
-        """Quit TGZR for good (closing a hidden window would not end the application)."""
+        """The tray's Quit: close TGZR for good and stop the agent with its org clients
+        (the close button only hides the window)."""
+        self._quitting = True
+        for win in self.popouts:
+            win.close()
         self.close()
+        try:
+            self.client.shutdown()
+        except Exception:  # noqa: BLE001, S110 - an agent before 0.307 has no /shutdown, or is gone
+            pass
         QApplication.quit()
 
     def show_manage(self, tab: int | None = None) -> None:
@@ -468,6 +561,11 @@ class MainWindow(QMainWindow):
             self.invoker.run(lambda: self.client.host_reply(rid, result), lambda _r, _e: None)
 
     def closeEvent(self, e: Any) -> None:  # noqa: N802
+        if not self._quitting and tray_available():
+            # The close button hides to the tray; only the tray's Quit ends TGZR.
+            e.ignore()
+            self.hide_to_tray()
+            return
         self.events.stop()
         for org in list(self.buttons):
             try:
@@ -490,12 +588,13 @@ def run_window(opts: DesktopOptions, client: Any) -> int:
         print("tgzr: the desktop is already open for this home", file=sys.stderr)
         return 0
     try:
-        app = QApplication.instance() or QApplication(sys.argv[:1])
+        app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
         app.setApplicationName("TGZR")
         app.setWindowIcon(app_icon())  # also the icon of pop-out windows and dialogs
+        app.setQuitOnLastWindowClosed(False)  # the window hides to the tray; the tray's Quit ends TGZR
         window = MainWindow(opts, client)
         window.show()
         QTimer.singleShot(0, window.raise_)
-        return int(app.exec())  # type: ignore[union-attr]
+        return int(app.exec())
     finally:
         lock.release()
