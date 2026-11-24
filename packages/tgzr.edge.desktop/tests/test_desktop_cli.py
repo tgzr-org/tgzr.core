@@ -142,3 +142,27 @@ def test_scheme_entries():
     entries = scheme.windows_entries(["C:/tgzr.exe"])
     assert entries[r"Software\Classes\tgzr\shell\open\command"] == '"C:/tgzr.exe" "%1"'
     assert "x-scheme-handler/tgzr" in scheme.linux_desktop_entry(["/usr/bin/tgzr"])
+
+
+def test_help_lists_home_dir_and_every_command(capsys):
+    from tgzr.edge.desktop import cli
+
+    with pytest.raises(SystemExit) as e:
+        cli._parser().parse_args(["--help"])
+    assert e.value.code == 0
+    out = capsys.readouterr().out
+    assert "--home-dir PATH" in out and "TGZR_HOME" in out
+    for name in cli.AGENT_COMMANDS:
+        assert f"\n  {name} " in out, name
+    assert "self update" not in out  # PyApp's, pinned to the built version (see the WORKLOG)
+    with pytest.raises(SystemExit) as e:  # through main too: --home-dir first is fine
+        cli.main(["--home-dir", "x", "--help"])
+    assert e.value.code == 0 and "--home-dir PATH" in capsys.readouterr().out
+
+
+def test_agent_command_options_are_documented(capsys):
+    from tgzr.edge.desktop import cli
+
+    with pytest.raises(SystemExit):
+        cli.main(["signin", "--help"])
+    assert "the org's URL" in capsys.readouterr().out

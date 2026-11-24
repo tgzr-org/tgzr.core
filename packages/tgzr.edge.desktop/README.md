@@ -25,4 +25,6 @@ tgzr self update              # the PyApp executable updates itself
 The `tgzr://` scheme is registered by the installer; `python -m tgzr.edge.desktop.scheme`
 prints (or, with `--register`, writes for the current user) the registration.
 
-The executable is built with PyApp: see `packaging/pyapp/` at the repository root.
+The executable is built with PyApp: see `packaging/pyapp/` at the repository root. It installs
+the launcher `tgzr.edge.bootstrap`, which installs this package behind a splash on the first run.
+`tgzr --help` lists the options and the commands; `tgzr <command> --help` a command's options.

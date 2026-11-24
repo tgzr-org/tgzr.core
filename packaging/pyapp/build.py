@@ -1,8 +1,10 @@
 """Build the one-file `tgzr` executable with PyApp (https://ofek.dev/pyapp/).
 
-The executable is a small Rust stub: on its first run it downloads Python,
-installs ``tgzr.edge.desktop==<version>`` from the index baked in here (with
-uv), then runs ``python -m tgzr.edge.desktop`` (the `tgzr` command, V3-D21).
+The executable is a Rust stub with Python embedded. On its first run PyApp
+unpacks Python and installs the small launcher ``tgzr.edge.bootstrap==<version>``
+(with uv); the launcher then installs ``tgzr.edge.desktop==<version>`` from the
+index baked in here behind a splash (PyApp shows nothing on Windows), and runs
+the desktop: the `tgzr` command (V3-D21). Later starts run the desktop at once.
 
 Needs cargo (https://rustup.rs). Standard library only, so CI can run it
 with any Python >= 3.11:
@@ -24,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # the tgzr.core repository
-DISTRIBUTION = "tgzr.edge.desktop"
+DISTRIBUTION = "tgzr.edge.bootstrap"  # what PyApp installs: the launcher, which installs the desktop
 DEFAULT_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta"
 DEFAULT_PYAPP = "0.31.0"
 DEFAULT_PYTHON = "3.12"
@@ -75,11 +77,29 @@ def pyapp_source(version: str, build_dir: Path) -> Path:
     return src
 
 
+def link_urls(find_links: list[str]) -> list[str]:
+    return [Path(fl).resolve().as_uri() if "://" not in fl else fl for fl in find_links]
+
+
 def requirements(version: str, index_url: str, find_links: list[str]) -> str:
     lines = [f"--index-url {index_url}"]
-    lines += [f"--find-links {Path(fl).resolve().as_uri() if '://' not in fl else fl}" for fl in find_links]
+    lines += [f"--find-links {fl}" for fl in link_urls(find_links)]
     lines.append(f"{DISTRIBUTION}=={version}")
     return "\n".join(lines) + "\n"
+
+
+def simple_index(index_url: str) -> str:
+    """The index's simple API (what uv pip install --index-url takes): devpi serves it at +simple/."""
+    url = index_url.rstrip("/")
+    return url + "/" if url.endswith("/simple") or url.endswith("+simple") else url + "/+simple/"
+
+
+def exec_code(index_url: str, find_links: list[str]) -> str:
+    """The code PyApp runs: the launcher, with this build's index (the user's arguments follow)."""
+    return (
+        "import sys; from tgzr.edge.bootstrap import main; "
+        f"sys.exit(main(index_url={simple_index(index_url)!r}, find_links={link_urls(find_links)!r}))"
+    )
 
 
 def target_name(version: str) -> str:
@@ -108,7 +128,8 @@ def build(args: argparse.Namespace) -> Path:
             "PYAPP_PROJECT_NAME": DISTRIBUTION,
             "PYAPP_PROJECT_VERSION": version,
             "PYAPP_PROJECT_DEPENDENCY_FILE": str(reqs_file),
-            "PYAPP_EXEC_MODULE": DISTRIBUTION,
+            "PYAPP_EXEC_CODE": exec_code(args.index_url, args.find_links),
+            "PYAPP_DISTRIBUTION_EMBED": "1",  # Python in the executable: no download before the splash
             "PYAPP_PYTHON_VERSION": args.python,
             "PYAPP_UV_ENABLED": "1",
             "PYAPP_PASS_LOCATION": "1",  # PYAPP=<executable path>: "tgzr self update" and the tgzr:// registration use it

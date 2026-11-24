@@ -5,8 +5,9 @@
 # - By hand (workflow_dispatch), for any version: the executables are kept as artifacts only.
 #
 # The packages are released by hand to the index (WORKLOG "Releases"); this workflow only builds
-# the stubs. A stub installs tgzr.edge.desktop==<version> from the index on its first run, so the
-# version must be on the index first: the workflow checks it and refuses otherwise.
+# the stubs. A stub embeds Python and installs the launcher tgzr.edge.bootstrap==<version>, which
+# installs tgzr.edge.desktop==<version> behind a splash on the first run: both must be on the index
+# first. The workflow checks them and refuses otherwise.
 #
 # Linux is built in a manylinux_2_28 container so the stub runs on glibc 2.28 and newer
 # (Rocky/RHEL 8, Ubuntu 20.04+); built on a newer system it would need that system's glibc.
@@ -52,11 +53,13 @@ jobs:
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          page="$(curl -fsS "$INDEX/+simple/tgzr-edge-desktop/")"
-          if ! printf '%s' "$page" | grep -q "tgzr_edge_desktop-$VERSION-"; then
-            echo "::error::tgzr.edge.desktop $VERSION is not on $INDEX: upload the packages first (WORKLOG \"Releases\")"
-            exit 1
-          fi
+          for dist in tgzr_edge_desktop tgzr_edge_bootstrap; do
+            page="$(curl -fsS "$INDEX/+simple/${dist//_/-}/")"
+            if ! printf '%s' "$page" | grep -q "$dist-$VERSION-"; then
+              echo "::error::${dist//_/.} $VERSION is not on $INDEX: upload the packages first (WORKLOG \"Releases\")"
+              exit 1
+            fi
+          done
 
   linux:
     needs: version

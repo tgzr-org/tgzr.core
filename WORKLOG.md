@@ -115,7 +115,24 @@ The rail (now 120 px wide) and the tray show each org's name, read from its publ
 holds `agent.lock` until its clients stop; the new agent exited on `AlreadyRunning`): it starts
 the agent again once the lock is free.
 
+Unreleased on `main` (after 0.307):
+- **First-run splash:** new member `tgzr.edge.bootstrap` (29 wheels per release now). The
+  executable embeds Python (`PYAPP_DISTRIBUTION_EMBED`) and installs only that launcher, run with
+  `PYAPP_EXEC_CODE` and the build's index; it installs `tgzr.edge.desktop==<its version>` behind a
+  Tk splash (logo on `#121212`, spinner, uv's step), commands get the console. Checked with a
+  Linux trial executable (0.308.dev8, fresh PyApp dir): splash, desktop up after 37 s with an empty
+  uv cache, next start immediate. The `executables` workflow checks both packages are on the index.
+  On Linux the standalone Python's Tk uses core X fonts: splash texts stay Latin-1.
+- **`tgzr --help`** lists `--home-dir` and every agent command; the agent commands' options have
+  help texts. Not `self update`: PyApp's reinstalls the baked-in requirements file, pinned
+  (`tgzr.edge.bootstrap==<v>`), so it never reaches a newer version (`self_cmd/update.rs`). Updating
+  is downloading the new executable, until `tgzr self update` is fixed (unpinned requirement, or our
+  own download-and-replace). Each version installs in its own PyApp folder
+  (`pyapp/<project>/<distribution id>/<version>`); old ones are never removed.
+
 In order:
+0. The owner checks the splash on Windows: an executable from the `executables` workflow (by
+   hand) once 0.308 is on the index, first run on a machine without a previous install.
 1. The owner checks 0.307 by hand (close hides, a tray click restores the view; Quit leaves no
    agent and no `nice_client` process; the tray's orgs and Manage; org names on the rail).
 2. The GitHub CI runs (`ci.yml`, `blender.yml`) have failing jobs never examined: test-sqlite,

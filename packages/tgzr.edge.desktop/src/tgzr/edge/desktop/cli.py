@@ -80,13 +80,31 @@ def split_home(argv: Sequence[str]) -> tuple[str | None, list[str]]:
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="tgzr", description="TGZR: one window for all your orgs")
-    p.add_argument("--org", help="add this org if new and open it")
+    from tgzr.edge.agent.cli import commands
+
+    rows = commands()
+    width = max(len(name) for name, _ in rows)
+    listed = "\n".join(f"  {name:<{width}}  {help}" for name, help in rows)
+    p = argparse.ArgumentParser(
+        prog="tgzr",
+        usage="tgzr [--home-dir PATH] [options] [tgzr://link]\n       tgzr [--home-dir PATH] <command> ...",
+        description="TGZR: one window for all your orgs",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=f"commands:\n{listed}\n\n'tgzr <command> --help' shows a command's options.",
+    )
+    p.add_argument(
+        "--home-dir",
+        metavar="PATH",
+        help="the home dir (default: TGZR_HOME, else the user's default home); also before a command",
+    )
+    p.add_argument("--org", metavar="URL", help="add this org if new and open it")
     p.add_argument("--single", action="store_true", help="one org, no rail")
     p.add_argument("--headless", action="store_true", help="the agent only, no window (farm nodes, servers)")
     p.add_argument("--web", action="store_true", help="development: org clients in browser tabs")
     p.add_argument("--reload", action="store_true", help="with --web: restart clients when their code changes")
-    p.add_argument("--dev-repo", help="development: UI environments use this tgzr.core repository, editable")
+    p.add_argument(
+        "--dev-repo", metavar="PATH", help="development: UI environments use this tgzr.core repository, editable"
+    )
     p.add_argument("link", nargs="?", help="a tgzr:// link")
     return p
 

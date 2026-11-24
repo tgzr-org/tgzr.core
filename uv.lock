@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 
 [manifest]
@@ -8,6 +8,7 @@ members = [
     "tgzr-dcc-blender",
     "tgzr-dcc-core",
     "tgzr-edge-agent",
+    "tgzr-edge-bootstrap",
     "tgzr-edge-desktop",
     "tgzr-edge-home-manager",
     "tgzr-edge-nice-apps-example",
@@ -2829,6 +2830,16 @@ requires-dist = [
     { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
+
+[[package]]
+name = "tgzr-edge-bootstrap"
+source = { editable = "packages/tgzr.edge.bootstrap" }
+dependencies = [
+    { name = "uv" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "uv", specifier = ">=0.9" }]
 
 [[package]]
 name = "tgzr-edge-desktop"

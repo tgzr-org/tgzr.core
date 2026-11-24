@@ -25,15 +25,16 @@ from tgzr.edge.home_manager import home_dir_from
 
 from .client import AgentClient, AgentError
 
-__all__ = ["main"]
+__all__ = ["commands", "main", "parser"]
 
 
-def _parser() -> argparse.ArgumentParser:
+def parser() -> argparse.ArgumentParser:
+    """The agent commands' parser (``tgzr <command> --help`` shows each one's options)."""
     p = argparse.ArgumentParser(prog="tgzr", description="TGZR: the local agent's commands")
     p.add_argument("--home-dir", help="the home dir (default: TGZR_HOME, else the user's default home)")
     sub = p.add_subparsers(dest="command", required=True)
     agent = sub.add_parser("agent", help="run the agent (one per user session)")
-    agent.add_argument("--port", type=int, default=0)
+    agent.add_argument("--port", type=int, default=0, help="listen on this port (default: a free one)")
     managed = sub.add_parser(
         "managed-by", help="the org whose publisher policy this home follows (V3-D26): show it, or set it"
     )
@@ -42,24 +43,39 @@ def _parser() -> argparse.ArgumentParser:
     approve.add_argument("url", help="the publisher's index URL")
     approve.add_argument("--name", default="", help="the publisher's name")
     for name in ("signin", "signout"):
-        sp = sub.add_parser(name, help=f"{name} an org (the agent keeps the tokens)")
-        sp.add_argument("--org", required=True)
+        what = "sign in to an org (the agent keeps the tokens)" if name == "signin" else "sign out of an org"
+        sp = sub.add_parser(name, help=what)
+        sp.add_argument("--org", required=True, help="the org's URL")
     for name in ("run", "python"):
-        sp = sub.add_parser(name, help="run a command in an entity's context" if name == "run" else "run Python there")
-        sp.add_argument("--org", required=True)
+        sp = sub.add_parser(name, help=f"run {'a command' if name == 'run' else 'Python'} in an entity's context")
+        sp.add_argument("--org", required=True, help="the org's URL")
         sp.add_argument("--context", required=True, help="the entity id")
-        sp.add_argument("--profile", default="python")
+        sp.add_argument("--profile", default="python", help="the environment profile (default: python)")
         sp.add_argument("--detach", action="store_true", help="let the agent start it and return at once")
-        sp.add_argument("argv", nargs=argparse.REMAINDER)
+        sp.add_argument(
+            "argv",
+            nargs=argparse.REMAINDER,
+            help="after --: the command to run" if name == "run" else "arguments for Python",
+        )
     envs = sub.add_parser("envs", help="the environment store")
     es = envs.add_subparsers(dest="envs_command", required=True)
-    es.add_parser("list")
-    gc = es.add_parser("gc")
+    es.add_parser("list", help="the environments, their size and use")
+    gc = es.add_parser("gc", help="remove environments not used lately")
     gc.add_argument("--budget-gb", type=float, default=None, help="0 removes every unprotected environment")
-    gc.add_argument("--dry-run", action="store_true")
+    gc.add_argument("--dry-run", action="store_true", help="show what would be removed")
     for name in ("pin", "unpin"):
-        es.add_parser(name).add_argument("hash")
+        es.add_parser(name, help=f"{'protect' if name == 'pin' else 'unprotect'} an environment from GC").add_argument(
+            "hash", help="the environment's lock hash (see envs list)"
+        )
     return p
+
+
+def commands() -> list[tuple[str, str]]:
+    """``(name, help)`` of each command, for the desktop's ``tgzr --help``."""
+    for action in parser()._actions:  # noqa: SLF001 - argparse has no public accessor
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001
+            return [(a.dest, a.help or "") for a in action._choices_actions]  # noqa: SLF001
+    return []
 
 
 def _client(home: Path) -> AgentClient:
@@ -119,7 +135,7 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    args = parser().parse_args(argv)
     home = home_dir_from(args.home_dir)
     if args.command == "approve":
         from .managed import ManagedPolicy, Managing
