@@ -59,9 +59,16 @@ GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, 
 | Version | Date | Commit | What |
 |---|---|---|---|
 | 0.300 | 2026-11-24 | 6d0b707 (tag `v0.300`) | First V3 upload: the 28 tgzr.core wheels (no sdists), M0 to M7b. A fresh install of `tgzr.orgs.org[admin-ui]==0.300` and `tgzr.edge.desktop==0.300` resolves every tgzr package to 0.300. |
+| 0.301 | 2026-11-24 | 10a2ebb (tag `v0.301`) | The org always gives its UI lock (0.300 orgs with no home plugin gave none, so the `tgzr` executable could not start their client); the agent builds the client alone from the org's indexes; the desktop's Restart button. Fresh installs from the beta index alone resolve every tgzr package to 0.301; the org image starts a fresh org. |
 
 V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
 installs with open ranges could upgrade to V3.
+
+`pypi/allowed` (which `tgzr/beta` inherits) was completed on 2026-11-24 for Linux (glibc 2.28 and
+2.34+) and Windows, Python 3.12 to 3.14: PySide6 (6.12.0, and 6.9.3 for glibc 2.28), jsonschema,
+OpenTelemetry SDK, and the missing wheels of the newest sqlalchemy, psycopg-binary, cffi, httptools,
+markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels for every target:
+`uv sync` locks one version for all Pythons and fails on any interpreter it lacks a wheel for.
 
 ## Decisions (M7)
 
