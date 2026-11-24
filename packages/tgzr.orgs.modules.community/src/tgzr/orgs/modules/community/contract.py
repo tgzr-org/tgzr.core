@@ -7,13 +7,14 @@ tools can show it without the org.
 
 NICE_CLIENT = "tgzr.edge.nice_client"
 
-# NiceApps installed in every member's tgzr.edge.nice_client. Released in
-# lockstep with tgzr.core (V3-D3): the floors are the first V3 versions.
+# NiceApps installed in every member's tgzr.edge.nice_client. They are released in
+# lockstep with the client (V3-D3), so each is asked at the asking client's exact
+# version (server.edge_requirements): no version is written here.
 NICE_APPS: tuple[str, ...] = (
-    "tgzr.edge.nice_apps.example_motd_widget>=3.0.0.dev0",
-    "tgzr.edge.nice_apps.home_screen>=3.0.0.dev0",
-    "tgzr.edge.nice_apps.orgs_connections>=3.0.0.dev0",
-    "tgzr.edge.nice_apps.hub>=3.0.0.dev0",
+    "tgzr.edge.nice_apps.example_motd_widget",
+    "tgzr.edge.nice_apps.home_screen",
+    "tgzr.edge.nice_apps.orgs_connections",
+    "tgzr.edge.nice_apps.hub",
 )
 
 __all__ = ["NICE_APPS", "NICE_CLIENT"]

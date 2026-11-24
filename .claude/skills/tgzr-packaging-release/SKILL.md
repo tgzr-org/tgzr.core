@@ -24,7 +24,7 @@ hatch-vcs:
 name = "acme.tickets"
 dynamic = ["version"]
 requires-python = ">=3.12"
-dependencies = ["tgzr.orgs.contract>=3.2,<4"]   # a module: plus an [org] extra (below)
+dependencies = ["tgzr.orgs.contract>=0.302,<0.400"]   # a module: plus an [org] extra (below)
 
 [build-system]
 requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
@@ -100,9 +100,10 @@ Use semantic versions. Compatibility is declared in both directions:
 - A module declares the org module API it supports: `Module(org_api=">=2,<3")` (module API 2).
 - A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=3,<4")` (client API 3).
 - Dependencies on tgzr packages use ranges: a lower bound on the features
-  you use and an upper bound on the next major version
-  (`tgzr.orgs.org>=3.2,<4`). Every platform package shares one version
-  number, so the same range works for each tgzr package you depend on.
+  you use and an upper bound on the next series (`tgzr.orgs.org>=0.302,<0.400`).
+  Platform releases follow the package index's numbering: V1 `0.1xx`, V2 `0.2xx`,
+  V3 `0.3xx` (V3-D39). Every platform package shares one version number, so the
+  same range works for each tgzr package you depend on.
 - The module API and client API versions above are separate from package
   versions: they change only when that contract changes, so a new platform
   release does not by itself break your `org_api` or `client_api` range.

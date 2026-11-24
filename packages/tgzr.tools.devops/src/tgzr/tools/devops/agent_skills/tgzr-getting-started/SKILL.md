@@ -73,9 +73,9 @@ uv add --dev tgzr.tools.devops pytest
 ```
 
 `uv add` writes a lower bound only. Give each tgzr dependency an upper bound
-on the next major version, e.g. `tgzr.orgs.contract>=3.2,<4`: all `tgzr.core`
-packages share one version number, released together
-(`tgzr-packaging-release`, "Versions").
+on the next series, e.g. `tgzr.orgs.contract>=0.302,<0.400`: all `tgzr.core`
+packages share one version number, released together, and V3 releases are
+numbered `0.3xx` (`tgzr-packaging-release`, "Versions").
 
 ## 3. Install the tgzr skills for this project
 

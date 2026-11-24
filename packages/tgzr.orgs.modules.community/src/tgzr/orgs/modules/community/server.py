@@ -7,9 +7,12 @@ from .contract import NICE_APPS, NICE_CLIENT
 
 
 def edge_requirements(edge: EdgeInfo) -> list[str]:
-    if edge.client_name == NICE_CLIENT:
-        return list(NICE_APPS)
-    return []
+    """Every member's tgzr.edge.nice_client gets the community NiceApps, at the client's own
+    version: platform packages are released together (V3-D3), so the apps of a release are
+    exactly the ones its client was tested with."""
+    if edge.client_name != NICE_CLIENT:
+        return []
+    return [f"{app}=={edge.client_version}" for app in NICE_APPS]
 
 
 module = Module(

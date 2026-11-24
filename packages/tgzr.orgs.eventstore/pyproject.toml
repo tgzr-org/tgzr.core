@@ -30,7 +30,7 @@ cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true 
 # The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
 source = "vcs"
 raw-options = { root = "../.." }
-fallback-version = "3.0.0.dev0"
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
 
 [tool.hatch.build.hooks.vcs]
 version-file = "src/tgzr/orgs/eventstore/_version.py"

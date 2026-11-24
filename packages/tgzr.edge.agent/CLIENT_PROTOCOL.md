@@ -43,7 +43,7 @@ connections it calls:
 ```
 POST {TGZR_AGENT_URL}/clients/ready
 Authorization: Bearer {TGZR_AGENT_SECRET}
-{"port": 51234, "pid": 4242, "client_api": "3.0", "version": "3.0.0"}
+{"port": 51234, "pid": 4242, "client_api": "3.0", "version": "0.302"}
 -> 200 {"ok": true}
 ```
 
