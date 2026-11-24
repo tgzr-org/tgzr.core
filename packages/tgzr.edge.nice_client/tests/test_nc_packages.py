@@ -87,3 +87,34 @@ def test_load_indexes_says_why_there_are_none(monkeypatch):
     monkeypatch.setattr(rt.ui_env, "check", check)
     assert installer.load_indexes() == "Your organization could not be asked for its apps: org down"
     assert installer.indexes() == ()
+
+
+def test_the_agents_pending_environment_offers_a_restart(monkeypatch):
+    """A new TGZR executable built a newer client for this org: the client is told,
+    though the org's lock for its own version is the one it runs."""
+    agent = FakeAgent()
+    agent.extra["/clients"] = lambda body: (
+        200,
+        {"clients": [{"org": "https://org.test/", "state": "running", "pending": "L9"}]},
+    )
+    installer, rt = installer_for(agent)
+    session = rt.require_session()
+    monkeypatch.setattr(session, "q", lambda name, params: {"lock_hash": "L1", "indexes": ["https://pi.test/b"]})
+    status = rt.ui_env.check()  # type: ignore[union-attr]
+    assert not status.update_available and status.pending == "L9" and status.restart_ready
+    assert installer.restart_needed  # the hub's restart banner
+
+
+def test_restart_ready():
+    from tgzr.edge.nice_client.ui_env import UiStatus
+
+    assert UiStatus(running="a", pending="b").restart_ready
+    assert not UiStatus(running="a", pending="a").restart_ready
+    assert not UiStatus(running="a").restart_ready
+    assert not UiStatus(running="dev", pending="b").restart_ready  # --dev-repo
+
+
+def test_no_pending_environment_from_an_agent_that_cannot_say(monkeypatch):
+    installer, rt = installer_for(FakeAgent())  # its /clients rows have no "pending"
+    monkeypatch.setattr(rt.require_session(), "q", lambda name, params: {"lock_hash": "L1"})
+    assert rt.ui_env.check().pending is None and not installer.restart_needed  # type: ignore[union-attr]

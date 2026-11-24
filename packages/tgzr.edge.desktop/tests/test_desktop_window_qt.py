@@ -41,6 +41,9 @@ class FakeAgent:
     def environments(self):
         return []
 
+    def health(self):
+        return {"ok": True, "version": "0.306"}
+
     def client_settings(self):
         return {"warm_clients": 3, "idle_minutes": 20, "warm_memory_mb": 1024}
 
@@ -228,3 +231,12 @@ def test_the_publishers_tab_shows_and_sets_the_managing_org_and_approvals(window
     agent.approve("https://pi.example/simple")
     manage._fill_policy(agent.policy())
     assert manage.approvals.count() == 1 and manage.approvals.item(0).data(256) == "https://pi.example/simple"
+
+
+def test_the_manage_title_shows_the_agent_version(window):
+    w, agent, app = window
+    w.show_manage()
+    assert _process(app, lambda: "agent 0.306" in w.manage.title.text())
+    agent.health = lambda: {"ok": True}  # an agent before 0.306
+    w.show_manage()
+    assert _process(app, lambda: "agent version unknown" in w.manage.title.text())

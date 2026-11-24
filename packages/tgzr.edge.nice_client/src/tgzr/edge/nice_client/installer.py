@@ -256,7 +256,9 @@ class ClientInstaller(PackageInstaller):
     @property
     def restart_needed(self) -> bool:
         env = self._env()
-        return env is not None and env.phase is Phase.BUILT
+        if env is None:
+            return False
+        return env.phase is Phase.BUILT or (env.status is not None and env.status.restart_ready)
 
     def restart(self) -> None:
         env = self._env()

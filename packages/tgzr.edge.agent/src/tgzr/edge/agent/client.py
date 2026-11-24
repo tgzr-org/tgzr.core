@@ -64,6 +64,10 @@ class AgentClient:
     def invalidate(self, org: str, token: str | None, for_app: str | None = None) -> None:
         self._json("POST", "/tokens/invalidate", {"org": org, "token": token or "", "for_app": for_app or ""})
 
+    def health(self) -> dict[str, Any]:
+        """``GET /health``: ``{ok, version}`` (no version before 0.306)."""
+        return self._json("GET", "/health")
+
     def environments(self) -> list[dict[str, Any]]:
         return self._json("GET", "/environments")["environments"]
 

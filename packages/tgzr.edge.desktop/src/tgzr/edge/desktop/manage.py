@@ -40,6 +40,13 @@ def size_text(n: float) -> str:
     return str(n)
 
 
+def manage_title(agent_version: str | None) -> str:
+    """The view's title, with the version of the agent it talks to: a desktop can
+    attach to an agent another TGZR (or a checkout) started."""
+    version = f"agent {agent_version}" if agent_version else "agent version unknown"
+    return f"<h2>Manage <span style='font-weight:normal; opacity:0.6'>— {version}</span></h2>"
+
+
 class ManageView(QWidget):
     def __init__(self, window: MainWindow) -> None:
         super().__init__()
@@ -52,7 +59,8 @@ class ManageView(QWidget):
         self.tabs.addTab(self._agent(), "Agent")
         self.tabs.addTab(self._settings(), "Settings")
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("<h2>Manage</h2>"))
+        self.title = QLabel(manage_title(None))
+        lay.addWidget(self.title)
         lay.addWidget(self.tabs)
 
     def _run(self, fn: Any, done: Any = None) -> None:
@@ -326,6 +334,7 @@ class ManageView(QWidget):
             self.idle.setValue(float(s["idle_minutes"]))
             self.memory.setValue(float(s["warm_memory_mb"]))
 
+        self._run(self.client.health, lambda h: self.title.setText(manage_title(h.get("version"))))
         self._run(self.client.environments, self._fill_envs)
         self._run(self.client.policy, self._fill_policy)
         self._run(self.client.client_settings, settings)

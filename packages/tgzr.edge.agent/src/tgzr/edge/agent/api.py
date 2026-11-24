@@ -115,7 +115,9 @@ def _env_payload(info: EnvInfo) -> dict[str, Any]:
 
 def create_app(agent: Agent) -> Starlette:
     async def health(request: Request) -> Response:
-        return JSONResponse({"ok": True})
+        from ._version import __version__
+
+        return JSONResponse({"ok": True, "version": __version__})
 
     async def _connection_refused(principal: Any, org: str, app: str) -> Response | None:
         """A service connection (cross-org.md): another org's token for one app, only for

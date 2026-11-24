@@ -716,6 +716,8 @@ def build_app() -> NiceApp:
             ui.label(f"Conflict: {c.get('message', c)}").classes("text-negative").mark("updates-conflict")
         if status.update_available:
             ui.label("An update is available.").mark("updates-available")
+        elif status.restart_ready:
+            ui.label("A new version is ready: restart to use it.").mark("updates-pending")
         else:
             ui.label("Up to date.").mark("updates-none")
         _table(status.plugins, ["name", "version", "requirement"], "updates-plugins")
@@ -728,7 +730,7 @@ def build_app() -> NiceApp:
                 message.set_text(str(e))
 
         ui.button("Restart", on_click=restart).props("color=primary").mark("updates-restart").set_visibility(
-            status.update_available or env.phase is Phase.BUILT
+            status.update_available or status.restart_ready or env.phase is Phase.BUILT
         )
 
     # -- settings and themes ------------------------------------------------------------

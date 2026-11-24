@@ -68,10 +68,18 @@ class UiStatus:
     conflicts: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     errors: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     indexes: list[str] = field(default_factory=list[str])
+    # A UI environment the agent built for this org and keeps for the next restart
+    # (the user's packages, or a newer client after the TGZR executable was updated).
+    pending: str | None = None
 
     @property
     def update_available(self) -> bool:
         return bool(self.org_lock) and self.running not in ("", "dev") and self.org_lock != self.running
+
+    @property
+    def restart_ready(self) -> bool:
+        """A restart changes the running environment."""
+        return bool(self.pending) and self.pending != self.running and self.running != "dev"
 
 
 class UiEnvironment:
@@ -114,10 +122,26 @@ class UiEnvironment:
             conflicts=list(answer.get("conflicts") or []),
             errors=list(answer.get("errors") or []),
             indexes=list(answer.get("indexes") or []),
+            pending=self._pending(),
         )
         self.error = None
         self._changed()
         return self.status
+
+    def _pending(self) -> str | None:
+        """The agent's pending UI environment for this org (None when it has none, or cannot say)."""
+        agent = self.runtime.agent
+        if agent is None:
+            return None
+        org = self.runtime.org_url.rstrip("/")
+        try:
+            rows = agent.clients()
+        except Exception as e:  # noqa: BLE001 - an older agent, or none: no pending environment shown
+            log.info("cannot ask the agent for a pending UI environment: %s", e)
+            return None
+        row = next((r for r in rows if str(r.get("org", "")).rstrip("/") == org), None)
+        pending = row.get("pending") if row else None
+        return str(pending) if pending else None
 
     def restart(self) -> None:
         """Ask the agent to restart this client in its current UI environment

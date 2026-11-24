@@ -505,7 +505,12 @@ class ClientManager:
         return sum(1 for p in self.agent.processes() if p.org == org and p.profile.startswith("dcc") and p.alive())
 
     def rows(self) -> list[dict[str, Any]]:
-        return [self.client(o).row(self.dcc_sessions(o)) for o in self.known_orgs()]
+        """Every known org's client; ``pending``: a UI environment built and
+        waiting for a restart (an update, the user's packages, a new executable)."""
+        return [
+            {**self.client(o).row(self.dcc_sessions(o)), "pending": self.agent.ui.chain(o).pending}
+            for o in self.known_orgs()
+        ]
 
     def _changed(self) -> None:
         if self.hub.listeners:
