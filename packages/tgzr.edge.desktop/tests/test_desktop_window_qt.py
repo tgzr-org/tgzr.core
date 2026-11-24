@@ -174,3 +174,14 @@ def test_tray_menu_label_follows_the_window_and_a_link_reveals_a_hidden_window(w
     assert w.toggle_action.text() == "Show TGZR"
     w.open_link("tgzr://b.example/context/e1")
     assert w.isVisible()
+
+
+def test_the_restart_button_restarts_the_org_it_belongs_to(window):
+    # Qt's clicked passes a 'checked' bool: it must not replace the org's URL.
+    w, agent, _app = window
+    w.select("https://a.example", "/")
+    view = w.views["https://a.example"]
+    view.set_status("stopped", restart=True)
+    agent.started.clear()
+    view.restart.click()
+    assert agent.started == ["https://a.example"]

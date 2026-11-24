@@ -405,3 +405,27 @@ def test_client_processes_may_use_client_endpoints(manager, agent, monkeypatch):
             assert http.post(path, json=body, headers=tsec).status_code == 403
         assert http.get("/clients", headers=tsec).status_code == 403
         assert http.post("/environments/x/pin", headers=csec).status_code == 403  # still user-only
+
+
+def test_the_client_alone_comes_from_the_orgs_indexes_when_it_gives_no_lock(manager, agent, monkeypatch):
+    """A signed-in org that answers without a lock (an org before 0.301 with no home plugin)
+    still names its indexes: the client alone is built from them, no TGZR_INDEX_URL needed."""
+    org = "https://fresh.example"
+    answer = {"lock_hash": None, "conflicts": [], "indexes": ["https://org-index.example/simple"]}
+    monkeypatch.setattr(agent.org_api, "edge_requirements", lambda o, p: answer)
+    seen = {}
+
+    def resolver(reqs, target, **kw):
+        seen.update(reqs=list(reqs), **kw)
+
+        class Lock:
+            lock_hash = h(51)
+            text = LOCK
+
+        return Lock()
+
+    manager.resolver = resolver
+    manager.client_alone_indexes = []
+    c = manager.start(org)
+    assert c.lock_hash == h(51) and seen["reqs"][0].startswith("tgzr.edge.nice_client==")
+    assert seen["indexes"] == ["https://org-index.example/simple"]

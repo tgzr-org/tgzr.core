@@ -243,14 +243,15 @@ class EdgeRequirementsService:
         conflicts: list[EdgeConflict] = []
         pins: dict[str, str] = {}
         lock: LockFile | None = None
-        if merged:
-            try:
-                lock = self.resolver([edge.client, *(m.requirement for m in merged)], edge.target, indexes=self.indexes)
-                pins = lock.pins
-            except ResolutionError as e:
-                conflicts.append(_conflict(merged, str(e)))
-            except UvNotFound as e:
-                errors.append(EdgeModuleError(module=NAMESPACE, message=str(e)))
+        # Always resolved, plugins or not: the lock holds the client itself, and the agent
+        # builds the org client's UI environment from it (an org with no home plugin too).
+        try:
+            lock = self.resolver([edge.client, *(m.requirement for m in merged)], edge.target, indexes=self.indexes)
+            pins = lock.pins
+        except ResolutionError as e:
+            conflicts.append(_conflict(merged, str(e)))
+        except UvNotFound as e:
+            errors.append(EdgeModuleError(module=NAMESPACE, message=str(e)))
         return EdgeRequirements(
             client=str(edge.client),
             python_version=edge.target.python_version,

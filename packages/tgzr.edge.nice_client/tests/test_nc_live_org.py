@@ -98,11 +98,13 @@ def test_environments_through_the_agent_api(nc_live, issuer):
 
 
 def test_ui_environment_check(nc_live, issuer):
-    """No module declares edge plugins here: the org has no UI lock, so nothing to update."""
+    """No module declares edge plugins here: the org's UI lock holds the client alone, and
+    a client running another environment is offered the update."""
     url, _ = nc_live
     rt = client_runtime(url, issuer.token(sub="alice"), lock_hash="old")
     status = rt.ui_env.check()  # type: ignore[union-attr]
-    assert status.org_lock is None and status.conflicts == [] and not status.update_available
+    assert status.org_lock is not None and status.plugins == [] and status.conflicts == []
+    assert status.update_available
 
 
 def test_update_available_compares_lock_hashes():

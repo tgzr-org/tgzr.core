@@ -365,6 +365,7 @@ class ClientManager:
         self.resolver = resolver
         self.http = http or httpx.Client(timeout=10)
         idx = os.environ.get("TGZR_INDEX_URL", "")
+        self.org_indexes: dict[str, list[str]] = {}  # from each org's edge_requirements answer
         self.client_alone_indexes = list(
             client_alone_indexes if client_alone_indexes is not None else ([idx] if idx else [])
         )
@@ -564,6 +565,8 @@ class ClientManager:
             progress(f"{org} gave no UI lock: {e}")
             return None
         self.agent.connections.remember(org, answer)
+        # The indexes the org builds from: the client alone comes from them when it gives no lock.
+        self.org_indexes[org] = [str(i) for i in answer.get("indexes") or [] if isinstance(i, str) and i]
         lock_hash, lock_text = answer.get("lock_hash"), answer.get("lock_text")
         if not lock_hash or not lock_text:
             conflicts = "; ".join(
@@ -591,16 +594,15 @@ class ClientManager:
         """Before sign-in: a UI environment with the client alone."""
         if self.agent.ui.chain(org).current:
             return
-        if not self.client_alone_indexes:
+        indexes = self.client_alone_indexes or self.org_indexes.get(_norm(org), [])
+        if not indexes:
             raise ClientStartFailed(
                 f"{org} has no UI environment on this computer yet and its UI lock is not available: "
                 "sign in to the org (tgzr signin --org URL), or set TGZR_INDEX_URL to build the client alone"
             )
         progress("building the client alone (sign in for the org's apps)")
         try:
-            lock = self.resolver(
-                [f"{CLIENT_DIST}=={client_version()}"], self._target(), indexes=self.client_alone_indexes
-            )
+            lock = self.resolver([f"{CLIENT_DIST}=={client_version()}"], self._target(), indexes=indexes)
         except Exception as e:  # noqa: BLE001
             raise ClientStartFailed(f"the client cannot be installed: {e}") from e
         self.agent.ui.set_current(org, self._request(org, lock.lock_hash, lock.text), progress)

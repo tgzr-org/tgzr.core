@@ -169,10 +169,11 @@ def test_cache_and_recent():
     assert len(resolver.calls) == 5
 
 
-def test_no_plugins_skips_resolution():
+def test_no_plugins_still_resolves_the_client_alone():
     resolver = FakeResolver()
     r = EdgeRequirementsService(_settings(), _registry(m=lambda e: []), resolver=resolver).get(edge())
-    assert (r.plugins, r.conflicts, r.errors, resolver.calls) == ([], [], [], [])
+    assert (r.plugins, r.conflicts, r.errors) == ([], [], [])
+    assert [c[0] for c in resolver.calls] == [["tgzr.edge.home==1.2.0"]] and r.lock_hash is not None
 
 
 @pytest.mark.parametrize(
@@ -252,3 +253,14 @@ def test_query_over_http(plugin_org, issuer):
         assert mods["tasks"]["edge_requirements"] is False
         (q,) = mods["edge_requirements"]["queries"]
         assert (q["permission"], q["allowed"]) == (AUTHENTICATED, True)
+
+
+def test_an_org_without_home_plugins_still_gives_the_clients_lock():
+    """The lock holds the client itself: an org whose modules declare no home plugin
+    answers with it too (the desktop builds the org client's UI environment from it)."""
+    resolver = FakeResolver(pins={"tgzr-edge-home": "1.2.0"})
+    svc = EdgeRequirementsService(_settings(), _registry(notes=None), resolver=resolver)
+    r = svc.get(edge())
+    assert r.plugins == [] and r.conflicts == []
+    assert r.lock_hash is not None and "tgzr-edge-home==1.2.0" in (r.lock_text or "")
+    assert resolver.calls[0][0] == ["tgzr.edge.home==1.2.0"]

@@ -134,7 +134,8 @@ class OrgView(QWidget):
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status.setWordWrap(True)
         self.restart = QPushButton("Restart")
-        self.restart.clicked.connect(restart)
+        # clicked passes a 'checked' bool: never let it reach the callback's arguments.
+        self.restart.clicked.connect(lambda _checked=False: restart())
         lay.addWidget(self.status)
         lay.addWidget(self.restart, alignment=Qt.AlignmentFlag.AlignCenter)
         lay.addStretch()
