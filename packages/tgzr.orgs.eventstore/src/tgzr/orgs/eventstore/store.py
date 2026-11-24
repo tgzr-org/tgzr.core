@@ -62,7 +62,9 @@ A = TypeVar("A", bound=OrgAggregate)
 
 
 def _utc(value: datetime) -> datetime:
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    """The same instant in UTC. PostgreSQL returns ``timestamptz`` in the session's time zone
+    (the server's local one by default); SQLite gives naive UTC values."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 def _current_traceparent() -> str | None:

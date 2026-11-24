@@ -113,9 +113,11 @@ class PgListener:
     def __init__(self, engine: Engine, notifier: Notifier):
         import psycopg  # PostgreSQL only: SQLite orgs need no libpq
 
-        url = engine.url.set(drivername="postgresql")
-        conninfo = url.render_as_string(hide_password=False)
-        self._conn: Any = psycopg.connect(conninfo, autocommit=True)
+        # The engine's own connection arguments: rendering the URL and parsing it back loses a
+        # Unix-socket host (postgresql://u@/var/run/postgresql:5432/db reads as a database name).
+        _args, kwargs = engine.dialect.create_connect_args(engine.url)
+        kwargs = {k: v for k, v in kwargs.items() if v is not None}
+        self._conn: Any = psycopg.connect(**kwargs, autocommit=True)
         self._conn.execute(f"LISTEN {CHANNEL}")
         self._notifier = notifier
         self._stop = threading.Event()
