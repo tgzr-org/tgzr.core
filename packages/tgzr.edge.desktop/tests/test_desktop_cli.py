@@ -16,6 +16,11 @@ def test_agent_subcommands_are_dispatched(monkeypatch):
     assert cli.main(["--home-dir", "H", "envs", "list"]) == 7
     assert cli.main(["run", "--org", "u", "--context", "e", "--", "x"]) == 7
     assert seen == [["--home-dir", "H", "envs", "list"], ["run", "--org", "u", "--context", "e", "--", "x"]]
+    # The policy commands too (V3-D26): an unmanaged home approves publishers, or names its org.
+    seen.clear()
+    assert cli.main(["approve", "https://pkgs.example/simple"]) == 7
+    assert cli.main(["managed-by", "https://studio.example"]) == 7
+    assert seen == [["approve", "https://pkgs.example/simple"], ["managed-by", "https://studio.example"]]
 
 
 def test_split_home():

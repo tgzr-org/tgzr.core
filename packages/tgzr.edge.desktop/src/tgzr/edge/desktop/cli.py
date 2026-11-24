@@ -5,7 +5,7 @@
     tgzr [--home-dir PATH] [--org URL] [--single] [--dev-repo PATH] [tgzr://link]   # the desktop
     tgzr --headless                         # the agent only, no window
     tgzr --web [--reload] [--org URL]       # development: org clients in browser tabs
-    tgzr agent|signin|signout|run|python|envs ...   # handed to tgzr.edge.agent.cli
+    tgzr agent|signin|signout|run|python|envs|approve|managed-by ...   # handed to tgzr.edge.agent.cli
     tgzr self update                        # PyApp's self-update
 
 Logic only: the Qt window lives in :mod:`.window` and is imported when needed.
@@ -31,7 +31,7 @@ from .deeplink import DeepLink, DeepLinkError, parse_link
 
 __all__ = ["AGENT_COMMANDS", "DesktopOptions", "UsageError", "main", "parse_options", "split_home", "with_path"]
 
-AGENT_COMMANDS = frozenset({"agent", "signin", "signout", "run", "python", "envs"})
+AGENT_COMMANDS = frozenset({"agent", "signin", "signout", "run", "python", "envs", "approve", "managed-by"})
 
 
 class UsageError(Exception):

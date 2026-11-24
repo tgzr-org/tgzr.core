@@ -292,6 +292,17 @@ def test_supervisor_reports_a_signal_death(tmp_path):
     assert Supervisor(child, tmp_path, _fake_apply([])).run() == -signal.SIGTERM
 
 
+def test_a_killed_org_ends_the_supervisor_with_137_not_a_traceback(tmp_path, monkeypatch):
+    """After stop_timeout the org is killed (SIGKILL): that signal cannot be re-raised."""
+    from tgzr.orgs.org import supervisor as mod
+
+    if mod.WINDOWS:
+        pytest.skip("POSIX signals")
+    monkeypatch.setattr(mod.Supervisor, "install_signal_handlers", lambda self: None)
+    monkeypatch.setattr(mod.Supervisor, "run", lambda self: -signal.SIGKILL)
+    assert mod.run_supervised([sys.executable, "-c", "pass"], tmp_path, _fake_apply([])) == 128 + signal.SIGKILL
+
+
 def test_supervisor_polls_for_requests_without_sigusr1(tmp_path):
     """Windows fallback: no signal arrives, the request file alone triggers the change."""
     applied: list[ModuleOp] = []

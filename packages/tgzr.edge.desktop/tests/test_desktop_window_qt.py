@@ -44,6 +44,30 @@ class FakeAgent:
     def client_settings(self):
         return {"warm_clients": 3, "idle_minutes": 20, "warm_memory_mb": 1024}
 
+    # the publisher policy (V3-D26)
+    policy_state = None
+
+    def policy(self):
+        st = self.policy_state or {"managed_by": None, "recorded": False, "approvals": {}, "accepted": None}
+        self.policy_state = st
+        return dict(st)
+
+    def set_managed_by(self, org):
+        self.policy()
+        self.policy_state.update(managed_by=org, recorded=True)
+        self.policy_state["accepted"] = {"platform": "https://pkgs.example/simple"} if org else None
+        return {"managed_by": org}
+
+    def approve(self, url, name=""):
+        self.policy()
+        self.policy_state["approvals"] = {**self.policy_state["approvals"], url.lower(): name or url}
+        return {"approved": url}
+
+    def revoke_approval(self, url):
+        self.policy()
+        self.policy_state["approvals"].pop(url, None)
+        return {"revoked": True}
+
     def clients(self):
         return []
 
@@ -185,3 +209,22 @@ def test_the_restart_button_restarts_the_org_it_belongs_to(window):
     agent.started.clear()
     view.restart.click()
     assert agent.started == ["https://a.example"]
+
+
+def test_the_publishers_tab_shows_and_sets_the_managing_org_and_approvals(window):
+    w, agent, app = window
+    manage = w.manage
+    manage._fill_policy(agent.policy())
+    assert manage.managing.currentData() is None  # several orgs, none chosen: unmanaged
+    assert "none was chosen" in manage.policy_note.text()
+    # Choose Alpha: its accepted publishers are listed.
+    manage.managing.setCurrentIndex(manage.managing.findData("https://a.example"))
+    agent.set_managed_by(manage.managing.currentData())
+    manage._fill_policy(agent.policy())
+    assert manage.managing.currentData() == "https://a.example"
+    assert manage.policy_note.text().startswith("Managed by")
+    assert manage.accepted.rowCount() == 1 and manage.accepted.item(0, 1).text() == "https://pkgs.example/simple"
+    # Approvals are listed (and removable) for when the computer has no managing org.
+    agent.approve("https://pi.example/simple")
+    manage._fill_policy(agent.policy())
+    assert manage.approvals.count() == 1 and manage.approvals.item(0).data(256) == "https://pi.example/simple"

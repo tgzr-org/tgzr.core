@@ -34,12 +34,10 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     agent = sub.add_parser("agent", help="run the agent (one per user session)")
     agent.add_argument("--port", type=int, default=0)
-    agent.add_argument(
-        "--managed-by",
-        default=None,
-        help="the org whose publisher policy this home follows (V3-D26); 'none': an unmanaged home "
-        "(default: the first org added)",
+    managed = sub.add_parser(
+        "managed-by", help="the org whose publisher policy this home follows (V3-D26): show it, or set it"
     )
+    managed.add_argument("org", nargs="?", help="the org's URL, or 'none' for an unmanaged home")
     approve = sub.add_parser("approve", help="accept a package publisher on this unmanaged home (once)")
     approve.add_argument("url", help="the publisher's index URL")
     approve.add_argument("--name", default="", help="the publisher's name")
@@ -130,14 +128,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         ManagedPolicy(agent_dir, Managing(agent_dir, list), lambda _org: {}).approve(args.url, args.name)
         print(f"approved publisher {args.name or args.url}")
         return 0
+    if args.command == "managed-by":
+        from tgzr.edge.home_manager import normalize_url
+
+        from .managed import Managing
+
+        managing = Managing(home / "agent", list)
+        if args.org is not None:
+            try:
+                managing.set(None if args.org.lower() == "none" else normalize_url(args.org))
+            except ValueError as e:
+                print(f"tgzr managed-by: {e}", file=sys.stderr)
+                return 2
+        current = managing.recorded()
+        if not current[0]:
+            print("not recorded: the first org added manages this home (a home with several orgs is unmanaged)")
+        else:
+            print(
+                f"managed by {current[1]}" if current[1] else "unmanaged: you approve each publisher (tgzr approve URL)"
+            )
+        return 0
     if args.command == "agent":
         from .server import AlreadyRunning, serve
-
-        if args.managed_by is not None:
-            from .managed import Managing
-
-            by = None if args.managed_by.lower() == "none" else args.managed_by
-            Managing(home / "agent", list).set(by)
 
         try:
             return serve(home, port=args.port)

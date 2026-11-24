@@ -131,6 +131,13 @@ its port and pid. Callers authenticate with a per-process secret
 - **GC:** keeps environments in use, pinned (`tgzr envs pin <hash>`), used in the
   last 30 days, or an org client's current/previous/pending UI environment; above
   20 GB removes the least recently used. `tgzr envs list|gc|pin|unpin`.
+- **Publisher policy (V3-D26):** before a build, every index the lock names must be
+  accepted by the computer's **managing org** (`tgzr managed-by [<org url>|none]`;
+  by default the first org added, never guessed among several), or approved by the
+  user on an unmanaged computer (`tgzr approve <index url>`). A refusal names the
+  org, the publisher and the index. The desktop's Manage view, Publishers tab, shows
+  and changes both. A lock installing outside its indexes (`--find-links`, direct
+  references) is refused; a lock with no index installs with `--no-index`.
 
 ## Testing
 

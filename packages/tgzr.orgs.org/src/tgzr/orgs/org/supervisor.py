@@ -171,7 +171,12 @@ def run_supervised(child_argv: Sequence[str], project_dir: str | Path, apply: Ca
     sup.install_signal_handlers()
     code = sup.run()
     if code < 0 and not WINDOWS:
-        signal.signal(-code, signal.SIG_DFL)
+        try:
+            signal.signal(-code, signal.SIG_DFL)
+        except (OSError, ValueError):
+            # SIGKILL and SIGSTOP cannot be handled, so not re-raised either (the org was
+            # killed after stop_timeout): end with the shell's code for it.
+            return 128 - code
         os.kill(os.getpid(), -code)
         time.sleep(1)  # the signal is delivered before this returns
         return 128 - code

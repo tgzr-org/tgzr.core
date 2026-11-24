@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -112,6 +113,9 @@ class Org:
         self.link_book = LinkBook(self.read_engine)
         self.projections.get(LINKS_PROJECTION).on_advance.append(self.link_book.refresh)
         self.links = LinkService(self)
+        # Set when the server is asked to stop (serve): long-lived responses (event streams)
+        # end by themselves, so the stop does not wait for them.
+        self.stopping = threading.Event()
         self.authenticator = Authenticator(
             settings,
             jwks_fetch=jwks_fetch,

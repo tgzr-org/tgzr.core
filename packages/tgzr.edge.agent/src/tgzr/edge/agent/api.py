@@ -160,8 +160,47 @@ def create_app(agent: Agent) -> Starlette:
         return JSONResponse({"access_token": token, "token_type": "Bearer"}, headers={"cache-control": "no-store"})
 
     async def policy(request: Request) -> Response:
-        """The managing org and the approvals of an unmanaged home."""
-        return JSONResponse({"managed_by": agent.managing.get(), "approvals": agent.publisher_policy.approvals()})
+        """The managing org (``recorded``: chosen explicitly or recorded as the first org, not
+        guessed), the publishers it accepts (best effort: ``accepted`` is None and ``error`` says
+        why when it cannot be read), and the approvals of an unmanaged home."""
+        managing = agent.managing.get()
+        recorded, _ = agent.managing.recorded()
+        body: dict[str, Any] = {
+            "managed_by": managing,
+            "recorded": recorded,
+            "approvals": agent.publisher_policy.approvals(),
+            "accepted": None,
+        }
+        if managing:
+            try:
+                answer = await run_in_threadpool(agent.publisher_policy.policy, managing)
+                body["accepted"] = dict(answer.get("accepted") or {})
+                body["org_name"] = answer.get("org") or managing
+            except Exception as e:  # noqa: BLE001 - shown in the Manage view
+                body["error"] = str(e)
+        return JSONResponse(body)
+
+    async def set_managed_by(request: Request) -> Response:
+        """``{org}``: the org whose publisher policy this home follows; null: unmanaged."""
+        refused = _user_only(request)
+        if refused is not None:
+            return refused
+        data = await _body(request)
+        org = data.get("org")
+        if org is not None and "://" not in str(org):
+            return JSONResponse({"error": "give the org's URL, or null for an unmanaged home"}, status_code=400)
+        agent.managing.set(str(org) if org else None)
+        agent.publisher_policy.invalidate()
+        return JSONResponse({"managed_by": agent.managing.get()})
+
+    async def revoke(request: Request) -> Response:
+        """``{url}``: forget an approved publisher (unmanaged homes)."""
+        refused = _user_only(request)
+        if refused is not None:
+            return refused
+        data = await _body(request)
+        removed = agent.publisher_policy.revoke(str(data.get("url") or ""))
+        return JSONResponse({"revoked": removed})
 
     async def approve(request: Request) -> Response:
         """``{url, name}``: the user approves a publisher (homes without a managing org)."""
@@ -481,6 +520,8 @@ def create_app(agent: Agent) -> Starlette:
         Route("/tokens/invalidate", invalidate, methods=["POST"]),
         Route("/policy", policy),
         Route("/policy/approve", approve, methods=["POST"]),
+        Route("/policy/managed-by", set_managed_by, methods=["POST"]),
+        Route("/policy/revoke", revoke, methods=["POST"]),
         Route("/tokens/{org:path}", tokens),
         Route("/environments/ensure", ensure, methods=["POST"]),
         Route("/environments", environments),

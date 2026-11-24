@@ -1,11 +1,13 @@
 """The Manage view (desktop.md: replaces the launcher's ``--manage`` page):
-connections, environments, agent status and desktop settings (V3-D35)."""
+connections, environments, publishers (the managing org and the approved package
+indexes, V3-D26), agent status and desktop settings (V3-D35)."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import (
+    QComboBox,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
@@ -46,6 +48,7 @@ class ManageView(QWidget):
         self.tabs = QTabWidget()
         self.tabs.addTab(self._connections(), "Connections")
         self.tabs.addTab(self._environments(), "Environments")
+        self.tabs.addTab(self._publishers(), "Publishers")
         self.tabs.addTab(self._agent(), "Agent")
         self.tabs.addTab(self._settings(), "Settings")
         lay = QVBoxLayout(self)
@@ -173,6 +176,90 @@ class ManageView(QWidget):
                 item.setData(256, r["hash"])
                 self.envs.setItem(i, j, item)
 
+    # -- publishers (V3-D26) ---------------------------------------------------------
+
+    def _publishers(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(
+            QLabel(
+                "This computer builds environments only from package indexes its <b>managing org</b> accepts "
+                "(its publisher policy). Without a managing org, you approve each index yourself."
+            )
+        )
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Managing org:"))
+        self.managing = QComboBox()
+        row.addWidget(self.managing, 1)
+        use = QPushButton("Use")
+        use.clicked.connect(self.set_managing)
+        row.addWidget(use)
+        lay.addLayout(row)
+        self.policy_note = QLabel("")
+        self.policy_note.setWordWrap(True)
+        lay.addWidget(self.policy_note)
+        lay.addWidget(QLabel("Accepted by the managing org:"))
+        self.accepted = QTableWidget(0, 2)
+        self.accepted.setHorizontalHeaderLabels(["Publisher", "Index"])
+        lay.addWidget(self.accepted)
+        lay.addWidget(QLabel("Approved on this computer (used when it has no managing org):"))
+        self.approvals = QListWidget()
+        lay.addWidget(self.approvals)
+        buttons = QHBoxLayout()
+        for text, slot in (("Approve an index…", self.approve_index), ("Remove", self.revoke_index)):
+            b = QPushButton(text)
+            b.clicked.connect(slot)
+            buttons.addWidget(b)
+        lay.addLayout(buttons)
+        return w
+
+    def _fill_policy(self, p: dict[str, Any]) -> None:
+        managed_by = p.get("managed_by")
+        self.managing.clear()
+        self.managing.addItem("None: I approve each index myself", None)
+        for org in self.window_.home.orgs():
+            self.managing.addItem(f"{org.name}  —  {org.url}", org.url)
+        index = self.managing.findData(managed_by) if managed_by else 0
+        self.managing.setCurrentIndex(max(index, 0))
+        if managed_by:
+            note = f"Managed by {p.get('org_name') or managed_by}."
+            if not p.get("recorded"):
+                note += " (the only org on this computer)"
+            if p.get("error"):
+                note += f" Its policy cannot be read: {p['error']}"
+        elif p.get("recorded"):
+            note = "Unmanaged: you approve each index yourself."
+        else:
+            note = "Unmanaged: this computer has several orgs and none was chosen. Choose one, or approve indexes."
+        self.policy_note.setText(note)
+        accepted = p.get("accepted") or {}
+        self.accepted.setRowCount(len(accepted))
+        for i, (name, url) in enumerate(sorted(accepted.items())):
+            self.accepted.setItem(i, 0, QTableWidgetItem(name))
+            self.accepted.setItem(i, 1, QTableWidgetItem(url))
+        self.approvals.clear()
+        for url, name in sorted((p.get("approvals") or {}).items()):
+            item = QListWidgetItem(url if name in ("", url) else f"{name}  —  {url}")
+            item.setData(256, url)
+            self.approvals.addItem(item)
+
+    def set_managing(self) -> None:
+        org = self.managing.currentData()
+        self._run(lambda: self.client.set_managed_by(org), lambda _r: self._run(self.client.policy, self._fill_policy))
+
+    def approve_index(self) -> None:
+        url, ok = QInputDialog.getText(self, "Approve an index", "Package index URL (https://…/simple)")
+        if not ok or "://" not in url:
+            return
+        self._run(lambda: self.client.approve(url.strip()), lambda _r: self._run(self.client.policy, self._fill_policy))
+
+    def revoke_index(self) -> None:
+        item = self.approvals.currentItem()
+        if item is None:
+            return
+        url = item.data(256)
+        self._run(lambda: self.client.revoke_approval(url), lambda _r: self._run(self.client.policy, self._fill_policy))
+
     # -- agent and settings ----------------------------------------------------------
 
     def _agent(self) -> QWidget:
@@ -240,5 +327,6 @@ class ManageView(QWidget):
             self.memory.setValue(float(s["warm_memory_mb"]))
 
         self._run(self.client.environments, self._fill_envs)
+        self._run(self.client.policy, self._fill_policy)
         self._run(self.client.client_settings, settings)
         self._run(self.client.clients, self.on_clients)

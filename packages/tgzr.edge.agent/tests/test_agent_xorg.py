@@ -116,6 +116,21 @@ def test_the_approve_command(tmp_path, monkeypatch):
     }
 
 
+def test_the_managed_by_command(tmp_path, capsys):
+    from tgzr.edge.agent import cli
+
+    home = tmp_path / "home"
+    assert cli.main(["--home-dir", str(home), "managed-by"]) == 0
+    assert "not recorded" in capsys.readouterr().out
+    assert cli.main(["--home-dir", str(home), "managed-by", "https://studio.example/"]) == 0
+    assert (
+        Managing(home / "agent", lambda: ["https://a.example", "https://b.example"]).get() == "https://studio.example"
+    )
+    assert cli.main(["--home-dir", str(home), "managed-by", "none"]) == 0
+    assert Managing(home / "agent", lambda: ["https://only.example"]).get() is None  # recorded: unmanaged
+    assert "unmanaged" in capsys.readouterr().out
+
+
 @pytest.fixture
 def api(agent):
     server, _ = build_server(agent.home, agent=agent, port=45998, secret=USER)
@@ -196,3 +211,26 @@ def test_a_lock_naming_no_index_never_falls_back_to_the_default_index(tmp_path):
     req = BuildRequest(lock_hash="h" * 64, lock_text="x==1 --hash=sha256:00\n", kind="venv", interpreter="3.12")
     sync = builder.commands(req, tmp_path, [])[-1]
     assert "--no-index" in sync and "--index" not in sync
+
+
+def test_the_policy_api_shows_and_sets_the_managing_org_and_approvals(api, agent, fake_org):
+    client, http = api
+    policies = Policies()
+    agent.publisher_policy.fetch = policies
+    first = client.policy()
+    assert set(first) >= {"managed_by", "recorded", "approvals", "accepted"}
+    client.set_managed_by("https://vendor-b.example")
+    p = client.policy()
+    assert p["managed_by"] == "https://vendor-b.example" and p["recorded"] is True
+    assert p["accepted"] == policies.accepted
+    client.approve("https://pi.example/simple", "pi")
+    assert client.policy()["approvals"] == {"https://pi.example/simple": "pi"}
+    assert client.revoke_approval("https://pi.example/simple") == {"revoked": True}
+    assert client.policy()["approvals"] == {}
+    client.set_managed_by(None)
+    p = client.policy()
+    assert p["managed_by"] is None and p["recorded"] is True and p["accepted"] is None
+    # Only the desktop user may change it: a spawned process is refused.
+    proc = agent.secrets.add(Principal("process", "run-1", {"org": fake_org.url}))
+    r = http.post("/policy/managed-by", json={"org": None}, headers={"authorization": f"Bearer {proc}"})
+    assert r.status_code == 403

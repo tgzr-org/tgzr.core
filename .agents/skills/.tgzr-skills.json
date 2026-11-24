@@ -15,8 +15,8 @@
     },
     "tgzr-environments": {
       "distribution": "tgzr.orgs.org",
-      "version": "3.0.0.dev6+g22af8f91d.d20261123",
-      "digest": "016a7bc262ef57fdb3d44e29430b77a81b0cf395b3fe22c29c94e1f1423c5716"
+      "version": "0.302.dev1+g711bce225",
+      "digest": "e742f7137ba98c5cf9d3ccb8bca6c417b36e3da90ec3be2551e53a5391423422"
     },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",

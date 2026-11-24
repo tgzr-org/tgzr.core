@@ -1,10 +1,10 @@
 """The managing org's publisher policy and the service connections
 (cross-org.md "Publisher policy" and "Service connections"; V3-D26).
 
-**The managing org** of a home is set by ``tgzr agent --managed-by <org url>``
-(a studio's deployment, kept in ``<home>/agent/managing.json``) or, by default,
-the first org added to the home. ``--managed-by none`` makes a personal,
-unmanaged home.
+**The managing org** of a home is set by ``tgzr managed-by <org url>`` (a studio's
+deployment, or the desktop's Manage view; kept in ``<home>/agent/managing.json``)
+or, by default, the first org added to the home. ``tgzr managed-by none`` makes a
+personal, unmanaged home, where the user approves each publisher.
 
 **The policy** (:class:`ManagedPolicy`) is the managing org's
 ``org.publisher_policy`` (``{publisher: index url}``, by default the org's
@@ -59,6 +59,11 @@ class Managing:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         write_json(self.file, {"managed_by": _norm(org) if org else None})
 
+    def recorded(self) -> tuple[bool, str | None]:
+        """``(True, org or None)`` when the home records its managing org (or that it has
+        none); ``(False, None)`` when nothing is recorded yet."""
+        return self._recorded()
+
     def _recorded(self) -> tuple[bool, str | None]:
         try:
             data: Any = read_json(self.file)
@@ -78,7 +83,7 @@ class Managing:
     def get(self) -> str | None:
         """The managing org; ``None``: an unmanaged home (the user approves each publisher).
         A home that has several orgs and never recorded its first one is treated as
-        unmanaged rather than guessed (``tgzr --managed-by`` sets it)."""
+        unmanaged rather than guessed (``tgzr managed-by`` sets it)."""
         recorded, value = self._recorded()
         if recorded:
             return value
@@ -160,6 +165,15 @@ class ManagedPolicy:
             data[normalize_index_url(url)] = name or url
             write_json(self.approvals_file, data)
 
+    def revoke(self, url: str) -> bool:
+        """Forget an approval (unmanaged homes). Returns whether there was one."""
+        with FileLock(str(self.approvals_file) + ".lock"):
+            data = self.approvals()
+            removed = data.pop(normalize_index_url(url), None) is not None
+            if removed:
+                write_json(self.approvals_file, data)
+        return removed
+
     # -- PublisherPolicy ---------------------------------------------------------------
 
     def check(self, indexes: Sequence[IndexRef], *, org: str, what: str) -> None:
@@ -173,7 +187,8 @@ class ManagedPolicy:
                     raise PublisherApprovalNeeded(
                         f"{what} of {org} needs packages from publisher {index.name} ({index.url}), which you "
                         f"have not approved on this computer. Approve it once with "
-                        f"'tgzr approve {index.url}' if you trust it.",
+                        f"'tgzr approve {index.url}' if you trust it, or let one of your orgs decide "
+                        f"for this computer: 'tgzr managed-by <org url>'.",
                         index,
                     )
             return

@@ -323,14 +323,29 @@ def _serve(host: str | None, port: int | None) -> None:
     # Traces, metrics, logs (V3-D28): exported only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
     org.telemetry = setup_telemetry("tgzr.org", org_url=org.settings.public_url)
     app = create_app(org)
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host=host or org.settings.host,
         port=port or org.settings.port,
         proxy_headers=True,
         server_header=False,
+        # A backstop: the event streams end by themselves when the org stops (below).
+        timeout_graceful_shutdown=int(org.settings.shutdown_timeout) or None,
         log_config=log_config(),  # without the successful health checks
     )
+    server = uvicorn.Server(config)
+    handle_exit = server.handle_exit
+
+    def stop(sig: int, frame: object) -> None:
+        org.stopping.set()  # the event streams end at their next wake-up (within a second)
+        handle_exit(sig, frame)
+
+    server.handle_exit = stop  # type: ignore[method-assign]
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        # uvicorn re-raises the Ctrl+C it handled once the stop is complete: a clean end.
+        pass
 
 
 @main.command()

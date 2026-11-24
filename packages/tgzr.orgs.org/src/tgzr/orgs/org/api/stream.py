@@ -108,8 +108,8 @@ def add_stream_route(app: FastAPI, org: Any, authenticate: Any) -> None:
             try:
                 yield f": stream from {position}\n\n"
                 while True:
-                    if await request.is_disconnected():
-                        return
+                    if await request.is_disconnected() or org.stopping.is_set():
+                        return  # the client left, or the org is stopping (the client resumes later)
                     if expires is not None and time.time() >= expires:
                         yield "event: tgzr.token_expired\ndata: {}\n\n"
                         return

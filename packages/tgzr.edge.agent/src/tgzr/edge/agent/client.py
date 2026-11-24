@@ -133,6 +133,21 @@ class AgentClient:
     def client_shown(self, org: str, shown: bool) -> dict[str, Any]:
         return self._json("POST", "/clients/" + self._org_path(org).replace("?", "/shown?", 1), {"shown": shown})
 
+    # -- the publisher policy (V3-D26) ------------------------------------------------
+
+    def policy(self) -> dict[str, Any]:
+        """``managed_by``, ``recorded``, ``accepted`` (the managing org's publishers), ``approvals``."""
+        return self._json("GET", "/policy")
+
+    def set_managed_by(self, org: str | None) -> dict[str, Any]:
+        return self._json("POST", "/policy/managed-by", {"org": org})
+
+    def approve(self, url: str, name: str = "") -> dict[str, Any]:
+        return self._json("POST", "/policy/approve", {"url": url, "name": name})
+
+    def revoke_approval(self, url: str) -> dict[str, Any]:
+        return self._json("POST", "/policy/revoke", {"url": url})
+
     def client_settings(self) -> dict[str, Any]:
         return self._json("GET", "/clients/settings")
 

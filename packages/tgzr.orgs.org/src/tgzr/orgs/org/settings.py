@@ -114,6 +114,10 @@ class OrgSettings(BaseSettings):
     # -- HTTP --------------------------------------------------------------
     host: str = "127.0.0.1"
     port: int = 8080
+    # At a stop (Ctrl+C, SIGTERM), seconds to wait for open connections before closing them.
+    # Event streams and the admin UI's websocket never end by themselves; their clients
+    # reconnect (and resume) on their own. Below the supervisor's stop_timeout (30 s).
+    shutdown_timeout: float = 5.0
     cors_origins: list[str] = Field(default_factory=list)  # empty = CORS off
     max_request_bytes: int = 1_048_576
     rate_limit_per_minute: int = 600  # per client; 0 disables
