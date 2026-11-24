@@ -17,6 +17,7 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from nicegui import app as nicegui_app
 from nicegui import run, ui
@@ -54,6 +55,7 @@ POLL = 1.0  # seconds
 
 class _State:
     source: HubSource | None = None  # set by @setup (tests set their own)
+    assets: Path | None = None  # the folder served at ASSETS_URL
     busy: dict[str, str] = {}  # name -> "Installing..." while a change runs
 
 
@@ -67,10 +69,25 @@ def _cache_folder() -> Path:
     return Path.home() / ".cache" / "tgzr" / "hub"
 
 
+# The cached icons and screenshots, served from one route added at setup: the
+# client's catch-all page is registered after the apps' setup.
+ASSETS_URL = "/_hub/assets"
+
+
+def _load_indexes() -> str:
+    load = getattr(installer.get(), "load_indexes", None)  # a client before 0.304 has none
+    return load() if load is not None else ""
+
+
 @app.setup
 def _setup() -> None:
     if state.source is None:
-        state.source = IndexSource(_cache_folder(), lambda: installer.get().indexes())
+        src = IndexSource(_cache_folder(), lambda: installer.get().indexes(), load=_load_indexes)
+        src.catalog.assets_dir.mkdir(parents=True, exist_ok=True)
+        if state.assets is None:
+            nicegui_app.add_static_files(ASSETS_URL, src.catalog.assets_dir)
+            state.assets = src.catalog.assets_dir.resolve()
+        state.source = src
 
 
 def source() -> HubSource:
@@ -90,7 +107,10 @@ _served: dict[Path, str] = {}
 
 
 def file_url(path: Path) -> str:
-    """A URL serving a cached image (once per file)."""
+    """A URL serving a cached image: under :data:`ASSETS_URL`, else one route
+    per file."""
+    if state.assets is not None and state.assets in path.resolve().parents:
+        return f"{ASSETS_URL}/{quote(path.resolve().relative_to(state.assets).as_posix())}"
     if path not in _served:
         _served[path] = nicegui_app.add_static_file(local_file=path)
     return _served[path]
@@ -378,8 +398,8 @@ async def discover() -> None:
                     ui.icon("storefront").classes("text-6xl opacity-40")
                     if src.refreshing:
                         ui.label("Looking for apps...").classes("text-lg opacity-70")
-                    elif not installer.get().indexes():
-                        ui.label("Sign in to your organization to see its apps.").classes("text-lg opacity-70")
+                    elif src.unavailable:
+                        ui.label(src.unavailable).classes("text-lg opacity-70").mark("hub-unavailable")
                     else:
                         ui.label("No apps yet.").classes("text-lg opacity-70")
                 return

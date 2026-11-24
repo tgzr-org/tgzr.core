@@ -52,3 +52,38 @@ def test_url_requirements_are_refused():
     installer, _ = installer_for(FakeAgent())
     with pytest.raises(InstallError, match="URL"):
         installer.install("acme @ https://evil.test/acme.whl")
+
+
+def test_load_indexes_asks_the_org_once_when_signed_in(monkeypatch):
+    from tgzr.edge.nice_client.ui_env import UiStatus
+
+    installer, rt = installer_for(None)
+    env = rt.ui_env
+    assert env is not None and installer.indexes() == ()
+    calls = []
+
+    def check() -> UiStatus:
+        calls.append(1)
+        env.status = UiStatus(running="L1", indexes=["https://pi.test/acme/beta"])
+        return env.status
+
+    monkeypatch.setattr(env, "check", check)
+    assert installer.load_indexes() == ""
+    assert installer.indexes() == ("https://pi.test/acme/beta",)
+    assert installer.load_indexes() == "" and calls == [1]  # known: not asked again
+
+
+def test_load_indexes_says_why_there_are_none(monkeypatch):
+    signed_out = NiceApp("consumer")
+    ref = signed_out.require(PackageInstaller)
+    client_runtime("https://org.test", None, plugins=[signed_out])  # no session
+    assert ref.get().load_indexes() == "Sign in to your organization to see its apps."
+
+    installer, rt = installer_for(None)
+
+    def check():
+        raise RuntimeError("org down")
+
+    monkeypatch.setattr(rt.ui_env, "check", check)
+    assert installer.load_indexes() == "Your organization could not be asked for its apps: org down"
+    assert installer.indexes() == ()

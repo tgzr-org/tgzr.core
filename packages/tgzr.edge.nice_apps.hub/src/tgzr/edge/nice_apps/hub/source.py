@@ -64,10 +64,19 @@ class HubSource(ABC):
     def errors(self) -> dict[str, str]:
         """Index URL -> why it could not be read the last time."""
 
+    @property
+    def unavailable(self) -> str:
+        """Why there are no indexes to read, as a sentence ("" when there are)."""
+        return ""
+
 
 class IndexSource(HubSource):
     """The products of the client's package indexes (``indexes()``, in
-    priority order), cached under ``folder``."""
+    priority order), cached under ``folder``.
+
+    ``load`` asks for the indexes while there are none (blocking, in the
+    background thread): it returns why there are none, as a sentence. The
+    client only knows them once it has asked the org."""
 
     def __init__(
         self,
@@ -76,9 +85,12 @@ class IndexSource(HubSource):
         *,
         http_factory: Callable[[], httpx.Client] | None = None,
         refresh_every: float = REFRESH_EVERY,
+        load: Callable[[], str] | None = None,
     ) -> None:
         self.catalog = Catalog(folder)
         self.indexes = indexes
+        self.load = load
+        self._unavailable = ""
         self.http_factory = http_factory or (lambda: httpx.Client(timeout=30.0, follow_redirects=True))
         self.refresh_every = refresh_every
         self._thread: threading.Thread | None = None
@@ -122,16 +134,41 @@ class IndexSource(HubSource):
                 out[url] = status.error
         return out
 
+    @property
+    def unavailable(self) -> str:
+        return "" if self.indexes() else self._unavailable
+
     def refresh(self, *, force: bool = False) -> None:
         with self._lock:
             if self.refreshing:
                 return
-            stale = [u for u in self.indexes() if force or self.catalog.is_stale(u, self.refresh_every)]
-            if not stale:
-                return
-            self._thread = threading.Thread(target=self._refresh, args=(stale,), name="tgzr-hub-refresh", daemon=True)
+            urls = self.indexes()
+            if not urls:
+                if self.load is None:
+                    return
+                target, args = self._load, ()
+            else:
+                stale = [u for u in urls if force or self.catalog.is_stale(u, self.refresh_every)]
+                if not stale:
+                    return
+                target, args = self._refresh, (stale,)
+            self._thread = threading.Thread(target=target, args=args, name="tgzr-hub-refresh", daemon=True)
             self._thread.start()
             self._bump += 1  # pages show "updating"
+
+    def _load(self) -> None:
+        assert self.load is not None
+        try:
+            self._unavailable = self.load()
+        except Exception as e:  # noqa: BLE001 - shown on the page
+            log.exception("hub: cannot get the package indexes")
+            self._unavailable = f"The apps could not be listed: {e}"
+        urls = self.indexes()
+        if urls:
+            self._unavailable = ""
+            self._refresh([u for u in urls if self.catalog.is_stale(u, self.refresh_every)])
+        else:
+            self._bump += 1
 
     def _refresh(self, urls: list[str]) -> None:
         try:

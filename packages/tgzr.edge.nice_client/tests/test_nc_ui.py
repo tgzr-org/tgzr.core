@@ -180,3 +180,32 @@ async def test_signed_out_page_signs_in_through_the_agent(user: User, nc_live):
     await user.should_see(marker="signed-out")
     user.find(marker="sign-in").click()
     await until(lambda: agent.ops("/signin") == [{"org": url}])
+
+
+def test_a_route_added_after_the_catch_all_page_is_reached(tmp_path):
+    """An app's ``add_static_file`` while a page draws: the file, not the shell page."""
+    from fastapi import FastAPI
+    from fastapi.responses import PlainTextResponse
+    from fastapi.testclient import TestClient
+    from tgzr.edge.nice_client.ui import CATCH_ALL, keep_catch_all_last
+
+    app = FastAPI()
+    keep_catch_all_last(app.router)
+    app.get("/")(lambda: PlainTextResponse("shell"))
+    app.get(CATCH_ALL)(lambda: PlainTextResponse("shell"))
+    app.get("/_nicegui/auto/static/x/icon.svg")(lambda: PlainTextResponse("icon"))  # added later
+    app.router.routes.insert(len(app.router.routes), app.router.routes[0])  # an insert at the end too
+    client = TestClient(app)
+    assert client.get("/_nicegui/auto/static/x/icon.svg").text == "icon"
+    assert client.get("/apps/hub").text == "shell"
+    assert getattr(app.router.routes[-1], "path", None) == CATCH_ALL
+
+
+def test_build_ui_keeps_the_catch_all_page_last(started):
+    from nicegui import core
+    from tgzr.edge.nice_client.ui import CATCH_ALL
+
+    served = core.app.add_static_file(local_file=__file__)  # after build_ui, like the hub
+    assert getattr(core.app.router.routes[-1], "path", None) == CATCH_ALL
+    paths = [getattr(r, "path", None) for r in core.app.router.routes]
+    assert paths.index(served) < paths.index(CATCH_ALL)

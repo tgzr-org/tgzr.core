@@ -126,12 +126,46 @@ def prepare(rt: ClientRuntime, *, give_up_after: float | None = GIVE_UP_AFTER) -
         rt.session.on_change = on_change
 
 
+CATCH_ALL = "/{_:path}"
+
+
+class _CatchAllLast(list):  # type: ignore[type-arg]
+    """A router's routes that keep the catch-all page last.
+
+    Starlette tries routes in order: a route added after the catch-all (an
+    app's ``nicegui.app.add_static_file`` while a page draws, a media file)
+    would never be reached, and its URL would get the shell page instead."""
+
+    def _first_catch_all(self) -> int:
+        return next((i for i, r in enumerate(self) if getattr(r, "path", None) == CATCH_ALL), len(self))
+
+    def append(self, route: Any) -> None:
+        if getattr(route, "path", None) == CATCH_ALL:
+            super().append(route)
+        else:
+            super().insert(self._first_catch_all(), route)
+
+    def insert(self, index: Any, route: Any) -> None:
+        super().insert(min(index, self._first_catch_all()), route)
+
+    def extend(self, routes: Any) -> None:
+        for r in routes:
+            self.append(r)
+
+
+def keep_catch_all_last(router: Any) -> None:
+    """Make every route added to ``router`` from now on go before the catch-all page."""
+    if not isinstance(router.routes, _CatchAllLast):
+        router.routes = _CatchAllLast(router.routes)
+
+
 def build_ui(rt: ClientRuntime) -> None:
     """Register the client's pages for ``rt`` (its apps set up, :func:`prepare` done)."""
     apps = rt.require_apps()
+    keep_catch_all_last(nicegui_core.app.router)
 
     @ui.page("/")
-    @ui.page("/{_:path}")
+    @ui.page(CATCH_ALL)
     async def root() -> None:
         if rt.stop_notice:
             ui.add_head_html(rt.stop_notice)

@@ -19,6 +19,7 @@ user, ``details`` the agent's text. A failed install changes nothing.
 from __future__ import annotations
 
 import enum
+import logging
 import re
 import threading
 from abc import abstractmethod
@@ -46,6 +47,8 @@ __all__ = [
     "PackageStatus",
     "plain_error",
 ]
+
+log = logging.getLogger("tgzr.edge.nice_client.installer")
 
 
 class InstallError(Exception):
@@ -84,6 +87,12 @@ class PackageInstaller(Service):
     def indexes(self) -> tuple[str, ...]:
         """The package indexes packages are installed from, in priority
         order: the org's, then the client's."""
+
+    def load_indexes(self) -> str:
+        """Ask the org for :meth:`indexes` when they are not known yet
+        (blocking: one org query). Returns why there are none, as a sentence
+        for the user ("" when there are, or when there is no one to ask)."""
+        return ""
 
     @abstractmethod
     def status(self, name: str) -> PackageStatus: ...
@@ -139,6 +148,7 @@ class ClientInstaller(PackageInstaller):
         super().__init__(app)
         self._lock = threading.Lock()
         self._removed: set[str] = set()  # removed by this process: gone after the restart
+        self._loading = threading.Lock()  # one org query for the indexes at a time
 
     def _env(self) -> UiEnvironment | None:
         return self.app.context.runtime.ui_env
@@ -159,6 +169,23 @@ class ClientInstaller(PackageInstaller):
     def indexes(self) -> tuple[str, ...]:
         env = self._env()
         return tuple(env.status.indexes) if env is not None and env.status is not None else ()
+
+    def load_indexes(self) -> str:
+        env = self._env()
+        if env is None or self.indexes():
+            return ""
+        session = self.app.context.session
+        if session is None or not session.signed_in():
+            return "Sign in to your organization to see its apps."
+        with self._loading:
+            if self.indexes():  # another caller asked meanwhile
+                return ""
+            try:
+                env.check()
+            except Exception as e:  # noqa: BLE001 - told to the user, the details logged
+                log.warning("cannot ask the org for its package indexes: %s", e)
+                return f"Your organization could not be asked for its apps: {e}"
+        return ""
 
     def _org_packages(self) -> set[str]:
         env = self._env()

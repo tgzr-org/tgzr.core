@@ -59,6 +59,11 @@ class FakeSource(HubSource):
     def __init__(self, entries: list[CatalogEntry]) -> None:
         self._entries = entries
         self.refreshed = 0
+        self.why = ""
+
+    @property
+    def unavailable(self) -> str:
+        return self.why
 
     def entries(self) -> list[CatalogEntry]:
         return sorted(self._entries, key=lambda e: e.title.lower())
@@ -168,6 +173,59 @@ def test_index_source_refreshes_in_the_background(tmp_path):
     assert src.entries() == []
 
 
+def test_index_source_asks_for_the_indexes_when_it_has_none(tmp_path):
+    import httpx
+
+    known: list[str] = []
+    asked: list[int] = []
+    read: list[str] = []
+
+    def load() -> str:
+        asked.append(1)
+        if len(asked) == 1:
+            return "Sign in to your organization to see its apps."
+        known.append("https://pi.test/acme/beta")
+        return ""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        read.append(str(req.url))
+        return httpx.Response(503)
+
+    src = IndexSource(
+        tmp_path,
+        lambda: tuple(known),
+        load=load,
+        http_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    def settle() -> None:
+        deadline = time.time() + 5
+        while src.refreshing and time.time() < deadline:
+            time.sleep(0.01)
+
+    src.refresh()
+    settle()
+    assert src.unavailable == "Sign in to your organization to see its apps." and read == []
+    src.refresh()  # signed in since: asked again, then the index is read
+    settle()
+    assert asked == [1, 1] and src.unavailable == "" and read
+    read.clear()
+    src.refresh()  # known and read moments ago: neither asked nor read
+    settle()
+    assert asked == [1, 1] and read == []
+
+
+def test_images_are_served_from_the_assets_route(tmp_path, monkeypatch):
+    import importlib
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
+    icon = tmp_path / "abc" / "hub_assets" / "my icon.svg"
+    icon.parent.mkdir(parents=True)
+    icon.write_text("<svg/>")
+    monkeypatch.setattr(state, "assets", tmp_path.resolve())
+    assert module.file_url(icon) == f"{module.ASSETS_URL}/abc/hub_assets/my%20icon.svg"
+
+
 @pytest.fixture
 async def env(monkeypatch):
     import importlib
@@ -218,6 +276,17 @@ async def test_discover(user: User, env):
     await user.should_see(marker="card-acme-review")
     user.find(marker="hub-search").clear().type("zzz")
     await user.should_see(marker="hub-no-results")
+
+
+async def test_discover_says_why_there_are_no_apps(user: User, env):
+    src, _ = env
+    src._entries = []
+    src.why = "Sign in to your organization to see its apps."
+    await user.open("/apps/hub")
+    await user.should_see("Sign in to your organization to see its apps.", marker="hub-unavailable")
+    src.why = ""
+    await user.open("/apps/hub")
+    await user.should_see("No apps yet.")
 
 
 async def test_get_an_app(user: User, env):
