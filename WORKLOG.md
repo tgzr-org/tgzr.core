@@ -7,13 +7,15 @@ Working status for whoever continues (human or agent). The binding plan is
 ## Ground rules for this build (set by the project owner, 2026-11-22)
 
 - This repository: one commit (or a few) per milestone on `main`. **Commit only after the project
-  owner confirms**, and push to `origin` (`tgzr-org/tgzr.core`) only when the owner says so. History up
-  to `0b4be36` is pushed.
+  owner confirms**, and push to `origin` (`tgzr-org/tgzr.core`) only when the owner says so. Everything
+  up to the last session's end is pushed.
 - Handoffs: `tgzr.pm.claude`, branch `implem-1`, committed and pushed to `origin/implem-1`.
 - At most two helper agents at a time besides the main one.
 - Allowed local installs: `pgserver` (PostgreSQL for the postgres tests), Blender 5.3 portable, rustup.
 - Strict milestone order; quality over speed.
-- V2 sources (read-only): `E:\DEV_CLAUDE\_TGZR_ORG_\packages`.
+- V2 sources (read-only): `E:\DEV_CLAUDE\_TGZR_ORG_\packages` (the first machine); this machine is
+  Linux (`/home/dee/DEV/_TGZR_`), with local orgs in `../ORGS/DevOrgV3` (port 8080) and `DevOrgV31` (8081).
+- Releases: by hand (see "Releases"), versions `0.3xx` (V3-D39).
 
 ## Status
 
@@ -22,11 +24,13 @@ Working status for whoever continues (human or agent). The binding plan is
 | M0 Repository, CI, release | done (see handoff-2026-11-23-M0) |
 | M1 Event store and log follower | done (commit 45a1014, handoff-2026-11-23-M1) |
 | M2 API, identity, contracts | done (commit e5f8eeb, handoff-2026-11-23-M2) |
-| M3 Entities and access | done (handoff-2026-11-23-M3); PostgreSQL run deferred to the end |
+| M3 Entities and access | done (handoff-2026-11-23-M3) |
 | M4 Requirements, environments, agent | done (handoff-2026-11-23-M4) |
-| M5 Desktop and client API 3 | done (handoff-2026-11-23-M5); manual desktop check and PyApp exe open |
+| M5 Desktop and client API 3 | done (handoff-2026-11-23-M5); manual desktop check in progress (owner); executables built by CI |
 | M6 Blender | done (handoff-2026-11-23-M6); desktop clicking check and blender.yml CI run open |
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
+| PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
+| M8 Headless and farm | next |
 
 ## M1 progress (2026-11-23)
 
@@ -89,5 +93,13 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
-M8 (headless-and-farm.md). Open from M7: revocation notices are retried while the org runs but
-not across a restart. The admin UI has Links, Publishers and open membership (Members page).
+Read `tgzr.pm.claude/handoff-2026-11-24.md` first. In order:
+1. Release `0.303`: the community module's apps at the client's version, the `0.0.0.dev0`
+   fallback version, the PostgreSQL fixes (listener on a Unix socket, UTC timestamps).
+2. Install the community module in `DevOrgV3` and check the `tgzr` executable's client gets its
+   four NiceApps (the owner is testing the executable by hand).
+3. The first real GitHub CI runs (`ci.yml`, `blender.yml`) had failing jobs that were never
+   examined: test-sqlite, test-postgres, test-slow, blender. Go through them.
+4. M8 (headless-and-farm.md).
+
+Open from M7: revocation notices are retried while the org runs, not across a restart.
