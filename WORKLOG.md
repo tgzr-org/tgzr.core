@@ -69,6 +69,7 @@ GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, 
 | 0.304 | 2026-11-24 | 3cbd8d4 (tag `v0.304`) | Hub images served (the client's catch-all page stays the last route; the hub's image cache on one route); Discover lists the org's apps right after sign-in (`PackageInstaller.load_indexes()`) and says why when there are none. A fresh install from the beta index alone resolves every tgzr package to 0.304. Released without rerunning the full suite (owner's call); the client and hub suites passed. |
 | 0.305 | 2026-11-24 | 7970e65 (tag `v0.305`) | Hub installs work: the agent resolved the user's packages (the overlay on the org's UI lock) with no package index; it now uses the org's indexes, else `TGZR_INDEX_URL`. Checked by hand with a `--dev-repo` desktop: the overlay environment with the example app was built; switching to it on restart is to be checked with the 0.305 executable. A fresh install from the beta index alone resolves every tgzr package to 0.305. Released without rerunning the full suite (owner's call); the agent, installer and hub tests passed. |
 | 0.306 | 2026-11-24 | 22762ab (tag `v0.306`) | Restart into the agent's pending UI environment (Updates page, hub banner): after an executable update a client had no way to its newer version; the desktop's Manage title shows the agent's version (`/health`). Clients up to 0.305 lack the button: delete `<home>/agent/ui/<org>.json` once. A fresh install from the beta index alone resolves every tgzr package to 0.306. Released without rerunning the full suite (owner's call); the edge suites passed but `test_check_report` (the owner's workspace without the example app) and the known timing-dependent `test_environments_through_the_agent_api`. |
+| 0.307 | 2026-11-24 | 0961ab3 (tag `v0.307`) | The window's close button hides TGZR to the tray; the tray's Quit stops the desktop and the agent (new `POST /shutdown`) with every org client; the tray menu lists the orgs and Manage and shows or hides the org rail (hidden by default); the rail (120 px) and the tray show each org's name from its `/info`; `ensure_running` no longer times out when an agent is still stopping. A fresh install from the beta index alone resolves every tgzr package to 0.307. Released without rerunning the full suite (owner's call); the agent, desktop and nice_client suites passed. |
 
 V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
 installs with open ranges could upgrade to V3.
@@ -101,7 +102,7 @@ Read `tgzr.pm.claude/handoff-2026-11-24-b.md` first (then `handoff-2026-11-24.md
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 
-Unreleased on `main` (after 0.306): the window's close button hides TGZR to the tray (it closes
+Released in 0.307: the window's close button hides TGZR to the tray (it closes
 only when the system has no tray); the tray's **Quit** closes the desktop and stops the agent
 (new user-only `POST /shutdown`, `AgentClient.shutdown()`), which stops every org client and the
 badge subscriptions. An agent up to 0.306 has no `/shutdown`: Quit then leaves it running.
@@ -115,9 +116,8 @@ holds `agent.lock` until its clients stop; the new agent exited on `AlreadyRunni
 the agent again once the lock is free.
 
 In order:
-1. The owner checks close/Quit and the tray menu (orgs, Manage, rail) by hand (close hides, a tray click restores
-   the view; Quit leaves no agent and no `nice_client` process, and `instance.json` is gone), then
-   release 0.307.
+1. The owner checks 0.307 by hand (close hides, a tray click restores the view; Quit leaves no
+   agent and no `nice_client` process; the tray's orgs and Manage; org names on the rail).
 2. The GitHub CI runs (`ci.yml`, `blender.yml`) have failing jobs never examined: test-sqlite,
    test-postgres, test-slow, blender. Go through them.
 3. M8 (headless-and-farm.md).
