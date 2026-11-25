@@ -9,7 +9,10 @@ A tgzr org client shows one org. In the TGZR desktop the **org rail** lists
 every org of the home, so this app is for the cases without a rail:
 `tgzr --single` (one org, no rail) and `tgzr --web` (development, clients in
 browser tabs). Its page `/apps/orgs_connections` shows one card per org with
-**Open**, **Stop**, **Sign in** and **Sign out**, and a form to add an org.
+one button, **Open**, and a ⋮ menu: **Open in new window** (desktop only),
+**Open in browser**, **Sign in** or **Sign out** (whichever applies; both with
+an agent that does not say), **Stop** (a running client, not this one); and a
+form to add an org.
 
 Everything goes through the local agent's API (client API 3,
 `app.context.agent`). The app never starts a launcher subprocess and never
@@ -17,8 +20,10 @@ reads a process's output.
 
 | Action | Agent call |
 |---|---|
-| list the orgs, their client state and attention badge | `GET /clients` |
-| Open (and Add: a new URL is added to the home) | `POST /clients/{org}/start` → `launch_url`, opened with the Host service |
+| list the orgs, their client state, attention badge and `signed_in` | `GET /clients` |
+| Open in the desktop (and Add) | none: the Host service opens `tgzr://<org host>`; the desktop shows the org and starts its client (a new org joins the rail and the home) |
+| Open in new window | the Host service opens `tgzr://<org host>?window=new` (a pop-out) |
+| Open in browser (and Open outside the desktop) | `POST /clients/{org}/start` → `launch_url`, opened with the Host service |
 | Stop | `POST /clients/{org}/stop` |
 | Sign in / Sign out | `POST /signin`, `POST /signout` (the agent's token broker) |
 
@@ -43,8 +48,17 @@ module = Module("studio", "1.0.0", publisher="acme", edge_requirements=edge_plug
 
 ## Opening another org from your own app
 
-Do what the app does: ask the agent to start the org's client, then open the
-link with the Host service (the desktop shows it; a browser opens a tab):
+In the desktop, open the org's deep link with the Host service: the desktop
+shows the org in its window (add `?window=new` for a window of its own):
+
+```python
+from urllib.parse import urlsplit
+
+host.get().open(f"tgzr://{urlsplit(url).netloc}")
+```
+
+Elsewhere (`tgzr --web`), ask the agent to start the org's client, then open
+the link with the Host service (a browser tab; in the desktop, the system browser):
 
 ```python
 from nicegui import run

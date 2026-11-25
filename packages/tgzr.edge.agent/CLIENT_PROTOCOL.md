@@ -9,9 +9,12 @@ The agent runs, from the org's current UI environment (a lock-hash venv of the
 store, `ui_envs` chain; or the `--dev-repo` interpreter):
 
 ```
-<ui env python> -m tgzr.edge.nice_client --window none            # desktop (default)
-<ui env python> -m tgzr.edge.nice_client --window browser --reload # tgzr --web
+<ui env python> -m tgzr.edge.nice_client --window none [--reload]    # desktop (default; tgzr --reload)
+<ui env python> -m tgzr.edge.nice_client --window browser [--reload] # tgzr --web
 ```
+
+A client row (`GET /clients`, `clients` events) says `"reload": true` when its
+client was started with `--reload`.
 
 cwd = the home dir; stdin = null; stdout+stderr appended to
 `<home>/agent/logs/client-<org slug>.log` (the last lines are shown on a failed start).
@@ -70,6 +73,9 @@ Paths the desktop navigates to inside the client (deep links):
 - `tgzr://<org>/context/<entity id>?run=<dcc>` -> `/_tgzr/context/<entity id>?run=<dcc>`:
   the client sets the context (`manage/context` user document), starts the DCC
   via `agent.run` when `run` is given, then redirects to `/`.
+
+Any of them with `window=new` in the query opens in a window of its own (the
+rail's Pop out) instead of the main window; the client still gets the same path.
 
 ## 4. Stop
 

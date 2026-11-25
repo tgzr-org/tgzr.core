@@ -505,12 +505,16 @@ TGZR on a **development home** with your project's packages installed
 editable into the org's UI environment:
 
 ```sh
-tgzr --home-dir ~/tgzr_home_dev --org https://org.example.com --web --dev-repo .
+tgzr --home-dir ~/tgzr_home_dev --org https://org.example.com --reload --dev-repo .
 ```
 
 - `--home-dir`: a home of its own, not your daily one (also `TGZR_HOME`).
-- `--web`: the org client in a browser tab, restarted when a `.py` file of an
-  editable install changes (`--reload`); the open page reconnects.
+- `--reload`: the org client restarts when a `.py` file of an editable install
+  changes, and the open page reconnects. The window and the Manage header say
+  "reload mode". The agent runs one client per org: if the org's client was
+  already running without `--reload`, stop it first (TGZR warns).
+- `--web` (optional): the org client in a browser tab instead of the TGZR
+  window.
 - `--dev-repo <path>`: the repository's packages are installed editable into
   the UI environment (its lock hash is then `dev`, and Updates never offers
   to replace it).

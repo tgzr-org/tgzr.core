@@ -110,7 +110,8 @@ def test_start_handshake_env_and_launch_link(manager, agent):
 
 
 def test_web_mode_spawns_browser_window_with_reload(manager):
-    manager.start(ORG, window="browser", reload=True)
+    c = manager.start(ORG, window="browser", reload=True)
+    assert c.row()["reload"] is True
     call = manager.popen.calls[0]
     assert call["argv"][-3:] == ["--window", "browser", "--reload"]
     assert "TGZR_DESKTOP" not in call["env"]
@@ -316,7 +317,14 @@ def test_clients_api(manager, agent):
         assert r.status_code == 200, r.text
         assert r.json()["launch_url"].endswith("?launch=x") and r.json()["state"] == "running"
         rows = {c["org"]: c for c in http.get("/clients", headers=auth).json()["clients"]}
-        assert rows[ORG]["state"] == "running"
+        assert rows[ORG]["state"] == "running" and rows[ORG]["signed_in"] is False
+        assert rows[ORG]["reload"] is False
+        from tgzr.orgs.connect import Tokens
+
+        agent.broker.store.save(ORG, Tokens(access_token="t", expires_at=9e12, refresh_token="r"))
+        agent.broker.signed_in_ttl = 0  # saved behind the broker's back: no cached answer
+        rows = {c["org"]: c for c in http.get("/clients", headers=auth).json()["clients"]}
+        assert rows[ORG]["signed_in"] is True
         assert http.post("/clients/settings", json={"warm_clients": 2}, headers=auth).json()["warm_clients"] == 2
         assert http.post("/clients/a.example/shown", params={"org": ORG}, json={"shown": True}, headers=auth).json()[
             "shown"

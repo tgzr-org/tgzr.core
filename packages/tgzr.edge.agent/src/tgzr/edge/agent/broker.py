@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
@@ -49,6 +50,8 @@ class TokenBroker:
         http: httpx.Client | None = None,
         connection_factory: Callable[[str], OrgConnection] | None = None,
         lock_timeout: float = 60,
+        signed_in_ttl: float = 30,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.locks_dir = locks_dir
         self.store: TokenStore = store if store is not None else KeyringTokenStore()
@@ -59,6 +62,13 @@ class TokenBroker:
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
         self.lock_timeout = lock_timeout
+        # signed_in answers (org -> (answer, when)): GET /clients asks for every org on each
+        # poll, and a keyring read can take tens of ms. This broker's own sign in, sign out
+        # and token reads update it; changes made elsewhere (another program, an expired
+        # session) show within signed_in_ttl seconds.
+        self._signed_in: dict[str, tuple[bool, float]] = {}
+        self.signed_in_ttl = signed_in_ttl
+        self.clock = clock
         self.refreshes = 0  # how many refreshes this broker made (diagnostics, tests)
 
     def connection(self, org: str) -> OrgConnection:
@@ -84,7 +94,16 @@ class TokenBroker:
     # -- tokens ---------------------------------------------------------------
 
     def signed_in(self, org: str) -> bool:
-        return self.store.load(_key(org)) is not None
+        """Whether tokens are stored for ``org`` (cached, see ``signed_in_ttl``)."""
+        org = _key(org)
+        cached = self._signed_in.get(org)
+        if cached is not None and self.clock() - cached[1] < self.signed_in_ttl:
+            return cached[0]
+        return self._remember(org, self.store.load(org) is not None)
+
+    def _remember(self, org: str, signed_in: bool) -> bool:
+        self._signed_in[org] = (signed_in, self.clock())
+        return signed_in
 
     def access_token(self, org: str) -> str:
         """A valid access token for ``org`` (refreshed once across processes when expired)."""
@@ -94,6 +113,7 @@ class TokenBroker:
             return cached.access_token
         with self._thread_lock(org), self._file_lock(org):
             tokens = self.store.load(org)
+            self._remember(org, tokens is not None)
             if tokens is None:
                 raise NotSignedIn(f"not signed in to {org}: run `tgzr signin --org {org}`")
             if tokens.expired():
@@ -125,9 +145,11 @@ class TokenBroker:
         with self._thread_lock(org), self._file_lock(org):
             tokens = self.connection(org).login(open_browser=open_browser, timeout=timeout)
             self._memory[org] = tokens
+            self._remember(org, True)
 
     def sign_out(self, org: str) -> None:
         org = _key(org)
         with self._thread_lock(org), self._file_lock(org):
             self._memory.pop(org, None)
             self.store.delete(org)
+            self._remember(org, False)

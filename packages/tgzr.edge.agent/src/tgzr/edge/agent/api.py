@@ -11,7 +11,7 @@
 | ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid of a ``detach: false`` run |
 | ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out (also org clients) |
 | ``POST /clients/overlay``, ``POST /clients/restart`` | ``{org, packages}`` / ``{org}``: the user's packages overlay; restart (an org client: its own org only) |
-| ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``) |
+| ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``); ``GET`` rows add ``signed_in`` |
 | ``GET|POST /clients/settings`` | the warm clients budget (V3-D35) |
 | ``GET /clients/events`` | SSE for the desktop: ``clients``, ``host``, ``open`` |
 | ``POST /clients/ready|failed|host`` | from a client process (its per-process secret) |
@@ -370,7 +370,20 @@ def create_app(agent: Agent) -> Starlette:
     async def clients(request: Request) -> Response:
         if denied := _user_or_client(request):
             return denied
-        return JSONResponse({"clients": await run_in_threadpool(agent.clients.rows)})
+
+        def rows() -> list[dict[str, Any]]:
+            # signed_in reads the token store (the keyring): here only, not in the "clients"
+            # events, which are published on every change.
+            out = []
+            for row in agent.clients.rows():
+                try:
+                    signed_in: bool | None = agent.broker.signed_in(row["org"])
+                except Exception:  # noqa: BLE001 - a locked or missing keyring: unknown
+                    signed_in = None
+                out.append({**row, "signed_in": signed_in})
+            return out
+
+        return JSONResponse({"clients": await run_in_threadpool(rows)})
 
     def _org(request: Request) -> str:
         org = request.path_params["org"]

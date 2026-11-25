@@ -338,6 +338,7 @@ class ManagedClient:
             "message": self.message,
             "badge": self.badge,
             "shown": self.shown,
+            "reload": bool(self.options.get("reload")),
             "memory_mb": None if self.memory_mb is None else round(self.memory_mb, 1),
             "dcc_sessions": dcc_sessions,
             "last_used_at": self.last_used_at,

@@ -23,7 +23,8 @@ def test_the_client_accepts_it():
 
 
 @pytest.fixture
-def agent(user: User):
+def agent(user: User, request):
+    desktop = getattr(request, "param", True)  # False: a browser client (tgzr --web), no desktop
     agent = FakeAgent()
     agent.extra["/clients/https%3A%2F%2Fb.test/start"] = lambda body: (
         200,
@@ -33,7 +34,10 @@ def agent(user: User):
         200,
         {"org": "https://new.test", "state": "running", "launch_url": "http://127.0.0.1:6666/?launch=y"},
     )
-    client_runtime("https://a.test", "tok", agent=agent, plugins=[oc_app], window="none", desktop=True)
+    if desktop:
+        client_runtime("https://a.test", "tok", agent=agent, plugins=[oc_app], window="none", desktop=True)
+    else:
+        client_runtime("https://a.test", "tok", agent=agent, plugins=[oc_app], window="browser")
 
     @ui.page("/")
     @ui.page("/{_:path}")
@@ -50,6 +54,19 @@ def host_ops(agent: FakeAgent) -> list:
     return [(b["op"], b["args"]) for b in agent.ops("/clients/host")]
 
 
+def rows(*signed_in):
+    """``GET /clients`` with b.test's ``signed_in`` (no argument: an older agent, no field)."""
+    b = {"org": "https://b.test", "name": "B", "state": "running", "badge": None}
+    if signed_in:
+        b["signed_in"] = signed_in[0]
+    return lambda body: (200, {"clients": [{"org": "https://a.test", "name": "A", "state": "running"}, b]})
+
+
+def menu(user: User, item: str) -> None:
+    user.find(marker="org-menu-b.test").click()
+    user.find(marker=f"org-{item}-b.test").click()
+
+
 async def test_lists_the_orgs_from_the_agent(user: User, agent):
     await user.open("/apps/orgs_connections")
     await user.should_see(marker="org-a.test")
@@ -57,9 +74,41 @@ async def test_lists_the_orgs_from_the_agent(user: User, agent):
     await user.should_see("2", marker="org-badge-a.test")
 
 
-async def test_open_starts_the_client_and_opens_its_link_through_the_host(user: User, agent):
+async def test_open_shows_the_org_in_the_desktop(user: User, agent):
     await user.open("/apps/orgs_connections")
     user.find(marker="org-open-b.test").click()
+    await until(lambda: ("open", {"target": "tgzr://b.test"}) in host_ops(agent))
+    assert agent.ops("/clients/https%3A%2F%2Fb.test/start") == []  # the desktop starts it
+
+
+@pytest.mark.parametrize("agent", [False], indirect=True)
+async def test_outside_the_desktop_open_starts_the_client_in_the_browser(user: User, agent):
+    await user.open("/apps/orgs_connections")
+    user.find(marker="org-open-b.test").click()
+    await until(lambda: agent.ops("/clients/https%3A%2F%2Fb.test/start") == [{"window": "browser", "wait": True}])
+    await user.should_see("https://b.test is open.", marker="orgs-message")
+    user.find(marker="org-menu-b.test").click()
+    await user.should_see(marker="org-browser-b.test")
+    await user.should_not_see(marker="org-newwindow-b.test")  # a pop-out needs the desktop
+
+
+async def test_open_is_the_only_button_the_rest_is_in_the_menu(user: User, agent):
+    await user.open("/apps/orgs_connections")
+    await user.should_see(marker="org-open-b.test")
+    card = user.find(marker="org-b.test").elements.pop()
+    labelled = [b for b in card.descendants() if isinstance(b, ui.button) and b.text]
+    assert [b.text for b in labelled] == ["Open"]
+
+
+async def test_open_in_a_new_window(user: User, agent):
+    await user.open("/apps/orgs_connections")
+    menu(user, "newwindow")
+    await until(lambda: ("open", {"target": "tgzr://b.test?window=new"}) in host_ops(agent))
+
+
+async def test_open_in_browser_starts_the_client_and_opens_its_link_through_the_host(user: User, agent):
+    await user.open("/apps/orgs_connections")
+    menu(user, "browser")
     await until(lambda: ("open", {"target": "http://127.0.0.1:5555/?launch=x"}) in host_ops(agent))
     assert agent.ops("/clients/https%3A%2F%2Fb.test/start") == [{"window": "browser", "wait": True}]
 
@@ -68,20 +117,55 @@ async def test_add_an_org(user: User, agent):
     await user.open("/apps/orgs_connections")
     user.find(marker="orgs-add-url").type("https://new.test/")
     user.find(marker="orgs-add").click()
-    await until(lambda: ("open", {"target": "http://127.0.0.1:6666/?launch=y"}) in host_ops(agent))
+    await until(lambda: ("open", {"target": "tgzr://new.test"}) in host_ops(agent))
 
 
 async def test_sign_in_and_out(user: User, agent):
+    agent.extra["/clients"] = rows()  # an older agent: both offered
     await user.open("/apps/orgs_connections")
-    user.find(marker="org-signin-b.test").click()
+    menu(user, "signin")
     await user.should_see("Signed in.", marker="orgs-message")
-    user.find(marker="org-signout-b.test").click()
+    menu(user, "signout")
     await user.should_see("Signed out.", marker="orgs-message")
     assert agent.ops("/signin") == [{"org": "https://b.test"}] and agent.ops("/signout") == [{"org": "https://b.test"}]
+
+
+@pytest.mark.parametrize(("signed_in", "shown", "hidden"), [(True, "signout", "signin"), (False, "signin", "signout")])
+async def test_the_menu_offers_sign_in_or_sign_out(user: User, agent, signed_in, shown, hidden):
+    agent.extra["/clients"] = rows(signed_in)
+    await user.open("/apps/orgs_connections")
+    user.find(marker="org-menu-b.test").click()
+    await user.should_see(marker=f"org-{shown}-b.test")
+    await user.should_not_see(marker=f"org-{hidden}-b.test")
+    await user.should_see(marker="org-stop-b.test")  # running, not this org
+    await user.should_not_see(marker="org-stop-a.test")  # this org
 
 
 async def test_a_refusal_is_explained(user: User, agent):
     agent.extra["/signin"] = lambda body: (403, {"error": "the user only"})
     await user.open("/apps/orgs_connections")
-    user.find(marker="org-signin-b.test").click()
+    menu(user, "signin")
     await user.should_see("does not let this client", marker="orgs-message")
+
+
+async def test_the_cards_are_redrawn_only_when_what_they_show_changes(user: User, agent, monkeypatch):
+    import sys
+
+    # the package's ``app`` is the NiceApp: patch the module itself
+    monkeypatch.setattr(sys.modules["tgzr.edge.nice_apps.orgs_connections.app"], "REFRESH", 0.05)
+    polls = []
+
+    def clients(body, state="running"):
+        polls.append(1)  # memory_mb (the poll count here) changes on every poll, and is not shown
+        b = {"org": "https://b.test", "name": "B", "state": state, "memory_mb": len(polls)}
+        return 200, {"clients": [{"org": "https://a.test", "name": "A", "state": "running"}, b]}
+
+    agent.extra["/clients"] = clients
+    await user.open("/apps/orgs_connections")
+    await user.should_see(marker="org-b.test")
+    first = user.find(marker="org-b.test").elements.pop()
+    await until(lambda: len(polls) >= 4)
+    assert user.find(marker="org-b.test").elements.pop() is first  # the same elements: inspectable
+    agent.extra["/clients"] = lambda body: clients(body, state="stopped")
+    await user.should_see("Client: stopped", marker="org-state-b.test")
+    assert user.find(marker="org-b.test").elements.pop() is not first

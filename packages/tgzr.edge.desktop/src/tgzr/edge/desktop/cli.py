@@ -2,9 +2,9 @@
 
 ::
 
-    tgzr [--home-dir PATH] [--org URL] [--single] [--dev-repo PATH] [tgzr://link]   # the desktop
+    tgzr [--home-dir PATH] [--org URL|NAME] [--single] [--reload] [--dev-repo PATH] [tgzr://link]   # the desktop
     tgzr --headless                         # the agent only, no window
-    tgzr --web [--reload] [--org URL]       # development: org clients in browser tabs
+    tgzr --web [--reload] [--org URL|NAME]  # development: org clients in browser tabs
     tgzr agent|signin|signout|run|python|envs|approve|managed-by ...   # handed to tgzr.edge.agent.cli
     tgzr self update                        # PyApp's self-update
 
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tgzr.edge.home_manager import home_dir_from, normalize_url
+from tgzr.edge.home_manager import AmbiguousOrg, Home, NotAHome, UnknownOrg, home_dir_from, normalize_url
 from tgzr.edge.home_manager.home import read_json, write_json
 
 from .deeplink import DeepLink, DeepLinkError, parse_link
@@ -97,11 +97,19 @@ def _parser() -> argparse.ArgumentParser:
         metavar="PATH",
         help="the home dir (default: TGZR_HOME, else the user's default home); also before a command",
     )
-    p.add_argument("--org", metavar="URL", help="add this org if new and open it")
+    p.add_argument(
+        "--org",
+        metavar="URL|NAME",
+        help="open this org: a URL (added to the home if new) or the name of one of its orgs",
+    )
     p.add_argument("--single", action="store_true", help="one org, no rail")
     p.add_argument("--headless", action="store_true", help="the agent only, no window (farm nodes, servers)")
     p.add_argument("--web", action="store_true", help="development: org clients in browser tabs")
-    p.add_argument("--reload", action="store_true", help="with --web: restart clients when their code changes")
+    p.add_argument(
+        "--reload",
+        action="store_true",
+        help="development: org clients restart when their code changes (window or --web)",
+    )
     p.add_argument(
         "--dev-repo", metavar="PATH", help="development: UI environments use this tgzr.core repository, editable"
     )
@@ -125,23 +133,34 @@ def parse_options(argv: Sequence[str], home: str | None = None) -> DesktopOption
         dev_repo=str(Path(args.dev_repo).expanduser().resolve()) if args.dev_repo else None,
     )
     if args.org:
-        try:
-            opts.org = normalize_url(args.org)
-        except ValueError as e:
-            raise UsageError(str(e)) from None
+        opts.org = org_url_from(args.org, opts.home)
     if args.link:
         try:
             opts.link = parse_link(args.link)
         except DeepLinkError as e:
             raise UsageError(str(e)) from None
         opts.raw_link = args.link
-    if opts.headless and (opts.single or opts.web or opts.link or opts.dev_repo):
-        raise UsageError("--headless runs the agent only: it does not go with --single, --web, --dev-repo or a link")
-    if opts.reload and not opts.web:
-        raise UsageError("--reload goes with --web")
+    if opts.headless and (opts.single or opts.web or opts.reload or opts.link or opts.dev_repo):
+        raise UsageError(
+            "--headless runs the agent only: it does not go with --single, --web, --reload, --dev-repo or a link"
+        )
     if opts.single and opts.web:
         raise UsageError("--single is for the window; --web opens browser tabs")
     return opts
+
+
+def org_url_from(value: str, home: Path) -> str:
+    """``--org``: a URL, or the name of an org of the home (case and surrounding spaces ignored)."""
+    try:
+        if "://" in value:
+            return normalize_url(value)
+        return Home.open(home).org_named(value).url
+    except NotAHome:
+        raise UsageError(
+            f"no org named {value.strip()!r}: {home} is not a tgzr home yet (give the org's URL)"
+        ) from None
+    except (ValueError, UnknownOrg, AmbiguousOrg) as e:
+        raise UsageError(str(e)) from None
 
 
 def with_path(launch_url: str, path: str) -> str:
@@ -235,6 +254,14 @@ def self_update(environ: dict[str, str] | None = None, run: Callable[..., Any] =
     return int(run([exe, "self", "update"]))
 
 
+def not_reloading(opts: DesktopOptions, org: str, row: dict[str, Any]) -> str:
+    """With ``--reload``: a warning when the org's client was already running without it
+    (one client per org: the agent answers the running one)."""
+    if not opts.reload or row.get("reload", True):
+        return ""
+    return f"{org}: its client was already running without --reload; stop it (Manage, or tgzr agent) to reload"
+
+
 def run_web(opts: DesktopOptions, client: Any, open_url: Callable[[str], Any] = webbrowser.open) -> int:
     from tgzr.edge.home_manager import Home
 
@@ -248,7 +275,12 @@ def run_web(opts: DesktopOptions, client: Any, open_url: Callable[[str], Any] = 
         row = client.start_client(org, **opts.start_options())
         path = opts.link.client_path() if opts.link and org == first else "/"
         open_url(with_path(row["launch_url"], path))
+        # A browser tab cannot tell the agent it is shown: mark it, or the agent stops the
+        # client as a hidden warm one after its idle minutes while the tab is in use.
+        client.client_shown(org, True)
         print(f"{org}: {row['origin']}" + (f" ({row['message']})" if row.get("message") else ""))
+        if warning := not_reloading(opts, org, row):
+            print(f"tgzr: {warning}", file=sys.stderr)
     return 0
 
 

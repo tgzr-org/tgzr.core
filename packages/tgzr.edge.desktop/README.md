@@ -13,11 +13,14 @@ The TGZR desktop (V3-D21): the `tgzr` command and one window for all your orgs.
 ```
 tgzr                          # open the desktop on the last org
 tgzr --org https://acme.tgzr.net
+tgzr --org Acme                # an org of the home, by its name
 tgzr --single --org URL       # one org, no rail
 tgzr --headless               # the agent only
-tgzr --web --reload           # development: clients in browser tabs
+tgzr --reload --dev-repo .    # development: clients restart when their code changes ("reload mode")
+tgzr --web --reload           # development: the same, clients in browser tabs
 tgzr --home-dir ~/tgzr_dev --dev-repo .   # development: clients run the repository's code
 tgzr tgzr://acme.tgzr.net/context/<entity id>?run=blender
+tgzr tgzr://acme.tgzr.net?window=new   # any link: the org in its own window
 tgzr run|python|envs|signin|signout|agent ...   # tgzr.edge.agent commands
 tgzr self update              # the PyApp executable updates itself
 ```

@@ -37,6 +37,7 @@ from . import startup
 from .cli import (
     DesktopOptions,
     allow_foreground,
+    not_reloading,
     orgs_to_open,
     rail_hidden,
     remember_org,
@@ -239,7 +240,7 @@ class MainWindow(QMainWindow):
         self.rows: dict[str, dict[str, Any]] = {}
         self.current: str | None = None
         self._quitting = False
-        self.setWindowTitle("TGZR")
+        self.setWindowTitle(self.title_for())
         self.resize(1400, 900)
 
         central = QWidget()
@@ -293,6 +294,11 @@ class MainWindow(QMainWindow):
             self.select(first, opts.link.client_path() if opts.link else "/")
         else:
             self.show_manage(tab=0)
+
+    def title_for(self, text: str = "") -> str:
+        """A window title: ``TGZR — <text>``, marked while the clients run in reload mode."""
+        title = f"TGZR — {text}" if text else "TGZR"
+        return f"{title} (reload mode)" if self.opts.reload else title
 
     # -- rail -----------------------------------------------------------------------
 
@@ -388,24 +394,30 @@ class MainWindow(QMainWindow):
             view.load(row["launch_url"], path)
             if row.get("message"):
                 self.statusBar().showMessage(f"{self.org_name(org)}: {row['message']}", 15000)
+            if warning := not_reloading(self.opts, self.org_name(org), row):
+                self.statusBar().showMessage(warning, 30000)
 
         self.invoker.run(lambda: self.client.start_client(org, **self.opts.start_options()), done)
 
-    def pop_out(self, org: str) -> None:
+    def pop_out(self, org: str, path: str = "/") -> None:
+        """The org in its own window (the rail's Pop out, a ``?window=new`` link), at ``path``."""
+        self.add_rail(org)
         win = QMainWindow()
-        win.setWindowTitle(f"TGZR — {self.org_name(org)}")
+        win.setWindowTitle(self.title_for(self.org_name(org)))
         win.resize(1200, 800)
         view = OrgView(org, self.profile(org), self.open_link, lambda: None)
         view.set_status("Opening…")
         win.setCentralWidget(view)
         win.show()
+        win.raise_()
+        win.activateWindow()
         self.popouts.append(win)
 
         def done(row: Any, error: Exception | None) -> None:
             if error is not None:
                 view.set_status(str(error))
             else:
-                view.load(row["launch_url"])
+                view.load(row["launch_url"], path)
 
         self.invoker.run(lambda: self.client.start_client(org, **self.opts.start_options()), done)
 
@@ -500,8 +512,19 @@ class MainWindow(QMainWindow):
 
     # -- links and agent events -------------------------------------------------------
 
+    def known_orgs(self) -> list[str]:
+        """The org URLs a link's host can match: the rail (only one with ``--single``), the
+        home's orgs and the agent's clients, so an ``http://`` development org keeps its scheme."""
+        known = list(self.buttons)
+        try:
+            known += [o.url for o in self.home.orgs()]
+        except Exception:  # noqa: BLE001 - a damaged home: the rail and the agent still answer
+            pass
+        return [*known, *self.rows]
+
     def open_link(self, link: str) -> None:
-        """Show the window at ``link``; an empty link only shows it (a second ``tgzr``)."""
+        """Show the window at ``link``; an empty link only shows it (a second ``tgzr``).
+        A ``?window=new`` link opens the org in its own window instead."""
         if not link:
             self.show_and_raise()
             return
@@ -510,8 +533,12 @@ class MainWindow(QMainWindow):
         except DeepLinkError as e:
             self.statusBar().showMessage(str(e), 10000)
             return
+        org = parsed.org_url(self.known_orgs())
+        if parsed.new_window:
+            self.pop_out(org, parsed.client_path())
+            return
         self.show_and_raise()
-        self.select(parsed.org_url(list(self.buttons)), parsed.client_path())
+        self.select(org, parsed.client_path())
 
     def on_event(self, name: str, payload: dict[str, Any]) -> None:
         if name == "clients":
@@ -560,7 +587,7 @@ class MainWindow(QMainWindow):
             path = Path(str(args.get("path") or ""))
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path if path.is_dir() else path.parent)))
         elif op == "set_title":
-            self.setWindowTitle(f"TGZR — {args.get('title')}" if args.get("title") else "TGZR")
+            self.setWindowTitle(self.title_for(str(args.get("title") or "")))
         elif op in ("pick_files", "pick_folder"):
             if op == "pick_files":
                 filters = ";;".join(str(f) for f in args.get("filters") or [])

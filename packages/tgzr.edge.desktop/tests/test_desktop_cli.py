@@ -37,13 +37,37 @@ def test_flags(tmp_path):
     assert o.start_options() == {"window": "none", "desktop": True, "dev_repo": str(tmp_path.resolve())}
     w = parse_options(["--web", "--reload"], str(tmp_path))
     assert w.start_options() == {"window": "browser", "desktop": False, "reload": True}
-    for bad in (["--headless", "--web"], ["--reload"], ["--single", "--web"], ["--org", "ftp://x"], ["mailto:x"]):
+    r = parse_options(["--reload", "--org", "https://a.example"], str(tmp_path))  # reload in the window
+    assert r.start_options() == {"window": "none", "desktop": True, "reload": True}
+    for bad in (
+        ["--headless", "--web"],
+        ["--headless", "--reload"],
+        ["--single", "--web"],
+        ["--org", "ftp://x"],
+        ["mailto:x"],
+    ):
         with pytest.raises(UsageError):
             parse_options(bad, str(tmp_path))
 
 
+def test_org_by_name(tmp_path):
+    from tgzr.edge.home_manager import Home
+
+    with pytest.raises(UsageError, match="not a tgzr home yet"):
+        parse_options(["--org", "Acme"], str(tmp_path / "none"))
+    home = Home.create(tmp_path / "h")
+    home.add_org("http://localhost:8000", "Acme")
+    home.add_org("https://b.example", "Studio")
+    home.add_org("https://c.example", "Studio")
+    assert parse_options(["--web", "--org", " acme "], str(tmp_path / "h")).org == "http://localhost:8000"
+    with pytest.raises(UsageError, match=r"no org named 'Nope' .*\(known: Acme, Studio\)"):
+        parse_options(["--org", "Nope"], str(tmp_path / "h"))
+    with pytest.raises(UsageError, match="several orgs are named 'Studio'"):
+        parse_options(["--org", "Studio"], str(tmp_path / "h"))
+
+
 def test_bad_usage_returns_2(capsys):
-    assert cli.main(["--reload"]) == 2
+    assert cli.main(["--headless", "--reload"]) == 2  # refused before anything runs
     assert cli.main(["self", "downgrade"]) == 2
 
 
@@ -66,6 +90,11 @@ def test_deep_links():
     assert ctx.org_url(["http://localhost:8000", "https://b.example"]) == "http://localhost:8000"
     assert page.org_url([]) == "https://acme.tgzr.net"
     assert parse_link("tgzr://acme.tgzr.net").client_path() == "/"
+    assert not page.new_window and not ctx.new_window
+    assert parse_link("tgzr://acme.tgzr.net?window=new").new_window
+    assert parse_link("tgzr://acme.tgzr.net/tasks/mine?window=new").new_window
+    newctx = parse_link("tgzr://a/context/e1?run=blender&window=new")
+    assert newctx.new_window and newctx.client_path() == "/_tgzr/context/e1?run=blender"
     for bad in ("https://acme/x", "tgzr:///x", "tgzr://a/context", "tgzr://a/context/1/2"):
         with pytest.raises(DeepLinkError):
             parse_link(bad)
@@ -107,12 +136,22 @@ def test_self_update():
 
 
 class FakeAgent:
-    def __init__(self):
+    def __init__(self, reload=False):
         self.started = []
+        self.shown = []
+        self.reload = reload
 
     def start_client(self, org, **opts):
         self.started.append((org, opts))
-        return {"origin": "http://127.0.0.1:9", "launch_url": "http://127.0.0.1:9/?launch=L", "message": ""}
+        return {
+            "origin": "http://127.0.0.1:9",
+            "launch_url": "http://127.0.0.1:9/?launch=L",
+            "message": "",
+            "reload": self.reload,
+        }
+
+    def client_shown(self, org, shown):
+        self.shown.append((org, shown))
 
 
 def test_web_mode_opens_browser_tabs(tmp_path):
@@ -122,6 +161,16 @@ def test_web_mode_opens_browser_tabs(tmp_path):
     assert cli.run_web(opts, agent, open_url=opened.append) == 0
     assert agent.started == [("https://a.example", {"window": "browser", "desktop": False})]
     assert opened == ["http://127.0.0.1:9/_tgzr/context/e1?launch=L"]
+    assert agent.shown == [("https://a.example", True)]  # not stopped as an idle hidden client
+
+
+def test_reload_warns_when_the_running_client_does_not_reload(tmp_path, capsys):
+    opts = parse_options(["--web", "--reload", "--org", "https://a.example"], str(tmp_path))
+    assert cli.run_web(opts, FakeAgent(reload=False), open_url=lambda _u: None) == 0
+    assert "already running without --reload" in capsys.readouterr().err
+    assert cli.run_web(opts, FakeAgent(reload=True), open_url=lambda _u: None) == 0
+    assert "--reload" not in capsys.readouterr().err
+    assert cli.not_reloading(parse_options([], str(tmp_path)), "o", {"reload": False}) == ""  # not asked
 
 
 def test_run_hands_a_link_to_the_running_desktop(monkeypatch, tmp_path):

@@ -91,10 +91,13 @@ def test_invalidate_refreshes_once_and_keeps_newer_tokens(tmp_path, fake_org):
 
 def test_not_signed_in_and_sign_out(tmp_path, fake_org):
     store = MemoryTokenStore()
-    broker = TokenBroker(tmp_path / "locks", store=store)
+    now = [0.0]
+    broker = TokenBroker(tmp_path / "locks", store=store, clock=lambda: now[0])
     with pytest.raises(NotSignedIn, match="tgzr signin"):
         broker.access_token(fake_org.url)
-    store.save(fake_org.url, Tokens(access_token="a", expires_at=9e12, refresh_token="r"))
+    store.save(fake_org.url, Tokens(access_token="a", expires_at=9e12, refresh_token="r"))  # another program
+    assert not broker.signed_in(fake_org.url)  # the cached answer, for signed_in_ttl seconds
+    now[0] += broker.signed_in_ttl
     assert broker.signed_in(fake_org.url)
     broker.access_token(fake_org.url)
     broker.sign_out(fake_org.url)
@@ -109,3 +112,27 @@ def test_refresh_tokens_live_in_the_keyring_one_entry_per_org(tmp_path, fake_org
     assert broker.access_token(fake_org.url) == "access-1"
     assert list(memory_keyring.data) == [("tgzr.orgs.org", fake_org.url)]
     assert not list((tmp_path / "locks").glob("*.json"))  # no token on disk
+
+
+class CountingStore(MemoryTokenStore):
+    def __init__(self):
+        super().__init__()
+        self.loads = 0
+
+    def load(self, org_url):
+        self.loads += 1
+        return super().load(org_url)
+
+
+def test_signed_in_is_cached_and_follows_this_brokers_sign_in_and_out(tmp_path, fake_org):
+    store = CountingStore()
+    now = [0.0]
+    broker = TokenBroker(tmp_path / "locks", store=store, clock=lambda: now[0])
+    assert [broker.signed_in(fake_org.url) for _ in range(5)] == [False] * 5
+    assert store.loads == 1  # one keyring read for the poll's repeated questions
+    store.save(fake_org.url, Tokens(access_token="a", expires_at=9e12, refresh_token="r"))
+    broker.access_token(fake_org.url)  # reading the tokens refreshes the answer
+    assert broker.signed_in(fake_org.url)
+    broker.sign_out(fake_org.url)
+    loads = store.loads
+    assert not broker.signed_in(fake_org.url) and store.loads == loads  # known without a read

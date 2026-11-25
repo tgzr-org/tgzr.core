@@ -40,11 +40,15 @@ def size_text(n: float) -> str:
     return str(n)
 
 
-def manage_title(agent_version: str | None) -> str:
+RELOAD_NOTE = "reload mode: org clients restart when their code changes"
+
+
+def manage_title(agent_version: str | None, reload: bool = False) -> str:
     """The view's title, with the version of the agent it talks to: a desktop can
-    attach to an agent another TGZR (or a checkout) started."""
+    attach to an agent another TGZR (or a checkout) started; and ``--reload``."""
     version = f"agent {agent_version}" if agent_version else "agent version unknown"
-    return f"<h2>Manage <span style='font-weight:normal; opacity:0.6'>— {version}</span></h2>"
+    note = f" <span style='font-weight:normal; color:#e0a030'>— {RELOAD_NOTE}</span>" if reload else ""
+    return f"<h2>Manage <span style='font-weight:normal; opacity:0.6'>— {version}</span>{note}</h2>"
 
 
 class ManageView(QWidget):
@@ -59,7 +63,7 @@ class ManageView(QWidget):
         self.tabs.addTab(self._agent(), "Agent")
         self.tabs.addTab(self._settings(), "Settings")
         lay = QVBoxLayout(self)
-        self.title = QLabel(manage_title(None))
+        self.title = QLabel(manage_title(None, window.opts.reload))
         lay.addWidget(self.title)
         lay.addWidget(self.tabs)
 
@@ -334,7 +338,9 @@ class ManageView(QWidget):
             self.idle.setValue(float(s["idle_minutes"]))
             self.memory.setValue(float(s["warm_memory_mb"]))
 
-        self._run(self.client.health, lambda h: self.title.setText(manage_title(h.get("version"))))
+        self._run(
+            self.client.health, lambda h: self.title.setText(manage_title(h.get("version"), self.window_.opts.reload))
+        )
         self._run(self.client.environments, self._fill_envs)
         self._run(self.client.policy, self._fill_policy)
         self._run(self.client.client_settings, settings)

@@ -174,6 +174,27 @@ def test_deep_link_selects_org_and_path(window):
     assert w.current == "https://b.example"
 
 
+def test_a_new_window_link_pops_the_org_out_at_its_path(window, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+
+    loads = []
+    monkeypatch.setattr(window_module.OrgView, "load", lambda self, url, path="/": loads.append((self.org, url, path)))
+    w, agent, app = window
+    w.open_link("tgzr://a.example")
+    w.open_link("tgzr://b.example/tasks/mine?window=new")
+    [popout] = w.popouts
+    assert w.current == "https://a.example" and "https://b.example" in w.buttons
+    assert popout.centralWidget().org == "https://b.example"
+    assert _process(app, lambda: ("https://b.example", "http://127.0.0.1:9/?launch=L", "/tasks/mine") in loads)
+
+
+def test_a_link_keeps_the_scheme_of_a_home_org_not_in_the_rail(window):
+    w, agent, app = window
+    w.home.add_org("http://dev.local:8000")
+    w.open_link("tgzr://dev.local:8000")
+    assert w.current == "http://dev.local:8000"
+
+
 def test_window_and_tray_use_the_tgzr_icon(window):
     from tgzr.edge.desktop.window import ICON_PATH
 
@@ -242,6 +263,22 @@ def test_the_publishers_tab_shows_and_sets_the_managing_org_and_approvals(window
     agent.approve("https://pi.example/simple")
     manage._fill_policy(agent.policy())
     assert manage.approvals.count() == 1 and manage.approvals.item(0).data(256) == "https://pi.example/simple"
+
+
+def test_reload_mode_shows_in_the_titles(window):
+    from tgzr.edge.desktop.manage import RELOAD_NOTE, manage_title
+
+    w, agent, app = window
+    assert w.windowTitle() == "TGZR" and RELOAD_NOTE not in manage_title("0.306")
+    w.opts.reload = True
+    w.on_event("host", {"id": "r", "org": "https://a.example", "op": "set_title", "args": {"title": "SH010"}})
+    assert w.windowTitle() == "TGZR — SH010 (reload mode)"
+    w.on_event("host", {"id": "r", "org": "https://a.example", "op": "set_title", "args": {}})
+    assert w.windowTitle() == "TGZR (reload mode)"
+    w.pop_out("https://b.example")
+    assert w.popouts[-1].windowTitle() == "TGZR — Beta (reload mode)"
+    w.show_manage()
+    assert _process(app, lambda: "agent 0.306" in w.manage.title.text() and RELOAD_NOTE in w.manage.title.text())
 
 
 def test_the_manage_title_shows_the_agent_version(window):

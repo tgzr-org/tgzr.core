@@ -4,9 +4,9 @@
 ``@app.header``        a button on every page, leading to the app (not in a desktop
                        window: there the rail already lists the orgs)
 ``@app.page("/")``     ``/apps/orgs_connections``: one card per org of the home
-                       (``GET /clients``: name, state, attention badge), with
-                       **Open**, **Stop**, **Sign in** / **Sign out**, and a form to
-                       add an org
+                       (``GET /clients``: name, state, attention badge, signed in),
+                       with **Open** and a ⋮ menu (Open in new window, Open in
+                       browser, Sign in or Sign out, Stop), and a form to add an org
 =====================  ==============================================================
 
 It is for ``tgzr --single`` and ``tgzr --web`` (development), where there is no
@@ -14,14 +14,18 @@ org rail. Every action is a call to the local agent (client API 3,
 ``app.context.agent``); nothing launches a launcher subprocess or reads its
 output (V2 did).
 
-**Open** asks the agent to start the org's client (``POST /clients/{org}/start``)
-and opens its one-time launch link through the Host service (the desktop or
-a new browser tab). **Add** is the same call with a new URL: the agent adds
-the org to the home.
+**Open**, in the desktop, opens ``tgzr://<org host>`` through the Host service:
+the desktop shows the org in its window and starts its client; **Open in new
+window** adds ``?window=new`` (a pop-out). **Open in browser** asks the agent to
+start the org's client (``POST /clients/{org}/start``) and opens its one-time
+launch link through the Host service (the system browser, or a new tab); it is
+what **Open** does outside the desktop. **Add** opens a new URL: the org joins
+the home.
 """
 
 from __future__ import annotations
 
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -31,6 +35,15 @@ from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 from tgzr.edge.nice_client.host import Host, HostUnavailable
 
 REFRESH = 3.0  # seconds: how often the orgs' states are asked again
+# What a card shows: the cards are redrawn only when one of these changes (a redraw
+# replaces their elements, which breaks inspecting the page; memory_mb, pid... change
+# on most polls and are not shown).
+CARD_FIELDS = ("org", "name", "state", "badge", "message", "signed_in")
+
+
+def card_data(rows: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+    return [tuple(row.get(k) for k in CARD_FIELDS) for row in rows]
+
 
 app = NiceApp(
     "orgs_connections",
@@ -68,6 +81,12 @@ class Actions:
 actions = Actions()
 
 
+def org_link(org: str, *, new_window: bool = False) -> str:
+    """The org's ``tgzr://`` deep link: the desktop shows it (``?window=new``: in its own window)."""
+    netloc = urllib.parse.urlsplit(org).netloc or org
+    return f"tgzr://{netloc}" + ("?window=new" if new_window else "")
+
+
 def _error(e: Exception) -> str:
     status = getattr(e, "status", 0)
     if status == 403:
@@ -90,6 +109,7 @@ async def index() -> None:
     message = ui.label("").mark("orgs-message")
     cards = ui.row().classes("gap-4 flex-wrap").mark("orgs-cards")
     this_org = app.context.org_url
+    in_desktop = app.context.runtime.host_kind == "desktop"
 
     async def call(fn: Callable[..., Any], *args: Any) -> tuple[bool, Any]:
         try:
@@ -98,10 +118,16 @@ async def index() -> None:
             message.set_text(_error(e))
             return False, None
 
+    shown: list[list[tuple[Any, ...]] | None] = [None]  # what the cards show now
+
     async def refresh() -> None:
         ok, rows = await call(actions.list)
         if not ok:
             return
+        data = card_data(rows)
+        if data == shown[0]:
+            return  # nothing a card shows changed: leave the page alone
+        shown[0] = data
         cards.clear()
         with cards:
             if not rows:
@@ -113,31 +139,61 @@ async def index() -> None:
         org = str(row.get("org", ""))
         mark = org.split("://")[-1].replace("/", "_")
         with ui.card().classes("w-72 gap-1").mark(f"org-{mark}"):
-            with ui.row().classes("items-center gap-2 no-wrap"):
-                ui.label(row.get("name") or org).classes("text-lg truncate")
-                if row.get("badge"):
-                    ui.badge(str(row["badge"]), color="red").mark(f"org-badge-{mark}")
-                if org == this_org:
-                    ui.chip("this one", icon="check").props("dense outline")
-            ui.label(org).classes("text-xs opacity-70")
-            ui.label(f"Client: {row.get('state', 'stopped')}").classes("text-sm").mark(f"org-state-{mark}")
-            if row.get("message"):
-                ui.label(row["message"]).classes("text-xs text-warning")
-            with ui.row().classes("gap-1"):
-                ui.button("Open", on_click=lambda o=org: open_org(o)).props("dense").mark(f"org-open-{mark}")
-                if row.get("state") in ("running", "starting") and org != this_org:
-                    ui.button("Stop", on_click=lambda o=org: stop(o)).props("dense flat").mark(f"org-stop-{mark}")
-                ui.button("Sign in", on_click=lambda o=org: sign(o, True)).props("dense flat").mark(
-                    f"org-signin-{mark}"
-                )
-                ui.button("Sign out", on_click=lambda o=org: sign(o, False)).props("dense flat").mark(
-                    f"org-signout-{mark}"
-                )
+            # if 1:
+            with ui.card_section().classes('w-full').props('horizontal'):
+                with ui.card_section().classes("cursor-pointer").on("click", lambda o=org: open_org(o)):
+                    with ui.row().classes("items-center gap-2 no-wrap"):
+                        ui.label(row.get("name") or org).classes("text-lg truncate")
+                        if row.get("badge"):
+                            ui.badge(str(row["badge"]), color="red").mark(f"org-badge-{mark}")
+                        if org == this_org:
+                            ui.chip("this one", icon="check").props("dense outline")
+                    ui.label(org).classes("text-xs opacity-70")
+                    ui.label(f"Client: {row.get('state', 'stopped')}").classes("text-sm").mark(f"org-state-{mark}")
+                    if row.get("message"):
+                        ui.label(row["message"]).classes("text-xs text-warning")
+                    signed_in = row.get("signed_in")  # None: unknown (an older agent, a keyring error): offer both
+                    # with ui.row().classes("gap-1 items-center"):
+                    #     ui.button("Open", on_click=lambda o=org: open_org(o)).classes("grow").props("dense").mark(
+                    #         f"org-open-{mark}"
+                    #     )
+
+                with ui.card_actions().props("vertical side"):
+                    with ui.button(icon="more_vert").props("flat round dense").mark(f"org-menu-{mark}"):
+                        with ui.menu():
+                            if in_desktop:
+                                ui.menu_item("Open in new window", lambda o=org: open_link(o, True)).mark(
+                                    f"org-newwindow-{mark}"
+                                )
+                            ui.menu_item("Open in browser", lambda o=org: open_in_browser(o)).mark(
+                                f"org-browser-{mark}"
+                            )
+                            if signed_in is not True:
+                                ui.menu_item("Sign in", lambda o=org: sign(o, True)).mark(f"org-signin-{mark}")
+                            if signed_in is not False:
+                                ui.menu_item("Sign out", lambda o=org: sign(o, False)).mark(f"org-signout-{mark}")
+                            if row.get("state") in ("running", "starting") and org != this_org:
+                                ui.menu_item("Stop", lambda o=org: stop(o)).mark(f"org-stop-{mark}")
 
     async def open_org(org: str) -> None:
+        """In the desktop: the org in its window; elsewhere: in the browser."""
         if org == this_org:
             ui.navigate.to("/")
             return
+        if in_desktop:
+            await open_link(org, False)
+        else:
+            await open_in_browser(org)
+
+    async def open_link(org: str, new_window: bool) -> None:
+        try:
+            await run.io_bound(host.get().open, org_link(org, new_window=new_window))
+        except HostUnavailable as e:
+            message.set_text(str(e))
+            return
+        message.set_text(f"{org} opens in {'a new window' if new_window else 'TGZR'}.")
+
+    async def open_in_browser(org: str) -> None:
         message.set_text(f"Starting {org}...")
         ok, answer = await call(actions.open, org)
         if not ok:
