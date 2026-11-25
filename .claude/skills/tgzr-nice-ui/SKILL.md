@@ -147,11 +147,22 @@ storage. `ThemeEditor` and `ThemePreview` edit and show themes.
   config (e.g. it names a theme that no longer exists): catch it and start
   again from `ThemeManager(on_change=...)`.
 - The theme's **chrome** (the header, footer and drawers: the palette's
-  `chrome` and `chrome_text` colors, and the chrome pattern) also styles any
-  element with the class `tgzr-chrome` (give it a position, e.g. `relative`
-  or `absolute`, so the pattern stays inside it). Without a chrome color it
-  looks like Quasar's header (the primary color). Rounded corners that follow
-  the theme's radius: the class `rounded-borders`.
+  `chrome` and `chrome_text` colors, and the chrome pattern) is CSS, and it
+  also styles any element with one of two classes (give the element a
+  position, e.g. `relative` or `absolute`, so the pattern stays inside it).
+  They differ only when the palette has no chrome color (most built-in
+  themes), where the header and the drawers differ too:
+  - `tgzr-chrome`: styled **like the header**; without a chrome color, the
+    primary color with white text.
+  - `tgzr-drawer`: styled **like a drawer**; without a chrome color, Quasar's
+    drawer (white, or the dark surface `--q-dark`). Use it for a side pane
+    or panel inside a page:
+
+    ```python no-check
+    ui.column().classes("tgzr-drawer relative w-80 h-full overflow-y-auto p-3")
+    ```
+
+  Rounded corners that follow the theme's radius: the class `rounded-borders`.
 - A theme sets Quasar's brand colors for both modes. Style with them
   (`color="primary"`, `bg-primary`, `text-negative`, `bg-info`...) and not
   with fixed colors (`color=white`, `bg-orange-100`), which are unreadable

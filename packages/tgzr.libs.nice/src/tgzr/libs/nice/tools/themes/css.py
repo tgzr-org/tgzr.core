@@ -9,11 +9,18 @@ from .svg import data_uri, resolve_pattern, tile_size
 
 BRAND = ("primary", "secondary", "accent", "positive", "negative", "info", "warning")
 SURFACES = (".q-card", ".q-menu", ".q-table__container")
-# Header and footer, drawer, and any element given the class ``tgzr-chrome`` (it must
-# be positioned, e.g. ``relative`` or ``absolute``, for the chrome pattern to stay inside it).
-CHROME = (".q-layout__section--marginal", ".q-drawer", ".tgzr-chrome")
-# Without a chrome color in the palette, ``tgzr-chrome`` looks like Quasar's header.
-CHROME_CLASS_BASE = ".tgzr-chrome { background: var(--q-primary); color: #fff; }"
+# Header and footer, drawer, and any element given the class ``tgzr-chrome`` or
+# ``tgzr-drawer`` (it must be positioned, e.g. ``relative`` or ``absolute``, for the
+# chrome pattern to stay inside it).
+CHROME = (".q-layout__section--marginal", ".q-drawer", ".tgzr-chrome", ".tgzr-drawer")
+# Without a chrome color in the palette, the header and the drawers differ: ``tgzr-chrome``
+# then looks like Quasar's header (the primary color), ``tgzr-drawer`` like Quasar's drawer
+# (white, or the dark surface). The palettes' chrome rules (``!important``) override both.
+CHROME_CLASS_BASE = (
+    ".tgzr-chrome { background: var(--q-primary); color: #fff; }\n"
+    ".tgzr-drawer { background: #fff; }\n"
+    "body.body--dark .tgzr-drawer { background: var(--q-dark); color: #fff; }"
+)
 # Font families bundled with tgzr.libs.nice (static_files, SIL OFL 1.1): a theme naming one
 # loads it from there, never from Google Fonts, so a page needs no internet access for it.
 BUNDLED_FONTS = ("Lato", "Advent Pro")

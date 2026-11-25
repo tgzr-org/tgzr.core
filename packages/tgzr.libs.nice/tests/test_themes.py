@@ -534,11 +534,14 @@ def test_background_css():
     css = theme_css(theme)
     assert "background: #eeeeee !important; color: #111111;" in css  # page and page text
     assert (
-        "body.body--light .q-layout__section--marginal, body.body--light .q-drawer, body.body--light .tgzr-chrome "
-        "{ background: #222222 !important; color: #fafafa !important; }"
+        "body.body--light .q-layout__section--marginal, body.body--light .q-drawer, body.body--light .tgzr-chrome, "
+        "body.body--light .tgzr-drawer { background: #222222 !important; color: #fafafa !important; }"
     ) in css
     # Any element can take the chrome look with the class tgzr-chrome; without a chrome color, the header's.
     assert css.index(".tgzr-chrome { background: var(--q-primary); color: #fff; }") < css.index("body.body--light")
+    # ... or the drawers' with tgzr-drawer: without a chrome color, Quasar's drawer (white, the dark surface).
+    assert css.index(".tgzr-drawer { background: #fff; }") < css.index("body.body--light")
+    assert "body.body--dark .tgzr-drawer { background: var(--q-dark); color: #fff; }" in css
     assert ".tgzr-chrome::before" in css
     assert (
         "body.body--light .q-card, body.body--light .q-menu, body.body--light .q-table__container "
@@ -547,7 +550,7 @@ def test_background_css():
     assert "body.body--light::before { background-color: #5898d4; opacity: 0.1; }" in css
     assert "mask-size: 32px 32px;" in css  # dots are 16px, scale 2
     assert (
-        ".q-layout__section--marginal::before, .q-drawer::before, .tgzr-chrome::before {" in css
+        ".q-layout__section--marginal::before, .q-drawer::before, .tgzr-chrome::before, .tgzr-drawer::before {" in css
         and "isolation: isolate" in css
     )
     uris = re.findall(r'url\("data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)"\)', css)
