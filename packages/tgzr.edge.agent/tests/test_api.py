@@ -253,3 +253,18 @@ def test_cli_run_starts_a_dcc_without_a_command(api, agent, fake_org, tmp_path, 
     assert cli.main(args) == 0
     site, opened = out.read_text().split("|")
     assert site == str(agent.store.get(H).env_path) and opened == "a.blend"
+
+
+def test_on_windows_the_agent_gets_a_hidden_console_its_children_share(tmp_path, monkeypatch):
+    """Not DETACHED_PROCESS: then each console child (a client's python.exe, uv) opens a window."""
+    from tgzr.edge.agent import server
+
+    monkeypatch.setattr(server.sys, "platform", "win32")
+    monkeypatch.setattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(subprocess, "DETACHED_PROCESS", 0x8, raising=False)
+    seen = {}
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: seen.update(kw))
+    server._spawn(tmp_path)
+    assert seen["creationflags"] == 0x200 | 0x08000000
+    assert "start_new_session" not in seen

@@ -28,7 +28,8 @@ def spawn_detached(
     full_env.update(env or {})
     kwargs: dict = {}
     if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS  # type: ignore[attr-defined]
+        # A hidden console (not DETACHED_PROCESS): its console children open no window either.
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
     else:
         kwargs["start_new_session"] = True
 

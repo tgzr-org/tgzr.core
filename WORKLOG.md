@@ -144,6 +144,14 @@ Released in 0.309:
   passes on its foreground right (`AllowSetForegroundWindow`). Linux trial: hidden in the tray,
   shown and focused in 0.74 s. A running desktop up to 0.308 ignores the empty link.
 
+Unreleased on `main` (after 0.309):
+- **Windows: no console window per org client** (owner report on 0.309: an empty console opened
+  with each client; closing it killed the client, exit code 0xC000013A). The agent was started
+  with `DETACHED_PROCESS` (no console), so every console program it starts (the client's
+  `python.exe`, uv) got a console of its own. Now `CREATE_NO_WINDOW`: a hidden console its
+  children share (`server._spawn`; also `home_manager.spawn_detached`). Takes effect once the
+  agent restarts (tray Quit).
+
 In order:
 0. The owner checks 0.309 on Linux and Windows (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
    run without a previous install (the splash, then the desktop; no console window from uv on

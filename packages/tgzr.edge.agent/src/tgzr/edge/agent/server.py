@@ -166,7 +166,9 @@ def ensure_running(home: Path, timeout: float = 20) -> Instance:
 def _spawn(home: Path) -> subprocess.Popen[Any]:
     flags: dict[str, Any] = {}
     if sys.platform == "win32":
-        flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        # A hidden console, not none (DETACHED_PROCESS): the console programs the agent starts
+        # (org clients' python.exe, uv) share it instead of each opening a console window.
+        flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     else:
         flags["start_new_session"] = True
     return subprocess.Popen(
