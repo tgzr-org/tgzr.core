@@ -160,16 +160,15 @@ Released in 0.309.2:
   `CREATE_NO_WINDOW` for those: the agent still had no console. The desktop now starts the agent
   with the `python.exe` next to it (`server.console_python`), which gets the hidden console.
 
+0.309.2 was validated by hand by the owner (2026-11-25, Linux and Windows).
+
 In order (details in the 2026-11-25 handoff):
-0. The owner checks 0.309.2 on Windows (tray Quit once first): no console window per org client,
-   the agent is `python.exe`; the splash stays until the window; a second `tgzr` raises the
-   window from the tray.
-1. `tgzr self update` never reaches a newer version (pinned requirements): the owner chooses
-   between an unpinned requirement and our own download-and-replace; old PyApp version folders
-   are never removed.
-2. Normal starts show nothing for 1-3 s (no splash after the first run): options to choose.
-3. The GitHub CI runs (`ci.yml`, `blender.yml`) have failing jobs never examined: test-sqlite,
-   test-postgres, test-slow, blender. Go through them.
-4. M8 (headless-and-farm.md).
+1. **Next session: the GitHub CI jobs** (`ci.yml`, `blender.yml`) failing on `main`, never
+   examined: test-sqlite, test-postgres, test-slow, blender. Go through them and fix them.
+2. M8 (headless-and-farm.md).
+
+Deferred (owner, 2026-11-25): `tgzr self update` never reaches a newer version (pinned
+requirements): fine for now. Also open: old PyApp version folders are never removed; normal
+starts show nothing for 1-3 s (no splash after the first run).
 
 Open from M7: revocation notices are retried while the org runs, not across a restart.
