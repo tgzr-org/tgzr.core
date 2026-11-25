@@ -168,6 +168,13 @@ In order (details in the 2026-11-25 handoff):
    examined: test-sqlite, test-postgres, test-slow, blender. Go through them and fix them.
 2. M8 (headless-and-farm.md).
 
+To do (owner, 2026-11-25): **hub: a "Check for updates" button.** The hub has no manual
+refresh: a hub page re-reads an index only when its cache is older than 15 min
+(`REFRESH_EVERY`, `hub/source.py`), and the read times are kept in `<home>/cache/hub/catalog.json`,
+so a restart doesn't refresh either. A just-released version can stay hidden for up to 15 min.
+The button calls `HubSource.refresh(force=True)` (exists, unused by the UI); the page already
+shows "refreshing" and updates itself when the refresh ends.
+
 Deferred (owner, 2026-11-25): `tgzr self update` never reaches a newer version (pinned
 requirements): fine for now. Also open: old PyApp version folders are never removed; normal
 starts show nothing for 1-3 s (no splash after the first run).
