@@ -73,6 +73,7 @@ GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, 
 | 0.308 | 2026-11-25 | 10a67b0 (tag `v0.308`) | First-run splash: the executable embeds Python and installs only the new `tgzr.edge.bootstrap` launcher (29 wheels now), which installs the desktop with uv behind a Tk splash (the console for commands); `tgzr --help` lists `--home-dir` and every command, with option help texts. `tgzr self update` never reaches a newer version (pinned requirements), so it left the help. A fresh install from the beta index alone resolves every tgzr package to 0.308. Released without rerunning the full suite (owner's call); the agent, desktop, bootstrap and tools tests passed. |
 | 0.309 | 2026-11-25 | 9a3014a (tag `v0.309`) | The first-run splash stays until the desktop's window is shown (its own process, closed from the new `tgzr.edge.desktop.startup` hook); uv compiles bytecode during the install; a second `tgzr` shows and raises the running desktop (empty link through `POST /desktop/open`, `AllowSetForegroundWindow` on Windows). A fresh install from the beta index alone resolves every tgzr package to 0.309. Released without rerunning the full suite (owner's call); the agent, desktop, bootstrap and tools tests passed. |
 | 0.309.1 | 2026-11-25 | dc53e6d (tag `v0.309.1`) | Windows: the agent starts with a hidden console (`CREATE_NO_WINDOW`, not `DETACHED_PROCESS`), so org clients and uv open no console window (closing it killed the client). Effective once the agent restarts. A fresh install from the beta index alone resolves every tgzr package to 0.309.1. Released without rerunning the full suite (owner's call); the agent and home_manager tests passed. |
+| 0.309.2 | 2026-11-25 | 54abd62 (tag `v0.309.2`) | Windows: the desktop starts the agent with `python.exe`, not `pythonw.exe` (a GUI program, which Windows gives no console even with `CREATE_NO_WINDOW`): 0.309.1 still opened a console per org client. A fresh install from the beta index alone resolves every tgzr package to 0.309.2. Released without rerunning the full suite (owner's call); the agent tests passed. |
 
 V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
 installs with open ranges could upgrade to V3.
@@ -153,14 +154,14 @@ Released in 0.309.1:
   children share (`server._spawn`; also `home_manager.spawn_detached`). Takes effect once the
   agent restarts (tray Quit).
 
-Unreleased on `main` (after 0.309.1):
+Released in 0.309.2:
 - **Windows: the console window per org client, really fixed** (owner report on 0.309.1: still
   there). The executable runs `pythonw.exe`, a GUI program, and Windows ignores
   `CREATE_NO_WINDOW` for those: the agent still had no console. The desktop now starts the agent
   with the `python.exe` next to it (`server.console_python`), which gets the hidden console.
 
 In order:
-0. The owner checks 0.309.1 on Linux and Windows (no console window per org client on Windows) (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
+0. The owner checks 0.309.2 on Linux and Windows (no console window per org client on Windows) (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
    run without a previous install (the splash, then the desktop; no console window from uv on
    Windows), the next start straight to the desktop, `tgzr --help`.
 1. The owner checks 0.307 by hand (close hides, a tray click restores the view; Quit leaves no
