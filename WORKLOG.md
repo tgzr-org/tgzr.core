@@ -72,6 +72,7 @@ GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, 
 | 0.307 | 2026-11-24 | 0961ab3 (tag `v0.307`) | The window's close button hides TGZR to the tray; the tray's Quit stops the desktop and the agent (new `POST /shutdown`) with every org client; the tray menu lists the orgs and Manage and shows or hides the org rail (hidden by default); the rail (120 px) and the tray show each org's name from its `/info`; `ensure_running` no longer times out when an agent is still stopping. A fresh install from the beta index alone resolves every tgzr package to 0.307. Released without rerunning the full suite (owner's call); the agent, desktop and nice_client suites passed. |
 | 0.308 | 2026-11-25 | 10a67b0 (tag `v0.308`) | First-run splash: the executable embeds Python and installs only the new `tgzr.edge.bootstrap` launcher (29 wheels now), which installs the desktop with uv behind a Tk splash (the console for commands); `tgzr --help` lists `--home-dir` and every command, with option help texts. `tgzr self update` never reaches a newer version (pinned requirements), so it left the help. A fresh install from the beta index alone resolves every tgzr package to 0.308. Released without rerunning the full suite (owner's call); the agent, desktop, bootstrap and tools tests passed. |
 | 0.309 | 2026-11-25 | 9a3014a (tag `v0.309`) | The first-run splash stays until the desktop's window is shown (its own process, closed from the new `tgzr.edge.desktop.startup` hook); uv compiles bytecode during the install; a second `tgzr` shows and raises the running desktop (empty link through `POST /desktop/open`, `AllowSetForegroundWindow` on Windows). A fresh install from the beta index alone resolves every tgzr package to 0.309. Released without rerunning the full suite (owner's call); the agent, desktop, bootstrap and tools tests passed. |
+| 0.309.1 | 2026-11-25 | dc53e6d (tag `v0.309.1`) | Windows: the agent starts with a hidden console (`CREATE_NO_WINDOW`, not `DETACHED_PROCESS`), so org clients and uv open no console window (closing it killed the client). Effective once the agent restarts. A fresh install from the beta index alone resolves every tgzr package to 0.309.1. Released without rerunning the full suite (owner's call); the agent and home_manager tests passed. |
 
 V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
 installs with open ranges could upgrade to V3.
@@ -144,7 +145,7 @@ Released in 0.309:
   passes on its foreground right (`AllowSetForegroundWindow`). Linux trial: hidden in the tray,
   shown and focused in 0.74 s. A running desktop up to 0.308 ignores the empty link.
 
-Unreleased on `main` (after 0.309):
+Released in 0.309.1:
 - **Windows: no console window per org client** (owner report on 0.309: an empty console opened
   with each client; closing it killed the client, exit code 0xC000013A). The agent was started
   with `DETACHED_PROCESS` (no console), so every console program it starts (the client's
@@ -153,7 +154,7 @@ Unreleased on `main` (after 0.309):
   agent restarts (tray Quit).
 
 In order:
-0. The owner checks 0.309 on Linux and Windows (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
+0. The owner checks 0.309.1 on Linux and Windows (no console window per org client on Windows) (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
    run without a previous install (the splash, then the desktop; no console window from uv on
    Windows), the next start straight to the desktop, `tgzr --help`.
 1. The owner checks 0.307 by hand (close hides, a tray click restores the view; Quit leaves no
