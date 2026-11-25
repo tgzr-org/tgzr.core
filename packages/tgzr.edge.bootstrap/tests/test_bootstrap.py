@@ -177,16 +177,16 @@ def test_the_splash_logo_is_the_reference_logo():
     assert splash.LOGO.read_bytes() == ref.read_bytes()
 
 
-def test_the_splash_shows_progress_then_closes(tmp_path):
+def test_the_splash_follows_the_launcher_then_closes_at_the_end_of_its_input(tmp_path):
     tk = pytest.importorskip("tkinter")
     from tgzr.edge.bootstrap.splash import BACKGROUND, Splash
 
     try:
-        s = Splash("0.308", tmp_path / "tgzr-install.log")
+        s = Splash("0.309", tmp_path / "tgzr-install.log")
     except tk.TclError:
         pytest.skip("no display")
     assert s.root.cget("bg") == BACKGROUND
-    assert s.title.cget("text") == "Installing TGZR 0.308"
+    assert s.title.cget("text") == "Installing TGZR 0.309"
 
     s.root.update_idletasks()
     height = s.root.winfo_reqheight()
@@ -197,12 +197,10 @@ def test_the_splash_shows_progress_then_closes(tmp_path):
     assert s.line.cget("text") == "Resolving packages?"  # no glyph in core X fonts
     assert s.root.winfo_reqheight() == height
 
-    def work(progress):
-        progress("Resolved 92 packages in 1.2s")
-        time.sleep(0.3)
-        return 0
-
-    assert s.run(work) == 0
+    titles: list[str] = []
+    s.root.after(400, lambda: titles.append(s.title.cget("text")))
+    assert s.follow(["line Resolved 92 packages in 1.2s\n", "start\n"]) == 0  # then the input ends
+    assert titles == [] or titles == ["Starting TGZR 0.309"]
 
 
 def test_the_splash_shows_a_failure_until_closed(tmp_path):
@@ -210,7 +208,7 @@ def test_the_splash_shows_a_failure_until_closed(tmp_path):
     from tgzr.edge.bootstrap.splash import Splash
 
     try:
-        s = Splash("0.308", tmp_path / "tgzr-install.log")
+        s = Splash("0.309", tmp_path / "tgzr-install.log")
     except tk.TclError:
         pytest.skip("no display")
     original = s.show_failure
@@ -220,7 +218,105 @@ def test_the_splash_shows_a_failure_until_closed(tmp_path):
         assert s.title.cget("text") == "The TGZR install failed"
         assert "No solution found" in s.line.cget("text")
         assert str(tmp_path) in s.subtitle.cget("text")
-        s.root.after(50, s.close.invoke)
+        s.root.after(300, s.close.invoke)  # still open after the input ended
 
     s.show_failure = failed  # type: ignore[method-assign]
-    assert s.run(lambda progress: progress("error: No solution found") or 2) == 2
+    assert s.follow(["line Resolving packages...\n", "fail error: No solution found\n"]) == 0
+
+
+# -- the splash process, seen from the launcher (a fake splash: no Tk needed) ------------
+
+
+def fake_splash(tmp_path: Path, ready: bool = True) -> list[str]:
+    """A splash that records its input in splash.txt (and "EOF" when it ends)."""
+    script = tmp_path / "fake_splash.py"
+    record = tmp_path / "splash.txt"
+    script.write_text(
+        "import os, sys\n"
+        + ("os.write(1, b'ready\\n')\n" if ready else "sys.exit(1)\n")
+        + f"with open({str(record)!r}, 'w') as out:\n"
+        + "    for line in sys.stdin:\n"
+        + "        out.write(line); out.flush()\n"
+        + "    out.write('EOF\\n')\n"
+    )
+    return [sys.executable, str(script)]
+
+
+@pytest.fixture
+def splash(desktop, tmp_path, monkeypatch):
+    """main() takes the splash path, with a fake splash process; returns its record."""
+    real = launcher.SplashProcess.start.__func__  # type: ignore[attr-defined]
+    cmd = fake_splash(tmp_path)
+    monkeypatch.setattr(
+        launcher.SplashProcess, "start", classmethod(lambda cls, v, log, command=None: real(cls, v, log, cmd))
+    )
+    monkeypatch.setattr(launcher, "log_file", lambda: tmp_path / "tgzr-install.log")
+    return tmp_path / "splash.txt"
+
+
+def _record(path: Path, until: str = "EOF\n") -> str:
+    for _ in range(250):
+        if path.exists() and path.read_text().endswith(until):
+            break
+        time.sleep(0.02)
+    return path.read_text() if path.exists() else ""
+
+
+def test_the_splash_stays_until_the_desktop_window_is_shown(splash, desktop, monkeypatch):
+    from tgzr.edge.desktop import startup
+
+    def install(version, index, links, progress):
+        progress("Installed 92 packages, compiling...")
+        desktop["version"] = "0.308"
+        return 0
+
+    def run_desktop(argv):
+        assert _record(splash, until="start\n").endswith("start\n")
+        assert "EOF" not in splash.read_text()  # still shown while the desktop starts
+        startup.shown()  # the window is on screen
+        assert _record(splash) == "line Installed 92 packages, compiling...\nstart\nEOF\n"
+        desktop["runs"].append(argv)
+        return 0
+
+    monkeypatch.setattr(launcher, "install", install)
+    monkeypatch.setattr(launcher, "run_desktop", run_desktop)
+    assert launcher.main(argv=[]) == 0
+    assert desktop["runs"] == [[]]
+
+
+def test_the_splash_closes_when_the_desktop_returns_without_a_window(splash, desktop, monkeypatch):
+    def install(version, index, links, progress):
+        desktop["version"] = "0.308"
+        return 0
+
+    monkeypatch.setattr(launcher, "install", install)  # run_desktop: recorded, no window
+    assert launcher.main(argv=[]) == 0
+    assert _record(splash) == "start\nEOF\n"
+
+
+def test_a_failed_install_is_shown_on_the_splash(splash, desktop, monkeypatch):
+    def install(version, index, links, progress):
+        progress("error: No solution found")
+        return 2
+
+    monkeypatch.setattr(launcher, "install", install)
+    assert launcher.main(argv=[]) == 2  # returns once the splash is closed
+    assert splash.read_text() == "line error: No solution found\nfail error: No solution found\nEOF\n"
+    assert desktop["runs"] == []
+
+
+def test_without_a_splash_the_install_shows_on_the_console(desktop, tmp_path, monkeypatch, capsys):
+    real = launcher.SplashProcess.start.__func__  # type: ignore[attr-defined]
+    cmd = fake_splash(tmp_path, ready=False)
+    monkeypatch.setattr(
+        launcher.SplashProcess, "start", classmethod(lambda cls, v, log, command=None: real(cls, v, log, cmd))
+    )
+    monkeypatch.setattr(launcher, "log_file", lambda: tmp_path / "tgzr-install.log")
+    monkeypatch.setattr(launcher, "install", lambda v, i, links, progress: progress("Installed 1 package") or 1)
+    assert launcher.main(argv=[]) == 1
+    assert "tgzr: Installed 1 package" in capsys.readouterr().err
+
+
+def test_uv_compiles_bytecode_during_the_install():
+    assert "--compile-bytecode" in launcher.install_command("0.309", "https://idx/simple", [])
+    assert launcher.friendly("Installed 92 packages in 2.1s") == "Installed 92 packages, compiling..."

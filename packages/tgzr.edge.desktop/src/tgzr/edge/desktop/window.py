@@ -33,10 +33,19 @@ from PySide6.QtWidgets import (
 )
 from tgzr.edge.home_manager import Home, fetch_org_info, org_slug
 
-from .cli import DesktopOptions, orgs_to_open, rail_hidden, remember_org, remember_rail_hidden, with_path
+from . import startup
+from .cli import (
+    DesktopOptions,
+    allow_foreground,
+    orgs_to_open,
+    rail_hidden,
+    remember_org,
+    remember_rail_hidden,
+    with_path,
+)
 from .deeplink import DeepLinkError, allowed_navigation, origin_of, parse_link
 
-__all__ = ["MainWindow", "OrgPage", "app_icon", "run_window"]
+__all__ = ["MainWindow", "OrgPage", "app_icon", "hand_over", "run_window"]
 
 ICON_PATH = Path(__file__).parent / "icons" / "tgzr.png"
 
@@ -492,6 +501,10 @@ class MainWindow(QMainWindow):
     # -- links and agent events -------------------------------------------------------
 
     def open_link(self, link: str) -> None:
+        """Show the window at ``link``; an empty link only shows it (a second ``tgzr``)."""
+        if not link:
+            self.show_and_raise()
+            return
         try:
             parsed = parse_link(link)
         except DeepLinkError as e:
@@ -575,18 +588,23 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
 
 
+def hand_over(opts: DesktopOptions, client: Any) -> int:
+    """The desktop is already open for this home: show it (at the link or org, if any)."""
+    link = opts.raw_link or (f"tgzr://{urllib.parse.urlsplit(opts.org).netloc}" if opts.org else "")
+    allow_foreground()
+    if not client.desktop_open(link):
+        print("tgzr: the desktop is already open for this home", file=sys.stderr)
+    return 0
+
+
 def run_window(opts: DesktopOptions, client: Any) -> int:
-    """Open the window (one desktop per home: a second one hands over its link)."""
+    """Open the window (one desktop per home: a second one hands over to it)."""
     (opts.home / "desktop").mkdir(parents=True, exist_ok=True)
     lock = FileLock(str(opts.home / "desktop" / "desktop.lock"), timeout=0)
     try:
         lock.acquire()
     except Timeout:
-        link = opts.raw_link or (f"tgzr://{urllib.parse.urlsplit(opts.org).netloc}" if opts.org else "")
-        if link and client.desktop_open(link):
-            return 0
-        print("tgzr: the desktop is already open for this home", file=sys.stderr)
-        return 0
+        return hand_over(opts, client)
     try:
         app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
         app.setApplicationName("TGZR")
@@ -595,6 +613,7 @@ def run_window(opts: DesktopOptions, client: Any) -> int:
         window = MainWindow(opts, client)
         window.show()
         QTimer.singleShot(0, window.raise_)
+        QTimer.singleShot(0, startup.shown)  # e.g. the first-run splash closes now
         return int(app.exec())
     finally:
         lock.release()

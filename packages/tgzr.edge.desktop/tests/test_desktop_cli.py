@@ -166,3 +166,14 @@ def test_agent_command_options_are_documented(capsys):
     with pytest.raises(SystemExit):
         cli.main(["signin", "--help"])
     assert "the org's URL" in capsys.readouterr().out
+
+
+def test_startup_callbacks_run_once_and_their_errors_are_ignored():
+    from tgzr.edge.desktop import startup
+
+    seen = []
+    startup.when_shown(lambda: 1 / 0)
+    startup.when_shown(lambda: seen.append(1))
+    startup.shown()
+    startup.shown()
+    assert seen == [1]

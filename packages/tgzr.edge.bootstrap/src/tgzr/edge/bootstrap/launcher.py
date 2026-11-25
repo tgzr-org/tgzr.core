@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-__all__ = ["DESKTOP", "InstallLock", "install", "installed", "main", "wants_console"]
+__all__ = ["DESKTOP", "InstallLock", "SplashProcess", "install", "installed", "main", "wants_console"]
 
 DESKTOP = "tgzr.edge.desktop"
 DEFAULT_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta/+simple/"
@@ -78,6 +78,7 @@ def install_command(version: str, index_url: str, find_links: Sequence[str]) -> 
     from uv import find_uv_bin
 
     cmd = [find_uv_bin(), "pip", "install", "--python", target_python(), f"{DESKTOP}=={version}"]
+    cmd += ["--compile-bytecode"]  # here, behind the splash, not at the desktop's first start
     cmd += ["--index-url", index_url]
     for fl in find_links:
         cmd += ["--find-links", fl]
@@ -124,14 +125,19 @@ def friendly(line: str) -> str:
     """uv's line as the user sees it: its environment path means it starts resolving."""
     if line.startswith("Using Python"):
         return "Resolving packages..."
+    if line.startswith("Installed ") and " packages" in line:  # uv compiles next, silently
+        return line.split(" in ", 1)[0] + ", compiling..."
     return line
+
+
+def _no_window() -> dict[str, object]:
+    """Popen flags: no console window flashing from the GUI launcher on Windows."""
+    return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 
 
 def run_uv(cmd: Sequence[str], progress: Progress, log: Path) -> int:
     """Run uv, giving each output line to ``progress`` and to the log."""
-    flags: dict[str, object] = {}
-    if sys.platform == "win32":
-        flags["creationflags"] = subprocess.CREATE_NO_WINDOW  # no console flashing from the GUI launcher
+    flags = _no_window()
     with open(log, "a", encoding="utf-8") as out:
         out.write(f"\n$ {' '.join(cmd)}\n")
         try:
@@ -189,6 +195,73 @@ def install(
         lock.release()
 
 
+class SplashProcess:
+    """The splash in its own process (see :mod:`.splash`), fed through its stdin: it keeps
+    spinning while the desktop starts here, and closes when told or when this process ends."""
+
+    def __init__(self, proc: subprocess.Popen[str]) -> None:
+        self.proc = proc
+
+    @classmethod
+    def start(cls, version: str, log: Path, command: Sequence[str] | None = None) -> SplashProcess | None:
+        """The shown splash, or None (no Tk, no display: use the console)."""
+        cmd = list(command or [sys.executable, "-m", "tgzr.edge.bootstrap.splash", version, str(log)])
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                **_no_window(),  # type: ignore[arg-type]
+            )
+        except OSError:
+            return None
+        assert proc.stdout is not None
+        if proc.stdout.readline().strip() != "ready":
+            proc.wait()
+            return None
+        return cls(proc)
+
+    def _send(self, kind: str, text: str = "") -> None:
+        try:
+            assert self.proc.stdin is not None
+            self.proc.stdin.write(f"{kind} {text}".rstrip().replace("\n", " ") + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass  # the splash was closed: nothing to show it on
+
+    def progress(self, line: str) -> None:
+        self._send("line", line)
+
+    def started(self) -> None:
+        """Installed: the splash waits for the desktop's window."""
+        self._send("start")
+
+    def failed(self, last: str) -> None:
+        """Show the failure, and wait until the user closes it."""
+        self._send("fail", last or "uv gave no message")
+        self.close()
+        self.proc.wait()
+
+    def close(self) -> None:
+        try:
+            if self.proc.stdin is not None:
+                self.proc.stdin.close()
+        except OSError:
+            pass
+
+
+def when_shown(callback: Callable[[], object]) -> None:
+    """Call ``callback`` once the desktop's window is shown (tgzr.edge.desktop.startup)."""
+    try:
+        from tgzr.edge.desktop import startup
+    except ImportError:  # a desktop without the hook: the callback runs when it returns
+        return
+    startup.when_shown(callback)
+
+
 def run_desktop(argv: Sequence[str]) -> int:
     """``python -m tgzr.edge.desktop`` in this process."""
     sys.argv = ["tgzr", *argv]
@@ -213,28 +286,40 @@ def main(
         return run_desktop(argv)
     index = index_url or os.environ.get("TGZR_INDEX_URL") or DEFAULT_INDEX
     links = [*find_links, *os.environ.get("TGZR_FIND_LINKS", "").split()]
-
-    def work(progress: Progress) -> int:
-        return install(version, index, links, progress)
-
-    code: int | None = None
-    if not wants_console(argv):
-        try:
-            from .splash import Splash
-
-            splash = Splash(version, log_file())
-        except Exception:  # noqa: BLE001 - no Tk or no display: the console instead
-            splash = None
-        if splash is not None:
-            code = splash.run(work)
-    if code is None:
-        _console_progress(f"first start: installing TGZR {version} (log: {log_file()})")
-        code = work(_console_progress)
-        if code != 0:
-            _console_progress(f"the install failed (exit code {code}): see {log_file()}")
+    if not wants_console(argv) and (splash := SplashProcess.start(version, log_file())) is not None:
+        return _with_splash(splash, version, index, links, argv)
+    _console_progress(f"first start: installing TGZR {version} (log: {log_file()})")
+    code = install(version, index, links, _console_progress)
     if code != 0:
+        _console_progress(f"the install failed (exit code {code}): see {log_file()}")
         return code
     if installed() != version:
         _console_progress(f"{DESKTOP} {version} is still not installed: see {log_file()}")
         return 1
     return run_desktop(argv)
+
+
+def _with_splash(splash: SplashProcess, version: str, index: str, links: Sequence[str], argv: list[str]) -> int:
+    """Install behind the splash, which stays until the desktop's window is shown."""
+    last = ""
+
+    def progress(line: str) -> None:
+        nonlocal last
+        last = line
+        splash.progress(line)
+
+    try:
+        code = install(version, index, links, progress)
+    except Exception as e:  # noqa: BLE001 - shown on the splash
+        code, last = 1, f"error: {e}"
+    if code == 0 and installed() != version:
+        code, last = 1, f"{DESKTOP} {version} is still not installed"
+    if code != 0:
+        splash.failed(last)
+        return code
+    splash.started()
+    when_shown(splash.close)
+    try:
+        return run_desktop(argv)
+    finally:
+        splash.close()  # the desktop returned before its window (handed over, an error)

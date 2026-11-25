@@ -131,8 +131,20 @@ Released in 0.308:
   own download-and-replace). Each version installs in its own PyApp folder
   (`pyapp/<project>/<distribution id>/<version>`); old ones are never removed.
 
+Unreleased on `main` (after 0.308):
+- **The splash stays until the shell is shown** (0.308 left 3 s on Linux, 5 s on Windows of
+  nothing): the splash is its own process (`python -m tgzr.edge.bootstrap.splash`, fed on stdin:
+  `line`, `start`, `fail`; closes at the end of its input), and the launcher closes it from the
+  new `tgzr.edge.desktop.startup.when_shown` hook, which `run_window` calls after `show()`. uv
+  installs with `--compile-bytecode`. Linux trial (0.309.dev1, fresh PyApp dir): no gap between
+  the splash and the window.
+- **A second `tgzr` shows the running desktop** (it used to exit silently): `run_window` hands
+  every start to it (`desktop_open("")`, an empty link only shows the window), and on Windows
+  passes on its foreground right (`AllowSetForegroundWindow`). Linux trial: hidden in the tray,
+  shown and focused in 0.74 s. A running desktop up to 0.308 ignores the empty link.
+
 In order:
-0. The owner checks 0.308 on Linux and Windows: the executables of the v0.308 GitHub release, first
+0. The owner checks 0.308 (then 0.309) on Linux and Windows: the executables of the v0.308 GitHub release, first
    run without a previous install (the splash, then the desktop; no console window from uv on
    Windows), the next start straight to the desktop, `tgzr --help`.
 1. The owner checks 0.307 by hand (close hides, a tray click restores the view; Quit leaves no

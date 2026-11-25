@@ -166,7 +166,8 @@ class AgentClient:
         self._json("POST", "/shutdown")
 
     def desktop_open(self, link: str) -> bool:
-        """Hand a deep link to the running desktop; False when none is attached."""
+        """Hand a deep link to the running desktop (an empty link only shows its window);
+        False when none is attached."""
         try:
             self._json("POST", "/desktop/open", {"link": link})
         except AgentError as e:

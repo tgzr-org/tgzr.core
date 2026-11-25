@@ -409,3 +409,84 @@ def test_an_unknown_name_shows_the_host_and_long_names_are_elided(window, tmp_pa
     assert long in button.toolTip()
     w.update_toggle_action()
     assert w.org_actions["https://a.example"].text() == long
+
+
+def test_an_empty_link_shows_and_raises_the_hidden_window(window):
+    w, _agent, _app = window
+    w.hide()
+    w.open_link("")
+    assert w.isVisible()
+    assert w.statusBar().currentMessage() == ""  # not a bad link
+
+
+class HandOverAgent:
+    def __init__(self, attached=True):
+        self.attached = attached
+        self.links = []
+
+    def desktop_open(self, link):
+        self.links.append(link)
+        return self.attached
+
+
+def test_a_second_desktop_shows_the_running_one(tmp_path, capsys):
+    from filelock import FileLock
+    from tgzr.edge.desktop.cli import DesktopOptions
+    from tgzr.edge.desktop.window import run_window
+
+    (tmp_path / "desktop").mkdir()
+    held = FileLock(str(tmp_path / "desktop" / "desktop.lock"))
+    with held:  # the running desktop (another thread: a FileLock is reentrant per thread)
+        result = {}
+        t = threading.Thread(target=lambda: result.update(code=run_window(DesktopOptions(home=tmp_path), agent)))
+        agent = HandOverAgent()
+        t.start()
+        t.join(10)
+        assert result == {"code": 0} and agent.links == [""]
+        opts = DesktopOptions(home=tmp_path, org="https://a.example")
+        t = threading.Thread(target=lambda: result.update(code=run_window(opts, agent)))
+        t.start()
+        t.join(10)
+        assert agent.links == ["", "tgzr://a.example"]
+    assert "already open" not in capsys.readouterr().err
+
+
+def test_with_no_desktop_attached_the_second_one_says_so(tmp_path, capsys):
+    from tgzr.edge.desktop.cli import DesktopOptions
+    from tgzr.edge.desktop.window import hand_over
+
+    agent = HandOverAgent(attached=False)
+    assert hand_over(DesktopOptions(home=tmp_path), agent) == 0
+    assert agent.links == [""]
+    assert "the desktop is already open for this home" in capsys.readouterr().err
+
+
+def test_run_window_tells_the_startup_hooks_once_the_window_is_shown(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from tgzr.edge.desktop import startup
+    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop.cli import DesktopOptions
+
+    seen = []
+
+    class Window:
+        def __init__(self, opts, client):
+            self.visible = False
+
+        def show(self):
+            self.visible = True
+
+        def raise_(self):
+            pass
+
+    def on_shown():
+        seen.append(win_holder[0].visible if win_holder else None)
+        QApplication.quit()
+
+    win_holder = []
+    monkeypatch.setattr(window_module, "MainWindow", lambda o, c: win_holder.append(Window(o, c)) or win_holder[0])
+    startup.when_shown(on_shown)
+    assert window_module.run_window(DesktopOptions(home=tmp_path), object()) == 0
+    assert seen == [True]
+    startup.shown()  # once only
+    assert seen == [True]

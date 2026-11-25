@@ -1,5 +1,12 @@
 """The first-run splash: the TGZR logo on #121212, a spinner and uv's current step.
 
+Its own process (``python -m tgzr.edge.bootstrap.splash <version> <log>``), so it keeps
+spinning while the desktop starts in the launcher's process. It writes ``ready`` on stdout
+once shown, then follows stdin, one message a line: ``line <text>`` (the current step),
+``start`` (installed: the desktop is starting), ``fail <text>`` (the failure view, until
+Close). The end of stdin closes it, unless it shows a failure; :data:`START_LIMIT` seconds after
+``start`` it closes anyway.
+
 Texts stay in Latin-1, with "..." for an ellipsis: on Linux the standalone Python's Tk
 draws with core X fonts (no Xft), which have no glyph for characters like U+2026 and show
 garbage instead.
@@ -10,13 +17,14 @@ being installed. Building :class:`Splash` raises when there is no display.
 
 from __future__ import annotations
 
+import os
 import queue
+import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
 
-__all__ = ["BACKGROUND", "Splash"]
+__all__ = ["BACKGROUND", "START_LIMIT", "Splash", "main"]
 
 LOGO = Path(__file__).with_name("logo.png")  # tgzr.libs.nice's logo_only_square_black.png
 BACKGROUND = "#121212"
@@ -25,6 +33,7 @@ DIM = "#8a8a8a"
 BAR = "#6e6e6e"
 TRACK = "#1f1f1f"
 WIDTH = 380  # pixels: the text column under the logo
+START_LIMIT = 60  # seconds the splash waits for the desktop's window after "start"
 
 
 class Splash:
@@ -33,6 +42,7 @@ class Splash:
         from tkinter import font, ttk
 
         self.log = log
+        self.version = version
         self.root = root = tk.Tk()
         root.withdraw()
         root.title("TGZR")
@@ -116,39 +126,58 @@ class Splash:
         self._center()  # the error and the Close button make it taller
         self.root.focus_force()
 
-    def run(self, work: Callable[[Callable[[str], None]], int]) -> int:
-        """Run ``work(progress)`` in a thread while the splash spins; close on success,
-        show the error on failure (until Close). Returns ``work``'s exit code."""
-        lines: queue.Queue[str] = queue.Queue()
-        result: dict[str, Any] = {}
+    def show_start(self) -> None:
+        self.title.configure(text=f"Starting TGZR {self.version}")
+        self.subtitle.configure(text="Opening the desktop")
+        self.line.configure(text="")
+        self.root.after(START_LIMIT * 1000, lambda: None if self.failed else self.root.destroy())
 
-        def target() -> None:
-            try:
-                result["code"] = work(lines.put)
-            except Exception as e:  # noqa: BLE001 - shown on the splash
-                lines.put(f"error: {e}")
-                result["code"] = 1
+    def follow(self, messages: Iterable[str]) -> int:
+        """Show ``messages`` (the launcher's, see the module docstring) until they end."""
+        inbox: queue.Queue[str | None] = queue.Queue()
 
-        thread = threading.Thread(target=target, daemon=True)
-        thread.start()
+        def read() -> None:
+            for message in messages:
+                inbox.put(message.rstrip("\r\n"))
+            inbox.put(None)  # the launcher closed its end (or died)
+
+        threading.Thread(target=read, daemon=True).start()
         self.bar.start(12)
-        last = ""
 
         def poll() -> None:
-            nonlocal last
             while True:
                 try:
-                    last = lines.get_nowait()
+                    message = inbox.get_nowait()
                 except queue.Empty:
                     break
-                self.show_line(last)
-            if thread.is_alive():
-                self.root.after(100, poll)
-            elif result.get("code", 1) == 0:
-                self.root.destroy()
-            else:
-                self.show_failure(last)
+                if message is None:
+                    if not self.failed:
+                        self.root.destroy()
+                    return
+                kind, _, text = message.partition(" ")
+                if kind == "line":
+                    self.show_line(text)
+                elif kind == "start":
+                    self.show_start()
+                elif kind == "fail":
+                    self.show_failure(text)
+            self.root.after(100, poll)
 
         self.root.after(100, poll)
         self.root.mainloop()
-        return int(result.get("code", 1))
+        return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    version, log = (sys.argv[1:] if argv is None else argv)[:2]
+    try:
+        splash = Splash(version, Path(log))
+    except Exception:  # noqa: BLE001 - no Tk or no display: the launcher uses the console
+        return 1
+    os.write(1, b"ready\n")  # fd 1, not sys.stdout (None under pythonw)
+    with open(0, encoding="utf-8", errors="replace", closefd=False) as messages:
+        return splash.follow(messages)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

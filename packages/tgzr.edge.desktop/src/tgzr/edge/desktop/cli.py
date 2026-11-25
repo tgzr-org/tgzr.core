@@ -217,6 +217,15 @@ def _agent_client(home: Path) -> Any:
     return AgentClient(inst.url, user_secret() or "")
 
 
+def allow_foreground() -> None:
+    """Let the running desktop come to the front: Windows refuses that to a background
+    process unless the process the user just started passes its right on (ASFW_ANY)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # type: ignore[attr-defined]
+
+
 def self_update(environ: dict[str, str] | None = None, run: Callable[..., Any] = subprocess.call) -> int:
     env = os.environ if environ is None else environ
     exe = env.get("PYAPP")
@@ -255,8 +264,10 @@ def run(opts: DesktopOptions) -> int:
         home.add_org(opts.org)
     try:
         client = _agent_client(opts.home)
-        if opts.raw_link and client.desktop_open(opts.raw_link):
-            return 0  # handed to the running desktop
+        if opts.raw_link:
+            allow_foreground()
+            if client.desktop_open(opts.raw_link):
+                return 0  # handed to the running desktop
         if opts.web:
             return run_web(opts, client)
     except (AgentError, TimeoutError) as e:
