@@ -104,7 +104,8 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
-Read `tgzr.pm.claude/handoff-2026-11-25.md` first (then `handoff-2026-11-24-b.md`).
+Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;
+the owner's layout checks), then `handoff-2026-11-25.md`.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 
