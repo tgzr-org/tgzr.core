@@ -1,0 +1,15 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Entity Browser"
+tagline = "Browse your organization's projects, shots and tasks in columns"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["productivity"]
+provides = [
+    "A Browse page: columns from the top-level entities down, with search and details",
+    "Settings kept for you and synced to your other computers",
+]
+description = """
+Browse everything you can see in your organization, column by column: click an
+entity to see what is inside it, search by code or name, and see its details.
+Pick one to make it your current context for your other apps.
+"""

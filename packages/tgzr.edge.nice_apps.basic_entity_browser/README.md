@@ -1,0 +1,17 @@
+# tgzr.edge.nice_apps.basic_entity_browser
+
+A NiceApp (client API 3) to browse the org's entities in columns, like a file
+browser's column view: the root entities, then the children of the one you
+click, and so on. A top bar has the display options, the selected entity's path
+and a search field; a right pane shows the selected entity's details, with
+"Use as context" to make it the client's current context. The page opens on
+the client's current context. Drag a column's right edge to resize it (new
+columns start at the default width, a setting); click the selected entity
+again to show or hide the details pane, styled like a drawer (`tgzr-drawer`).
+
+It only uses the `entities` queries (`children`, `search`, `path`, `types`):
+the org filters every row by read access, so it shows what the user can read.
+The display options are a user document (`settings`), edited from the top bar
+or the Settings page.
+
+Optional: install it from the hub. It is not provided to every member.

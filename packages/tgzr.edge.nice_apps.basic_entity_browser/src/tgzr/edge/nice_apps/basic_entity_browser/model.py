@@ -1,0 +1,122 @@
+"""The browser's state and rules, without UI: the settings, the open columns,
+labels and paths. Rows are ``entities`` ``EntityRow`` objects (any object with
+``id``, ``code``, ``name``, ``type``, ``parent_id`` and ``archived``)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+LabelMode = Literal["name", "code", "both"]
+
+
+class Settings(BaseModel):
+    """The display options: the top bar and the Settings page edit them."""
+
+    show_archived: bool = Field(default=False, description="Show archived entities")
+    label: LabelMode = Field(default="name", description="What each entity shows: its name, its code, or both")
+    column_width: int = Field(
+        default=240, ge=160, le=480, description="Default column width, in pixels (drag a column's edge to resize it)"
+    )
+    show_details: bool = Field(default=True, description="Show the details pane")
+    search_limit: int = Field(default=50, ge=1, le=500, description="Search results shown at most")
+
+
+def label(row: Any, mode: LabelMode) -> str:
+    """The text shown for an entity; the code when it has no name."""
+    name, code = row.name or "", row.code
+    if mode == "code" or not name:
+        return code
+    if mode == "both":
+        return f"{code} · {name}"
+    return name
+
+
+def visible(rows: Iterable[Any], show_archived: bool) -> list[Any]:
+    return [r for r in rows if show_archived or not r.archived]
+
+
+def container_types(types: Iterable[Any]) -> set[str]:
+    """The entity types that can have children: those named in a type's ``allowed_parents``.
+    (The org has no "has children" query: an entity of such a type may still have none.)"""
+    return {parent for t in types for parent in t.allowed_parents}
+
+
+def code_path(rows: Sequence[Any]) -> str:
+    """Readable path, root first, as the client's context shows it: ``PX / T1``."""
+    return " / ".join(r.code for r in rows)
+
+
+@dataclass
+class Column:
+    parent: Any | None  # the entity whose children it lists; None: the roots
+    rows: list[Any]
+    selected: str | None = None  # id of the selected row
+
+    def selected_row(self) -> Any | None:
+        return next((r for r in self.rows if r.id == self.selected), None)
+
+
+class Columns:
+    """The open columns, left to right. Column 0 lists the roots, or, when the
+    user reached an entity whose parent they cannot read, that entity alone."""
+
+    def __init__(self) -> None:
+        self.columns: list[Column] = []
+
+    def open_roots(self, rows: list[Any]) -> None:
+        self.columns = [Column(None, rows)]
+
+    def select(self, level: int, row: Any, children: list[Any] | None = None) -> None:
+        """Select ``row`` in column ``level``: the columns after it close, and
+        ``children`` (when given: a container) opens as the next column."""
+        del self.columns[level + 1 :]
+        self.columns[level].selected = row.id
+        if children is not None:
+            self.columns.append(Column(row, children))
+
+    def back_to(self, level: int) -> None:
+        """Keep the path up to ``level`` (-1: none) selected, and its children's column open."""
+        del self.columns[level + 2 :]
+        if level + 1 < len(self.columns):
+            self.columns[level + 1].selected = None
+
+    def from_chain(self, chain: Sequence[Any], levels: Sequence[list[Any]]) -> None:
+        """Open the columns down to ``chain[-1]`` (``entities.path``: root first,
+        possibly starting below an unreadable ancestor). ``levels[i]`` lists the
+        rows of column ``i``; an extra last level is the last entity's children."""
+        self.columns = []
+        for i, row in enumerate(chain):
+            self.columns.append(Column(chain[i - 1] if i else None, levels[i], row.id))
+        if len(levels) > len(chain):
+            self.columns.append(Column(chain[-1], levels[len(chain)]))
+
+    def replace_rows(self, level: int, rows: list[Any]) -> bool:
+        """New rows for column ``level`` (a refresh). False when its selected
+        row is gone: the columns after it close."""
+        column = self.columns[level]
+        column.rows = rows
+        if column.selected is not None and column.selected_row() is None:
+            column.selected = None
+            del self.columns[level + 1 :]
+            return False
+        return True
+
+    @property
+    def path(self) -> list[Any]:
+        """The selected rows, root first."""
+        out = []
+        for column in self.columns:
+            row = column.selected_row()
+            if row is None:
+                break
+            out.append(row)
+        return out
+
+    @property
+    def selected(self) -> Any | None:
+        path = self.path
+        return path[-1] if path else None
