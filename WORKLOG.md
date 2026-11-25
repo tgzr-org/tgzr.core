@@ -71,6 +71,7 @@ GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, 
 | 0.306 | 2026-11-24 | 22762ab (tag `v0.306`) | Restart into the agent's pending UI environment (Updates page, hub banner): after an executable update a client had no way to its newer version; the desktop's Manage title shows the agent's version (`/health`). Clients up to 0.305 lack the button: delete `<home>/agent/ui/<org>.json` once. A fresh install from the beta index alone resolves every tgzr package to 0.306. Released without rerunning the full suite (owner's call); the edge suites passed but `test_check_report` (the owner's workspace without the example app) and the known timing-dependent `test_environments_through_the_agent_api`. |
 | 0.307 | 2026-11-24 | 0961ab3 (tag `v0.307`) | The window's close button hides TGZR to the tray; the tray's Quit stops the desktop and the agent (new `POST /shutdown`) with every org client; the tray menu lists the orgs and Manage and shows or hides the org rail (hidden by default); the rail (120 px) and the tray show each org's name from its `/info`; `ensure_running` no longer times out when an agent is still stopping. A fresh install from the beta index alone resolves every tgzr package to 0.307. Released without rerunning the full suite (owner's call); the agent, desktop and nice_client suites passed. |
 | 0.308 | 2026-11-25 | 10a67b0 (tag `v0.308`) | First-run splash: the executable embeds Python and installs only the new `tgzr.edge.bootstrap` launcher (29 wheels now), which installs the desktop with uv behind a Tk splash (the console for commands); `tgzr --help` lists `--home-dir` and every command, with option help texts. `tgzr self update` never reaches a newer version (pinned requirements), so it left the help. A fresh install from the beta index alone resolves every tgzr package to 0.308. Released without rerunning the full suite (owner's call); the agent, desktop, bootstrap and tools tests passed. |
+| 0.309 | 2026-11-25 | 9a3014a (tag `v0.309`) | The first-run splash stays until the desktop's window is shown (its own process, closed from the new `tgzr.edge.desktop.startup` hook); uv compiles bytecode during the install; a second `tgzr` shows and raises the running desktop (empty link through `POST /desktop/open`, `AllowSetForegroundWindow` on Windows). A fresh install from the beta index alone resolves every tgzr package to 0.309. Released without rerunning the full suite (owner's call); the agent, desktop, bootstrap and tools tests passed. |
 
 V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
 installs with open ranges could upgrade to V3.
@@ -131,7 +132,7 @@ Released in 0.308:
   own download-and-replace). Each version installs in its own PyApp folder
   (`pyapp/<project>/<distribution id>/<version>`); old ones are never removed.
 
-Unreleased on `main` (after 0.308):
+Released in 0.309:
 - **The splash stays until the shell is shown** (0.308 left 3 s on Linux, 5 s on Windows of
   nothing): the splash is its own process (`python -m tgzr.edge.bootstrap.splash`, fed on stdin:
   `line`, `start`, `fail`; closes at the end of its input), and the launcher closes it from the
@@ -144,7 +145,7 @@ Unreleased on `main` (after 0.308):
   shown and focused in 0.74 s. A running desktop up to 0.308 ignores the empty link.
 
 In order:
-0. The owner checks 0.308 (then 0.309) on Linux and Windows: the executables of the v0.308 GitHub release, first
+0. The owner checks 0.309 on Linux and Windows (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
    run without a previous install (the splash, then the desktop; no console window from uv on
    Windows), the next start straight to the desktop, `tgzr --help`.
 1. The owner checks 0.307 by hand (close hides, a tray click restores the view; Quit leaves no
