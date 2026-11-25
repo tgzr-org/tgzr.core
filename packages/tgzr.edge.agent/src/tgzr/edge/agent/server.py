@@ -163,16 +163,26 @@ def ensure_running(home: Path, timeout: float = 20) -> Instance:
     raise TimeoutError(f"the agent did not start within {timeout:.0f}s")
 
 
+def console_python(executable: str | None = None) -> str:
+    """The console interpreter: python.exe for pythonw.exe (the windowless one the tgzr
+    executable runs), which Windows never gives a console, hidden or not."""
+    exe = Path(executable or sys.executable)
+    if exe.name.lower() == "pythonw.exe" and (python := exe.with_name("python.exe")).is_file():
+        return str(python)
+    return str(exe)
+
+
 def _spawn(home: Path) -> subprocess.Popen[Any]:
     flags: dict[str, Any] = {}
     if sys.platform == "win32":
-        # A hidden console, not none (DETACHED_PROCESS): the console programs the agent starts
-        # (org clients' python.exe, uv) share it instead of each opening a console window.
+        # A hidden console, not none (DETACHED_PROCESS, or pythonw.exe): the console programs
+        # the agent starts (org clients' python.exe, uv) share it instead of each opening a
+        # console window. CREATE_NO_WINDOW needs a console program: python.exe.
         flags["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     else:
         flags["start_new_session"] = True
     return subprocess.Popen(
-        [sys.executable, "-m", "tgzr.edge.agent", "--home-dir", str(home), "agent"],
+        [console_python(), "-m", "tgzr.edge.agent", "--home-dir", str(home), "agent"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -263,8 +263,25 @@ def test_on_windows_the_agent_gets_a_hidden_console_its_children_share(tmp_path,
     monkeypatch.setattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
     monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
     monkeypatch.setattr(subprocess, "DETACHED_PROCESS", 0x8, raising=False)
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    (scripts / "pythonw.exe").touch()
+    (scripts / "python.exe").touch()
+    monkeypatch.setattr(server.sys, "executable", str(scripts / "pythonw.exe"))  # the tgzr executable
     seen = {}
-    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: seen.update(kw))
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: seen.update(kw, argv=argv))
     server._spawn(tmp_path)
     assert seen["creationflags"] == 0x200 | 0x08000000
     assert "start_new_session" not in seen
+    # pythonw.exe is a GUI program: Windows gives it no console, CREATE_NO_WINDOW or not
+    assert seen["argv"][0] == str(scripts / "python.exe")
+
+
+def test_console_python_keeps_any_other_interpreter(tmp_path):
+    from pathlib import Path
+
+    from tgzr.edge.agent.server import console_python
+
+    assert console_python("/usr/bin/python3") == str(Path("/usr/bin/python3"))
+    lonely = tmp_path / "pythonw.exe"  # no python.exe next to it: kept
+    assert console_python(str(lonely)) == str(lonely)

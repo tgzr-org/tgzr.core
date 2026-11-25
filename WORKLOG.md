@@ -153,6 +153,12 @@ Released in 0.309.1:
   children share (`server._spawn`; also `home_manager.spawn_detached`). Takes effect once the
   agent restarts (tray Quit).
 
+Unreleased on `main` (after 0.309.1):
+- **Windows: the console window per org client, really fixed** (owner report on 0.309.1: still
+  there). The executable runs `pythonw.exe`, a GUI program, and Windows ignores
+  `CREATE_NO_WINDOW` for those: the agent still had no console. The desktop now starts the agent
+  with the `python.exe` next to it (`server.console_python`), which gets the hidden console.
+
 In order:
 0. The owner checks 0.309.1 on Linux and Windows (no console window per org client on Windows) (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
    run without a previous install (the splash, then the desktop; no console window from uv on
