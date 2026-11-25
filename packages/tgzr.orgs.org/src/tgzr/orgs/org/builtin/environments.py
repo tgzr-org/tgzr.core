@@ -67,7 +67,7 @@ from tgzr.orgs.contract.builtins.environments import (
     SpecsParams,
     TargetModel,
 )
-from tgzr.orgs.eventstore import AggregateNotFound, EventFilter, StoredEvent
+from tgzr.orgs.eventstore import AggregateNotFound, ConcurrencyError, EventFilter, StoredEvent
 from tgzr.orgs.org.builtin.entities import ancestors as entities_ancestors
 from tgzr.orgs.org.builtin.entities import entity_object
 from tgzr.orgs.org.builtin.entities import tree as entities_tree
@@ -706,7 +706,15 @@ class EnvironmentsService:
             lock, error = self.compute(eff, spec_hash)
             command, payload = self.record_payload(eff, spec_hash, lock, error, (profile, dcc_version))
             who = system_principal("environments", (f"{NAMESPACE}:*",))
-            self.org.commands.execute(who, Lock.TOPIC, command, payload)
+            for attempt in range(5):
+                try:
+                    self.org.commands.execute(who, Lock.TOPIC, command, payload)
+                    break
+                except ConcurrencyError:
+                    # The resolve_ahead reaction recorded this lock stream at the same time:
+                    # the command reloads the stream, so running it again appends after it.
+                    if attempt == 4:
+                        raise
         return Resolution(spec_hash, tkey, lock.lock_hash if lock else None, error, time.time())
 
     def known_targets(self, conn: Any, profile: str) -> list[tuple[Target, str | None, dict[str, str]]]:

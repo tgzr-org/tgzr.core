@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Blender ${{ env.BLENDER_VERSION }} (cached)
         id: cache
@@ -83,7 +83,9 @@ jobs:
 
       - name: The packages imported inside Blender install with Blender's interpreter
         run: |
-          uv pip install --target "$RUNNER_TEMP/blender-site" --python "$BLENDER_PYTHON" \
+          # --no-sources: without it, uv installs the workspace dependencies as editable
+          # .pth links, which a --target folder never loads.
+          uv pip install --no-sources --target "$RUNNER_TEMP/blender-site" --python "$BLENDER_PYTHON" \
             packages/tgzr.orgs.contract packages/tgzr.orgs.connect \
             packages/tgzr.dcc.core packages/tgzr.dcc.blender \
             packages/tgzr.orgs.modules.directory packages/tgzr.orgs.modules.tasks

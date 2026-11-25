@@ -179,6 +179,7 @@ def test_two_shots_in_blender(blender, probe, wheels, tmp_path, monkeypatch):
         store.save(org.url, Tokens(access_token="tok", expires_at=9e12, refresh_token="r"))
         home = tmp_path / "home"
         agent = Agent(home, broker=TokenBroker(home / "agent" / "locks", store=store), builder=UvBuilder(), url="x")
+        agent.publisher_policy.approve("https://pypi.org/simple", "pypi")  # the locks' index, as 'tgzr approve'
         monkeypatch.setenv("TGZR_DCC_BLENDER_PATHS", str(blender))
         monkeypatch.setenv("UV_FIND_LINKS", str(wheels))  # the org's index serving this repository's wheels
         agent.dcc_descriptors = {"blender": BlenderDescriptor(patterns=[])}

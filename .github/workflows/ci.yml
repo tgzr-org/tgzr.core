@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --all-packages --locked
       - run: uv run python tools/release.py check
 
@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uvx ruff check
       - run: uvx ruff format --check
 
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --all-packages --locked
       - run: uv run pyright
 
@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --all-packages --locked
       - run: uv run pytest -m "not slow" -q
 
@@ -72,10 +72,17 @@ jobs:
     env:
       TGZR_REQUIRE_PG: "1"
       TGZR_TEST_PG_URL: postgresql+psycopg://postgres:tgzr@localhost:5432/tgzr
+      TGZR_TEST_PG_TOOLS: host   # test_backup_and_restore: pg_dump/pg_restore from the host
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - name: pg_dump and pg_restore 17 (not older than the server)
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --all-packages --locked
       - run: uv run pytest -q -m "postgres and not slow" packages/tgzr.orgs.eventstore packages/tgzr.orgs.org
 
@@ -85,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --all-packages --locked
       - run: uv run pytest -m slow -q
 
@@ -94,7 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --all-packages --locked
       - run: uv run tgzr.tools.devops skills check
       - name: synced copies at the root are not stale
@@ -105,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --all-packages --locked
       - run: uv run tgzr.orgs.org schemas check
 
@@ -114,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - name: every module contract imports without its [org] extra
         run: uv run python tools/check_contracts.py
 
@@ -122,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv run --no-project python tools/check_links.py
 
   audit:
@@ -130,6 +137,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv export --all-packages --locked --no-emit-workspace --no-hashes -o requirements-audit.txt
       - run: uvx pip-audit --strict -r requirements-audit.txt
