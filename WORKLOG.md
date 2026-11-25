@@ -102,7 +102,7 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
-Read `tgzr.pm.claude/handoff-2026-11-24-b.md` first (then `handoff-2026-11-24.md`).
+Read `tgzr.pm.claude/handoff-2026-11-25.md` first (then `handoff-2026-11-24-b.md`).
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 
@@ -160,14 +160,16 @@ Released in 0.309.2:
   `CREATE_NO_WINDOW` for those: the agent still had no console. The desktop now starts the agent
   with the `python.exe` next to it (`server.console_python`), which gets the hidden console.
 
-In order:
-0. The owner checks 0.309.2 on Linux and Windows (no console window per org client on Windows) (also: a second `tgzr` raises the window from the tray): the executables of the v0.308 GitHub release, first
-   run without a previous install (the splash, then the desktop; no console window from uv on
-   Windows), the next start straight to the desktop, `tgzr --help`.
-1. The owner checks 0.307 by hand (close hides, a tray click restores the view; Quit leaves no
-   agent and no `nice_client` process; the tray's orgs and Manage; org names on the rail).
-2. The GitHub CI runs (`ci.yml`, `blender.yml`) have failing jobs never examined: test-sqlite,
+In order (details in the 2026-11-25 handoff):
+0. The owner checks 0.309.2 on Windows (tray Quit once first): no console window per org client,
+   the agent is `python.exe`; the splash stays until the window; a second `tgzr` raises the
+   window from the tray.
+1. `tgzr self update` never reaches a newer version (pinned requirements): the owner chooses
+   between an unpinned requirement and our own download-and-replace; old PyApp version folders
+   are never removed.
+2. Normal starts show nothing for 1-3 s (no splash after the first run): options to choose.
+3. The GitHub CI runs (`ci.yml`, `blender.yml`) have failing jobs never examined: test-sqlite,
    test-postgres, test-slow, blender. Go through them.
-3. M8 (headless-and-farm.md).
+4. M8 (headless-and-farm.md).
 
 Open from M7: revocation notices are retried while the org runs, not across a restart.
