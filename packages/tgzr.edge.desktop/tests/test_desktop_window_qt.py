@@ -527,3 +527,24 @@ def test_run_window_tells_the_startup_hooks_once_the_window_is_shown(tmp_path, m
     assert seen == [True]
     startup.shown()  # once only
     assert seen == [True]
+
+
+def test_the_rail_hides_itself_and_quits_after_asking(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    w, _agent, _app = window
+    w.toggle_rail()  # shown (hidden by default)
+    assert not w.rail.isHidden()
+    w.rail_hide.click()
+    assert w.rail.isHidden()  # the tray's "Show the org rail" brings it back
+    w.update_toggle_action()
+    assert w.rail_action.text() == "Show the org rail"
+
+    quits: list[bool] = []
+    monkeypatch.setattr(w, "quit", lambda: quits.append(True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Cancel)
+    w.rail_quit.click()
+    assert quits == []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    w.rail_quit.click()
+    assert quits == [True]

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QSystemTrayIcon,
@@ -263,6 +264,18 @@ class MainWindow(QMainWindow):
         gear.clicked.connect(lambda: self.show_manage())
         self.rail_layout.addWidget(add)
         self.rail_layout.addWidget(gear)
+        self.rail_hide = QToolButton()
+        self.rail_hide.setText("Hide")
+        self.rail_hide.setFixedSize(RAIL_WIDTH, 32)
+        self.rail_hide.setToolTip("Hide the org rail (the tray menu shows it again)")
+        self.rail_hide.clicked.connect(self.toggle_rail)
+        self.rail_quit = QToolButton()
+        self.rail_quit.setText("Quit")
+        self.rail_quit.setFixedSize(RAIL_WIDTH, 32)
+        self.rail_quit.setToolTip("Quit TGZR: closes every org (like the tray's Quit)")
+        self.rail_quit.clicked.connect(self.confirm_quit)
+        self.rail_layout.addWidget(self.rail_hide)
+        self.rail_layout.addWidget(self.rail_quit)
         self.stack = QStackedWidget()
         from .manage import ManageView
 
@@ -490,6 +503,20 @@ class MainWindow(QMainWindow):
     def on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:  # a left click
             self.toggle_visible()
+
+    def confirm_quit(self) -> bool:
+        """The rail's Quit: a button is easier to hit by accident than the tray's menu item."""
+        answer = QMessageBox.question(
+            self,
+            "Quit TGZR",
+            "Quit TGZR? This closes every org.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        self.quit()
+        return True
 
     def quit(self) -> None:
         """The tray's Quit: close TGZR for good and stop the agent with its org clients
