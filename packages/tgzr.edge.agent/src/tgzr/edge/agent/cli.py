@@ -83,7 +83,7 @@ def _client(home: Path) -> AgentClient:
 
     from .server import ensure_running
 
-    inst = ensure_running(home)
+    inst = ensure_running(home, on_wait=lambda m: print(f"tgzr: {m}", file=sys.stderr, flush=True))
     return AgentClient(inst.url, user_secret() or "")
 
 

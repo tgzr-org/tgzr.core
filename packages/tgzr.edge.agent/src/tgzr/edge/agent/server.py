@@ -143,22 +143,31 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
         lock.release()
 
 
-def ensure_running(home: Path, timeout: float = 20) -> Instance:
+WAITING_FOR_STOPPING_AGENT = "waiting for the previous TGZR to finish closing its orgs..."
+
+
+def ensure_running(home: Path, timeout: float = 20, on_wait: Callable[[str], None] | None = None) -> Instance:
     """The running agent, started (detached) when there is none: ``tgzr run``
     and DCC launches start it on demand. An agent still stopping (the desktop's
     Quit) holds its lock until its clients are stopped: the new one is started
-    again once that lock is free."""
+    again once that lock is free, and ``on_wait`` is told once (a sentence for the
+    user, e.g. printed in the terminal)."""
     found = instance(home)
     if found is not None and _healthy(found):
         return found
     proc = _spawn(home)
     deadline = time.monotonic() + timeout
+    told = False
     while time.monotonic() < deadline:
         found = instance(home)
         if found is not None and _healthy(found):
             return found
-        if proc.poll() is not None and _lock_free(home):
-            proc = _spawn(home)  # it lost the lock to a stopping agent, now gone
+        if proc.poll() is not None:
+            if _lock_free(home):
+                proc = _spawn(home)  # it lost the lock to a stopping agent, now gone
+            elif not told and on_wait is not None:
+                told = True
+                on_wait(WAITING_FOR_STOPPING_AGENT)
         time.sleep(0.1)
     raise TimeoutError(f"the agent did not start within {timeout:.0f}s")
 

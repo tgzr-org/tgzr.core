@@ -199,8 +199,10 @@ def test_ensure_running_waits_for_a_stopping_agent(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server, "_spawn", spawn)
     monkeypatch.setattr(server, "_healthy", lambda inst: inst.port == 1)
-    assert server.ensure_running(home, timeout=5).port == 1
+    told: list[str] = []
+    assert server.ensure_running(home, timeout=5, on_wait=told.append).port == 1
     assert spawned[0] is False and spawned[-1] is True
+    assert told == [server.WAITING_FOR_STOPPING_AGENT]  # said once, however long the wait
     old_agent.wait(10)
 
 

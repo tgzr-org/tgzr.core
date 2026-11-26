@@ -232,7 +232,7 @@ def _agent_client(home: Path) -> Any:
     from tgzr.edge.agent.server import ensure_running
     from tgzr.libs.localserver import user_secret
 
-    inst = ensure_running(home)
+    inst = ensure_running(home, on_wait=lambda m: print(f"tgzr: {m}", file=sys.stderr, flush=True))
     return AgentClient(inst.url, user_secret() or "")
 
 

@@ -129,6 +129,11 @@ Unreleased too (separate commit): the hub's app page says when the installed ver
 (`PackageStatus.editable`, from `direct_url.json`), and under `--dev-repo`
 (`PackageInstaller.dev_environment()`, lock hash "dev") warns that Get / Update / Remove are saved
 but only apply when TGZR runs without it; the overlay no longer offers a restart there.
+Unreleased too (2026-11-26, not yet checked by hand): the client header's app items wrap (the
+header grows; Quasar's layout moves the page and drawers down); both drawers resizable by their
+inner edge (`tgzr.libs.nice.layout.resize_handle`, also used by the Entity Browser's columns;
+220/300 px at first, 160-640, kept per window until restart); the desktop rail has Hide and Quit
+(asks first); `tgzr` says when it waits for the previous agent to finish closing its orgs.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 
