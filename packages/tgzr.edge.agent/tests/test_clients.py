@@ -378,6 +378,9 @@ def test_overlay_and_restart(manager, agent, monkeypatch):
     assert manager.user_packages(ORG) == ["my-tool"]
     agent.ui._threads[ORG].join(5)
     assert agent.ui.chain(ORG).pending == h(60)
+    # The org's lock and what it means here, with the user's package: what the client compares.
+    [row] = [r for r in manager.rows() if r["org"] == ORG]
+    assert (row["ui_org_lock"], row["ui_target"]) == (h(1), h(60))
     first_port = c.port
     manager.restart_in_background(ORG).join(5)
     c = manager.client(ORG)

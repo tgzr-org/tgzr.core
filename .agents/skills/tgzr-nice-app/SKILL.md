@@ -563,8 +563,11 @@ tgzr --home-dir ~/tgzr_home_dev --org https://org.example.com --reload --dev-rep
 
 **Your own packages** (Manage's Packages page, `/apps/manage/packages`) are
 an overlay on the org's UI lock: the agent resolves them with the org's lock
-as constraints and builds the environment; restart to use it. The org's
-apps cannot be replaced from there. The client environment has no pytest and
+as constraints and builds the environment in the background; the page shows
+**Restart** once it is ready. The org's apps cannot be replaced from there.
+Updates compare the org's lock with the one the agent last derived the
+environment from (`ui_org_lock`, `ui_target` in `GET /clients`), never with
+the running hash, which also has the user's packages. The client environment has no pytest and
 none of your dev dependencies: do not run tests there.
 
 ## Deploying to an org's members

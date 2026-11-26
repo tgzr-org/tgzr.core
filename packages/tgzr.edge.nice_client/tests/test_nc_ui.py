@@ -229,3 +229,21 @@ async def test_drawers_are_resizable_and_the_header_wraps(user: User, started):
     user.find(marker="resize-left_drawer").trigger("mousedown", args=260)  # the dragged width
     user.find(marker="resize-right_drawer").trigger("mousedown", args=5000)
     assert (left.props["width"], right.props["width"]) == (260, 640)  # clamped
+
+
+async def test_packages_page_offers_restart_once_the_new_environment_is_ready(user: User, started):
+    rt, _ids, _app, _seen, agent = started
+    rt.lock_hash = "L1"
+    agent.extra["/clients/overlay"] = lambda body: (200, {"lock_hash": "L2"})
+    row: dict = {"org": rt.org_url, "pending": None, "ui_failed": {}, "ui_org_lock": "L0", "ui_target": "L2"}
+    agent.extra["/clients"] = lambda body: (200, {"clients": [row]})
+    await user.open("/apps/manage/packages")
+    await user.should_see(marker="packages-save")
+    await user.should_not_see(marker="packages-restart")
+    user.find(marker="packages-text").type("acme.notes")
+    user.find(marker="packages-save").click()
+    await user.should_see("Installing your packages", marker="packages-next")
+    await user.should_not_see(marker="packages-restart")  # not built yet: a restart would start the old one
+    row["pending"] = "L2"
+    await user.should_see(marker="packages-restart", retries=30)  # the page follows the agent
+    await user.should_see("Ready: restart to use them.")

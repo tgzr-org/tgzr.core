@@ -163,4 +163,40 @@ def test_the_agent_says_which_builds_failed():
     row = {"org": "https://org.test", "pending": None, "ui_failed": {"ccc": "no version of acme-tools==0.320"}}
     agent.extra["/clients"] = lambda body: (200, {"clients": [row]})
     _installer, rt = installer_for(agent)
-    assert rt.ui_env._agent_state() == (None, {"ccc": "no version of acme-tools==0.320"})  # type: ignore[union-attr]
+    state = rt.ui_env._agent_state()  # type: ignore[union-attr]
+    assert state["pending"] is None and state["failed"] == {"ccc": "no version of acme-tools==0.320"}
+
+
+def test_the_users_own_packages_are_not_an_update():
+    """The org's lock never has the user's own packages: compared with what the agent derived
+    from it (miyu: "update available" forever with packages from the hub)."""
+    from tgzr.edge.nice_client.ui_env import UiStatus
+
+    # Up to date: the agent derived "overlay" from the org's "org1", and runs it.
+    status = UiStatus(running="overlay", org_lock="org1", agent_org_lock="org1", agent_target="overlay")
+    assert not status.update_available
+    # The org changed its lock since: an update (the restart lets the agent take it).
+    status.org_lock = "org2"
+    assert status.update_available
+    # The agent targets another environment (built in the background, or a newer client).
+    status = UiStatus(running="overlay", org_lock="org1", agent_org_lock="org1", agent_target="overlay2")
+    assert status.update_available
+    # An older agent does not say: compared with the running hash, as before.
+    assert UiStatus(running="a", org_lock="b").update_available
+
+
+def test_after_a_change_of_packages_restart_waits_for_the_new_environment():
+    agent = FakeAgent()
+    agent.extra["/clients/overlay"] = lambda body: (200, {"lock_hash": "L2"})
+    row: dict = {"org": "https://org.test", "pending": None, "ui_failed": {}, "ui_org_lock": "L1", "ui_target": "L2"}
+    agent.extra["/clients"] = lambda body: (200, {"clients": [row]})
+    installer, rt = installer_for(agent)
+    env = rt.ui_env
+    assert env.next_state() == ("none", "")  # type: ignore[union-attr]
+    installer.install("acme.notes")
+    assert "installing" in env.note  # type: ignore[union-attr]
+    assert env.next_state() == ("building", "")  # type: ignore[union-attr]
+    row["pending"] = "L2"  # built
+    assert env.next_state() == ("ready", "")  # type: ignore[union-attr]
+    row["pending"], row["ui_failed"] = None, {"L2": "no version of acme-notes==9"}
+    assert env.next_state() == ("failed", "no version of acme-notes==9")  # type: ignore[union-attr]

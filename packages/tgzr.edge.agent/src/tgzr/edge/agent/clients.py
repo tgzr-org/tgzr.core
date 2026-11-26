@@ -513,7 +513,17 @@ class ClientManager:
             chain = self.agent.ui.chain(o)
             # ``ui_failed``: UI environments that could not be built (lock hash -> why).
             failed = {h: why for h, why in chain.build_errors.items() if h not in (chain.current, chain.pending)}
-            rows.append({**self.client(o).row(self.dcc_sessions(o)), "pending": chain.pending, "ui_failed": failed})
+            rows.append(
+                {
+                    **self.client(o).row(self.dcc_sessions(o)),
+                    "pending": chain.pending,
+                    "ui_failed": failed,
+                    # The org's UI lock the agent last used, and the environment it means here
+                    # (with the user's own packages): what the client compares against.
+                    "ui_org_lock": chain.org_lock,
+                    "ui_target": chain.target,
+                }
+            )
         return rows
 
     def _changed(self) -> None:
@@ -580,6 +590,7 @@ class ClientManager:
         # The indexes the org builds from: the client alone comes from them when it gives no lock.
         self.org_indexes[org] = [str(i) for i in answer.get("indexes") or [] if isinstance(i, str) and i]
         lock_hash, lock_text = answer.get("lock_hash"), answer.get("lock_text")
+        org_lock = lock_hash
         if not lock_hash or not lock_text:
             conflicts = "; ".join(
                 str(c.get("message", "")) for c in answer.get("conflicts") or [] if isinstance(c, dict)
@@ -595,6 +606,7 @@ class ClientManager:
                 progress(f"your own packages are left out: {e}")
             except Exception as e:  # noqa: BLE001 - the user's packages must not block the client
                 progress(f"your own packages do not resolve with the org's lock, left out: {e}")
+        self.agent.ui.set_target(org, str(org_lock), str(lock_hash))
         chain = self.agent.ui.chain(org)
         req = self._request(org, str(lock_hash), str(lock_text))
         if chain.current is None:

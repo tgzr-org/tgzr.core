@@ -73,6 +73,10 @@ class UiStatus:
     pending: str | None = None
     # UI environments the agent could not build for this org (lock hash -> why; tried again later).
     failed: dict[str, str] = field(default_factory=dict[str, str])
+    # From the agent (None with an agent up to 0.322): the org's UI lock it last derived an
+    # environment from, and that environment, which also has the user's own packages.
+    agent_org_lock: str | None = None
+    agent_target: str | None = None
 
     @property
     def update_failed(self) -> bool:
@@ -82,12 +86,16 @@ class UiStatus:
 
     @property
     def update_available(self) -> bool:
-        return (
-            bool(self.org_lock)
-            and self.running not in ("", "dev")
-            and self.org_lock != self.running
-            and not self.update_failed
-        )
+        """The org's lock changed since the agent last took it into account, or the agent
+        targets another environment than the running one. The org's lock alone is never
+        the running one when the user has packages of their own: it is compared with what
+        the agent derived from it, not with the running hash (only an older agent, which
+        does not say, falls back to that)."""
+        if not self.org_lock or self.running in ("", "dev") or self.update_failed:
+            return False
+        if self.agent_target is None:
+            return self.org_lock != self.running
+        return self.org_lock != self.agent_org_lock or self.agent_target != self.running
 
     @property
     def restart_ready(self) -> bool:
@@ -105,6 +113,7 @@ class UiEnvironment:
         self.status: UiStatus | None = None
         self.error: str | None = None  # the last check's or build's failure, as a sentence
         self.note: str = ""  # what the page should say about the last change
+        self.next_target: str | None = None  # the environment the last change of packages asked for
         self.version = 0  # counts changes: pages follow it
         self._lock = threading.Lock()
 
@@ -136,29 +145,36 @@ class UiEnvironment:
             errors=list(answer.get("errors") or []),
             indexes=list(answer.get("indexes") or []),
         )
-        self.status.pending, self.status.failed = self._agent_state()
+        state = self._agent_state()
+        self.status.pending, self.status.failed = state["pending"], state["failed"]
+        self.status.agent_org_lock, self.status.agent_target = state["org_lock"], state["target"]
         self.error = None
         self._changed()
         return self.status
 
-    def _agent_state(self) -> tuple[str | None, dict[str, str]]:
-        """The agent's pending UI environment for this org, and those it could not build
-        (None and {} when it has none, or cannot say: an older agent)."""
+    def _agent_state(self) -> dict[str, Any]:
+        """What the agent says of this org's UI environments: ``pending`` (built, waiting for
+        a restart), ``failed`` (could not be built: lock hash -> why), ``org_lock`` and
+        ``target`` (the org's lock it last used, and the environment that means here). None
+        and {} when it has none, or cannot say (an older agent)."""
+        state: dict[str, Any] = {"pending": None, "failed": {}, "org_lock": None, "target": None}
         agent = self.runtime.agent
         if agent is None:
-            return None, {}
+            return state
         org = self.runtime.org_url.rstrip("/")
         try:
             rows = agent.clients()
         except Exception as e:  # noqa: BLE001 - an older agent, or none: nothing shown
             log.info("cannot ask the agent for a pending UI environment: %s", e)
-            return None, {}
+            return state
         row = next((r for r in rows if str(r.get("org", "")).rstrip("/") == org), None)
         if row is None:
-            return None, {}
-        pending = row.get("pending")
-        failed = row.get("ui_failed") or {}
-        return (str(pending) if pending else None), {str(k): str(v) for k, v in dict(failed).items()}
+            return state
+        for key, field_name in (("pending", "pending"), ("org_lock", "ui_org_lock"), ("target", "ui_target")):
+            value = row.get(field_name)
+            state[key] = str(value) if value else None
+        state["failed"] = {str(k): str(v) for k, v in dict(row.get("ui_failed") or {}).items()}
+        return state
 
     def restart(self) -> None:
         """Ask the agent to restart this client in its current UI environment
@@ -258,6 +274,25 @@ class UiEnvironment:
                 return self.note
             changed = answer.get("lock_hash") and answer.get("lock_hash") != self.runtime.lock_hash
             self.phase = Phase.BUILT if changed else Phase.IDLE
-            self.note = "Ready: restart to use them." if changed else "Nothing to change."
+            self.next_target = str(answer["lock_hash"]) if changed else None
+            # The agent builds it in the background: next_state() says when it is ready.
+            self.note = "Saved: installing them on this computer..." if changed else "Nothing to change."
             self._changed()
             return self.note
+
+    def next_state(self) -> tuple[str, str]:
+        """Where the environment of the last change of packages is (blocking: asks the
+        agent): ``("ready", "")`` (built: a restart uses it), ``("building", "")``,
+        ``("failed", why)``, or ``("none", "")`` when no change waits. An agent that
+        cannot say (up to 0.322) gives ``ready``, as before."""
+        target = self.next_target
+        if target is None or self.phase is not Phase.BUILT:
+            return "none", ""
+        state = self._agent_state()
+        if target in state["failed"]:
+            return "failed", state["failed"][target]
+        if state["pending"] == target:
+            return "ready", ""
+        if state["target"] is None and state["pending"] is None:
+            return "ready", ""  # an older agent: it does not say
+        return "building", ""

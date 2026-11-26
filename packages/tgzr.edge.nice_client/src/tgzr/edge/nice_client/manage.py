@@ -697,8 +697,44 @@ def build_app() -> NiceApp:
                 note.set_text(await io(env.set_user_packages, (text.value or "").splitlines()))
             except (ValueError, RuntimeError) as e:
                 note.set_text(f"Not saved: {e}")
+            await follow()
+
+        async def restart() -> None:
+            try:
+                await io(env.restart)
+            except RuntimeError as e:
+                note.set_text(str(e))
 
         ui.button("Save", on_click=save).props("color=primary").mark("packages-save")
+        # After a change: the agent builds the new environment in the background; once it
+        # is ready, Restart uses it (a restart before that would start the old one again).
+        with ui.row().classes("items-center gap-2").mark("packages-next") as next_row:
+            spinner = ui.spinner(size="1.5em")
+            next_label = ui.label("")
+            restart_button = (
+                ui.button("Restart", icon="restart_alt", on_click=restart)
+                .props("color=primary")
+                .mark("packages-restart")
+            )
+        next_row.set_visibility(False)
+
+        async def follow() -> None:
+            state, why = await io(env.next_state)
+            next_row.set_visibility(state != "none")
+            spinner.set_visibility(state == "building")
+            restart_button.set_visibility(state == "ready")
+            next_label.classes(remove="text-negative")
+            if state == "building":
+                next_label.set_text("Installing your packages on this computer...")
+            elif state == "ready":
+                next_label.set_text("Ready: restart to use them.")
+            elif state == "failed":
+                next_label.set_text(f"They could not be installed: {why}")
+                next_label.classes("text-negative")
+            timer.active = state == "building"
+
+        timer = ui.timer(2.0, follow, active=False)
+        await follow()  # back on the page after a change
 
     @app.page("/updates", title="Updates")
     async def updates_page() -> None:

@@ -56,6 +56,11 @@ class UiChain:
     # again after BUILD_RETRY_AFTER (a network error, or the index fixed with the same lock).
     build_errors: dict[str, str] = field(default_factory=dict[str, str])
     build_failed_at: dict[str, float] = field(default_factory=dict[str, float])
+    # The org's UI lock the agent last derived an environment from, and that environment
+    # (the org's lock and the user's own packages): the client compares against these, not
+    # the org's lock alone, which never has the user's packages.
+    org_lock: str | None = None
+    target: str | None = None
 
     def protected(self) -> set[str]:
         """What GC must keep: the current and previous UI environments (and one being offered)."""
@@ -104,6 +109,8 @@ class UiEnvironments:
             pending=data.get("pending"),
             build_errors={str(k): str(v) for k, v in (data.get("build_errors") or {}).items()},
             build_failed_at={str(k): float(v) for k, v in (data.get("build_failed_at") or {}).items()},
+            org_lock=data.get("org_lock"),
+            target=data.get("target"),
         )
 
     def _save(self, org: str, chain: UiChain) -> None:
@@ -186,6 +193,14 @@ class UiEnvironments:
             chain.previous, chain.current, chain.pending = chain.current, chain.pending, None
             self._save(org, chain)
             return chain.current
+
+    def set_target(self, org: str, org_lock: str, target: str) -> None:
+        """Remember the org's UI lock and the environment derived from it for this computer."""
+        with self._lock(org):
+            chain = self.chain(org)
+            if (chain.org_lock, chain.target) != (org_lock, target):
+                chain.org_lock, chain.target = org_lock, target
+                self._save(org, chain)
 
     def build_failed(self, org: str, lock_hash: str, why: str) -> None:
         """A UI environment could not be built: recorded (the client says why), tried again
