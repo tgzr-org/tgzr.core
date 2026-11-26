@@ -41,6 +41,7 @@ from tgzr.edge.nice_client.shell import PanelState
 from tgzr.edge.nice_client.user_documents import DocumentInvalid, DocumentPush, DocumentSync, UserDocument
 from tgzr.libs.localserver import LaunchTokens, LocalAccessGuard, Principal, Secrets
 from tgzr.libs.localserver.stop_notice import stop_notice_head
+from tgzr.libs.nice.layout.resize_handle import resize_handle
 from tgzr.libs.nice.tools.themes import ThemeError, ThemeManager
 
 log = logging.getLogger("tgzr.edge.nice_client.ui")
@@ -251,6 +252,12 @@ def create_app(
 # -- shell ----------------------------------------------------------------------
 
 
+LEFT_DRAWER_WIDTH = 220  # px: Quasar's default (300) is wide for the apps' navigation
+RIGHT_DRAWER_WIDTH = 300
+DRAWER_MIN_WIDTH = 160
+DRAWER_MAX_WIDTH = 640
+
+
 class ShellView:
     """One window's shell: header, drawers and toggles, built once per page load."""
 
@@ -319,10 +326,29 @@ class ShellView:
                     self.avatar_face = ui.element("div")  # the user's picture, or their initial
                     self.user_card = ui.menu().mark("user-card")
 
+        # Both drawers are resizable: a handle on the inner edge sets Quasar's ``width``
+        # (pixels). The widths are this window's, until the client restarts.
+        self.drawer_widths = {"left_drawer": LEFT_DRAWER_WIDTH, "right_drawer": RIGHT_DRAWER_WIDTH}
         with ui.left_drawer(value=False).props("bordered").mark("shell-left") as self.left_drawer:
+            self.left_drawer.props["width"] = LEFT_DRAWER_WIDTH  # a number, as Quasar expects
+            resize_handle(
+                lambda w: self.resize_drawer("left_drawer", w),
+                edge="right",
+                target=".q-drawer",
+                min_width=DRAWER_MIN_WIDTH,
+                max_width=DRAWER_MAX_WIDTH,
+            ).mark("resize-left_drawer")
             self.nav = ui.column().classes("w-full gap-1")
 
         with ui.right_drawer(value=False).props("bordered").mark("shell-right") as self.right_drawer:
+            self.right_drawer.props["width"] = RIGHT_DRAWER_WIDTH
+            resize_handle(
+                lambda w: self.resize_drawer("right_drawer", w),
+                edge="left",
+                target=".q-drawer",
+                min_width=DRAWER_MIN_WIDTH,
+                max_width=DRAWER_MAX_WIDTH,
+            ).mark("resize-right_drawer")
             with ui.row().classes("w-full h-full no-wrap gap-0"):
                 self.right_panels = ui.tab_panels().classes("grow").mark("right-panels")
                 self.right_tabs = ui.tabs().props("vertical dense switch-indicator").mark("right-tabs")
@@ -384,6 +410,12 @@ class ShellView:
     def _remember(self, name: str, value: bool) -> None:
         if self.app is not None and self.signed_in:
             setattr(self.shell.panels(self.app), name, bool(value))
+
+    def resize_drawer(self, name: str, width: int) -> None:
+        """A drawer's handle was dragged: Quasar's layout follows its ``width`` prop."""
+        self.drawer_widths[name] = width
+        drawer = self.left_drawer if name == "left_drawer" else self.right_drawer
+        drawer.props["width"] = width
 
     def toggle(self, name: str) -> None:
         self._element(name).toggle()

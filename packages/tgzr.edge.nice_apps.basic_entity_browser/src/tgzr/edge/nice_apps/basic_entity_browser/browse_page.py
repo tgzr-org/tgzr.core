@@ -24,6 +24,7 @@ from tgzr.edge.nice_apps.basic_entity_browser.model import (
     visible,
 )
 from tgzr.edge.nice_client.context import EntityRef
+from tgzr.libs.nice.layout.resize_handle import resize_handle
 from tgzr.orgs.contract.builtins import entities
 
 LABELS = {"name": "Name", "code": "Code", "both": "Code and name"}
@@ -48,19 +49,6 @@ CSS = """
 }
 .nicegui-sub-pages:has(> .beb-page) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 """
-# Drag a column's right edge: the width follows the mouse, then goes to the server.
-RESIZE = """(e) => {
-  e.preventDefault();
-  const col = e.target.closest('.beb-col'), x0 = e.clientX, w0 = col.offsetWidth;
-  const move = (m) => { col.style.width = Math.max(MIN_WIDTH, w0 + m.clientX - x0) + 'px'; };
-  const up = () => {
-    document.removeEventListener('mousemove', move);
-    document.removeEventListener('mouseup', up);
-    emit(col.offsetWidth);
-  };
-  document.addEventListener('mousemove', move);
-  document.addEventListener('mouseup', up);
-}""".replace("MIN_WIDTH", str(MIN_WIDTH))
 
 
 @app.page("/", title="Browse")
@@ -312,9 +300,9 @@ async def browse_page() -> None:
                 "flat dense no-caps"
             ).mark(f"beb-crumb-{row.code}")
 
-    def resized(level: int, width: Any) -> None:
-        if level < len(widths) and isinstance(width, int | float):
-            widths[level] = max(MIN_WIDTH, int(width))
+    def resized(level: int, width: int) -> None:
+        if level < len(widths):
+            widths[level] = width
 
     @ui.refreshable
     def columns() -> None:
@@ -329,9 +317,10 @@ async def browse_page() -> None:
                 .style(f"width: {widths[level]}px")
                 .mark(f"beb-column-{level}")
             ):
-                ui.element("div").classes("absolute top-0 right-0 h-full w-1.5 cursor-col-resize z-10").on(
-                    "mousedown", lambda e, level=level: resized(level, e.args), js_handler=RESIZE
-                ).mark(f"beb-resize-{level}")
+                # Drag the column's right edge: the width follows the mouse, then goes to the server.
+                resize_handle(lambda w, level=level: resized(level, w), target=".beb-col", min_width=MIN_WIDTH).mark(
+                    f"beb-resize-{level}"
+                )
                 content = ui.column().classes("w-full h-full overflow-y-auto gap-0")
             with content:
                 if not rows:

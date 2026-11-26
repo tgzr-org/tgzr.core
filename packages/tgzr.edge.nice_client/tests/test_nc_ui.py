@@ -209,3 +209,23 @@ def test_build_ui_keeps_the_catch_all_page_last(started):
     assert getattr(core.app.router.routes[-1], "path", None) == CATCH_ALL
     paths = [getattr(r, "path", None) for r in core.app.router.routes]
     assert paths.index(served) < paths.index(CATCH_ALL)
+
+
+async def test_drawers_are_resizable_and_the_header_wraps(user: User, started):
+    rt, _ids, app, _seen, _agent = started
+
+    @app.header
+    def many(_app, _path) -> None:  # an app with many header items
+        for i in range(12):
+            ui.button(f"item {i}").mark(f"many-{i}")
+
+    await user.open("/apps/ctxapp")
+    await user.should_see(marker="ctxapp-entity")
+    [header] = user.find(marker="app-header").elements
+    assert "flex-wrap" in header.classes and "overflow-x-auto" not in header.classes
+    [left] = user.find(marker="shell-left").elements
+    [right] = user.find(marker="shell-right").elements
+    assert (left.props["width"], right.props["width"]) == (220, 300)
+    user.find(marker="resize-left_drawer").trigger("mousedown", args=260)  # the dragged width
+    user.find(marker="resize-right_drawer").trigger("mousedown", args=5000)
+    assert (left.props["width"], right.props["width"]) == (260, 640)  # clamped

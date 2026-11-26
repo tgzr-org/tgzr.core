@@ -234,6 +234,24 @@ loads the fonts it names (D68: Lato and Advent Pro are bundled in
 Fonts when the theme's `google_fonts` is on). Call a branding in standalone
 apps (the launcher), not in a plugin's pages: the client applies its own.
 
+## resize_handle
+
+```python
+from nicegui import ui
+from tgzr.libs.nice.layout.resize_handle import resize_handle
+
+with ui.element("div").classes("relative h-full").style("width: 240px") as panel:
+    resize_handle(lambda w: panel.style(f"width: {w}px"), min_width=160, max_width=480)
+```
+
+A thin strip on an edge of its parent (`edge="right"`, the default, or
+`edge="left"` for something anchored on the right): dragging it changes the
+width in the browser at once, and on release `on_resize(width)` gets the final
+width, clamped to `min_width`..`max_width`. The parent must be positioned
+(`relative`...). `target=".q-drawer"` resizes the closest ancestor matching a
+CSS selector instead (the client's drawers set their `width` prop with it; the
+Entity Browser resizes its columns).
+
 ## Sortable
 
 ```python

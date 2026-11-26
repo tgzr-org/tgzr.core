@@ -20,10 +20,15 @@ Every page belongs to an app, and the shell frames the **shown app**:
   centered over the middle third; on the right, every app's
   `@header` items; the shown app's `@header_menu` (⋮); the user's avatar
   (their OIDC UserInfo picture; a card with their name, email verification,
-  roles and **Sign out**).
+  roles and **Sign out**). When the header items do not fit they wrap and the
+  header grows; the page area and the drawers start below it, so size a page
+  from `q-page` (its min-height), never from a fixed header height.
 - **Left drawer**: the shown app's pages that have a `title` and no path
   parameter.
 - **Right drawer**: vertical tabs, one per app with a `@right_panel`.
+- Both drawers are **resizable** by dragging their inner edge (220 and 300 px
+  at first, 160 to 640 px); the width is the window's until the client
+  restarts. Lay a right panel out for any width in that range.
 - Three **toggle icons** at the top of the page area show or hide the left
   drawer (left), the header (centered) and the right drawer (right).
 - **Theme**: the client applies the installed branding (logo and
