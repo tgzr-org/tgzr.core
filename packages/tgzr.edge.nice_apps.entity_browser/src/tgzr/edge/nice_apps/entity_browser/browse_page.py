@@ -14,8 +14,8 @@ from typing import Any
 
 from nicegui import run, ui
 from nicegui.events import KeyEventArguments
-from tgzr.edge.nice_apps.basic_entity_browser.app import app, current_settings, save_settings, state
-from tgzr.edge.nice_apps.basic_entity_browser.model import (
+from tgzr.edge.nice_apps.entity_browser.app import app, current_settings, save_settings, state
+from tgzr.edge.nice_apps.entity_browser.model import (
     Columns,
     SearchPage,
     code_path,
@@ -34,20 +34,20 @@ MIN_WIDTH = 120
 # shadow on its left, over the columns.
 #
 # The page fills the window below the header, without a vertical scrollbar, and the
-# pane touches the right drawer: while the page is shown (``:has(.beb-page)``), the
+# pane touches the right drawer: while the page is shown (``:has(.eb-page)``), the
 # shell's containers lose their right and bottom padding and pass their height down.
 # The q-page's min-height already leaves out the header (shown or not); ``height: 1px``
 # makes that height definite for the children. Scoped with :has, nothing sticks to the
 # shell when another app's page is shown in the same window.
 CSS = """
-.beb-pane { box-shadow: -4px 0 10px -4px rgba(0, 0, 0, 0.35); }
-.body--dark .beb-pane { box-shadow: -4px 0 10px -4px rgba(0, 0, 0, 0.8); }
-.q-page:has(.beb-page) { display: flex; flex-direction: column; height: 1px; }
-.q-page:has(.beb-page) > .nicegui-content,
-.nicegui-column:has(> .nicegui-sub-pages > .beb-page) {
+.eb-pane { box-shadow: -4px 0 10px -4px rgba(0, 0, 0, 0.35); }
+.body--dark .eb-pane { box-shadow: -4px 0 10px -4px rgba(0, 0, 0, 0.8); }
+.q-page:has(.eb-page) { display: flex; flex-direction: column; height: 1px; }
+.q-page:has(.eb-page) > .nicegui-content,
+.nicegui-column:has(> .nicegui-sub-pages > .eb-page) {
   flex: 1 1 0; min-height: 0; flex-wrap: nowrap; padding-right: 0; padding-bottom: 0;
 }
-.nicegui-sub-pages:has(> .beb-page) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.nicegui-sub-pages:has(> .eb-page) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 """
 
 
@@ -279,26 +279,26 @@ async def browse_page() -> None:
             on_click=lambda: set_option(show_archived=not opts.show_archived),
         ).props("flat dense round" + ("" if opts.show_archived else " color=grey")).tooltip(
             "Hide archived entities" if opts.show_archived else "Show archived entities"
-        ).mark("beb-opt-archived")
+        ).mark("eb-opt-archived")
         ui.select(LABELS, value=opts.label, on_change=lambda e: set_option(label=e.value)).props(
             "dense options-dense"
-        ).classes("w-36").mark("beb-opt-label")
+        ).classes("w-36").mark("eb-opt-label")
         ui.button(
             icon="vertical_split",
             on_click=lambda: set_option(show_details=not opts.show_details),
         ).props("flat dense round" + ("" if opts.show_details else " color=grey")).tooltip(
             "Details pane (or click the selected entity again)"
-        ).mark("beb-opt-details")
+        ).mark("eb-opt-details")
 
     @ui.refreshable
     def crumbs() -> None:
         path = cols.path
-        ui.button("Org", on_click=lambda: back_to(-1)).props("flat dense no-caps").mark("beb-crumb-root")
+        ui.button("Org", on_click=lambda: back_to(-1)).props("flat dense no-caps").mark("eb-crumb-root")
         for i, row in enumerate(path):
             ui.label("/").classes("opacity-50")
             ui.button(label(row, opts.label), on_click=lambda _e=None, i=i: back_to(i)).props(
                 "flat dense no-caps"
-            ).mark(f"beb-crumb-{row.code}")
+            ).mark(f"eb-crumb-{row.code}")
 
     def resized(level: int, width: int) -> None:
         if level < len(widths):
@@ -313,18 +313,18 @@ async def browse_page() -> None:
             rows = visible(column.rows, opts.show_archived)
             with (
                 ui.element("div")
-                .classes("beb-col relative shrink-0 h-full border-r border-gray-500/30")
+                .classes("eb-col relative shrink-0 h-full border-r border-gray-500/30")
                 .style(f"width: {widths[level]}px")
-                .mark(f"beb-column-{level}")
+                .mark(f"eb-column-{level}")
             ):
                 # Drag the column's right edge: the width follows the mouse, then goes to the server.
-                resize_handle(lambda w, level=level: resized(level, w), target=".beb-col", min_width=MIN_WIDTH).mark(
-                    f"beb-resize-{level}"
+                resize_handle(lambda w, level=level: resized(level, w), target=".eb-col", min_width=MIN_WIDTH).mark(
+                    f"eb-resize-{level}"
                 )
                 content = ui.column().classes("w-full h-full overflow-y-auto gap-0")
             with content:
                 if not rows:
-                    ui.label("Nothing here").classes("opacity-50 p-3").mark(f"beb-empty-{level}")
+                    ui.label("Nothing here").classes("opacity-50 p-3").mark(f"eb-empty-{level}")
                 with ui.list().props("dense").classes("w-full"):
                     for row in rows:
                         chosen = row.id == column.selected
@@ -332,7 +332,7 @@ async def browse_page() -> None:
                             ui.item(on_click=lambda _e=None, level=level, row=row: select(level, row))
                             .props("clickable" + (" active" if chosen else ""))
                             .classes("bg-primary/20" if chosen else "")
-                            .mark(f"beb-item-{row.code}")
+                            .mark(f"eb-item-{row.code}")
                         ):
                             with ui.item_section().props("avatar").classes("min-w-0"):
                                 ui.icon(type_icon(row))
@@ -354,21 +354,21 @@ async def browse_page() -> None:
             "Searching under the selected entity (click: everywhere)"
             if under
             else "Searching everywhere (click: under the selected entity)"
-        ).mark("beb-opt-search-under")
+        ).mark("eb-opt-search-under")
         current = types.get(search_type) if search_type else None
         with (
             ui.button(icon="filter_list")
             .props("flat dense round" + ("" if search_type else " color=grey"))
             .tooltip(f"Only: {current.title or current.name}" if current else "Any type")
-            .mark("beb-search-type")
+            .mark("eb-search-type")
         ):
             with ui.menu():
-                ui.menu_item("Any type", on_click=lambda: set_search_type(None)).mark("beb-search-type-any")
+                ui.menu_item("Any type", on_click=lambda: set_search_type(None)).mark("eb-search-type-any")
                 for t in sorted(types.values(), key=lambda t: t.title or t.name):
                     with (
                         ui.menu_item(on_click=lambda _e=None, name=t.name: set_search_type(name))
                         .classes("gap-2 items-center" + (" text-primary" if t.name == search_type else ""))
-                        .mark(f"beb-search-type-{t.name}")
+                        .mark(f"eb-search-type-{t.name}")
                     ):
                         ui.icon(t.icon or "label")
                         ui.label(t.title or t.name)
@@ -383,13 +383,11 @@ async def browse_page() -> None:
         if found is None:
             return
         with (
-            ui.column()
-            .classes("w-full max-h-72 shrink-0 gap-0 no-wrap border-b border-gray-500/30")
-            .mark("beb-results")
+            ui.column().classes("w-full max-h-72 shrink-0 gap-0 no-wrap border-b border-gray-500/30").mark("eb-results")
         ):
             with ui.row().classes("w-full items-center gap-1 no-wrap px-2 py-1"):
                 with ui.column().classes("gap-0 flex-1 min-w-0"):
-                    ui.label(found.summary()).classes("opacity-70").mark("beb-search-count")
+                    ui.label(found.summary()).classes("opacity-70").mark("eb-search-count")
                     scope_text = []
                     if found.type:
                         t = types.get(found.type)
@@ -397,14 +395,14 @@ async def browse_page() -> None:
                     if found.under is not None:
                         scope_text.append(f"under {label(found.under, opts.label)}")
                     if scope_text:
-                        ui.label(", ".join(scope_text)).classes("text-xs opacity-60 truncate").mark("beb-search-scope")
+                        ui.label(", ".join(scope_text)).classes("text-xs opacity-60 truncate").mark("eb-search-scope")
                 prev = ui.button(icon="chevron_left", on_click=lambda: turn_page(-1)).props("flat dense round")
-                prev.tooltip("Previous page").mark("beb-results-prev").set_enabled(found.page > 0)
+                prev.tooltip("Previous page").mark("eb-results-prev").set_enabled(found.page > 0)
                 nxt = ui.button(icon="chevron_right", on_click=lambda: turn_page(1)).props("flat dense round")
-                nxt.tooltip("Next page").mark("beb-results-next").set_enabled(found.more)
+                nxt.tooltip("Next page").mark("eb-results-next").set_enabled(found.more)
                 ui.button(icon="close", on_click=close_results).props("flat dense round").tooltip(
                     "Close (Escape)"
-                ).mark("beb-results-close")
+                ).mark("eb-results-close")
             selected = cols.selected
             with ui.list().props("dense").classes("w-full flex-1 min-h-0 overflow-y-auto"):
                 for row, chain in found.found:
@@ -413,7 +411,7 @@ async def browse_page() -> None:
                         ui.item(on_click=lambda _e=None, row=row, chain=chain: pick(row, chain))
                         .props("clickable" + (" active" if chosen else ""))
                         .classes("bg-primary/20" if chosen else "")
-                        .mark(f"beb-result-{row.code}")
+                        .mark(f"eb-result-{row.code}")
                     ):
                         with ui.item_section().props("avatar").classes("min-w-0"):
                             ui.icon(type_icon(row))
@@ -430,8 +428,8 @@ async def browse_page() -> None:
         path = cols.path
         with (
             ui.column()
-            .classes("beb-pane tgzr-drawer relative z-[1] w-80 shrink-0 h-full overflow-y-auto p-3 gap-2")
-            .mark("beb-details")
+            .classes("eb-pane tgzr-drawer relative z-[1] w-80 shrink-0 h-full overflow-y-auto p-3 gap-2")
+            .mark("eb-details")
         ):
             if not path:
                 ui.label("Select an entity to see its details.").classes("opacity-60")
@@ -440,7 +438,7 @@ async def browse_page() -> None:
             t = types.get(row.type)
             with ui.row().classes("items-center gap-2"):
                 ui.icon(type_icon(row)).classes("text-2xl")
-                ui.label(row.name or row.code).classes("text-xl").mark("beb-details-title")
+                ui.label(row.name or row.code).classes("text-xl").mark("eb-details-title")
             facts = [
                 ("Code", row.code),
                 ("Type", t.title if t is not None and t.title else row.type),
@@ -452,26 +450,26 @@ async def browse_page() -> None:
             with ui.grid(columns="auto 1fr").classes("gap-x-3 gap-y-1"):
                 for key, value in facts:
                     ui.label(key).classes("opacity-60")
-                    ui.label(str(value)).classes("break-all").mark(f"beb-fact-{key.lower()}")
+                    ui.label(str(value)).classes("break-all").mark(f"eb-fact-{key.lower()}")
                 ui.label("ID").classes("opacity-60")
                 with ui.row().classes("items-center gap-1 no-wrap"):
-                    ui.label(row.id).classes("text-xs break-all").mark("beb-fact-id")
+                    ui.label(row.id).classes("text-xs break-all").mark("eb-fact-id")
                     ui.button(
                         icon="content_copy", on_click=lambda: (ui.clipboard.write(row.id), ui.notify("ID copied"))
                     ).props("flat dense round size=sm").tooltip("Copy the ID")
             ui.label("Attributes").classes("text-lg mt-2")
             if not row.attributes:
-                ui.label("None").classes("opacity-60").mark("beb-no-attributes")
+                ui.label("None").classes("opacity-60").mark("eb-no-attributes")
             else:
                 props = (t.attributes_schema or {}).get("properties", {}) if t is not None else {}
-                with ui.grid(columns="auto 1fr").classes("gap-x-3 gap-y-1").mark("beb-attributes"):
+                with ui.grid(columns="auto 1fr").classes("gap-x-3 gap-y-1").mark("eb-attributes"):
                     for key, value in sorted(row.attributes.items()):
                         title = props.get(key, {}).get("title") if isinstance(props.get(key), dict) else None
                         ui.label(title or key).classes("opacity-60")
-                        ui.label(str(value)).classes("break-all").mark(f"beb-attr-{key}")
+                        ui.label(str(value)).classes("break-all").mark(f"eb-attr-{key}")
             ui.button("Use as context", icon="my_location", on_click=lambda: use_as_context(path)).props(
                 "outline"
-            ).classes("mt-2").mark("beb-use-context")
+            ).classes("mt-2").mark("eb-use-context")
 
     def render(scroll: bool = False) -> None:
         """Rebuild the path, the columns and the pane. Rebuilding the columns resets
@@ -496,17 +494,17 @@ async def browse_page() -> None:
 
     ui.add_css(CSS)
 
-    with ui.column().classes("beb-page w-full flex-1 min-h-0 gap-2 no-wrap"):
+    with ui.column().classes("eb-page w-full flex-1 min-h-0 gap-2 no-wrap"):
         # The toolbar: the current path, the search (centered: both sides share the room
         # left equally), the tools.
         with ui.row().classes("w-full items-center gap-3 no-wrap"):
-            with ui.row().classes("items-center gap-1 flex-1 basis-0 min-w-0 no-wrap overflow-hidden").mark("beb-path"):
+            with ui.row().classes("items-center gap-1 flex-1 basis-0 min-w-0 no-wrap overflow-hidden").mark("eb-path"):
                 crumbs()
             search_box = (
                 ui.input(placeholder="Search code or name")
                 .props("dense outlined rounded clearable")  # a capsule
                 .classes("w-80 shrink")
-                .mark("beb-search")
+                .mark("eb-search")
             )
             with search_box.add_slot("prepend"):
                 ui.icon("search")
@@ -515,7 +513,7 @@ async def browse_page() -> None:
             with ui.row().classes("items-center justify-end gap-1 flex-1 basis-0 min-w-fit no-wrap"):
                 options()
                 ui.button(icon="refresh", on_click=refresh).props("flat dense round").tooltip("Refresh").mark(
-                    "beb-refresh"
+                    "eb-refresh"
                 )
         messages = ui.column().classes("w-full gap-1")
         # The search results above the columns (they push them down), and the details
@@ -523,7 +521,7 @@ async def browse_page() -> None:
         with ui.row().classes("w-full flex-1 min-h-0 gap-0 no-wrap"):
             with ui.column().classes("h-full flex-1 min-w-0 gap-0 no-wrap"):
                 results_pane()
-                scroller = ui.row().classes("w-full flex-1 min-h-0 gap-0 no-wrap overflow-x-auto").mark("beb-columns")
+                scroller = ui.row().classes("w-full flex-1 min-h-0 gap-0 no-wrap overflow-x-auto").mark("eb-columns")
                 with scroller:
                     columns()
             details()

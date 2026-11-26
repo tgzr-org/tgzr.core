@@ -5,14 +5,14 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from tgzr.edge.nice_apps.basic_entity_browser.model import Settings
+from tgzr.edge.nice_apps.entity_browser.model import Settings
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 
-log = logging.getLogger("tgzr.edge.nice_apps.basic_entity_browser")
+log = logging.getLogger("tgzr.edge.nice_apps.entity_browser")
 
 app = NiceApp(
-    "basic_entity_browser",
+    "entity_browser",
     title="Entity Browser",
     description="Browse the org's entities in columns, search them, and see their details.",
     icon="view_column",

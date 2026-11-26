@@ -87,7 +87,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.edge.nice_apps.orgs_connections` | the Orgs Connections NiceApp: the home's orgs, opening, signing in to and adding them through the agent, for clients without a rail |
 | `tgzr.edge.nice_apps.hub` | the Hub NiceApp (D70): an app store over the org's package indexes; install, update and remove apps through the client's `PackageInstaller` service (overlay locks built by the agent); store pages from each package's `tgzr_hub_data.toml` |
 | `tgzr.edge.nice_apps.home_screen` | the Home Screen NiceApp: the client's launcher when installed; a dock and screens of any app's widgets (a Context widget among them), laid out by the user (user document `home_screens`) |
-| `tgzr.edge.nice_apps.basic_entity_browser` | the Entity Browser NiceApp (optional, from the hub): the org's entities in columns (`entities.children`, `search`, `path`), the selected one's details, Use as context; display options in user document `settings` |
+| `tgzr.edge.nice_apps.entity_browser` | the Entity Browser NiceApp (optional, from the hub): the org's entities in columns (`entities.children`, `search`, `path`), the selected one's details, Use as context; display options in user document `settings` |
 | `tgzr.libs.nice` | NiceGUI elements and tools: pydantic forms, remote_ui, themes, sortable |
 | `tgzr.libs.package_management` | uv driven from Python, index reading, the hub's `Catalog` (D70), `PluginManager` |
 | `tgzr.tools.devops` | developer tools: these skills (`tgzr.tools.devops skills sync`) |

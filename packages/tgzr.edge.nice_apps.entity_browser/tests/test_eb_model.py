@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
-from tgzr.edge.nice_apps.basic_entity_browser.model import (
+from tgzr.edge.nice_apps.entity_browser.model import (
     Columns,
     SearchPage,
     Settings,

@@ -108,7 +108,7 @@ Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Bro
 the owner's layout checks), then `handoff-2026-11-25.md`.
 Unreleased (2026-11-26, not yet checked by hand): `entities.search` takes `under` (descendants
 only, through `entities_ancestors`) and `offset` (pages; order `depth, code, id`); `type` already
-existed. The Basic Entity Browser's search has a scope toggle (setting `search_under_selected`) and
+existed. The Entity Browser's search has a scope toggle (setting `search_under_selected`) and
 a type menu in the field; its results sit above the columns (left of the full-height details
 pane), with previous / next page buttons (page size `search_limit`), clicks select like a column
 click, Escape or ✕ closes.
@@ -134,6 +134,11 @@ header grows; Quasar's layout moves the page and drawers down); both drawers res
 inner edge (`tgzr.libs.nice.layout.resize_handle`, also used by the Entity Browser's columns;
 220/300 px at first, 160-640, kept per window until restart); the desktop rail has Hide and Quit
 (asks first); `tgzr` says when it waits for the previous agent to finish closing its orgs.
+Unreleased too: `tgzr.edge.nice_apps.basic_entity_browser` is renamed
+`tgzr.edge.nice_apps.entity_browser` (app and entry point `entity_browser`, URLs
+`/apps/entity_browser`, `EntityBrowserPlugin`). Users who got 0.311's from the hub keep the old
+package (never updated): remove it and get "Entity Browser" again; their display options go back
+to the defaults once (the user document is the app's).
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

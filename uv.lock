@@ -11,7 +11,7 @@ members = [
     "tgzr-edge-bootstrap",
     "tgzr-edge-desktop",
     "tgzr-edge-home-manager",
-    "tgzr-edge-nice-apps-basic-entity-browser",
+    "tgzr-edge-nice-apps-entity-browser",
     "tgzr-edge-nice-apps-example",
     "tgzr-edge-nice-apps-example-motd",
     "tgzr-edge-nice-apps-example-motd-emoji",
@@ -2875,8 +2875,8 @@ requires-dist = [
 ]
 
 [[package]]
-name = "tgzr-edge-nice-apps-basic-entity-browser"
-source = { editable = "packages/tgzr.edge.nice_apps.basic_entity_browser" }
+name = "tgzr-edge-nice-apps-entity-browser"
+source = { editable = "packages/tgzr.edge.nice_apps.entity_browser" }
 dependencies = [
     { name = "tgzr-libs-nice" },
 ]

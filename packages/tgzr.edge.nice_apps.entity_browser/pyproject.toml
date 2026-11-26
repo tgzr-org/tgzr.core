@@ -1,5 +1,5 @@
 [project]
-name = "tgzr.edge.nice_apps.basic_entity_browser"
+name = "tgzr.edge.nice_apps.entity_browser"
 dynamic = ["version"]
 description = "App plugin for tgzr.edge.nice_client: browse the org's entities in columns, with search and details"
 readme = "README.md"
@@ -10,7 +10,7 @@ license-files = ["LICENSE"]
 dependencies = ["tgzr.libs.nice"]
 
 [project.entry-points."tgzr.edge.nice_client.plugins"]
-basic_entity_browser = "tgzr.edge.nice_apps.basic_entity_browser:BasicEntityBrowserPlugin"
+entity_browser = "tgzr.edge.nice_apps.entity_browser:EntityBrowserPlugin"
 
 [project.urls]
 Homepage = "https://github.com/tgzr-org/tgzr.core"
@@ -32,7 +32,7 @@ raw-options = {root = "../.."}
 fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
 
 [tool.hatch.build.hooks.vcs]
-version-file = "src/tgzr/edge/nice_apps/basic_entity_browser/_version.py"
+version-file = "src/tgzr/edge/nice_apps/entity_browser/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tgzr"]

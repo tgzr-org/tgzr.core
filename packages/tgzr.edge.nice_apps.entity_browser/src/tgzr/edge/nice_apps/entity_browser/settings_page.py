@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from nicegui import ui
-from tgzr.edge.nice_apps.basic_entity_browser.app import app, settings, state
-from tgzr.edge.nice_apps.basic_entity_browser.model import Settings
+from tgzr.edge.nice_apps.entity_browser.app import app, settings, state
+from tgzr.edge.nice_apps.entity_browser.model import Settings
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 
@@ -35,15 +35,15 @@ def settings_page() -> None:
         try:
             value, own = settings.load(), settings.exists()
         except DocumentInvalid as e:  # e.g. saved by another version of the app: Revert is the way out
-            ui.label(f"The stored settings cannot be used: {e}").classes("text-negative").mark("beb-settings-invalid")
+            ui.label(f"The stored settings cannot be used: {e}").classes("text-negative").mark("eb-settings-invalid")
             value, own = None, True
         if value is not None:
             ui.label("Your own settings." if own else "The default settings.").classes("opacity-70").mark(
-                "beb-settings-state"
+                "eb-settings-state"
             )
-            PydanticForm(value, on_submit=save).mark("beb-settings-form")
+            PydanticForm(value, on_submit=save).mark("eb-settings-form")
         ui.button("Revert to default", icon="restart_alt", on_click=revert).props("flat").mark(
-            "beb-settings-revert"
+            "eb-settings-revert"
         ).set_enabled(own)
 
     def follow() -> None:  # changed from the Browse page's top bar, or another machine
