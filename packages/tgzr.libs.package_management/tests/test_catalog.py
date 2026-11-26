@@ -20,6 +20,7 @@ from tgzr.libs.package_management.catalog import (
     read_distribution,
     read_wheel,
 )
+from tgzr.libs.package_management.org_modules import unmet_modules
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 STAGE = "https://pi.test/acme/beta"
@@ -72,6 +73,17 @@ def test_hub_data_is_strict():
         parse_hub_data('icon = "../../etc/passwd"')
     with pytest.raises(HubDataError, match="not valid TOML"):
         parse_hub_data("title = ")
+
+
+def test_unmet_org_modules():
+    org = {"tasks": "1.2.0", "directory": "0.9"}
+    assert unmet_modules(["tasks", "tasks>=1.0,<2"], org) == []
+    assert unmet_modules(["notes", "directory>=1.0"], org) == [
+        "notes (not installed)",
+        "directory>=1.0 (the org has 0.9)",
+    ]
+    with pytest.raises(ValueError, match="invalid module spec"):
+        unmet_modules(["tasks >= one"], org)
 
 
 def test_the_hub_data_wins():

@@ -293,6 +293,28 @@ async def get(name: str) -> None:
 the package indexes, `restart_needed` and `restart()` finish the job. The hub
 (`tgzr.edge.nice_apps.hub`) is built on it.
 
+## Pages that need an org module
+
+An app installs and loads whatever modules the org has (V3-D40). A page that
+calls a module's queries or commands (its contract package) guards itself, so
+the user reads one clear message instead of "The org refused: unknown query":
+
+```python
+@app.page("/board")
+async def board() -> None:
+    if not await app.modules_available(["tasks>=1.0,<2"]):
+        return  # the page says what is missing and to ask an org admin
+    ...
+```
+
+Specs are a module **namespace** and **module versions** (the `version` of
+`Module(...)`, which the org publishes in `GET /info`), not package names or
+versions. `await app.missing_modules(specs)` returns the unmet ones in words
+(`"tasks (not installed)"`, `"tasks>=1.0 (the org has 0.9)"`) for your own UI;
+it raises the session's exceptions where `modules_available` shows them. The
+org's module list is kept 30 s (`MODULES_TTL`). Pages that do not need the
+module stay usable: do not guard the whole app.
+
 ## How your app looks in the hub
 
 The hub (D70) lists every package with an app or branding entry point on the

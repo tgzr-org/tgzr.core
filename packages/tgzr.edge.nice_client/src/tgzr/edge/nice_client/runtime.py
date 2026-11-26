@@ -8,6 +8,7 @@ test) and handed to the app manager, so apps reach it as
 
 from __future__ import annotations
 
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,11 +27,12 @@ if TYPE_CHECKING:
     from tgzr.libs.nice.branding.base import Branding
     from tgzr.libs.nice.tools.themes import ThemeManager
 
-__all__ = ["POLL_INTERVAL", "SIGNED_OUT", "TITLE", "ClientRuntime", "WindowMode", "io"]
+__all__ = ["MODULES_TTL", "POLL_INTERVAL", "SIGNED_OUT", "TITLE", "ClientRuntime", "WindowMode", "io"]
 
 TITLE = "TGZR"
 SIGNED_OUT = "/signed-out"
 POLL_INTERVAL = 1.0  # seconds: how often pages check for changes made by background threads
+MODULES_TTL = 30.0  # seconds: how long the org's module list is kept (modules may be installed meanwhile)
 
 WindowMode = str  # "none" (served for the desktop), "browser" (development), "headless" (--no-ui)
 
@@ -59,6 +61,7 @@ class ClientRuntime:
     branding: Branding | None = None
     stop_notice: str = ""  # the head script that stops a page whose client stopped (D66)
     stop: Any = None  # callable: stop this process (Restart, /_tgzr/shutdown)
+    _org_modules: tuple[float, dict[str, str]] | None = field(default=None, repr=False)
 
     @property
     def host_kind(self) -> str:
@@ -95,6 +98,17 @@ class ClientRuntime:
         if v is not None:
             v.show(None)
         ui.navigate.to(SIGNED_OUT)
+
+    def read_org_modules(self) -> dict[str, str]:
+        """The org's modules, namespace -> module version (``GET /info``), kept for
+        :data:`MODULES_TTL` seconds. Blocking; raises the session's exceptions."""
+        cached = self._org_modules
+        if cached is not None and time.monotonic() - cached[0] < MODULES_TTL:
+            return cached[1]
+        info = self.require_session().org_info()
+        modules = {str(m["namespace"]): str(m["version"]) for m in info.get("modules", [])}
+        self._org_modules = (time.monotonic(), modules)
+        return modules
 
     async def fetch(self, fn: Any, *args: Any) -> tuple[bool, Any]:
         """(ok, result) for a page. Not signed in: go to the signed-out page;

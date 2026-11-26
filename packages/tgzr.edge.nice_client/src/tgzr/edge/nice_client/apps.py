@@ -109,7 +109,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -124,6 +124,7 @@ from tgzr.edge.nice_client.services import (
     check_provision,
 )
 from tgzr.edge.nice_client.user_documents import DocumentStore, UserDocument
+from tgzr.libs.package_management.org_modules import parse_module_spec, unmet_modules
 
 if TYPE_CHECKING:
     from tgzr.edge.nice_client.agent import ClientAgent
@@ -371,6 +372,53 @@ class NiceApp:
     def right_panel(self, fn: F) -> F:
         self.right_panel_handlers.append(fn)
         return fn
+
+    # -- org modules (V3-D40) --------------------------------------------------------------
+
+    async def missing_modules(self, specs: Iterable[str]) -> list[str]:
+        """The module specs (``"tasks>=1.0,<2"``: a module namespace and module versions)
+        the org does not meet, in words (``"tasks (not installed)"``); empty when it
+        meets them all. Raises ValueError on an invalid spec, and the session's
+        exceptions (not signed in, org unavailable); :meth:`modules_available` shows
+        those in the page."""
+        from tgzr.edge.nice_client.runtime import io
+
+        specs = list(specs)
+        for spec in specs:
+            parse_module_spec(spec)  # a developer error: raised before any call
+        return unmet_modules(specs, await io(self.context.runtime.read_org_modules))
+
+    async def modules_available(self, specs: Iterable[str]) -> bool:
+        """Guard a page that needs org modules: True when the org has them; else a
+        message in the page names what is missing, and False::
+
+            @app.page("/board")
+            async def board() -> None:
+                if not await app.modules_available(["tasks>=1.0"]):
+                    return
+                ...
+
+        Every app loads whatever the org has: only its pages that need a module check it."""
+        from nicegui import ui
+
+        specs = list(specs)
+        for spec in specs:
+            parse_module_spec(spec)
+        rt = self.context.runtime
+        ok, modules = await rt.fetch(rt.read_org_modules)
+        if not ok:
+            return False
+        missing = unmet_modules(specs, modules)
+        if not missing:
+            return True
+        with ui.row().classes("items-center gap-2 no-wrap").mark("modules-missing"):
+            ui.icon("extension_off").classes("text-2xl text-warning")
+            ui.label(
+                f"This page needs {'a module' if len(missing) == 1 else 'modules'} this org does not have: "
+                f"{', '.join(missing)}. Ask an org admin to install "
+                f"{'it' if len(missing) == 1 else 'them'}."
+            )
+        return False
 
     def on_context_change(self, fn: F) -> F:
         """Called (sync or async) with the new :class:`~.context.EntityRef` (or
