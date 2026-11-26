@@ -1,0 +1,62 @@
+{
+  "name": "My Studio",
+  "light": {
+    "primary": "#0369a1",
+    "secondary": "#8b95a5",
+    "accent": "#e11d48",
+    "positive": "#15803d",
+    "negative": "#be123c",
+    "info": "#0e7490",
+    "warning": "#a16207",
+    "page": "#fdf6ec",
+    "page_text": null,
+    "chrome": "#38bdf8",
+    "chrome_text": "#0b1220",
+    "surface": "#fffaf3",
+    "text": "#1f2937"
+  },
+  "dark": {
+    "primary": "#38bdf8",
+    "secondary": "#cfd6e0",
+    "accent": "#ff4f6d",
+    "positive": "#4ade80",
+    "negative": "#ff4f6d",
+    "info": "#67e8f9",
+    "warning": "#fbbf24",
+    "page": "#0f172a",
+    "page_text": null,
+    "chrome": null,
+    "chrome_text": "#e5e7eb",
+    "surface": "#1e293b",
+    "text": "#e5e7eb"
+  },
+  "typography": {
+    "font": "Lato",
+    "heading_font": "Lato",
+    "google_fonts": false,
+    "tracking": "normal",
+    "size": 14
+  },
+  "shape": {
+    "radius": 8,
+    "gap": 1.0,
+    "padding": 1.0,
+    "shadows": true
+  },
+  "backgrounds": {
+    "page": {
+      "pattern": "",
+      "color": "text",
+      "opacity": 0.08,
+      "scale": 1.0
+    },
+    "chrome": {
+      "pattern": "",
+      "color": "text",
+      "opacity": 0.08,
+      "scale": 1.0
+    },
+    "surface_opacity": 0.7,
+    "surface_blur": 8
+  }
+}

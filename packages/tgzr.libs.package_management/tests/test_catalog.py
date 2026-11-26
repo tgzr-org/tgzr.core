@@ -326,3 +326,14 @@ def test_the_first_index_wins(tmp_path: Path):
 
     catalog.refresh(other, httpx.Client(transport=httpx.MockTransport(handler)))
     assert [e.index_url for e in catalog.entries([other, STAGE])] == [other]
+
+
+def test_a_theme_package_is_a_look_and_feel_product():
+    data = wheel(entry_points='[tgzr.libs.nice.themes]\nmystudio = "acme_look:THEMES"\n')
+    e = build_entry(read_wheel(data), key="k", assets_prefix="k")
+    assert e.kinds == [Kind.LOOK_AND_FEEL] and e.is_product
+    both = wheel(
+        entry_points='[tgzr.libs.nice.branding]\nacme = "acme_look:AcmeBranding"\n'
+        '[tgzr.libs.nice.themes]\nacme = "acme_look:THEMES"\n'
+    )
+    assert build_entry(read_wheel(both), key="k", assets_prefix="k").kinds == [Kind.LOOK_AND_FEEL]  # once

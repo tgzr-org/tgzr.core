@@ -34,7 +34,10 @@ Every page belongs to an app, and the shell frames the **shown app**:
 - **Theme**: the client applies the installed branding (logo and
   favicon: TGZR's unless the org deploys a branding package, D67, see the
   `tgzr-nice-ui` skill) and
-  the user's theme on every page. The user picks the theme and the mode
+  the user's theme on every page. The themes are the built-in ones and those
+  installed packages declare (V3-D41, see "Themes from packages" in the
+  `tgzr-nice-ui` skill); a new user starts on the branding's `default_theme`
+  (TGZR without one). The user picks the theme and the mode
   (dark by default, light or auto) with the palette button in the header,
   and edits custom themes on Manage's **Themes** page; the choice is kept
   in a user document of the `manage` app (see "User documents"), so it

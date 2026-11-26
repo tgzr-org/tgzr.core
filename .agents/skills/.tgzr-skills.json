@@ -25,13 +25,13 @@
     },
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",
-      "version": "0.311.dev4+g2f2ab1f15",
-      "digest": "9070f0143bc8ada00f11ade01d6574c46323060b50966077df5a05dc6f86c527"
+      "version": "0.321.dev2+g59f4af9e1.d20261126",
+      "digest": "409b67ce37a1361f37fb41adfcd7c306c40c98d13c178bf4a575f6fc569e79b4"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",
-      "version": "0.311.dev4+g2f2ab1f15",
-      "digest": "09d2441396bdf049bc97b4911946cc64f012d67e2759451753fe3a4a4f1d1783"
+      "version": "0.321.dev2+g59f4af9e1.d20261126",
+      "digest": "780675e28ae0009de59a759c29c501d35ef2e5b7f06c0a4ce02b594ebebc2960"
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",

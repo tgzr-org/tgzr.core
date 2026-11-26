@@ -65,3 +65,15 @@ async def test_the_showcase_page():
         await user.should_see(STUDIO_NAME)
         for title in ("logo", "icon", "side_logo", "profile_pict", "front_logo", "banner_1", "banner_2"):
             await user.should_see(title)
+
+
+def test_it_adds_its_theme_and_starts_users_on_it():
+    from tgzr.edge.nice_brandings.example import THEMES
+    from tgzr.libs.nice.tools.themes import THEMES_ENTRY_POINT_GROUP, ThemeManager, available_themes
+
+    declared = [ep.value for ep in entry_points(group=THEMES_ENTRY_POINT_GROUP) if ep.name == "mystudio"]
+    assert declared == ["tgzr.edge.nice_brandings.example:THEMES"]
+    assert [t.name for t in THEMES] == ["My Studio"]
+    assert "My Studio" in [t.name for t in available_themes()]
+    manager = ThemeManager(builtins=available_themes(), default_theme=MyStudioBranding.default_theme)
+    assert manager.current.name == "My Studio" and manager.is_builtin("My Studio")  # read-only

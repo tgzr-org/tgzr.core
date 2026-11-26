@@ -144,6 +144,14 @@ Unreleased: the hub has a **Settings** page with **Clear cache** (`Catalog.clear
 `HubSource.clear_cache()`, refused while a refresh runs): a hub up to 0.311 cached 0.320's Entity
 Browser with a hub data problem (`[permissions]` unknown to it) and no icon, and the catalog never
 reads a release twice. More options will go on that page.
+Unreleased (V3-D41, not yet checked by hand): packages add themes (entry point group
+`tgzr.libs.nice.themes`; `installed_themes()`, `available_themes()`, `load_theme()` for an exported
+JSON), read-only next to the built-ins; `Branding.default_theme` is the theme new users start on;
+the client loads the saved theme config leniently (`ThemeManager(lenient=True)`: a removed theme
+falls back to the default, a clashing user theme becomes "<name> (mine)"), so the user's own
+themes are never dropped; theme packages are "Look and feel" in the hub. The example branding
+declares "My Studio" and makes it the default: in this workspace (`uv sync --all-packages`
+installs it) the client starts on it.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

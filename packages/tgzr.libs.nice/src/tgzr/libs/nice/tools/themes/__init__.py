@@ -32,11 +32,16 @@ from .model import (
     Typography,
 )
 from .pattern_field import PatternField
+from .plugins import THEMES_ENTRY_POINT_GROUP, available_themes, installed_themes, load_theme
 from .svg import SvgError, builtin_patterns, sanitize_svg
 from .widgets import ThemeEditor, ThemePreview, ThemeSwitcher
 
 __all__ = [
     "BUILTIN_THEMES",
+    "THEMES_ENTRY_POINT_GROUP",
+    "available_themes",
+    "installed_themes",
+    "load_theme",
     "CONFIG_VERSION",
     "DEFAULT_MODE",
     "Backgrounds",

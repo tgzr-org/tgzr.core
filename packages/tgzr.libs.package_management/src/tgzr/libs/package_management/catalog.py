@@ -117,6 +117,7 @@ class Kind(enum.StrEnum):
 KIND_GROUPS: dict[str, Kind] = {
     "tgzr.edge.nice_client.plugins": Kind.APP,
     "tgzr.libs.nice.branding": Kind.LOOK_AND_FEEL,
+    "tgzr.libs.nice.themes": Kind.LOOK_AND_FEEL,  # V3-D41
     "tgzr.orgs.modules": Kind.ORG_MODULE,
     "tgzr.agent_skills": Kind.SKILL,
 }
@@ -536,7 +537,7 @@ def build_entry(
     hub = info.hub_data or HubData()
     distribution = info.name
     readme = info.first("description")
-    kinds = [kind for group, kind in KIND_GROUPS.items() if info.entry_points.get(group)]
+    kinds = list(dict.fromkeys(kind for group, kind in KIND_GROUPS.items() if info.entry_points.get(group)))
 
     def prefixed(rel):
         return posixpath.join(assets_prefix, rel) if rel in info.assets else None

@@ -75,9 +75,14 @@ class ThemeManager:
 
     Built-in themes are read-only: duplicate one to make a custom theme. Custom themes are in the config.
 
-    :param config: a config from ``manager.config`` (default: the first built-in theme, dark mode)
+    :param config: a config from ``manager.config`` (default: the default theme, dark mode)
     :param on_change: called with the new config after each change, to store it
-    :param builtins: the read-only themes (default: ``BUILTIN_THEMES``)
+    :param builtins: the read-only themes (default: ``BUILTIN_THEMES``; add the installed packages' with
+        ``available_themes()``)
+    :param default_theme: the theme a new config starts on, and the lenient fallback (default, or when it is
+        not one of ``builtins``: the first of them)
+    :param lenient: load ``config`` without losing the user's own themes when the read-only themes changed
+        (see :meth:`load`)
     """
 
     def __init__(
@@ -86,22 +91,37 @@ class ThemeManager:
         *,
         on_change: Callable[[dict[str, Any]], Any] | None = None,
         builtins: Iterable[Theme] = BUILTIN_THEMES,
+        default_theme: str | None = None,
+        lenient: bool = False,
     ) -> None:
         self._builtins: dict[str, Theme] = {t.name: t for t in builtins}
         if not self._builtins:
             raise ThemeError("at least one built-in theme is needed")
+        self.notices: list[str] = []  # what a lenient load repaired, for the logs
+        if default_theme is not None and default_theme not in self._builtins:
+            self.notices.append(
+                f"the default theme {default_theme!r} is not installed: using {next(iter(self._builtins))!r}"
+            )
+            default_theme = None
+        self.default_theme: str = default_theme or next(iter(self._builtins))
         self._custom: dict[str, Theme] = {}
-        self._current = next(iter(self._builtins))
+        self._current = self.default_theme
         self._mode: Mode = DEFAULT_MODE
         self._handles: list[ThemeHandle] = []
         self._on_change = None
         if config is not None:
-            self.load(config)
+            self.load(config, lenient=lenient)
         self._on_change = on_change
 
     @classmethod
     def per_browser(
-        cls, key: str = DEFAULT_STORAGE_KEY, *, reset_invalid: bool = False, builtins: Iterable[Theme] = BUILTIN_THEMES
+        cls,
+        key: str = DEFAULT_STORAGE_KEY,
+        *,
+        reset_invalid: bool = False,
+        builtins: Iterable[Theme] = BUILTIN_THEMES,
+        default_theme: str | None = None,
+        lenient: bool = False,
     ) -> ThemeManager:
         """A manager whose config is kept per browser, in NiceGUI's ``app.storage.user[key]``.
 
@@ -118,6 +138,8 @@ class ThemeManager:
         :param reset_invalid: if the stored config is invalid or outdated (e.g. it names a theme that no longer
             exists), start again from the defaults (logging a warning) instead of raising ``ThemeError``
         :param builtins: the read-only themes (default: ``BUILTIN_THEMES``)
+        :param default_theme: the theme a new config starts on
+        :param lenient: see :meth:`load`
         """
         storage = app.storage.user
 
@@ -125,13 +147,15 @@ class ThemeManager:
             storage[key] = config
 
         try:
-            return cls(storage.get(key), on_change=store, builtins=builtins)
+            return cls(
+                storage.get(key), on_change=store, builtins=builtins, default_theme=default_theme, lenient=lenient
+            )
         except ThemeError as e:
             if not reset_invalid:
                 raise
             log.warning("ignoring the invalid theme config stored in app.storage.user[%r]: %s", key, e)
             storage.pop(key, None)
-            return cls(on_change=store, builtins=builtins)
+            return cls(on_change=store, builtins=builtins, default_theme=default_theme)
 
     # -- state -------------------------------------------------------------------------------
 
@@ -169,14 +193,33 @@ class ThemeManager:
             "themes": [t.model_dump(mode="json") for t in self._custom.values()],
         }
 
-    def load(self, config: Mapping[str, Any]) -> None:
-        """Replace the state with ``config``; raises ThemeError (and changes nothing) if it is invalid."""
+    def load(self, config: Mapping[str, Any], *, lenient: bool = False) -> None:
+        """Replace the state with ``config``; raises ThemeError (and changes nothing) if it is invalid.
+
+        ``lenient``: the read-only themes may have changed since the config was saved (a theme
+        package installed or removed). A current theme that no longer exists becomes the default
+        theme, and a custom theme whose name is now read-only is kept, renamed "<name> (mine)";
+        :attr:`notices` says so. A config invalid in itself still raises."""
         if not isinstance(config, Mapping) or config.get("version") != CONFIG_VERSION:
             raise ThemeError(f"not a theme config of version {CONFIG_VERSION}")
         try:
             custom = [Theme.model_validate(t) for t in config.get("themes", [])]
         except ValidationError as e:
             raise ThemeError(f"invalid custom theme: {e}") from e
+        current = config.get("theme", self.default_theme)
+        notices: list[str] = []
+        if lenient:
+            for i, t in enumerate(custom):
+                if t.name in self._builtins:
+                    taken = set(self._builtins) | {c.name for c in custom}
+                    new = f"{t.name} (mine)"
+                    n = 2
+                    while new in taken:
+                        new, n = f"{t.name} (mine {n})", n + 1
+                    notices.append(f"your theme {t.name!r} is now named {new!r} (an installed theme has its name)")
+                    if current == t.name:
+                        current = new
+                    custom[i] = t.model_copy(update={"name": new})
         names = [t.name for t in custom]
         clash = [n for n in names if n in self._builtins] + [n for n in set(names) if names.count(n) > 1]
         if clash:
@@ -184,9 +227,12 @@ class ThemeManager:
         mode = config.get("mode", DEFAULT_MODE)
         if mode not in MODES:
             raise ThemeError(f"mode must be one of {MODES}, not {mode!r}")
-        current = config.get("theme", next(iter(self._builtins)))
         if current not in self._builtins and current not in names:
-            raise ThemeError(f"unknown theme {current!r}")
+            if not lenient:
+                raise ThemeError(f"unknown theme {current!r}")
+            notices.append(f"the theme {current!r} is not installed any more: using {self.default_theme!r}")
+            current = self.default_theme
+        self.notices.extend(notices)
         self._custom = {t.name: t for t in custom}
         self._mode = mode
         self._current = current
@@ -265,14 +311,14 @@ class ThemeManager:
         return theme
 
     def delete(self, name: str) -> None:
-        """Delete a custom theme; if it was the current one, the first built-in theme becomes current."""
+        """Delete a custom theme; if it was the current one, the default theme becomes current."""
         if name in self._builtins:
             raise ThemeError(f"{name!r} is a built-in theme")
         if name not in self._custom:
             raise ThemeError(f"no custom theme {name!r}")
         del self._custom[name]
         if self._current == name:
-            self._current = next(iter(self._builtins))
+            self._current = self.default_theme
         self._changed()
 
     # -- pages -------------------------------------------------------------------------------

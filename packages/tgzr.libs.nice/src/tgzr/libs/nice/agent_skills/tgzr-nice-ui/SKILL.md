@@ -234,6 +234,44 @@ loads the fonts it names (D68: Lato and Advent Pro are bundled in
 Fonts when the theme's `google_fonts` is on). Call a branding in standalone
 apps (the launcher), not in a plugin's pages: the client applies its own.
 
+`default_theme = "Acme"` (class attribute, V3-D41) names the theme users
+start with until they pick another: a built-in theme or one an installed
+package declares (see "Themes from packages"). None: TGZR.
+
+## Themes from packages
+
+A package adds themes to the TGZR client (V3-D41) in the entry point group
+`tgzr.libs.nice.themes`: a `Theme`, a list of them, or a callable returning
+either. Make the theme on Manage → Themes, export it as JSON, ship the file
+next to the module:
+
+```toml
+[project.entry-points."tgzr.libs.nice.themes"]
+acme = "acme_look:THEMES"
+```
+
+```python
+from pathlib import Path
+from tgzr.libs.nice.tools.themes import load_theme
+
+THEMES = [load_theme(Path(__file__).parent / "acme_theme.json")]
+```
+
+The client offers them next to the built-in themes, read-only (a user
+duplicates one to change it), after a restart; the hub lists such packages
+as "Look and feel". Names are unique: the built-ins, then the packages by
+distribution and entry point name; a taken name is skipped and logged.
+`installed_themes()` gives the installed packages' themes,
+`available_themes()` the built-ins and them; a standalone app offers them
+with `ThemeManager(config, builtins=available_themes(), lenient=True)`.
+
+`ThemeManager(..., default_theme=, lenient=)`: `default_theme` is the theme a
+new config starts on (and the fallback); `lenient=True` loads a config saved
+when other themes were installed without losing the user's own themes: a
+current theme no longer there becomes the default, a user's theme whose name
+a package now uses is kept as "<name> (mine)"; `manager.notices` says what
+was repaired. A config invalid in itself still raises `ThemeError`.
+
 ## resize_handle
 
 ```python

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -42,7 +42,7 @@ from tgzr.edge.nice_client.user_documents import DocumentInvalid, DocumentPush, 
 from tgzr.libs.localserver import LaunchTokens, LocalAccessGuard, Principal, Secrets
 from tgzr.libs.localserver.stop_notice import stop_notice_head
 from tgzr.libs.nice.layout.resize_handle import resize_handle
-from tgzr.libs.nice.tools.themes import ThemeError, ThemeManager
+from tgzr.libs.nice.tools.themes import Theme, ThemeError, ThemeManager, available_themes
 
 log = logging.getLogger("tgzr.edge.nice_client.ui")
 
@@ -55,12 +55,30 @@ CONTEXT_LINK = "/_tgzr/context"
 SHUTDOWN_PATH = "/_tgzr/shutdown"
 
 
-def load_theme_manager(document: UserDocument[ThemeDocument]) -> ThemeManager:
+def load_theme_manager(
+    document: UserDocument[ThemeDocument],
+    *,
+    default_theme: str | None = None,
+    builtins: Iterable[Theme] | None = None,
+) -> ThemeManager:
     """The client's themes, restored from the ``manage/theme`` user document
     (D62) and saved there on each change; another machine's change applies to
-    the open pages. A document that is not a valid config never stops the
-    client: the defaults are used, and it is replaced on the next change."""
+    the open pages. The read-only themes are the built-ins and the installed
+    packages' (V3-D41); the config loads leniently, so installing or removing a
+    theme package never loses the user's own themes. ``default_theme`` (the
+    branding's) is the theme a user starts with. A document that is not a valid
+    config never stops the client: the defaults are used, and it is replaced on
+    the next change."""
     applying = False
+    readonly = tuple(builtins) if builtins is not None else available_themes()
+
+    def make(config: Any = None, on_change: Any = None) -> ThemeManager:
+        manager = ThemeManager(
+            config, on_change=on_change, builtins=readonly, default_theme=default_theme, lenient=True
+        )
+        for notice in manager.notices:
+            log.info("themes: %s", notice)
+        return manager
 
     def store(config: dict[str, Any]) -> None:
         if not applying:
@@ -72,16 +90,16 @@ def load_theme_manager(document: UserDocument[ThemeDocument]) -> ThemeManager:
         log.warning("ignoring the theme config (using the default theme): %s", e)
         config = None
     try:
-        manager = ThemeManager(config, on_change=store)
+        manager = make(config, store)
     except ThemeError as e:
         log.warning("ignoring the theme config (using the default theme): %s", e)
-        manager = ThemeManager(on_change=store)
+        manager = make(None, store)
 
     def pulled(value: ThemeDocument) -> None:
         nonlocal applying
         applying = True
         try:
-            manager.load(value.config if value.config is not None else ThemeManager().config)
+            manager.load(value.config if value.config is not None else make().config, lenient=True)
         except ThemeError as e:
             log.warning("ignoring the theme config received from the org: %s", e)
         finally:
@@ -108,10 +126,13 @@ def prepare(rt: ClientRuntime, *, give_up_after: float | None = GIVE_UP_AFTER) -
     apps = rt.require_apps()
     manage_app = apps.get_app("manage")
     rt.stop_notice = stop_notice_head(give_up_after=give_up_after, lost_message=LOST_MESSAGE)
-    if rt.theme_manager is None:
-        rt.theme_manager = load_theme_manager(manage_app.theme_document)  # type: ignore[attr-defined]
     if rt.branding is None:
         rt.branding = get_branding()
+    if rt.theme_manager is None:  # after the branding: it names the default theme
+        rt.theme_manager = load_theme_manager(
+            manage_app.theme_document,  # type: ignore[attr-defined]
+            default_theme=rt.branding.default_theme,
+        )
     if rt.session is not None:
         if rt.document_sync is not None:
             rt.document_sync.cancel()

@@ -7,12 +7,16 @@ requires-python = ">=3.12"
 license-files = ["LICENSE"]
 # No dependency on tgzr.libs.nice or nicegui: the client venv provides them
 # (the branding needs tgzr.libs.nice>=0.205: get_branding, D67, and the themes
-# loading their own fonts, D68).
+# loading their own fonts, D68; its theme and default_theme need the release that adds them, V3-D41).
 dependencies = []
 
 # The client picks the installed branding with the highest branding_weight.
 [project.entry-points."tgzr.libs.nice.branding"]
 mystudio = "tgzr.edge.nice_brandings.example:MyStudioBranding"
+
+# Its themes, offered next to the built-in ones (V3-D41).
+[project.entry-points."tgzr.libs.nice.themes"]
+mystudio = "tgzr.edge.nice_brandings.example:THEMES"
 
 [project.urls]
 Homepage = "https://github.com/tgzr-org/tgzr.core"

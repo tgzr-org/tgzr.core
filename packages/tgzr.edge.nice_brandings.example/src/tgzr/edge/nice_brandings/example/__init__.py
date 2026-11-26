@@ -20,7 +20,12 @@ What it shows:
 * The logo methods the applications call (``logo``, ``side_logo``, ...).
 
 Colors, fonts and dark mode are the theme's: a branding never deals with
-fonts (the wordmark uses the theme's font).
+fonts (the wordmark uses the theme's font). The package also declares a theme,
+"My Studio" (V3-D41), made on a Themes page and exported as JSON
+(``my_studio_theme.json``), and the branding makes it the theme users start with::
+
+    [project.entry-points."tgzr.libs.nice.themes"]
+    mystudio = "tgzr.edge.nice_brandings.example:THEMES"
 """
 
 from __future__ import annotations
@@ -28,12 +33,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from tgzr.libs.nice.branding import Branding
+from tgzr.libs.nice.tools.themes import load_theme
 
-__all__ = ["MyStudioBranding", "STATIC", "STUDIO_NAME", "TAGLINE"]
+__all__ = ["THEMES", "MyStudioBranding", "STATIC", "STUDIO_NAME", "TAGLINE"]
 
 STATIC = Path(__file__).parent / "static"
 STUDIO_NAME = "MyStudio"
 TAGLINE = "paint · draw · animate"
+
+# The themes this package adds to the client (entry point group tgzr.libs.nice.themes).
+THEMES = [load_theme(Path(__file__).parent / "my_studio_theme.json")]
 
 
 def _size(value: str) -> str:
@@ -45,6 +54,7 @@ class MyStudioBranding(Branding):
     branding_weight = 10
     name = "mystudio"
     static_folder = STATIC
+    default_theme = "My Studio"  # users start with this package's theme (V3-D41)
 
     def __init__(self) -> None:
         self.logo_svg = (STATIC / "mystudio_logo.svg").read_text(encoding="utf-8")

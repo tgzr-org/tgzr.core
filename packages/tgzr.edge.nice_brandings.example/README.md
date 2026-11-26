@@ -26,11 +26,21 @@ mystudio = "tgzr.edge.nice_brandings.example:MyStudioBranding"
 | `favicon()` | `static/favicon.png`: the page favicon and the native window icon |
 | `_install()` | once per process: the link to `mystudio.css` |
 | `apply()` | in every page: no content padding (the client's shell expects it) |
+| `default_theme = "My Studio"` | the theme users start with until they pick another (V3-D41) |
 | `logo()`, `side_logo()`, `front_logo()`, `icon()`, `profile_pict()`, `banner_1()`, `banner_2()` | the visuals; the client's header uses `logo()` |
 
 The logo is an inline SVG (no `id`s, so a page may show it several times), so the CSS
 can move the tools on hover. Colors, fonts and dark mode are the theme's: a branding never
 deals with fonts (the wordmark uses the theme's font).
+
+The package also adds a theme, **My Studio**, to the client (V3-D41): made on Manage →
+Themes, exported as JSON (`my_studio_theme.json`) and declared in its own entry point
+group; the client lists it next to the built-in themes, read-only:
+
+```toml
+[project.entry-points."tgzr.libs.nice.themes"]
+mystudio = "tgzr.edge.nice_brandings.example:THEMES"   # THEMES = [load_theme(".../my_studio_theme.json")]
+```
 
 `static/favicon.png` and `static/favicon.ico` are renders of `static/mystudio_logo.svg`
 (256 px, and 16 to 256 px in the `.ico`); render them again after changing the logo.

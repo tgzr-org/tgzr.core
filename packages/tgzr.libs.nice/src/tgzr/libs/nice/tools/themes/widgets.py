@@ -196,7 +196,9 @@ class ThemeEditor(ui.column):
             self.picker.set_value(name)
         builtin = self.manager.is_builtin(name)
         self.notice.text = (
-            "Built-in theme: read-only. Change its name and Save to make a copy." if builtin else "Custom theme."
+            "Read-only theme (built in, or from an installed package). Change its name and Save to make a copy."
+            if builtin
+            else "Your theme."
         )
         self.delete_button.set_enabled(not builtin)
         self.rename_button.set_enabled(not builtin)

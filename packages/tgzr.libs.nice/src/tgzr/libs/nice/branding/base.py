@@ -36,6 +36,11 @@ class Branding:
     """A folder served at ``/branding/<name>/`` (see :meth:`static_url`), for the
     files the branding's pages load (images, CSS)."""
 
+    default_theme: ClassVar[str | None] = None
+    """The theme users start with until they pick another (V3-D41): a built-in theme or
+    one an installed package declares (e.g. this branding's package). None: the first
+    built-in theme (TGZR)."""
+
     @classmethod
     def get(cls) -> Self:
         """This class's branding for the process, created and installed on the first call."""
