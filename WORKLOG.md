@@ -76,6 +76,7 @@ GitHub CI release). Versions follow the index's convention: V1 0.1xx, V2 0.2xx, 
 | 0.309.2 | 2026-11-25 | 54abd62 (tag `v0.309.2`) | Windows: the desktop starts the agent with `python.exe`, not `pythonw.exe` (a GUI program, which Windows gives no console even with `CREATE_NO_WINDOW`): 0.309.1 still opened a console per org client. A fresh install from the beta index alone resolves every tgzr package to 0.309.2. Released without rerunning the full suite (owner's call); the agent tests passed. |
 | 0.310 | 2026-11-25 | 43b899a (tag `v0.310`) | Orgs Connections: one **Open** per card (in the desktop, `tgzr://<org>` through the Host service: the org in the desktop's window), the rest in a ⋮ menu (Open in new window, Open in browser, Sign in or Sign out from the new `signed_in` of `GET /clients`, Stop); deep links take `?window=new` (a pop-out); `tgzr --org <name>`; `tgzr --reload` with the window ("reload mode" in the titles and Manage); `--web` clients marked shown (no idle stop); the Orgs page redraws only on changes. A fresh install from the beta index alone resolves every tgzr package to 0.310. Released without rerunning the full suite (owner's call); the agent, desktop, orgs_connections, nice_client, home_manager and tools tests passed (258). CI's test jobs fail on runner setup (no libEGL on Linux, pgserver `initdb` on Windows, Windows UI timing and fonts) and Blender on "Locate Blender": next. |
 | 0.311 | 2026-11-25 | 2f2ab1f (tag `v0.311`) | New optional app **Basic Entity Browser** (`tgzr.edge.nice_apps.basic_entity_browser`, from the hub, not in `NICE_APPS`): the readable entities in resizable columns, path, centered search, details pane (Use as context), opens on the current context, display options in user document `settings` (30 wheels now). `tgzr.libs.nice`: class `tgzr-drawer` (the drawers' look, next to `tgzr-chrome`). A fresh install from the beta index alone resolves every tgzr package to 0.311. Released without rerunning the full suite (owner's call); the browser (29), tgzr.libs.nice and tools tests passed. Layout (scroll kept right, no vertical scrollbar, pane against the right drawer) not yet checked in a real window. |
+| 0.320 | 2026-11-26 | a4e5d4d (tag `v0.320`) | Entity Browser renamed `tgzr.edge.nice_apps.entity_browser` (was `basic_entity_browser`; app `entity_browser`); its search under the selected entity, by type, by pages, results above the columns; `entities.search` takes `under` and `offset`. Admin UI: entity type icons, edit a type. V3-D40: `NiceApp.modules_available` / `missing_modules`, hub data `org_modules` and `[permissions]` shown by the hub (`access.check`). Hub: editable installs, `--dev-repo` warnings. Client: header items wrap, resizable drawers (`tgzr.libs.nice` `resize_handle`). Desktop: rail Hide and Quit; `tgzr` says when it waits for the previous agent. Numbered 0.320 by the owner (still the V3 0.3xx series). Released without rerunning the full suite (owner's call); the affected packages' fast tests passed; a fresh install from the beta index alone resolves all 30 packages to 0.320. Not yet checked by hand. |
 
 V2 orgs and desktops on the same index see 0.300 as the newest version of the same names:
 installs with open ranges could upgrade to V3.
@@ -106,7 +107,7 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;
 the owner's layout checks), then `handoff-2026-11-25.md`.
-Unreleased (2026-11-26, not yet checked by hand): `entities.search` takes `under` (descendants
+Released in 0.320 (not yet checked by hand): `entities.search` takes `under` (descendants
 only, through `entities_ancestors`) and `offset` (pages; order `depth, code, id`); `type` already
 existed. The Entity Browser's search has a scope toggle (setting `search_under_selected`) and
 a type menu in the field; its results sit above the columns (left of the full-height details
@@ -114,10 +115,10 @@ pane), with previous / next page buttons (page size `search_limit`), clicks sele
 click, Escape or ✕ closes.
 Against an org up to 0.311 (fields ignored) the browser drops results outside `under` from their
 paths, and a repeated first page ends the paging.
-Unreleased too (separate commit): the admin UI's Entities page sets a type's icon (Material name,
+In 0.320 too: the admin UI's Entities page sets a type's icon (Material name,
 with a preview) when defining it, shows each type's icon, and edits a type's title, icon and
 allowed parents in a dialog (`update` re-sends the current schema and code pattern).
-Unreleased too (V3-D40, not yet checked by hand): `NiceApp.modules_available(specs)` /
+In 0.320 too (V3-D40, not yet checked by hand): `NiceApp.modules_available(specs)` /
 `missing_modules(specs)` guard pages that need org modules (specs over module namespaces and
 module versions, `tgzr.libs.package_management.org_modules`; the org's list from `/info`, kept
 30 s). Hub data `org_modules` and `[permissions]` (permission → why): the hub's app page lists
@@ -125,16 +126,16 @@ them, warns when the org lacks a module, marks the permissions the org grants th
 the org (`access.check` on `org:self`: roles and relation bindings, so `entities:read` for members);
 `hub-data init/check` show them. A hub up to 0.311 reports a hub data problem for a package using
 them (`HubData` forbids unknown fields); a catalog that cached such a wheel keeps that entry.
-Unreleased too (separate commit): the hub's app page says when the installed version is editable
+In 0.320 too: the hub's app page says when the installed version is editable
 (`PackageStatus.editable`, from `direct_url.json`), and under `--dev-repo`
 (`PackageInstaller.dev_environment()`, lock hash "dev") warns that Get / Update / Remove are saved
 but only apply when TGZR runs without it; the overlay no longer offers a restart there.
-Unreleased too (2026-11-26, not yet checked by hand): the client header's app items wrap (the
+In 0.320 too (not yet checked by hand): the client header's app items wrap (the
 header grows; Quasar's layout moves the page and drawers down); both drawers resizable by their
 inner edge (`tgzr.libs.nice.layout.resize_handle`, also used by the Entity Browser's columns;
 220/300 px at first, 160-640, kept per window until restart); the desktop rail has Hide and Quit
 (asks first); `tgzr` says when it waits for the previous agent to finish closing its orgs.
-Unreleased too: `tgzr.edge.nice_apps.basic_entity_browser` is renamed
+In 0.320 too: `tgzr.edge.nice_apps.basic_entity_browser` is renamed
 `tgzr.edge.nice_apps.entity_browser` (app and entry point `entity_browser`, URLs
 `/apps/entity_browser`, `EntityBrowserPlugin`). Users who got 0.311's from the hub keep the old
 package (never updated): remove it and get "Entity Browser" again; their display options go back
