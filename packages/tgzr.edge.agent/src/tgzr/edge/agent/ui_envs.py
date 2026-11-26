@@ -19,7 +19,9 @@ milestone M5: :meth:`UiEnvironments.start` takes the starter as a callable.
 
 from __future__ import annotations
 
+import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -29,7 +31,11 @@ from filelock import FileLock
 from tgzr.edge.home_manager import org_slug
 from tgzr.edge.home_manager.home import read_json, write_json
 
-from .store import BuildRequest, EnvInfo, EnvStore, Progress
+from .store import BuildFailed, BuildRequest, EnvInfo, EnvStore, Progress
+
+log = logging.getLogger("tgzr.edge.agent.ui_envs")
+
+BUILD_RETRY_AFTER = 15 * 60.0  # seconds: a UI environment that failed to build is tried again after this
 
 __all__ = ["ClientStartFailed", "UiChain", "UiEnvironments"]
 
@@ -46,10 +52,29 @@ class UiChain:
     previous: str | None = None
     failing: list[str] = field(default_factory=list[str])
     pending: str | None = None
+    # UI environments that failed to build (lock hash -> why, and when): shown to the user, tried
+    # again after BUILD_RETRY_AFTER (a network error, or the index fixed with the same lock).
+    build_errors: dict[str, str] = field(default_factory=dict[str, str])
+    build_failed_at: dict[str, float] = field(default_factory=dict[str, float])
 
     def protected(self) -> set[str]:
         """What GC must keep: the current and previous UI environments (and one being offered)."""
         return {h for h in (self.current, self.previous, self.pending) if h}
+
+
+def _why(e: Exception) -> str:
+    """A failed build, for the user: the plain sentence and uv's cause (its "cause:" or
+    "error:" line), which names the package and the index at fault."""
+    text = str(e)
+    details = e.details if isinstance(e, BuildFailed) else ""
+    lines = [ln.strip() for ln in details.splitlines()]
+    cause = next((ln for ln in lines if ln.startswith("cause:")), None) or next(
+        (ln for ln in lines if ln.startswith("error:")), None
+    )
+    if cause:
+        cause = cause.split(":", 1)[1].strip()
+        text = f"{text} ({cause[:300]})" if text and cause not in text else cause[:300]
+    return text
 
 
 class UiEnvironments:
@@ -77,6 +102,8 @@ class UiEnvironments:
             previous=data.get("previous"),
             failing=list(data.get("failing") or []),
             pending=data.get("pending"),
+            build_errors={str(k): str(v) for k, v in (data.get("build_errors") or {}).items()},
+            build_failed_at={str(k): float(v) for k, v in (data.get("build_failed_at") or {}).items()},
         )
 
     def _save(self, org: str, chain: UiChain) -> None:
@@ -103,6 +130,8 @@ class UiEnvironments:
                 chain.previous, chain.current = chain.current, req.lock_hash
             if chain.pending == req.lock_hash:
                 chain.pending = None
+            chain.build_errors.pop(req.lock_hash, None)
+            chain.build_failed_at.pop(req.lock_hash, None)
             self._save(org, chain)
         return info
 
@@ -112,10 +141,15 @@ class UiEnvironments:
         chain = self.chain(org)
         if req.lock_hash == chain.current or req.lock_hash in chain.failing:
             return None
+        failed_at = chain.build_failed_at.get(req.lock_hash)
+        if failed_at is not None and time.time() - failed_at < BUILD_RETRY_AFTER:
+            return None  # failed moments ago: not on every check
         info = self.store.ensure(req, progress)
         with self._lock(org):
             chain = self.chain(org)
             chain.pending = req.lock_hash
+            chain.build_errors.pop(req.lock_hash, None)
+            chain.build_failed_at.pop(req.lock_hash, None)
             self._save(org, chain)
         return info
 
@@ -127,7 +161,11 @@ class UiEnvironments:
         def work() -> None:
             try:
                 info = self.prefetch(org, req)
-            except Exception as e:  # noqa: BLE001 - reported to on_done
+            except Exception as e:  # noqa: BLE001 - recorded, then reported to on_done
+                # Recorded: not built again on every check, and the client can say why.
+                why = _why(e)
+                log.warning("the UI environment %s for %s could not be built: %s", req.lock_hash[:12], org, why)
+                self.build_failed(org, req.lock_hash, why)
                 if on_done:
                     on_done(None, e)
                 return
@@ -148,6 +186,15 @@ class UiEnvironments:
             chain.previous, chain.current, chain.pending = chain.current, chain.pending, None
             self._save(org, chain)
             return chain.current
+
+    def build_failed(self, org: str, lock_hash: str, why: str) -> None:
+        """A UI environment could not be built: recorded (the client says why), tried again
+        after :data:`BUILD_RETRY_AFTER`."""
+        with self._lock(org):
+            chain = self.chain(org)
+            chain.build_errors[lock_hash] = why
+            chain.build_failed_at[lock_hash] = time.time()
+            self._save(org, chain)
 
     def mark_failing(self, org: str, lock_hash: str) -> None:
         with self._lock(org):

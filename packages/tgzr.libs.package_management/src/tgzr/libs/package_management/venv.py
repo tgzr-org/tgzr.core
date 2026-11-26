@@ -53,8 +53,8 @@ def pip_install(
     no_index: bool = False,
 ) -> None:
     """Install ``requirements`` (and ``editables``, local project folders) into
-    the environment of ``python``. ``indexes`` are in priority order (uv's
-    first-index strategy); without any, uv's default index (PyPI) is used,
+    the environment of ``python``. ``indexes``: the first is uv's default index
+    and the others come before it (see ``resolve.index_args``); without any, uv's default index (PyPI) is used,
     unless ``no_index`` (then only ``find_links`` and editables)."""
     if not requirements and not editables:
         return

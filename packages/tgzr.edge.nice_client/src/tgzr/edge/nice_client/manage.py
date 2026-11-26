@@ -714,7 +714,16 @@ def build_app() -> NiceApp:
         ui.label(f"Your organization's: {status.org_lock or 'none (see the conflicts)'}").mark("updates-org")
         for c in status.conflicts:
             ui.label(f"Conflict: {c.get('message', c)}").classes("text-negative").mark("updates-conflict")
-        if status.update_available:
+        if status.update_failed:
+            ui.label(
+                "An update could not be installed on this computer: this client keeps running the "
+                "current version. Tell your organization's admin:"
+            ).classes("text-negative").mark("updates-failed")
+            for lock_hash, why in status.failed.items():
+                ui.label(f"{lock_hash[:12]}: {why or 'no reason recorded'}").classes("text-sm break-all").mark(
+                    "updates-failed-reason"
+                )
+        elif status.update_available:
             ui.label("An update is available.").mark("updates-available")
         elif status.restart_ready:
             ui.label("A new version is ready: restart to use it.").mark("updates-pending")

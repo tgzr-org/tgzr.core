@@ -508,10 +508,13 @@ class ClientManager:
     def rows(self) -> list[dict[str, Any]]:
         """Every known org's client; ``pending``: a UI environment built and
         waiting for a restart (an update, the user's packages, a new executable)."""
-        return [
-            {**self.client(o).row(self.dcc_sessions(o)), "pending": self.agent.ui.chain(o).pending}
-            for o in self.known_orgs()
-        ]
+        rows = []
+        for o in self.known_orgs():
+            chain = self.agent.ui.chain(o)
+            # ``ui_failed``: UI environments that could not be built (lock hash -> why).
+            failed = {h: why for h, why in chain.build_errors.items() if h not in (chain.current, chain.pending)}
+            rows.append({**self.client(o).row(self.dcc_sessions(o)), "pending": chain.pending, "ui_failed": failed})
+        return rows
 
     def _changed(self) -> None:
         if self.hub.listeners:

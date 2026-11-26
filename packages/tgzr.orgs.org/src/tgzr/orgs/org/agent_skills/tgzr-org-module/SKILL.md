@@ -403,7 +403,15 @@ module = Module(namespace="tickets", version="1.2.0", publisher="acme-dev", edge
 The org calls this each time a desktop client asks, with the client's exact
 version, platform (`edge.target`) and the caller's roles (`edge.roles`). It
 resolves the answers of all modules together against its trusted indexes.
-The client then installs them in its venv and offers a restart. It is a
+The client then installs them in its venv and offers a restart.
+
+With several indexes, the first is uv's default index, searched **last**:
+the others win for a package more than one has (uv keeps a package on the
+first index that has it). Publish a package on one index only: an older copy
+on another index is ignored where that index comes later, and confuses
+anyone who installs with a different order. When the agent cannot build the
+org's UI environment, the client's Updates page says why (uv's cause) and the
+agent tries again later. It is a
 callable so the answer can depend on the client version, the platform or the
 roles.
 

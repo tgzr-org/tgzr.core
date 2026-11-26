@@ -474,3 +474,10 @@ def test_the_client_alone_comes_from_the_orgs_indexes_when_it_gives_no_lock(mana
     c = manager.start(org)
     assert c.lock_hash == h(51) and seen["reqs"][0].startswith("tgzr.edge.nice_client==")
     assert seen["indexes"] == ["https://org-index.example/simple"]
+
+
+def test_the_rows_say_which_ui_environments_failed_to_build(manager, agent):
+    manager.start(ORG)
+    agent.ui.build_failed(ORG, h(70), "no version of acme-tools==0.320")
+    [row] = [r for r in manager.rows() if r["org"] == ORG]
+    assert row["ui_failed"] == {h(70): "no version of acme-tools==0.320"}

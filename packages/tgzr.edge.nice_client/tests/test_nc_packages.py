@@ -143,3 +143,24 @@ def test_editable_installs_name_their_folder():
     assert source is not None and source.endswith("tgzr.edge.nice_client")
     assert editable_source("httpx") is None  # a wheel
     assert editable_source("no-such-package") is None
+
+
+def test_an_update_the_agent_could_not_build_is_shown_not_offered():
+    """The agent could not build the org's UI environment: a restart would start the same one
+    again, so no "update available"; the Updates page says why."""
+    from tgzr.edge.nice_client.ui_env import UiStatus
+
+    status = UiStatus(running="aaa", org_lock="bbb")
+    assert status.update_available and not status.update_failed
+    status.failed = {"ccc": "no version of acme-tools==0.320"}
+    assert status.update_failed and not status.update_available
+    status.pending = "ddd"  # another one built since: offered
+    assert not status.update_failed and status.restart_ready
+
+
+def test_the_agent_says_which_builds_failed():
+    agent = FakeAgent()
+    row = {"org": "https://org.test", "pending": None, "ui_failed": {"ccc": "no version of acme-tools==0.320"}}
+    agent.extra["/clients"] = lambda body: (200, {"clients": [row]})
+    _installer, rt = installer_for(agent)
+    assert rt.ui_env._agent_state() == (None, {"ccc": "no version of acme-tools==0.320"})  # type: ignore[union-attr]

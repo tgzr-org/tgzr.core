@@ -117,3 +117,44 @@ def test_first_sign_in_does_not_force_a_restart(ui):
     assert ui.accept_pending(ORG) == h(2)
     assert ui.start(ORG, lambda env: env.lock_hash) == (h(2), False)
     assert ui.chain(ORG).previous == h(1)
+
+
+def test_a_failed_background_build_is_recorded_and_tried_again_later(ui, monkeypatch):
+    from tgzr.edge.agent import ui_envs
+
+    ui.set_current(ORG, BuildRequest(h(1), LOCK))
+    builder = ui.store.builder
+    builder.fail = (
+        "error: No solution found when resolving dependencies\n"
+        "  cause: Because there is no version of acme-tools==0.320 and you require acme-tools==0.320, "
+        "we can conclude that your requirements are unsatisfiable.\n"
+    )
+    done = []
+    ui.prefetch_in_background(ORG, BuildRequest(h(2), LOCK), lambda info, err: done.append(err)).join(5)
+    assert done and done[0] is not None
+    chain = ui.chain(ORG)
+    assert chain.pending is None and chain.failing == []  # not "failing": it is tried again later
+    assert "acme-tools==0.320" in chain.build_errors[h(2)]  # uv's cause, for the user
+    builds = len(builder.builds)
+    assert ui.prefetch(ORG, BuildRequest(h(2), LOCK)) is None and len(builder.builds) == builds  # not now
+
+    builder.fail = None  # fixed (the index, or the network)
+    monkeypatch.setattr(ui_envs, "BUILD_RETRY_AFTER", 0.0)
+    assert ui.prefetch(ORG, BuildRequest(h(2), LOCK)) is not None
+    chain = ui.chain(ORG)
+    assert chain.pending == h(2) and chain.build_errors == {} and chain.build_failed_at == {}
+
+
+def test_a_publisher_the_managing_org_refuses_is_recorded_with_its_reason(tmp_path):
+    """andarta's lock needs andartech/beta; the home is managed by another org, which does
+    not accept that publisher: the client must be able to say so (it used to be silent)."""
+    from tgzr.edge.agent.policy import AcceptedIndexes
+
+    policy = AcceptedIndexes({"platform": "https://pi.example/tgzr/beta"}, "Miyu")
+    store = EnvStore(tmp_path / "envs", builder=FakeBuilder(), policy=policy)
+    ui = UiEnvironments(tmp_path / "agent" / "ui", store)
+    ui.set_current(ORG, BuildRequest(h(1), LOCK))
+    lock = "# indexes: tgzr=https://pi.example/tgzr/beta, own=https://pi.example/own/beta\n" + LOCK
+    ui.prefetch_in_background(ORG, BuildRequest(h(2), lock, org=ORG)).join(5)
+    why = ui.chain(ORG).build_errors[h(2)]
+    assert "https://pi.example/own/beta" in why and "Miyu does not accept" in why

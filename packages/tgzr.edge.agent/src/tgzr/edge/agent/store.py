@@ -199,11 +199,13 @@ class UvBuilder:
 
     def commands(self, req: BuildRequest, folder: Path, indexes: Sequence[IndexRef]) -> list[list[str]]:
         lock = str(folder / "lock.txt")
-        index_args = [arg for ix in indexes for arg in ("--index", f"{ix.name}={ix.url}")]
-        if not index_args:
-            # A lock naming no index must not fall back to uv's default index (PyPI): no
-            # publisher policy ever accepted it (V3-D26).
-            index_args = ["--no-index"]
+        # The indexes exactly as the lock was resolved with them (resolve.index_args): uv keeps a
+        # package on the first index that has it, so another order can look for a pinned version
+        # on an index that lacks it. A lock naming no index must not fall back to uv's default
+        # index (PyPI): no publisher policy ever accepted it (V3-D26): --no-index.
+        from tgzr.libs.package_management.resolve import index_args as uv_index_args
+
+        index_args = uv_index_args([ix.url for ix in indexes])
         if req.kind == "venv":
             venv = str(folder / "venv")
             cmds = []

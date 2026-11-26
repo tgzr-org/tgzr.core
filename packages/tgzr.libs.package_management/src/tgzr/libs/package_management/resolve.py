@@ -209,6 +209,20 @@ def merge(declared: Iterable[Declared], target: Target) -> list[Merged]:
     return list(out.values())
 
 
+def index_args(indexes: Sequence[str]) -> list[str]:
+    """uv's options for ``indexes`` as every resolve and install here passes them: the
+    first is ``--default-index`` (searched last), the others ``--index`` (searched
+    first, in order). A lock resolved this way only installs the same way: uv keeps a
+    package on the first index that has it, so another order can look for a pinned
+    version on an index that lacks it. No index: ``--no-index`` (never PyPI)."""
+    if not indexes:
+        return ["--no-index"]
+    args = ["--default-index", indexes[0]]
+    for url in indexes[1:]:
+        args += ["--index", url]
+    return args
+
+
 def resolve(
     requirements: Sequence[Requirement],
     target: Target,
@@ -217,9 +231,13 @@ def resolve(
     find_links: Sequence[str] = (),
 ) -> dict[str, str]:
     """Pinned versions (canonical name -> version) of the whole set for the
-    target, transitive dependencies included. ``indexes`` are in priority
-    order; uv's first-index strategy keeps a package on the first index that
-    has it. ``find_links`` alone (no index) is for local wheel folders."""
+    target, transitive dependencies included. ``indexes``: the first is uv's
+    ``--default-index``, the others ``--index``; uv searches the ``--index``
+    ones first, in order, and the default last, and keeps a package on the
+    first index that has it (first-index strategy). So an org index listed
+    after ``tgzr/beta`` wins for a package both have: installs pass the
+    indexes the same way (:func:`index_args`). ``find_links`` alone (no index)
+    is for local wheel folders."""
     if not requirements:
         return {}
     if not indexes and not find_links:
@@ -238,12 +256,7 @@ def resolve(
         "--quiet",
         "--no-config",
     ]
-    if indexes:
-        cmd += ["--default-index", indexes[0]]
-        for url in indexes[1:]:
-            cmd += ["--index", url]
-    else:
-        cmd.append("--no-index")
+    cmd += index_args(indexes)
     for fl in find_links:
         cmd += ["--find-links", fl]
     with tempfile.TemporaryDirectory(prefix="tgzr-resolve-") as cwd:
@@ -397,12 +410,7 @@ def compile_lock(
             "--no-config",
             "--no-progress",
         ]
-        if indexes:
-            cmd += ["--default-index", indexes[0]]
-            for url in indexes[1:]:
-                cmd += ["--index", url]
-        else:
-            cmd.append("--no-index")
+        cmd += index_args(indexes)
         for fl in find_links:
             cmd += ["--find-links", fl]
         cons = [str(c) for c in constraints] + [f"{k}=={v}" for k, v in sorted(provided.items())]

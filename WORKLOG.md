@@ -153,6 +153,15 @@ falls back to the default, a clashing user theme becomes "<name> (mine)"), so th
 themes are never dropped; theme packages are "Look and feel" in the hub. The example branding
 declares "My Studio" and makes it the default: in this workspace (`uv sync --all-packages`
 installs it) the client starts on it.
+Unreleased (2026-11-26, found on andarta): the agent installed a UI lock with the indexes in a
+different priority than the org resolved it (`--index` for each vs the resolver's `--default-index`
+first, searched last). With `andartech-nice-apps-prodtools` on both `tgzr/beta` (old copies) and
+`andartech/beta` (0.320), every build of andarta's lock failed, silently (the background build
+ignored errors), so the client said "restart needed" forever. Now both use
+`resolve.index_args`; a failed background build is logged, recorded with uv's cause
+(`UiChain.build_errors`, `ui_failed` in `GET /clients`), shown on the Updates page (no false
+"update available") and tried again after 15 minutes. The stale copies on `tgzr/beta` are worth
+removing anyway.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

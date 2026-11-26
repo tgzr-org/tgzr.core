@@ -7,7 +7,15 @@ import shutil
 import pytest
 from packaging.requirements import Requirement
 from pm_wheels import make_wheel
-from tgzr.libs.package_management.resolve import Declared, ResolutionError, Target, TargetError, merge, resolve
+from tgzr.libs.package_management.resolve import (
+    Declared,
+    ResolutionError,
+    Target,
+    TargetError,
+    index_args,
+    merge,
+    resolve,
+)
 
 LINUX = Target("3.12", "x86_64-unknown-linux-gnu")
 WINDOWS = Target("3.12", "x86_64-pc-windows-msvc")
@@ -128,3 +136,16 @@ def test_target_current():
     for machine, plat in [("sparc", "linux"), ("x86_64", "freebsd14"), ("mips", "darwin")]:
         with pytest.raises(TargetError):
             Target.current(machine=machine, sys_platform=plat)
+
+
+def test_index_args_the_first_is_the_default_searched_last():
+    assert index_args([]) == ["--no-index"]  # never PyPI
+    assert index_args(["https://a/simple"]) == ["--default-index", "https://a/simple"]
+    assert index_args(["https://a/simple", "https://b/simple", "https://c/simple"]) == [
+        "--default-index",
+        "https://a/simple",
+        "--index",
+        "https://b/simple",
+        "--index",
+        "https://c/simple",
+    ]

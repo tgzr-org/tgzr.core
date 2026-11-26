@@ -92,7 +92,7 @@ def test_target_build_uses_the_given_interpreter(tmp_path):
     assert cmd[cmd.index("--python") + 1] == dcc_python
     assert cmd[cmd.index("--target") + 1] == str(info.path / "site")
     assert "--no-deps" in cmd and "--require-hashes" in cmd
-    assert cmd[cmd.index("--index") + 1] == "studio=https://pkgs.studio.example/simple"
+    assert cmd[cmd.index("--default-index") + 1] == "https://pkgs.studio.example/simple"
 
 
 def test_venv_build_commands(tmp_path):
@@ -159,3 +159,20 @@ def test_pins_and_bad_hashes(tmp_path):
     assert store.pins() == {H1}
     with pytest.raises(ValueError):
         store.folder("../../etc")
+
+
+def test_builds_pass_the_indexes_as_the_lock_was_resolved(tmp_path):
+    """The org resolves with the first index as uv's default (searched last) and the others
+    before it: an install with another order looked for a pinned version on an index that
+    lacked it (andarta: a package of the org's own index also on tgzr/beta, older)."""
+    calls = []
+    store = EnvStore(tmp_path / "envs", builder=UvBuilder(uv="uv", runner=lambda c, e, log: calls.append(c) or 0))
+    lock = (
+        "# indexes: tgzr=https://pi.example/tgzr/beta, own=https://pi.example/own/beta\n"
+        "iniconfig==2.0.0 --hash=sha256:00\n"
+    )
+    store.ensure(BuildRequest(H2, lock, interpreter="3.12"))
+    sync = calls[-1]
+    assert sync[sync.index("--default-index") + 1] == "https://pi.example/tgzr/beta"
+    assert sync[sync.index("--index") + 1] == "https://pi.example/own/beta"
+    assert sync.count("--index") == 1
