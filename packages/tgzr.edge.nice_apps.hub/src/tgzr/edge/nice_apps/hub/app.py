@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -25,6 +26,8 @@ from tgzr.edge.nice_apps.hub.source import HubSource, IndexSource, is_newer, sea
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.installer import InstallError, Origin, PackageInstaller, PackageState, PackageStatus
 from tgzr.libs.package_management.catalog import TOPICS, CatalogEntry, Kind
+from tgzr.libs.package_management.org_modules import parse_module_spec
+from tgzr.orgs.contract.builtins import access
 
 __all__ = ["app", "state"]
 
@@ -459,6 +462,78 @@ async def topic_page(topic: str) -> None:
     live(draw)
 
 
+@dataclass
+class OrgFacts:
+    """What the hub knows of the user's org, to tell what an app needs from it (V3-D40)."""
+
+    modules: dict[str, str]  # namespace -> module version
+    granted: dict[str, bool]  # permission -> granted to the user across the org (access.check)
+
+    def holds(self, permission: str) -> bool | None:
+        """True or False as the org answered; None when it was not asked or could not say."""
+        return self.granted.get(permission)
+
+
+def org_facts(permissions: Iterable[str] = ()) -> OrgFacts | None:
+    """Blocking. None when the org cannot say (not signed in, unavailable): the hub then
+    lists what an app needs without telling what the org has. Each permission is asked
+    with ``access.check`` on ``org:self``, so roles and relation bindings (``entities:read``
+    for every member) both count."""
+    try:
+        rt = app.context.runtime
+        modules = rt.read_org_modules()
+        session = rt.require_session()
+    except Exception:  # noqa: BLE001 - only information: the page shows the rest
+        return None
+    granted: dict[str, bool] = {}
+    for permission in permissions:
+        try:
+            granted[permission] = session.q(access.check, {"permission": permission}).allowed
+        except Exception:  # noqa: BLE001 - unanswered: shown without a mark
+            continue
+    return OrgFacts(modules, granted)
+
+
+def unmet(spec: str, facts: OrgFacts | None) -> str | None:
+    """Why the org does not meet a module spec, in words; None when it does or cannot say."""
+    if facts is None:
+        return None
+    try:
+        return parse_module_spec(spec).unmet(facts.modules)
+    except ValueError:  # validated when the catalog read it
+        return None
+
+
+def missing_modules(entry: CatalogEntry, facts: OrgFacts | None) -> list[str]:
+    return [why for spec in entry.org_modules if (why := unmet(spec, facts)) is not None]
+
+
+def needs_section(entry: CatalogEntry, facts: OrgFacts | None) -> None:
+    """The org modules and permissions the app's pages need: information only."""
+    if not entry.org_modules and not entry.permissions:
+        return
+    with ui.column().classes("gap-1").mark("hub-needs"):
+        ui.label("What it needs from your organization").classes("text-xl font-medium")
+        for spec in entry.org_modules:
+            gone = unmet(spec, facts)
+            with ui.row().classes("items-center gap-2 no-wrap").mark(f"hub-needs-module-{spec}"):
+                ui.icon("extension_off" if gone else "extension", color="warning" if gone else None)
+                ui.label(f"The {spec} module")
+                if gone:
+                    ui.label(f"{gone}: ask an admin to install it").classes("text-sm opacity-70").mark(
+                        "hub-module-missing"
+                    )
+        for permission, why in entry.permissions.items():
+            held = facts.holds(permission) if facts is not None else None
+            with ui.row().classes("items-center gap-2 no-wrap").mark(f"hub-needs-permission-{permission}"):
+                ui.icon("check_circle" if held else "help_outline", color="positive" if held else None)
+                ui.label(f"{why} ({permission})")
+                if held is False:
+                    ui.label(
+                        "not granted to you across the organization: it may be on some entities, or ask an admin"
+                    ).classes("text-sm opacity-70").mark("hub-permission-not-held")
+
+
 def _find(name: str) -> CatalogEntry | None:
     src = source()
     return src.entry(name) or next((e for e in src.installed() if e.name == name), None)
@@ -469,6 +544,8 @@ async def app_page(name: str) -> None:
     src = source()
     src.refresh()
     body = ui.column().classes("w-full max-w-5xl mx-auto gap-6 p-4")
+    shown = _find(name)
+    facts = await run.io_bound(org_facts, list(shown.permissions) if shown is not None else [])
 
     def draw() -> None:
         body.clear()
@@ -498,6 +575,11 @@ async def app_page(name: str) -> None:
                             ui.label(", ".join(kinds))
                     with ui.row().classes("mt-3"):
                         action_buttons(entry, status)
+                    missing = missing_modules(entry, facts)
+                    if missing:
+                        ui.label(
+                            f"Some of its pages need {', '.join(missing)}, which your organization does not have."
+                        ).classes("text-sm text-warning").mark("hub-modules-warning")
             shots = [p for p in (src.asset(s) for s in entry.screenshots) if p is not None]
             if shots:
                 with ui.scroll_area().classes("w-full h-80").mark("hub-screenshots"):
@@ -512,6 +594,7 @@ async def app_page(name: str) -> None:
                         with ui.row().classes("items-center gap-2"):
                             ui.icon("check_circle", color="positive")
                             ui.label(line)
+            needs_section(entry, facts)
             links = [
                 (label, icon, getattr(entry.links, field))
                 for field, label, icon in LINKS
@@ -535,6 +618,7 @@ async def app_page(name: str) -> None:
                         ("Package", entry.distribution),
                         ("Licence", entry.license),
                         ("Python", entry.requires_python),
+                        ("Org modules", ", ".join(entry.org_modules)),
                         ("Source", entry.index_url or "this computer"),
                         ("Source code", entry.links.source or ""),
                     ]

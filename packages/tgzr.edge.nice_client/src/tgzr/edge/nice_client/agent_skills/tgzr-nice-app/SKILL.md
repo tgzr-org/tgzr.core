@@ -324,6 +324,14 @@ org's package indexes. Put a `tgzr_hub_data.toml` next to your package's
 `hub_assets/`), `topics`, `provides` (what it adds, in plain words for users),
 `description` and `[links]`. Every field is optional and falls back to the
 package metadata (README, pyproject `description`, authors, `project_urls`).
+Declare what your pages need from the org, for the hub to show (information
+only, nothing is blocked): `org_modules = ["tasks>=1.0"]` (the specs your pages
+check; the hub warns when the user's org lacks one) and a `[permissions]` table,
+permission → why in words (`"tasks:write" = "Assign tasks to people"`): the hub
+asks the org (`access.check` on `org:self`) and marks those granted to the user
+across the org, by a role or a relation binding. Permissions, not roles: each
+org names its own roles. A hub up to 0.311 does not know these two fields and
+reports a hub data problem: depend on the tgzr release that adds them.
 `uvx tgzr.tools.devops hub-data init` writes one, `hub-data check` builds the
 wheel and shows what the hub will show. Write for users, not developers: no
 package names or API words in the title, tagline or provides.

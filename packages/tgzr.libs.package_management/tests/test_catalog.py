@@ -75,6 +75,23 @@ def test_hub_data_is_strict():
         parse_hub_data("title = ")
 
 
+def test_hub_data_org_modules_and_permissions():
+    hub = parse_hub_data(
+        'org_modules = ["tasks>=1.0,<2", "directory"]\n[permissions]\n"tasks:write" = "Assign tasks"\n'
+    )
+    assert hub.org_modules == ["tasks>=1.0,<2", "directory"]
+    assert hub.permissions == {"tasks:write": "Assign tasks"}
+    with pytest.raises(HubDataError, match="not a module namespace"):
+        parse_hub_data('org_modules = ["Tasks-Pro"]')
+    with pytest.raises(HubDataError, match="only a module namespace"):
+        parse_hub_data('org_modules = ["tasks[org]"]')
+    with pytest.raises(HubDataError, match="invalid permission"):
+        parse_hub_data('[permissions]\n"write tasks" = "Assign tasks"\n')
+    data = wheel(hub='org_modules = ["tasks>=1.0"]\n[permissions]\n"tasks:write" = "Assign tasks"\n')
+    e = build_entry(read_wheel(data), key="k", assets_prefix="k")
+    assert (e.org_modules, e.permissions) == (["tasks>=1.0"], {"tasks:write": "Assign tasks"})
+
+
 def test_unmet_org_modules():
     org = {"tasks": "1.2.0", "directory": "0.9"}
     assert unmet_modules(["tasks", "tasks>=1.0,<2"], org) == []

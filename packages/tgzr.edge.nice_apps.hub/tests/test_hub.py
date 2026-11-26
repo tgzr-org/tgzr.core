@@ -8,6 +8,7 @@ from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 
 import pytest
+from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui import ui
 from nicegui.testing import User
 from tgzr.edge.nice_apps.hub import app as hub_app
@@ -351,3 +352,78 @@ async def test_topic_page(user: User, env):
     await user.open("/apps/hub/topic/review")
     await user.should_see(marker="card-acme-review")
     await user.should_not_see(marker="card-acme-notes")
+
+
+BOARD = entry(
+    "acme-board",
+    "Board",
+    org_modules=["tasks>=1.0"],
+    permissions={"tasks:read": "See the tasks", "tasks:write": "Assign tasks"},
+)
+
+
+def text_of(user: User, marker: str) -> str:
+    [row] = user.find(marker=marker).elements
+    return " ".join(e.text for e in row.descendants() if hasattr(e, "text"))
+
+
+async def test_what_an_app_needs_from_the_org(user: User, env, monkeypatch):
+    import importlib
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
+    src, _ = env
+    src._entries.append(BOARD)
+    asked: list[list[str]] = []
+
+    def facts(modules: dict[str, str], granted: dict[str, bool]):
+        def org_facts(permissions=()):
+            asked.append(list(permissions))
+            return module.OrgFacts(modules, granted)
+
+        return org_facts
+
+    monkeypatch.setattr(module, "org_facts", facts({"tasks": "0.9"}, {"tasks:read": True, "tasks:write": False}))
+    await user.open("/apps/hub/app/acme-board")
+    await user.should_see("tasks>=1.0 (the org has 0.9)", marker="hub-modules-warning")
+    assert asked == [["tasks:read", "tasks:write"]]  # the org is asked about each declared one
+    assert "ask an admin" in text_of(user, "hub-needs-module-tasks>=1.0")
+    assert "not granted" not in text_of(user, "hub-needs-permission-tasks:read")
+    assert "not granted to you across the organization" in text_of(user, "hub-needs-permission-tasks:write")
+    await user.should_see(marker="hub-get")  # information only: the install is not blocked
+
+    # The org meets it, and grants both (by a role or a relation: the org decides).
+    monkeypatch.setattr(module, "org_facts", facts({"tasks": "1.1"}, {"tasks:read": True, "tasks:write": True}))
+    await user.open("/apps/hub/app/acme-board")
+    await user.should_see(marker="hub-needs")
+    await user.should_not_see(marker="hub-modules-warning")
+    await user.should_not_see(marker="hub-module-missing")
+    await user.should_not_see(marker="hub-permission-not-held")
+
+    # The org cannot say: the needs are listed, nothing is marked.
+    monkeypatch.setattr(module, "org_facts", lambda permissions=(): None)
+    await user.open("/apps/hub/app/acme-board")
+    await user.should_see(marker="hub-needs-permission-tasks:write")
+    await user.should_not_see(marker="hub-modules-warning")
+    await user.should_not_see(marker="hub-permission-not-held")
+
+
+def test_org_facts_without_a_session():
+    import importlib
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
+    assert module.org_facts() is None  # not set up, or not signed in: no facts, no error
+
+
+def test_org_facts_ask_the_org(nc_live, issuer):
+    """bob is a member with no role: entities:read comes from the members' relation
+    binding, not a role, and the org says so (access.check); entities:admin it does not grant."""
+    import importlib
+
+    from nc_helpers import FakeAgent, client_runtime
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
+    url, _ids = nc_live
+    client_runtime(url, issuer.token(sub="bob"), plugins=[hub_app], agent=FakeAgent())
+    facts = module.org_facts(["entities:read", "entities:admin"])
+    assert facts is not None and "entities" in facts.modules
+    assert facts.granted == {"entities:read": True, "entities:admin": False}

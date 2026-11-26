@@ -47,6 +47,7 @@ import httpx
 from packaging.utils import canonicalize_name
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from tgzr.libs.package_management.index import JSON_ACCEPT, IndexFile, IndexUnavailable, index_files
+from tgzr.libs.package_management.org_modules import check_permission, parse_module_spec
 
 __all__ = [
     "ASSET_TYPES",
@@ -201,6 +202,13 @@ class HubData(BaseModel):
     screenshots: list[str] = Field(default_factory=list, description="Images next to this file, in order")
     topics: list[str] = Field(default_factory=list, description=f"Among: {', '.join(TOPICS)}")
     provides: list[str] = Field(default_factory=list, description="What it adds, in plain words")
+    org_modules: list[str] = Field(
+        default_factory=list, description="Org modules some pages need (module versions), e.g. 'tasks>=1.0'"
+    )
+    permissions: dict[str, str] = Field(
+        default_factory=dict,
+        description="Permissions its pages need, and why in plain words: 'tasks:write' = 'Assign tasks'",
+    )
     links: HubLinks = Field(default_factory=HubLinks)
 
     @field_validator("topics")
@@ -209,6 +217,20 @@ class HubData(BaseModel):
         unknown = [t for t in value if t not in TOPICS]
         if unknown:
             raise ValueError(f"unknown topics {unknown}: use {', '.join(TOPICS)}")
+        return value
+
+    @field_validator("org_modules")
+    @classmethod
+    def _module_specs(cls, value: list[str]) -> list[str]:
+        for spec in value:
+            parse_module_spec(spec)
+        return value
+
+    @field_validator("permissions")
+    @classmethod
+    def _permissions(cls, value: dict[str, str]) -> dict[str, str]:
+        for name in value:
+            check_permission(name)
         return value
 
     @field_validator("icon", "description_file")
@@ -421,6 +443,8 @@ class CatalogEntry(BaseModel):
     screenshots: list[str] = Field(default_factory=list)
     topics: list[str] = Field(default_factory=lambda: ["other"])
     provides: list[str] = Field(default_factory=list)
+    org_modules: list[str] = Field(default_factory=list)  # V3-D40: module specs some pages need
+    permissions: dict[str, str] = Field(default_factory=dict)  # permission -> why
     links: HubLinks = Field(default_factory=HubLinks)
     keywords: list[str] = Field(default_factory=list)
     license: str = ""
@@ -534,6 +558,8 @@ def build_entry(
         screenshots=[p for p in (prefixed(s) for s in hub.screenshots) if p],
         topics=hub.topics or ["other"],
         provides=hub.provides,
+        org_modules=hub.org_modules,
+        permissions=hub.permissions,
         links=hub.links.merged(_metadata_links(info)),
         keywords=keywords,
         license=info.first("license-expression") or (info.first("license") if len(info.first("license")) < 80 else ""),

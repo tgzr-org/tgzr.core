@@ -74,6 +74,13 @@ provides = [
     # "A widget for the home screen that ...",
 ]
 # description = """Markdown shown under About (default: the README)."""
+# Org modules some pages need (module namespaces and module versions, V3-D40): the hub
+# warns when the user's org lacks one; guard those pages with app.modules_available().
+# org_modules = ["tasks>=1.0"]
+
+# Permissions the pages need, and why, in words for users (information only).
+# [permissions]
+# "tasks:write" = "Assign tasks to people"
 
 [links]
 # website = "https://..."
@@ -140,6 +147,8 @@ class HubReport:
             ("screenshots", ", ".join(e.screenshots) or "(none)"),
             ("topics", ", ".join(TOPICS.get(t, t) for t in e.topics)),
             ("provides", "; ".join(e.provides) or "(from the kinds)"),
+            ("org modules", ", ".join(e.org_modules) or "(none)"),
+            ("permissions", "; ".join(f"{p} ({why})" for p, why in e.permissions.items()) or "(none)"),
             ("description", (e.description.splitlines() or ["(none)"])[0][:70] + " ..."),
         ]
         for name, value in rows:
@@ -163,6 +172,7 @@ def check_wheel(wheel: Path) -> HubReport:
         name: ("hub data" if name in given else "fallback")
         for name in ("title", "tagline", "publisher", "icon", "screenshots", "topics", "provides", "description")
     }
+    sources["org modules"] = sources["permissions"] = "hub data"  # no fallback
     report = HubReport(entry, sources)
     if info.hub_data_error:
         report.problems.extend(info.hub_data_error.split("; "))

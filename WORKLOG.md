@@ -117,6 +117,14 @@ paths, and a repeated first page ends the paging.
 Unreleased too (separate commit): the admin UI's Entities page sets a type's icon (Material name,
 with a preview) when defining it, shows each type's icon, and edits a type's title, icon and
 allowed parents in a dialog (`update` re-sends the current schema and code pattern).
+Unreleased too (V3-D40, not yet checked by hand): `NiceApp.modules_available(specs)` /
+`missing_modules(specs)` guard pages that need org modules (specs over module namespaces and
+module versions, `tgzr.libs.package_management.org_modules`; the org's list from `/info`, kept
+30 s). Hub data `org_modules` and `[permissions]` (permission → why): the hub's app page lists
+them, warns when the org lacks a module, marks the permissions the org grants the user across
+the org (`access.check` on `org:self`: roles and relation bindings, so `entities:read` for members);
+`hub-data init/check` show them. A hub up to 0.311 reports a hub data problem for a package using
+them (`HubData` forbids unknown fields); a catalog that cached such a wheel keeps that entry.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 
