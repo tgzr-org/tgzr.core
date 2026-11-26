@@ -299,21 +299,23 @@ class ShellView:
                 with ui.icon("crop_square").classes("hover:cursor-pointer p-4").tooltip("Apps").mark("nav-apps"):
                     self.switcher = ui.menu().mark("app-switcher")
 
+            # The apps' items wrap (the header grows: Quasar's layout moves the page and
+            # the drawers down with it); the menu and the avatar stay at the end.
             with ui.row().classes("items-center justify-end gap-2 no-wrap min-w-0"):
                 self.app_header = (
-                    ui.row().classes("items-center gap-2 no-wrap min-w-0 overflow-x-auto").mark("app-header")
+                    ui.row().classes("items-center justify-end gap-2 flex-wrap min-w-0").mark("app-header")
                 )
 
                 with (
                     ui.button(icon="more_vert")
-                    .classes("text-secondary")
+                    .classes("text-secondary shrink-0")
                     .props("flat round dense")
                     .mark("app-menu-button") as self.app_menu_button
                 ):
                     self.app_menu = ui.menu().mark("app-menu")
                 self.app_menu_button.set_visibility(False)
 
-                with ui.button().props("round dense flat padding=0").mark("avatar") as self.avatar:
+                with ui.button().props("round dense flat padding=0").classes("shrink-0").mark("avatar") as self.avatar:
                     self.avatar_face = ui.element("div")  # the user's picture, or their initial
                     self.user_card = ui.menu().mark("user-card")
 
