@@ -624,12 +624,18 @@ def get_query(ctx: QueryCtx, params: GetEntityParams) -> EntityRow:
 
 @module.query(contract.search, permission=PERM_READ)
 def search_query(ctx: QueryCtx, params: SearchParams) -> list[EntityRow]:
-    """Entities whose code or name contains the text (case-insensitive)."""
+    """Entities whose code or name contains the text (case-insensitive), of a type and
+    below an entity when asked; shallowest first, a page at a time (``offset``, ``limit``)."""
     like = f"%{params.text.lower()}%"
     stmt = select(*_cols).where(or_(func.lower(tree.c.code).like(like), func.lower(tree.c.name).like(like)))
     if params.type:
         stmt = stmt.where(tree.c.type == params.type)
-    return _rows(ctx, _visible(ctx, stmt.order_by(tree.c.depth, tree.c.code).limit(params.limit)))
+    if params.under:
+        below = select(ancestors.c.descendant_id).where(ancestors.c.ancestor_id == params.under, ancestors.c.depth > 0)
+        stmt = stmt.where(tree.c.id.in_(below))
+    # The id last: rows with the same depth and code keep their order from page to page.
+    stmt = stmt.order_by(tree.c.depth, tree.c.code, tree.c.id).offset(params.offset).limit(params.limit)
+    return _rows(ctx, _visible(ctx, stmt))
 
 
 @module.query(contract.path, permission=PERM_READ)

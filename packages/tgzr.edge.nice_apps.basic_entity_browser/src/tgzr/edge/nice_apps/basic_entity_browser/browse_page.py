@@ -13,8 +13,16 @@ import asyncio
 from typing import Any
 
 from nicegui import run, ui
+from nicegui.events import KeyEventArguments
 from tgzr.edge.nice_apps.basic_entity_browser.app import app, current_settings, save_settings, state
-from tgzr.edge.nice_apps.basic_entity_browser.model import Columns, code_path, container_types, label, visible
+from tgzr.edge.nice_apps.basic_entity_browser.model import (
+    Columns,
+    SearchPage,
+    code_path,
+    container_types,
+    label,
+    visible,
+)
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.orgs.contract.builtins import entities
 
@@ -68,6 +76,8 @@ async def browse_page() -> None:
     opts = current_settings()
     seen = state.revision
     widths: list[int] = []  # per open column, once resized; the others use the default width
+    search_type: str | None = None  # the search's type filter (this page only)
+    found: SearchPage | None = None  # the results shown; None: the results pane is closed
 
     async def fetch(query: Any, params: dict[str, Any]) -> tuple[bool, Any]:
         with messages:
@@ -82,10 +92,16 @@ async def browse_page() -> None:
 
     # -- actions ----------------------------------------------------------------------
 
-    async def select(level: int, row: Any) -> None:
+    async def again(row: Any) -> bool:
+        """The selected entity clicked again (in a column or the results): show or hide its details."""
         current = cols.selected
-        if current is not None and current.id == row.id:  # the current entity again: show or hide its details
-            await set_option(show_details=not opts.show_details)
+        if current is None or current.id != row.id:
+            return False
+        await set_option(show_details=not opts.show_details)
+        return True
+
+    async def select(level: int, row: Any) -> None:
+        if await again(row):
             return
         messages.clear()
         kids = None
@@ -100,14 +116,16 @@ async def browse_page() -> None:
         cols.back_to(level)
         render()
 
-    async def open_chain(row: Any) -> None:
-        """Open the columns down to a search result."""
+    async def pick(row: Any, chain: list[Any] | None) -> None:
+        """A search result clicked: open the columns down to it (the results stay)."""
+        if await again(row):
+            return
         messages.clear()
-        results.clear()
-        results.set_visibility(False)
-        ok, chain = await fetch(entities.path, {"id": row.id})
-        if ok and chain:
-            await open_path(chain)
+        if not chain:
+            ok, chain = await fetch(entities.path, {"id": row.id})
+            if not ok or not chain:
+                return
+        await open_path(chain)
 
     async def open_path(chain: list[Any], scroll: bool = True) -> bool:
         """Open the columns down to ``chain[-1]`` (``entities.path``, root first)."""
@@ -154,38 +172,73 @@ async def browse_page() -> None:
             level += 1
         render()
 
+    def scope() -> Any | None:
+        """The entity a new search looks under: the selected one, when the option is on."""
+        return cols.selected if opts.search_under_selected else None
+
     async def search() -> None:
-        messages.clear()
-        results.clear()
+        """Enter in the search field: a new search, first page."""
         text = (search_box.value or "").strip()
         if not text:
-            results.set_visibility(False)
+            close_results()
             return
-        ok, rows = await fetch(entities.search, {"text": text, "limit": opts.search_limit})
+        await run_search(text, scope(), search_type, 0)
+
+    async def search_again() -> None:
+        """The scope or the type changed: search again, when the results are shown."""
+        if found is not None:
+            await run_search(found.text, scope(), search_type, 0)
+
+    async def turn_page(step: int) -> None:
+        if found is not None:
+            await run_search(found.text, found.under, found.type, found.page + step)
+
+    async def run_search(text: str, under: Any | None, type_: str | None, page: int) -> None:
+        nonlocal found
+        messages.clear()
+        per_page = opts.search_limit
+        params: dict[str, Any] = {"text": text, "limit": per_page + 1, "offset": page * per_page}
+        if type_:
+            params["type"] = type_
+        if under is not None:
+            params["under"] = under.id
+        ok, rows = await fetch(entities.search, params)
         if not ok:
+            return
+        # The extra row only says that a next page exists.
+        more, rows = len(rows) > per_page, rows[:per_page]
+        if page and found is not None and found.found and rows and rows[0].id == found.found[0][0].id:
+            # An org up to 0.311 ignores the offset: the same page again, so no more pages.
+            found.more = False
+            results_pane.refresh()
             return
         rows = visible(rows, opts.show_archived)
         paths = await asyncio.gather(*(fetch(entities.path, {"id": r.id}) for r in rows))
-        results.set_visibility(True)
-        with results:
-            with ui.row().classes("w-full items-center"):
-                ui.label(f"{len(rows)} found" if rows else "Nothing found").classes("opacity-70").mark(
-                    "beb-search-count"
-                )
-                ui.space()
-                ui.button(icon="close", on_click=lambda: results.set_visibility(False)).props("flat dense round")
-            for row, (ok, chain) in zip(rows, paths, strict=True):
-                text = code_path(chain) if ok and chain else row.code
-                with (
-                    ui.item(on_click=lambda _e=None, row=row: open_chain(row))
-                    .props("dense clickable")
-                    .mark(f"beb-result-{row.code}")
-                ):
-                    with ui.item_section().props("avatar"):
-                        ui.icon(type_icon(row))
-                    with ui.item_section():
-                        ui.item_label(label(row, opts.label))
-                        ui.item_label(text).props("caption")
+        found_rows: list[tuple[Any, list[Any] | None]] = []
+        for row, (ok, chain) in zip(rows, paths, strict=True):
+            chain = chain if ok and chain else None
+            # An org up to 0.311 ignores ``under``: keep only its descendants.
+            if under is not None and chain is not None and all(r.id != under.id for r in chain[:-1]):
+                continue
+            found_rows.append((row, chain))
+        found = SearchPage(text, under, type_, page, per_page, found_rows, more)
+        results_pane.refresh()
+
+    def close_results() -> None:
+        nonlocal found
+        if found is not None:
+            found = None
+            results_pane.refresh()
+
+    async def set_search_type(name: str | None) -> None:
+        nonlocal search_type
+        search_type = name
+        search_tools.refresh()
+        await search_again()
+
+    async def toggle_search_under() -> None:
+        await set_option(search_under_selected=not opts.search_under_selected)
+        await search_again()
 
     async def set_option(**changes: Any) -> None:
         nonlocal opts, seen
@@ -200,6 +253,7 @@ async def browse_page() -> None:
         else:
             render()
         options.refresh()
+        search_tools.refresh()
 
     def follow() -> None:  # changed from the Settings page, or on another machine
         nonlocal opts, seen
@@ -302,6 +356,85 @@ async def browse_page() -> None:
                                     ui.icon("chevron_right")
 
     @ui.refreshable
+    def search_tools() -> None:
+        """In the search field: the scope (under the selected entity) and the type filter."""
+        under = opts.search_under_selected
+        ui.button(icon="account_tree", on_click=toggle_search_under).props(
+            "flat dense round" + ("" if under else " color=grey")
+        ).tooltip(
+            "Searching under the selected entity (click: everywhere)"
+            if under
+            else "Searching everywhere (click: under the selected entity)"
+        ).mark("beb-opt-search-under")
+        current = types.get(search_type) if search_type else None
+        with (
+            ui.button(icon="filter_list")
+            .props("flat dense round" + ("" if search_type else " color=grey"))
+            .tooltip(f"Only: {current.title or current.name}" if current else "Any type")
+            .mark("beb-search-type")
+        ):
+            with ui.menu():
+                ui.menu_item("Any type", on_click=lambda: set_search_type(None)).mark("beb-search-type-any")
+                for t in sorted(types.values(), key=lambda t: t.title or t.name):
+                    with (
+                        ui.menu_item(on_click=lambda _e=None, name=t.name: set_search_type(name))
+                        .classes("gap-2 items-center" + (" text-primary" if t.name == search_type else ""))
+                        .mark(f"beb-search-type-{t.name}")
+                    ):
+                        ui.icon(t.icon or "label")
+                        ui.label(t.title or t.name)
+        search_box.props["placeholder"] = placeholder()
+
+    def placeholder() -> str:
+        under = scope()
+        return f"Search under {label(under, opts.label)}" if under is not None else "Search code or name"
+
+    @ui.refreshable
+    def results_pane() -> None:
+        if found is None:
+            return
+        with (
+            ui.column()
+            .classes("w-full max-h-72 shrink-0 gap-0 no-wrap border-b border-gray-500/30")
+            .mark("beb-results")
+        ):
+            with ui.row().classes("w-full items-center gap-1 no-wrap px-2 py-1"):
+                with ui.column().classes("gap-0 flex-1 min-w-0"):
+                    ui.label(found.summary()).classes("opacity-70").mark("beb-search-count")
+                    scope_text = []
+                    if found.type:
+                        t = types.get(found.type)
+                        scope_text.append(t.title or t.name if t is not None else found.type)
+                    if found.under is not None:
+                        scope_text.append(f"under {label(found.under, opts.label)}")
+                    if scope_text:
+                        ui.label(", ".join(scope_text)).classes("text-xs opacity-60 truncate").mark("beb-search-scope")
+                prev = ui.button(icon="chevron_left", on_click=lambda: turn_page(-1)).props("flat dense round")
+                prev.tooltip("Previous page").mark("beb-results-prev").set_enabled(found.page > 0)
+                nxt = ui.button(icon="chevron_right", on_click=lambda: turn_page(1)).props("flat dense round")
+                nxt.tooltip("Next page").mark("beb-results-next").set_enabled(found.more)
+                ui.button(icon="close", on_click=close_results).props("flat dense round").tooltip(
+                    "Close (Escape)"
+                ).mark("beb-results-close")
+            selected = cols.selected
+            with ui.list().props("dense").classes("w-full flex-1 min-h-0 overflow-y-auto"):
+                for row, chain in found.found:
+                    chosen = selected is not None and selected.id == row.id
+                    with (
+                        ui.item(on_click=lambda _e=None, row=row, chain=chain: pick(row, chain))
+                        .props("clickable" + (" active" if chosen else ""))
+                        .classes("bg-primary/20" if chosen else "")
+                        .mark(f"beb-result-{row.code}")
+                    ):
+                        with ui.item_section().props("avatar").classes("min-w-0"):
+                            ui.icon(type_icon(row))
+                        with ui.item_section():
+                            ui.item_label(label(row, opts.label)).classes(
+                                "truncate" + (" opacity-50 italic" if row.archived else "")
+                            )
+                            ui.item_label(code_path(chain) if chain else row.code).props("caption").classes("truncate")
+
+    @ui.refreshable
     def details() -> None:
         if not opts.show_details:
             return
@@ -357,7 +490,9 @@ async def browse_page() -> None:
         entity's column is (smoothly when ``scroll``: a new column)."""
         crumbs.refresh()
         columns.refresh()
+        results_pane.refresh()  # the selected result follows the selection
         details.refresh()
+        search_box.props["placeholder"] = placeholder()
         scroll_to_end(smooth=scroll)
 
     def scroll_to_end(smooth: bool = True) -> None:
@@ -381,31 +516,43 @@ async def browse_page() -> None:
             search_box = (
                 ui.input(placeholder="Search code or name")
                 .props("dense outlined rounded clearable")  # a capsule
-                .classes("w-72 shrink")
+                .classes("w-80 shrink")
                 .mark("beb-search")
             )
             with search_box.add_slot("prepend"):
                 ui.icon("search")
+            with search_box.add_slot("append"):
+                search_tools()
             with ui.row().classes("items-center justify-end gap-1 flex-1 basis-0 min-w-fit no-wrap"):
                 options()
                 ui.button(icon="refresh", on_click=refresh).props("flat dense round").tooltip("Refresh").mark(
                     "beb-refresh"
                 )
         messages = ui.column().classes("w-full gap-1")
-        results = ui.card().classes("w-full max-h-72 overflow-y-auto gap-0").mark("beb-results")
-        results.set_visibility(False)
+        # The search results above the columns (they push them down), and the details
+        # pane on the right, the full height: the results never cover it.
         with ui.row().classes("w-full flex-1 min-h-0 gap-0 no-wrap"):
-            scroller = ui.row().classes("h-full flex-1 min-w-0 gap-0 no-wrap overflow-x-auto").mark("beb-columns")
-            with scroller:
-                columns()
+            with ui.column().classes("h-full flex-1 min-w-0 gap-0 no-wrap"):
+                results_pane()
+                scroller = ui.row().classes("w-full flex-1 min-h-0 gap-0 no-wrap overflow-x-auto").mark("beb-columns")
+                with scroller:
+                    columns()
             details()
 
+    def escape(e: KeyEventArguments) -> None:
+        if e.key == "Escape" and e.action.keydown:
+            close_results()
+
     search_box.on("keydown.enter", search)
+    search_box.on("keydown.escape", close_results)  # the page's keyboard ignores the inputs
+    search_box.on("clear", close_results)
+    ui.keyboard(escape, ignore=["input", "textarea"])
 
     ok, rows = await fetch(entities.entity_types, {})
     if ok:
         types = {t.name: t for t in rows}
         containers = container_types(rows)
+        search_tools.refresh()  # the type filter's menu
     # Open on the client's current context, when there is one the user can still read.
     if not (await open_context()):
         ok, rows = await children(None)

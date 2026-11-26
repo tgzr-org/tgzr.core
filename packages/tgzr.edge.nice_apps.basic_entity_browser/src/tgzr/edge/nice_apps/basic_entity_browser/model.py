@@ -22,7 +22,8 @@ class Settings(BaseModel):
         default=240, ge=160, le=480, description="Default column width, in pixels (drag a column's edge to resize it)"
     )
     show_details: bool = Field(default=True, description="Show the details pane")
-    search_limit: int = Field(default=50, ge=1, le=500, description="Search results shown at most")
+    search_limit: int = Field(default=50, ge=1, le=500, description="Search results per page")
+    search_under_selected: bool = Field(default=False, description="Search only under the selected entity")
 
 
 def label(row: Any, mode: LabelMode) -> str:
@@ -48,6 +49,29 @@ def container_types(types: Iterable[Any]) -> set[str]:
 def code_path(rows: Sequence[Any]) -> str:
     """Readable path, root first, as the client's context shows it: ``PX / T1``."""
     return " / ".join(r.code for r in rows)
+
+
+@dataclass
+class SearchPage:
+    """One page of search results, and the search that found it (kept: selecting a
+    result does not search again)."""
+
+    text: str
+    under: Any | None  # the entity searched below; None: the whole org
+    type: str | None
+    page: int  # from 0
+    per_page: int
+    found: list[tuple[Any, list[Any] | None]]  # (row, its entities.path when read)
+    more: bool  # a next page exists
+
+    def summary(self) -> str:
+        """``Nothing found``, ``3 found``, or the page's range when there are pages: ``51–100``."""
+        if not self.found:
+            return "Nothing found" if self.page == 0 else "No more results"
+        if self.page == 0 and not self.more:
+            return f"{len(self.found)} found"
+        first = self.page * self.per_page + 1
+        return f"{first}–{first + len(self.found) - 1}"
 
 
 @dataclass

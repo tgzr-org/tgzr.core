@@ -11,7 +11,7 @@ from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui.testing import User
 from org_conftest import ISSUER
 from tgzr.edge.nice_apps.basic_entity_browser import BasicEntityBrowserPlugin
-from tgzr.edge.nice_apps.basic_entity_browser.app import app, current_settings, settings
+from tgzr.edge.nice_apps.basic_entity_browser.app import app, current_settings, save_settings, settings
 from tgzr.edge.nice_apps.basic_entity_browser.model import Settings
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
@@ -84,15 +84,85 @@ async def test_columns_path_and_details(user: User, started):
     assert "tgzr-drawer" in pane.classes  # styled by the theme like the drawers
 
 
-async def test_search_opens_the_columns_down_to_the_result(user: User, started):
+@pytest.fixture
+def default_settings():
+    """The test changes the saved settings: back to the defaults after it."""
+    yield
+    save_settings(**Settings().model_dump())
+
+
+def search_for(user: User, text: str) -> None:
+    user.find(marker="beb-search").clear().type(text).trigger("keydown.enter")
+
+
+async def test_search_opens_the_columns_down_to_the_result(user: User, started, default_settings):
     await user.open(URL)
     await user.should_see(marker="beb-search")
-    user.find(marker="beb-search").type("T2").trigger("keydown.enter")
+    search_for(user, "T2")
     await user.should_see("PX / T2", marker="beb-result-T2")
     user.find(marker="beb-result-T2").click()
     await user.should_see(marker="beb-crumb-T2")
     await user.should_see(marker="beb-column-1")
     await user.should_see("PX / T2", marker="beb-fact-path")
+    await user.should_see(marker="beb-result-T2")  # the results stay
+    user.find(marker="beb-result-T2").click()  # the selected entity again: the details pane hides
+    await user.should_not_see(marker="beb-details")
+    await user.should_see(marker="beb-result-T2")
+    user.find(marker="beb-search").trigger("keydown.escape")
+    await user.should_not_see(marker="beb-results")
+
+
+async def test_search_under_the_selected_entity(user: User, started, default_settings):
+    await user.open(URL)
+    await user.should_see(marker="beb-item-PX")
+    user.find(marker="beb-item-PX").click()
+    await user.should_see(marker="beb-crumb-PX")
+    user.find(marker="beb-opt-search-under").click()
+    await until(lambda: current_settings().search_under_selected)
+    search_for(user, "X")
+    await user.should_see("Nothing found", marker="beb-search-count")  # not PX itself
+    await user.should_see("under PX", marker="beb-search-scope")
+    search_for(user, "T")
+    await user.should_see(marker="beb-result-T1")
+    await user.should_see(marker="beb-result-T2")
+    await user.should_not_see(marker="beb-result-PX")
+    user.find(marker="beb-opt-search-under").click()  # everywhere: searches again
+    await user.should_not_see(marker="beb-search-scope")
+    user.find(marker="beb-results-close").click()
+    await user.should_not_see(marker="beb-results")
+
+
+async def test_search_by_type(user: User, started):
+    await user.open(URL)
+    await user.should_see(marker="beb-search")
+    search_for(user, "X")
+    await user.should_see(marker="beb-result-PX")
+    user.find(marker="beb-search-type-task").click()  # searches again
+    await user.should_see("Nothing found", marker="beb-search-count")
+    await user.should_see("Task", marker="beb-search-scope")
+    user.find(marker="beb-search-type-any").click()
+    await user.should_see(marker="beb-result-PX")
+
+
+def enabled(user: User, marker: str) -> bool:
+    [element] = user.find(marker=marker).elements
+    return element.enabled
+
+
+async def test_search_results_by_pages(user: User, started, default_settings):
+    save_settings(search_limit=1)
+    await user.open(URL)
+    await user.should_see(marker="beb-search")
+    search_for(user, "T")
+    await user.should_see(marker="beb-result-T1")
+    assert not enabled(user, "beb-results-prev") and enabled(user, "beb-results-next")
+    user.find(marker="beb-results-next").click()
+    await user.should_see(marker="beb-result-T2")
+    await user.should_not_see(marker="beb-result-T1")
+    await user.should_see("2–2", marker="beb-search-count")
+    assert enabled(user, "beb-results-prev") and not enabled(user, "beb-results-next")
+    user.find(marker="beb-results-prev").click()
+    await user.should_see(marker="beb-result-T1")
 
 
 async def test_top_bar_options_are_the_saved_settings(user: User, started):

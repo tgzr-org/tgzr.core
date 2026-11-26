@@ -25,7 +25,9 @@ Two built-in modules of `tgzr.orgs.org` (namespaces reserved):
   JSON Schema, and a move under the entity's own subtree.
 - **Reading**: queries `entities.children`, `entities.get`, `entities.search`,
   `entities.path` (root first) and `entities.types`. Rows are only the
-  entities the caller may read.
+  entities the caller may read. `entities.search {text, type, under, limit,
+  offset}` matches code or name, optionally one type and only the descendants
+  of `under`, shallowest first; `offset` pages through the results.
 - **Projections** you may join in your own queries: `entities_tree` (one row
   per entity, with a materialized `path`) and `entities_ancestors` (closure
   table: `ancestor_id`, `descendant_id`, `depth`, depth 0 is the entity itself).

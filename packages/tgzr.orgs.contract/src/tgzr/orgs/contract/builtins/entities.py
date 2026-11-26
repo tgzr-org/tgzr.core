@@ -224,8 +224,12 @@ class GetEntityParams(BaseModel):
 
 class SearchParams(BaseModel):
     text: str = Field(min_length=1, max_length=100, description="Matches code or name (case-insensitive)")
-    type: str | None = None
+    type: str | None = Field(default=None, description="Only the entities of this type")
+    under: str | None = Field(
+        default=None, description="Only the descendants of this entity (at any depth, not the entity itself)"
+    )
     limit: int = Field(default=50, ge=1, le=500)
+    offset: int = Field(default=0, ge=0, description="Rows to skip, for pages (the order is stable)")
 
 
 class PathParams(BaseModel):

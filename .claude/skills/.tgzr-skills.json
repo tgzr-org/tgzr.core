@@ -10,8 +10,8 @@
     },
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",
-      "version": "3.0.0.dev10+gc2ecacdac",
-      "digest": "f774bda7b9048cf276aa64d85dd5189550f909057f8e4d1e7f9b2ecdaf2d42b2"
+      "version": "0.311.dev4+g2f2ab1f15",
+      "digest": "cddf76535510b384c7cb26a1538543908ddc887491a24db37105370d34cd98f1"
     },
     "tgzr-environments": {
       "distribution": "tgzr.orgs.org",

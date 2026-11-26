@@ -160,6 +160,29 @@ def test_children_search_and_archive(studio):
     assert [r.id for r in studio.queries.run(A, "entities", "search", {"text": "pil"})] == [e1]
 
 
+def test_search_below_an_entity_of_a_type_by_pages(studio):
+    p, q = create(studio, "project", "P1"), create(studio, "project", "P2")
+    e1, e2 = create(studio, "episode", "E1", p), create(studio, "episode", "E2", q)
+    s1 = create(studio, "shot", "SH001", e1)
+    s2 = create(studio, "shot", "SH002", e2)
+    studio.catch_up()
+
+    def search(**params):
+        return [r.id for r in studio.queries.run(A, "entities", "search", params)]
+
+    # Descendants at any depth; neither the entity itself nor another branch.
+    assert search(text="1", under=p) == [e1, s1]
+    assert search(text="P", under=p) == []
+    assert search(text="E", under=q) == [e2]
+    assert search(text="SH", type="shot") == [s1, s2]
+    assert search(text="SH", type="shot", under=p) == [s1]
+    # Pages: consecutive, never overlapping, shallowest first.
+    assert search(text="P") == [p, q]
+    assert search(text="E", limit=1) == [e1]
+    assert search(text="E", limit=1, offset=1) == [e2]
+    assert search(text="E", limit=1, offset=2) == []
+
+
 def test_entity_events_carry_their_access_object(studio):
     p = create(studio, "project", "P")
     (ev,) = [e for e in studio.store.read(after=0, limit=1000) if e.stream_id == p]

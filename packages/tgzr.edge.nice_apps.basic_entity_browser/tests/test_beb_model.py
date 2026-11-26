@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 from tgzr.edge.nice_apps.basic_entity_browser.model import (
     Columns,
+    SearchPage,
     Settings,
     code_path,
     container_types,
@@ -30,6 +31,17 @@ def test_settings_defaults_and_bounds():
         Settings(column_width=100)
     with pytest.raises(ValidationError):
         Settings(label="title")
+
+
+def test_search_page_summary():
+    def page(n, number=0, more=False):
+        return SearchPage("T", None, None, number, 50, [(T1, None)] * n, more)
+
+    assert page(0).summary() == "Nothing found"
+    assert page(3).summary() == "3 found"
+    assert page(50, more=True).summary() == "1–50"
+    assert page(2, number=1).summary() == "51–52"
+    assert page(0, number=1).summary() == "No more results"
 
 
 def test_labels():

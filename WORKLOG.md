@@ -106,6 +106,14 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;
 the owner's layout checks), then `handoff-2026-11-25.md`.
+Unreleased (2026-11-26, not yet checked by hand): `entities.search` takes `under` (descendants
+only, through `entities_ancestors`) and `offset` (pages; order `depth, code, id`); `type` already
+existed. The Basic Entity Browser's search has a scope toggle (setting `search_under_selected`) and
+a type menu in the field; its results sit above the columns (left of the full-height details
+pane), with previous / next page buttons (page size `search_limit`), clicks select like a column
+click, Escape or ✕ closes.
+Against an org up to 0.311 (fields ignored) the browser drops results outside `under` from their
+paths, and a repeated first page ends the paging.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

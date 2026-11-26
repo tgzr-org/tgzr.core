@@ -9,6 +9,12 @@ the client's current context. Drag a column's right edge to resize it (new
 columns start at the default width, a setting); click the selected entity
 again to show or hide the details pane, styled like a drawer (`tgzr-drawer`).
 
+The search (Enter in the field) can be limited to one entity type and to the
+entities under the selected one (the two buttons in the field). Its results
+open above the columns, beside the details pane, a page at a time (the page
+size is a setting); clicking a result selects it like a click in a column, and the
+results stay until their close button or Escape.
+
 It only uses the `entities` queries (`children`, `search`, `path`, `types`):
 the org filters every row by read access, so it shows what the user can read.
 The display options are a user document (`settings`), edited from the top bar
