@@ -69,6 +69,11 @@ class HubSource(ABC):
         """Why there are no indexes to read, as a sentence ("" when there are)."""
         return ""
 
+    def clear_cache(self) -> str:
+        """Forget what was read and read the indexes again. Returns why it cannot
+        now, as a sentence ("" when done)."""
+        return "This catalog has no cache."
+
 
 class IndexSource(HubSource):
     """The products of the client's package indexes (``indexes()``, in
@@ -137,6 +142,16 @@ class IndexSource(HubSource):
     @property
     def unavailable(self) -> str:
         return "" if self.indexes() else self._unavailable
+
+    def clear_cache(self) -> str:
+        with self._lock:
+            if self.refreshing:
+                return "The hub is reading the package indexes: try again in a moment."
+            self.catalog.clear()
+            self._installed = None
+            self._bump += 1
+        self.refresh(force=True)
+        return ""
 
     def refresh(self, *, force: bool = False) -> None:
         with self._lock:

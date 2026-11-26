@@ -268,6 +268,23 @@ def test_refresh_reads_each_release_once(tmp_path: Path):
     assert [e.version for e in reopened.entries([STAGE])] == ["1.1"]
 
 
+def test_clear_forgets_everything_read(tmp_path: Path):
+    """An entry read wrong (e.g. by an older reader) is never read again: clearing
+    the cache makes the next refresh read every wheel again."""
+    index = FakeIndex()
+    catalog = Catalog(tmp_path)
+    catalog.refresh(STAGE, index.client())
+    (catalog.assets_dir / "k").mkdir(parents=True, exist_ok=True)
+    (catalog.assets_dir / "k" / "icon.png").write_bytes(b"x")
+    v = catalog.version
+    catalog.clear()
+    assert catalog.entries([STAGE], products_only=False) == [] and catalog.status(STAGE) is None
+    assert catalog.version > v and catalog.assets_dir.is_dir() and not any(catalog.assets_dir.iterdir())
+    assert Catalog(tmp_path).entries([STAGE], products_only=False) == []  # on disk too
+    index.calls.clear()
+    assert catalog.refresh(STAGE, index.client()).read == 2  # every wheel read again
+
+
 def test_an_unreachable_index_keeps_the_cache(tmp_path: Path):
     catalog = Catalog(tmp_path)
     catalog.refresh(STAGE, FakeIndex().client())

@@ -698,6 +698,21 @@ class Catalog:
         except (OSError, ValueError):
             return _State()
 
+    def clear(self) -> None:
+        """Forget everything read: the indexes' state, the entries and their images
+        (the folder stays, with an empty ``assets``). The next refresh reads every
+        index and wheel again."""
+        import shutil
+
+        with self._lock:
+            for path in (self.folder / "entries", self.assets_dir):
+                shutil.rmtree(path, ignore_errors=True)
+            self._state_path().unlink(missing_ok=True)
+            self.assets_dir.mkdir(parents=True, exist_ok=True)
+            self._entries.clear()
+            self._state = _State()
+            self.version += 1
+
     def _save_state(self) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         tmp = self._state_path().with_suffix(".tmp")

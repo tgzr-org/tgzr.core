@@ -140,6 +140,10 @@ In 0.320 too: `tgzr.edge.nice_apps.basic_entity_browser` is renamed
 `/apps/entity_browser`, `EntityBrowserPlugin`). Users who got 0.311's from the hub keep the old
 package (never updated): remove it and get "Entity Browser" again; their display options go back
 to the defaults once (the user document is the app's).
+Unreleased: the hub has a **Settings** page with **Clear cache** (`Catalog.clear()`,
+`HubSource.clear_cache()`, refused while a refresh runs): a hub up to 0.311 cached 0.320's Entity
+Browser with a hub data problem (`[permissions]` unknown to it) and no icon, and the catalog never
+reads a release twice. More options will go on that page.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

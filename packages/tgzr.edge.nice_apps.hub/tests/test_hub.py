@@ -61,6 +61,13 @@ class FakeSource(HubSource):
         self._entries = entries
         self.refreshed = 0
         self.why = ""
+        self.cleared = 0
+        self.clear_refused = ""
+
+    def clear_cache(self) -> str:
+        if not self.clear_refused:
+            self.cleared += 1
+        return self.clear_refused
 
     @property
     def unavailable(self) -> str:
@@ -451,3 +458,32 @@ async def test_editable_installs_and_the_dev_environment(user: User, env):
     await user.open("/apps/hub/app/acme-review")  # not installed: Get, saved for later
     await user.should_see(marker="hub-get")
     await user.should_see("applies when TGZR runs without it", marker="hub-dev-warning")
+
+
+async def test_settings_clear_the_cache(user: User, env):
+    src, _ = env
+    await user.open("/apps/hub/settings")
+    await user.should_see(marker="hub-settings-cache")
+    user.find(marker="hub-clear-cache").click()
+    await user.should_see("Cache cleared")
+    assert src.cleared == 1
+    src.clear_refused = "The hub is reading the package indexes: try again in a moment."
+    user.find(marker="hub-clear-cache").click()
+    await user.should_see("try again in a moment")
+    assert src.cleared == 1
+
+
+def test_index_source_clear_cache(tmp_path, monkeypatch):
+    src = IndexSource(tmp_path, lambda: ("https://pi.test/acme/beta",))
+    forced: list[bool] = []
+    monkeypatch.setattr(src, "refresh", lambda *, force=False: forced.append(force))
+    cleared: list[int] = []
+    monkeypatch.setattr(src.catalog, "clear", lambda: cleared.append(1))
+    assert src.clear_cache() == "" and cleared == [1] and forced == [True]
+
+    class Busy:
+        def is_alive(self) -> bool:
+            return True
+
+    src._thread = Busy()  # a refresh is running: not now
+    assert "try again" in src.clear_cache() and cleared == [1]

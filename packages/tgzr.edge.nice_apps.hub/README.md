@@ -9,6 +9,7 @@ like an app store (spec D70).
   one button: **Get**, **Open**, **Update** or **Remove**. Versions, licence and
   source are under *Details*.
 - **Installed:** your apps (with their updates) and the ones provided for you.
+- **Settings:** **Clear cache** (more options later).
 - Widgets for a home screen: **New apps** and **App updates**.
 
 The words are the user's: "apps", never "packages"; uv's errors become plain
@@ -21,7 +22,9 @@ client's), through `tgzr.libs.package_management.catalog`: it lists the
 **products** of each index (distributions with an app or a branding entry point;
 libraries are not shown), reads each new release's wheel once (no code runs) and
 keeps the result in `<home>/cache/hub`. The cache is shown at once and offline, and
-refreshed in the background every 15 minutes. Nothing else is fetched: no homepage,
+refreshed in the background every 15 minutes. A release is read once: when it was
+read wrong (an older hub refusing hub data fields it did not know yet), Settings →
+**Clear cache** makes the hub read everything again (`Catalog.clear()`). Nothing else is fetched: no homepage,
 favicon or remote image.
 
 Installing goes through the client's `PackageInstaller` service (client API 2.6):

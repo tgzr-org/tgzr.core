@@ -734,6 +734,32 @@ async def installed_page() -> None:
     live(draw)
 
 
+@app.page("/settings", title="Settings")
+async def settings_page() -> None:
+    """The hub's options (more to come): for now, clearing its cache."""
+    with ui.column().classes("w-full max-w-5xl mx-auto gap-6 p-4"):
+        page_title("Settings")
+        with ui.card().classes("w-full").mark("hub-settings-cache"):
+            ui.label("Cache").classes("text-xl font-medium")
+            ui.label(
+                "The hub keeps what it read from your organization's package sources on this computer: "
+                "the apps' descriptions, icons and screenshots. Clear it when an app does not look right: "
+                "the hub then reads everything again."
+            ).classes("opacity-80")
+
+            def clear() -> None:
+                why = source().clear_cache()
+                _served.clear()
+                if why:
+                    ui.notify(why, type="warning")
+                else:
+                    ui.notify("Cache cleared: reading the package sources again.", type="positive")
+
+            ui.button("Clear cache", icon="delete_sweep", on_click=clear).props("outline no-caps").mark(
+                "hub-clear-cache"
+            )
+
+
 # -- widgets ------------------------------------------------------------------------------
 
 
