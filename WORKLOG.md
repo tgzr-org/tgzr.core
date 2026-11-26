@@ -125,6 +125,10 @@ them, warns when the org lacks a module, marks the permissions the org grants th
 the org (`access.check` on `org:self`: roles and relation bindings, so `entities:read` for members);
 `hub-data init/check` show them. A hub up to 0.311 reports a hub data problem for a package using
 them (`HubData` forbids unknown fields); a catalog that cached such a wheel keeps that entry.
+Unreleased too (separate commit): the hub's app page says when the installed version is editable
+(`PackageStatus.editable`, from `direct_url.json`), and under `--dev-repo`
+(`PackageInstaller.dev_environment()`, lock hash "dev") warns that Get / Update / Remove are saved
+but only apply when TGZR runs without it; the overlay no longer offers a restart there.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

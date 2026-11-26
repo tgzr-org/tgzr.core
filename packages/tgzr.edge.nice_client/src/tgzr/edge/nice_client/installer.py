@@ -45,6 +45,7 @@ __all__ = [
     "PackageInstaller",
     "PackageState",
     "PackageStatus",
+    "editable_source",
     "plain_error",
 ]
 
@@ -74,6 +75,32 @@ class PackageStatus:
     state: PackageState
     installed: str | None  # the version in the running venv
     origin: Origin | None = None  # for PROVIDED: the client or the org
+    editable: str | None = None  # installed editable: its source folder (a development install)
+
+
+def editable_source(name: str) -> str | None:
+    """The source folder of an editable install of ``name`` (its ``direct_url.json``,
+    PEP 610), else None."""
+    import json
+    import urllib.parse
+    import urllib.request
+
+    try:
+        text = metadata.distribution(name).read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return None
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not (data.get("dir_info") or {}).get("editable"):
+        return None
+    url = str(data.get("url", ""))
+    if url.startswith("file:"):
+        return urllib.request.url2pathname(urllib.parse.urlparse(url).path)
+    return url or None
 
 
 class PackageInstaller(Service):
@@ -96,6 +123,11 @@ class PackageInstaller(Service):
 
     @abstractmethod
     def status(self, name: str) -> PackageStatus: ...
+
+    def dev_environment(self) -> bool:
+        """The client runs a development environment (``tgzr --dev-repo``): installs,
+        updates and removals are saved, but only apply when TGZR runs without it."""
+        return False
 
     @abstractmethod
     def install(self, name: str) -> None:
@@ -188,6 +220,9 @@ class ClientInstaller(PackageInstaller):
                 return f"Your organization could not be asked for its apps: {e}"
         return ""
 
+    def dev_environment(self) -> bool:
+        return self.app.context.runtime.lock_hash == "dev"
+
     def _org_packages(self) -> set[str]:
         env = self._env()
         if env is None or env.status is None:
@@ -201,17 +236,19 @@ class ClientInstaller(PackageInstaller):
             installed: str | None = metadata.version(name)
         except metadata.PackageNotFoundError:
             installed = None
+        editable = editable_source(name) if installed else None
         if name == "tgzr-edge-nice-client" or name.replace("-", ".") == "tgzr.edge.nice_client":
-            return PackageStatus(name, PackageState.PROVIDED, installed, Origin.CLIENT)
+            return PackageStatus(name, PackageState.PROVIDED, installed, Origin.CLIENT, editable)
         if name in self._org_packages():
-            return PackageStatus(name, PackageState.PROVIDED, installed, Origin.ORG)
+            return PackageStatus(name, PackageState.PROVIDED, installed, Origin.ORG, editable)
         saved = env is not None and name in env.user_package_names()
         if saved:
-            return PackageStatus(name, PackageState.INSTALLED if installed else PackageState.INSTALL_PENDING, installed)
+            state = PackageState.INSTALLED if installed else PackageState.INSTALL_PENDING
+            return PackageStatus(name, state, installed, editable=editable)
         if installed and name in self._removed:
-            return PackageStatus(name, PackageState.REMOVE_PENDING, installed)
+            return PackageStatus(name, PackageState.REMOVE_PENDING, installed, editable=editable)
         if installed:  # a dependency of something else: not the user's to remove
-            return PackageStatus(name, PackageState.PROVIDED, installed)
+            return PackageStatus(name, PackageState.PROVIDED, installed, editable=editable)
         return PackageStatus(name, PackageState.AVAILABLE, None)
 
     def _change(self, packages: list[str]) -> None:

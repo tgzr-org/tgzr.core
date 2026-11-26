@@ -289,7 +289,11 @@ async def get(name: str) -> None:
 
 `status(name)` gives a `PackageState`: `AVAILABLE`, `INSTALLED` (the user's),
 `PROVIDED` (the client, an org plugin or a dependency: not removable),
-`INSTALL_PENDING` or `REMOVE_PENDING` (until the restart). `indexes()` lists
+`INSTALL_PENDING` or `REMOVE_PENDING` (until the restart), and `editable`, the
+source folder of an editable install (else None). `dev_environment()` is True
+under `tgzr --dev-repo`: the client runs the repository's `.venv`, so changes
+are saved but only apply when TGZR runs without it (no restart is offered).
+`indexes()` lists
 the package indexes, `restart_needed` and `restart()` finish the job. The hub
 (`tgzr.edge.nice_apps.hub`) is built on it.
 

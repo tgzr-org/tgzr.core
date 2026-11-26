@@ -309,6 +309,32 @@ def _main_app(entry: CatalogEntry) -> str | None:
     return None
 
 
+def short_path(path: str) -> str:
+    home = str(Path.home())
+    return "~" + path[len(home) :] if path.startswith(home + "/") else path
+
+
+def dev_warning(status: PackageStatus) -> None:
+    """Under ``tgzr --dev-repo`` the client runs the repository's .venv: what the hub
+    changes is saved, but only applies when TGZR runs without it."""
+    if not installer.get().dev_environment():
+        return
+    if status.editable:
+        text = (
+            f"Installed as editable from {short_path(status.editable)}. This client runs the repository's "
+            "environment (--dev-repo): updating or removing here does not replace it. The change is saved "
+            "and applies when TGZR runs without --dev-repo."
+        )
+    else:
+        text = (
+            "This client runs the repository's environment (--dev-repo): what you change here is saved "
+            "and applies when TGZR runs without it, not in this client."
+        )
+    with ui.row().classes("items-start gap-2 no-wrap max-w-xl").mark("hub-dev-warning"):
+        ui.icon("warning", color="warning")
+        ui.label(text).classes("text-sm")
+
+
 def action_buttons(entry: CatalogEntry, status: PackageStatus) -> None:
     """Get / Open / Update / Remove, as the entry's state allows."""
     busy = state.busy.get(entry.name)
@@ -575,6 +601,8 @@ async def app_page(name: str) -> None:
                             ui.label(", ".join(kinds))
                     with ui.row().classes("mt-3"):
                         action_buttons(entry, status)
+                    if status.state is not PackageState.PROVIDED:
+                        dev_warning(status)
                     missing = missing_modules(entry, facts)
                     if missing:
                         ui.label(
@@ -625,7 +653,16 @@ async def app_page(name: str) -> None:
                     for label, value in rows:
                         if value:
                             ui.label(label).classes("opacity-60")
-                            ui.label(value).classes("break-all")
+                            if label == "Installed" and status.editable:
+                                with ui.column().classes("gap-0").mark("hub-installed-editable"):
+                                    ui.label(f"{value} (editable, from {short_path(status.editable)})").classes(
+                                        "break-all"
+                                    )
+                                    ui.label("Changes in that folder are used at the next restart.").classes(
+                                        "opacity-60"
+                                    )
+                            else:
+                                ui.label(value).classes("break-all")
 
     live(draw)
 

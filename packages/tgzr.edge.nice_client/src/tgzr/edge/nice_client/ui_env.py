@@ -230,6 +230,15 @@ class UiEnvironment:
                 self.error = str(e)
                 self._changed()
                 raise RuntimeError(str(e)) from e
+            if self.runtime.lock_hash == "dev":
+                # --dev-repo: the client runs the repository's .venv, and a restart too.
+                self.phase = Phase.IDLE
+                self.note = (
+                    "Saved. This client runs the repository's environment (--dev-repo): "
+                    "your apps apply when TGZR runs without it."
+                )
+                self._changed()
+                return self.note
             changed = answer.get("lock_hash") and answer.get("lock_hash") != self.runtime.lock_hash
             self.phase = Phase.BUILT if changed else Phase.IDLE
             self.note = "Ready: restart to use them." if changed else "Nothing to change."

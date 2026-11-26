@@ -96,6 +96,10 @@ class FakeInstaller(PackageInstaller):
         self.calls: list[str] = []
         self.fail: InstallError | None = None
         self.built = False
+        self.dev = False
+
+    def dev_environment(self) -> bool:
+        return self.dev
 
     def unavailable(self) -> str:
         return ""
@@ -427,3 +431,23 @@ def test_org_facts_ask_the_org(nc_live, issuer):
     facts = module.org_facts(["entities:read", "entities:admin"])
     assert facts is not None and "entities" in facts.modules
     assert facts.granted == {"entities:read": True, "entities:admin": False}
+
+
+async def test_editable_installs_and_the_dev_environment(user: User, env):
+    _src, inst = env
+    inst.states["acme-notes"] = PackageStatus(
+        "acme-notes", PackageState.INSTALLED, "0.9.dev1", editable="/work/acme-notes/src"
+    )
+    await user.open("/apps/hub/app/acme-notes")
+    await user.should_see("0.9.dev1 (editable, from /work/acme-notes/src)", marker="hub-installed-editable")
+    await user.should_see(marker="hub-update")
+    await user.should_not_see(marker="hub-dev-warning")  # not a --dev-repo client
+
+    inst.dev = True
+    await user.open("/apps/hub/app/acme-notes")
+    await user.should_see("updating or removing here does not replace it", marker="hub-dev-warning")
+    await user.should_see(marker="hub-update")  # a warning, not a block
+
+    await user.open("/apps/hub/app/acme-review")  # not installed: Get, saved for later
+    await user.should_see(marker="hub-get")
+    await user.should_see("applies when TGZR runs without it", marker="hub-dev-warning")

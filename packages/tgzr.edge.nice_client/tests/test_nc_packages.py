@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from nc_helpers import FakeAgent, client_runtime
 from tgzr.edge.nice_client.apps import NiceApp
-from tgzr.edge.nice_client.installer import InstallError, PackageInstaller, PackageState
+from tgzr.edge.nice_client.installer import InstallError, PackageInstaller, PackageState, editable_source
 from tgzr.edge.nice_client.ui_env import Phase
 
 
@@ -118,3 +118,28 @@ def test_no_pending_environment_from_an_agent_that_cannot_say(monkeypatch):
     installer, rt = installer_for(FakeAgent())  # its /clients rows have no "pending"
     monkeypatch.setattr(rt.require_session(), "q", lambda name, params: {"lock_hash": "L1"})
     assert rt.ui_env.check().pending is None and not installer.restart_needed  # type: ignore[union-attr]
+
+
+def test_under_dev_repo_changes_are_saved_without_a_restart():
+    """``tgzr --dev-repo``: the client runs the repository's .venv (lock hash "dev"), and a
+    restart too: no "restart to use it", the list is kept for a normal run."""
+    agent = FakeAgent()
+    agent.extra["/clients/overlay"] = lambda body: (200, {"lock_hash": "L2"})
+    app = NiceApp("consumer")
+    ref = app.require(PackageInstaller)
+    rt = client_runtime("https://org.test", "tok", plugins=[app], agent=agent, lock_hash="dev")
+    installer = ref.get()
+    assert installer.dev_environment()
+    installer.install("acme.notes")
+    assert not installer.restart_needed and rt.ui_env.phase is Phase.IDLE  # type: ignore[union-attr]
+    assert "--dev-repo" in rt.ui_env.note  # type: ignore[union-attr]
+    assert rt.ui_env.user_packages() == ["acme.notes"]  # type: ignore[union-attr]
+    assert not installer_for(agent)[0].dev_environment()
+
+
+def test_editable_installs_name_their_folder():
+    # The checkout's .venv installs every workspace package editable (uv sync --all-packages).
+    source = editable_source("tgzr.edge.nice_client")
+    assert source is not None and source.endswith("tgzr.edge.nice_client")
+    assert editable_source("httpx") is None  # a wheel
+    assert editable_source("no-such-package") is None
