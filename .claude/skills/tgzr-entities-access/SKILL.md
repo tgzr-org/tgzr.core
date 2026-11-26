@@ -13,11 +13,15 @@ Two built-in modules of `tgzr.orgs.org` (namespaces reserved):
 
 ## The entity tree
 
-- **Types** are data: `entities.EntityType.define {name, title, allowed_parents,
-  attributes_schema, code_pattern}`. `allowed_parents` lists type names, or
-  `"org"` for the top level. The `minimal` template (setting
-  `entity_template`) seeds `project` (top level) and `task` (under a project);
-  admins add `episode`, `shot`, `asset`… for their studio.
+- **Types** are data: `entities.EntityType.define {name, title, icon,
+  allowed_parents, attributes_schema, code_pattern}`. `icon` is a Material icon
+  name (clients show `label` when empty). `allowed_parents` lists type names, or
+  `"org"` for the top level. `update` takes the same fields but the name and
+  replaces the whole definition: send back what you do not change. The
+  `minimal` template (setting `entity_template`) seeds `project` (top level,
+  `folder`) and `task` (under a project, `task_alt`); admins add `episode`,
+  `shot`, `asset`… for their studio, from the admin UI's Entities page too
+  (define, or edit a type's title, icon and parents).
 - **Entities**: `entities.Entity.create {type, code, parent_id, name,
   attributes}`, then `rename`, `move`, `change_attributes`, `change_status`,
   `archive`, `restore`. The org refuses a parent the type does not allow, a

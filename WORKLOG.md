@@ -114,6 +114,9 @@ pane), with previous / next page buttons (page size `search_limit`), clicks sele
 click, Escape or ✕ closes.
 Against an org up to 0.311 (fields ignored) the browser drops results outside `under` from their
 paths, and a repeated first page ends the paging.
+Unreleased too (separate commit): the admin UI's Entities page sets a type's icon (Material name,
+with a preview) when defining it, shows each type's icon, and edits a type's title, icon and
+allowed parents in a dialog (`update` re-sends the current schema and code pattern).
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

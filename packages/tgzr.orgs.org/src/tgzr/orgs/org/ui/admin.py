@@ -498,6 +498,8 @@ async def entities_page() -> None:
     from tgzr.orgs.org.builtin.entities import PERM_ADMIN as ENT_ADMIN
     from tgzr.orgs.org.builtin.entities import PERM_READ as ENT_READ
 
+    DEFAULT_TYPE_ICON = "label"  # what the clients show for a type without an icon
+
     p = await _guard()
     if p is None:
         return
@@ -525,6 +527,58 @@ async def entities_page() -> None:
             return False
         return True
 
+    def icon_input(value: str = "") -> ui.input:
+        """A Material icon name, with its preview (the default icon when empty)."""
+        field = ui.input("Icon", value=value).props("hint='A Material icon name, e.g. movie'")
+        with field.add_slot("prepend"):
+            ui.icon(value or DEFAULT_TYPE_ICON).bind_name_from(
+                field, "value", backward=lambda v: v or DEFAULT_TYPE_ICON
+            )
+        return field
+
+    def parent_names(text: str | None) -> list[str]:
+        return [x.strip() for x in (text or "").split(",") if x.strip()]
+
+    def edit_type(t: Any) -> None:
+        """Change a type's title, icon and allowed parents. The update replaces the whole
+        definition: its current attributes schema and code pattern are sent back unchanged."""
+        with ui.dialog() as dialog, ui.card().classes("min-w-96"):
+            ui.label(f"Entity type {t.name}").classes("text-lg")
+            title = ui.input("Title", value=t.title).classes("w-full").mark("edit-type-title")
+            icon = icon_input(t.icon).classes("w-full").mark("edit-type-icon")
+            parents = (
+                ui.input("Allowed parents (comma separated; 'org' = top level)", value=", ".join(t.allowed_parents))
+                .classes("w-full")
+                .mark("edit-type-parents")
+            )
+            dialog_error = ui.label("").classes("text-negative")
+
+            async def save() -> None:
+                # Read the type again: what this dialog does not edit may have changed since.
+                rows = await run.io_bound(run_query, "types", {})
+                now = next((r for r in rows if r.name == t.name), None)
+                if now is None:
+                    dialog_error.set_text(f"The type {t.name} no longer exists.")
+                    return
+                payload = {
+                    "title": title.value or "",
+                    "icon": (icon.value or "").strip(),
+                    "allowed_parents": parent_names(parents.value),
+                    "attributes_schema": now.attributes_schema,
+                    "code_pattern": now.code_pattern,
+                }
+                if await execute("entities.EntityType", "update", payload, t.id):
+                    dialog.close()
+                    types_list.refresh()
+                else:
+                    dialog_error.set_text(error.text)
+
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Save", icon="save", on_click=save).mark("edit-type-save")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
     @ui.refreshable
     async def types_list() -> None:
         rows = await run.io_bound(run_query, "types", {})
@@ -532,7 +586,13 @@ async def entities_page() -> None:
         with ui.column().classes("gap-1").mark("entity-types"):
             for t in rows:
                 parents = ", ".join(t.allowed_parents)
-                ui.label(f"{t.name}: {t.title} (under {parents})").mark(f"type-{t.name}")
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon(t.icon or DEFAULT_TYPE_ICON).classes("text-xl").mark(f"type-icon-{t.name}")
+                    ui.label(f"{t.name}: {t.title} (under {parents})").mark(f"type-{t.name}")
+                    if p.allows(ENT_ADMIN):
+                        ui.button(icon="edit", on_click=lambda _e=None, t=t: edit_type(t)).props(
+                            "flat dense round size=sm"
+                        ).tooltip("Edit the type").mark(f"edit-type-{t.name}")
 
     @ui.refreshable
     async def tree_view() -> None:
@@ -603,13 +663,18 @@ async def entities_page() -> None:
         with ui.row().classes("items-end gap-2"):
             tname = ui.input("Name").mark("new-type-name")
             ttitle = ui.input("Title").mark("new-type-title")
+            ticon = icon_input().mark("new-type-icon")
             tparents = ui.input("Allowed parents (comma separated; 'org' = top level)").mark("new-type-parents")
 
             async def define() -> None:
-                parents = [x.strip() for x in (tparents.value or "").split(",") if x.strip()]
-                payload = {"name": tname.value or "", "title": ttitle.value or "", "allowed_parents": parents}
+                payload = {
+                    "name": tname.value or "",
+                    "title": ttitle.value or "",
+                    "icon": (ticon.value or "").strip(),
+                    "allowed_parents": parent_names(tparents.value),
+                }
                 if await execute("entities.EntityType", "define", payload):
-                    tname.value, ttitle.value, tparents.value = "", "", ""
+                    tname.value, ttitle.value, ticon.value, tparents.value = "", "", "", ""
                     types_list.refresh()
 
             ui.button("Define", on_click=define).mark("new-type-define")

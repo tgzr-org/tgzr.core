@@ -474,6 +474,40 @@ async def test_entities_page_defines_a_type_and_creates_entities(env):
     await _until(lambda: "unknown entity type" in env.user.find(marker="entity-error").elements.pop().text)
 
 
+def _icon_name(env, marker: str) -> str:
+    [icon] = env.user.find(marker=marker).elements
+    return icon.props["name"]
+
+
+async def test_entities_page_sets_and_edits_a_type_icon(env):
+    from tgzr.orgs.org.builtin.entities import type_id
+
+    await env.sign_in()
+    await env.user.open("/adminui/entities")
+    await env.user.should_see(marker="entity-types")
+    env.user.find(marker="new-type-name").type("show")
+    env.user.find(marker="new-type-title").type("Show")
+    env.user.find(marker="new-type-icon").type("movie")
+    env.user.find(marker="new-type-parents").type("org")
+    env.user.find(marker="new-type-define").click()
+    await env.user.should_see(marker="type-icon-show", retries=50)
+    assert _icon_name(env, "type-icon-show") == "movie"
+    # Set outside the form: the edit must keep it.
+    schema = {"type": "object", "properties": {"fps": {"type": "integer"}}}
+    payload = {"title": "Show", "icon": "movie", "allowed_parents": ["org"], "attributes_schema": schema}
+    env.org.commands.execute(ADMIN, "entities.EntityType", "update", payload, type_id("show"))
+
+    env.user.find(marker="edit-type-show").click()
+    await env.user.should_see(marker="edit-type-icon")
+    env.user.find(marker="edit-type-icon").clear().type("theaters")
+    env.user.find(marker="edit-type-title").clear().type("Series")
+    env.user.find(marker="edit-type-save").click()
+    await env.user.should_see("show: Series (under org)", marker="type-show", retries=50)
+    assert _icon_name(env, "type-icon-show") == "theaters"
+    [row] = [t for t in env.org.queries.run(ADMIN, "entities", "types", {}) if t.name == "show"]
+    assert (row.icon, row.title, row.attributes_schema) == ("theaters", "Series", schema)
+
+
 # -- Access page (V3-D16) ---------------------------------------------------------------
 
 
