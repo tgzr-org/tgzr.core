@@ -13,12 +13,13 @@ call, nothing changes on failure), then the user restarts.
 from __future__ import annotations
 
 import hashlib
+import re
 import webbrowser
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from nicegui import app as nicegui_app
 from nicegui import run, ui
@@ -451,6 +452,8 @@ async def discover() -> None:
                         ui.button(TOPICS[t], on_click=lambda t=t: ui.navigate.to(app.url(f"/topic/{t}"))).props(
                             "outline rounded no-caps"
                         ).mark(f"topic-{t}")
+            browse_buttons("Browse by publisher", publishers(entries), "publisher", "hub-publishers")
+            browse_buttons("Browse by source", sources(entries), "source", "hub-sources")
             newest = sorted(entries, key=lambda e: -e.seen_at)[:6]
             if len(entries) > 6:
                 ui.label("New and updated").classes("text-xl font-medium")
@@ -465,6 +468,88 @@ async def discover() -> None:
 
     query.on_value_change(lambda _: draw())
     live(draw)
+
+
+def slug(text: str) -> str:
+    """A URL-safe key for a publisher or a source (their pages' paths)."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "-"
+
+
+def source_label(index_url: str) -> str:
+    """A package index as users read it: its last two path parts (``andartech/beta``,
+    devpi's user/index), else its host; "This computer" for an installed package."""
+    if not index_url:
+        return "This computer"
+    parts = [p for p in urlsplit(index_url).path.split("/") if p and p not in ("+simple", "simple")]
+    return "/".join(parts[-2:]) if parts else (urlsplit(index_url).netloc or index_url)
+
+
+def publishers(entries: list[CatalogEntry]) -> dict[str, str]:
+    """slug -> publisher name, of the entries that name one, by name."""
+    found = {slug(e.publisher): e.publisher for e in entries if e.publisher}
+    return dict(sorted(found.items(), key=lambda kv: kv[1].lower()))
+
+
+def sources(entries: list[CatalogEntry]) -> dict[str, str]:
+    """slug -> source label, by label."""
+    found = {slug(source_label(e.index_url)): source_label(e.index_url) for e in entries}
+    return dict(sorted(found.items(), key=lambda kv: kv[1].lower()))
+
+
+def browse_buttons(title: str, choices: dict[str, str], path: str, marker: str) -> None:
+    if len(choices) < 2:  # one publisher (or source) only: nothing to choose
+        return
+    ui.label(title).classes("text-xl font-medium")
+    with ui.row().classes("gap-2").mark(marker):
+        for key, name in choices.items():
+            ui.button(name, on_click=lambda key=key: ui.navigate.to(app.url(f"/{path}/{key}"))).props(
+                "outline rounded no-caps"
+            ).mark(f"{path}-{key}")
+
+
+def filtered_page(
+    title_of: Callable[[list[CatalogEntry]], str], keep: Callable[[CatalogEntry], bool], empty: str
+) -> None:
+    """A page listing the entries ``keep`` selects (a topic, a publisher, a source)."""
+    src = source()
+    src.refresh()
+    with ui.column().classes("w-full max-w-6xl mx-auto gap-6 p-4"):
+        header = ui.column().classes("w-full")
+        body = ui.column().classes("w-full gap-4")
+
+    def draw() -> None:
+        entries = src.entries()
+        header.clear()
+        with header:
+            page_title(title_of(entries), back=app.url())
+        body.clear()
+        with body:
+            restart_banner()
+            found = [e for e in entries if keep(e)]
+            if found:
+                grid(found, marker="hub-filtered")
+            else:
+                ui.label(empty).classes("opacity-70").mark("hub-filtered-empty")
+
+    live(draw)
+
+
+@app.page("/publisher/{key}")
+async def publisher_page(key: str) -> None:
+    filtered_page(
+        lambda entries: publishers(entries).get(key, "Publisher"),
+        lambda e: bool(e.publisher) and slug(e.publisher) == key,
+        "No apps from this publisher.",
+    )
+
+
+@app.page("/source/{key}")
+async def source_page(key: str) -> None:
+    filtered_page(
+        lambda entries: f"From {sources(entries).get(key, 'this source')}",
+        lambda e: slug(source_label(e.index_url)) == key,
+        "No apps from this source.",
+    )
 
 
 @app.page("/topic/{topic}")
@@ -593,7 +678,9 @@ async def app_page(name: str) -> None:
                         ui.label(entry.tagline).classes("text-lg opacity-80").mark("hub-app-tagline")
                     with ui.row().classes("items-center gap-2 text-sm opacity-60"):
                         if entry.publisher:
-                            ui.label(entry.publisher).mark("hub-app-publisher")
+                            ui.label(entry.publisher).classes("cursor-pointer hover:underline").on(
+                                "click", lambda e=entry: ui.navigate.to(app.url(f"/publisher/{slug(e.publisher)}"))
+                            ).tooltip("More from this publisher").mark("hub-app-publisher")
                         kinds = [KIND_LABELS[k] for k in entry.kinds if k in KIND_LABELS]
                         if kinds:
                             if entry.publisher:

@@ -3,7 +3,10 @@
 The **hub**: find and install apps for the TGZR desktop (`tgzr.edge.nice_client`),
 like an app store (spec D70).
 
-- **Discover:** featured apps, topics, new and updated, everything, a search box.
+- **Discover:** featured apps, topics, new and updated, everything, a search box;
+  **Browse by publisher** and **Browse by source** (the package index an app comes
+  from, e.g. `andartech/beta`) when there is more than one. An app's publisher
+  links to its other apps.
 - **An app's page:** its icon, publisher, screenshots, what it adds, its description,
   links (website, documentation, help, report a problem, community, what's new) and
   one button: **Get**, **Open**, **Update** or **Remove**. Versions, licence and

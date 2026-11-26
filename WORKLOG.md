@@ -163,6 +163,13 @@ ignored errors), so the client said "restart needed" forever. Now both use
 (`UiChain.build_errors`, `ui_failed` in `GET /clients`), shown on the Updates page (no false
 "update available") and tried again after 15 minutes. The stale copies on `tgzr/beta` are worth
 removing anyway.
+Unreleased (2026-11-27, found on miyu): with the user's own packages (an overlay), the client
+compared the org's UI lock (never has them) with the running hash: "update available" forever.
+The agent now records the org's lock it derived an environment from and that environment
+(`UiChain.org_lock`, `target`; `ui_org_lock`, `ui_target` in `GET /clients`); the client compares
+against those (the old rule only with an agent up to 0.322). Manage → Packages shows Restart once
+the agent reports the new environment built (`UiEnvironment.next_state()`; a restart before would
+start the old one). The hub's Discover browses by publisher and by source index.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

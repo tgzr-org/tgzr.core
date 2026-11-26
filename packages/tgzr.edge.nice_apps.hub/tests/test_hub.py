@@ -487,3 +487,51 @@ def test_index_source_clear_cache(tmp_path, monkeypatch):
 
     src._thread = Busy()  # a refresh is running: not now
     assert "try again" in src.clear_cache() and cleared == [1]
+
+
+OTHER = entry("other-paint", "Paint", publisher="Other Studio").model_copy(
+    update={"index_url": "https://pi.test/other/beta"}
+)
+
+
+def test_source_labels_and_slugs():
+    import importlib
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
+    assert module.source_label("https://pi.alpha.tgzr.net/andartech/beta") == "andartech/beta"
+    assert module.source_label("https://pi.test/acme/beta/+simple/") == "acme/beta"
+    assert module.source_label("https://pkgs.example/") == "pkgs.example"
+    assert module.source_label("") == "This computer"
+    assert module.slug("Other Studio") == "other-studio" and module.slug("andartech/beta") == "andartech-beta"
+
+
+async def test_browse_by_publisher_and_source(user: User, env):
+    src, _ = env
+    src._entries.append(OTHER)
+    await user.open("/apps/hub")
+    await user.should_see(marker="hub-publishers")
+    await user.should_see(marker="publisher-acme")
+    await user.should_see(marker="hub-sources")
+    await user.should_see("other/beta", marker="source-other-beta")
+
+    user.find(marker="publisher-other-studio").click()
+    await user.should_see("Other Studio")
+    await user.should_see(marker="card-other-paint")
+    await user.should_not_see(marker="card-acme-notes")
+
+    await user.open("/apps/hub/source/acme-beta")
+    await user.should_see("From acme/beta")
+    await user.should_see(marker="card-acme-notes")
+    await user.should_not_see(marker="card-other-paint")
+
+    await user.open("/apps/hub/app/acme-notes")
+    user.find(marker="hub-app-publisher").click()  # the publisher's name leads to its apps
+    await user.should_see(marker="card-acme-notes")
+    await user.should_not_see(marker="card-other-paint")
+
+
+async def test_one_publisher_only_offers_no_browsing(user: User, env):
+    await user.open("/apps/hub")
+    await user.should_see(marker="hub-all")
+    await user.should_not_see(marker="hub-publishers")  # Acme only
+    await user.should_not_see(marker="hub-sources")  # one index only
