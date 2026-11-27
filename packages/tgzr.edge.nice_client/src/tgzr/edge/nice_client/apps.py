@@ -75,6 +75,10 @@ Handlers:
 * ``@on_context_change`` (client API 3): called with the new context
   (:class:`~tgzr.edge.nice_client.context.EntityRef` or None) when the user
   picks another one in the shell's context picker. Sync or async.
+* ``@on_org_events(*stream_types, debounce=0.3)`` (V3-D45): called with the
+  org's new events of those stream types (``messages.Delivery``), the ones
+  received within ``debounce`` seconds together, as the user may read them.
+  One SSE connection per client serves every app. Sync or async.
 
 Handlers take no context argument: they read :attr:`NiceApp.context`
 (``app.context.entity``, ``.session``, ``.agent``, ``.host``...).
@@ -136,6 +140,7 @@ if TYPE_CHECKING:
     from tgzr.edge.nice_client.shell import Shell
 
 __all__ = [
+    "OrgEventHandler",
     "AppContext",
     "AppNotLoaded",
     "InvalidWidgetId",
@@ -281,6 +286,15 @@ class AppContext:
 
 
 @dataclass(frozen=True)
+class OrgEventHandler:
+    """An app's subscription to org events (``@app.on_org_events``)."""
+
+    stream_types: tuple[str, ...]
+    fn: Callable[[list[Any]], Any]
+    debounce: float = 0.3
+
+
+@dataclass(frozen=True)
 class PageInfo:
     path: str  # relative to the app: "/", "/items/{item_id}"
     handler: Callable[..., Any]
@@ -324,6 +338,7 @@ class NiceApp:
         self.header_menu_handlers: list[Callable[[], Any]] = []
         self.right_panel_handlers: list[Callable[[Any, NiceApp, str], Any]] = []
         self.context_handlers: list[Callable[[Any], Any]] = []
+        self.org_event_handlers: list[OrgEventHandler] = []
         self.pages: dict[str, PageInfo] = {}
         self.widgets: dict[str, WidgetInfo] = {}
         self.documents: dict[str, UserDocument[Any]] = {}
@@ -426,6 +441,20 @@ class NiceApp:
         loop, outside any page: update state, and let pages follow."""
         self.context_handlers.append(fn)
         return fn
+
+    def on_org_events(self, *stream_types: str, debounce: float = 0.3) -> Callable[[F], F]:
+        """Follow the org's events of ``stream_types`` (V3-D45). The handler (sync or async)
+        gets a list of :class:`~tgzr.orgs.contract.StoredEvent`, those received within
+        ``debounce`` seconds, in the client's event loop, outside any page: refresh state,
+        and let pages follow. Only events the user may read arrive (the org filters them)."""
+        if not stream_types:
+            raise ValueError(f"app {self.name!r}: on_org_events needs at least one stream type")
+
+        def decorate(fn: F) -> F:
+            self.org_event_handlers.append(OrgEventHandler(tuple(stream_types), fn, debounce))
+            return fn
+
+        return decorate
 
     def page(self, path: str = "/", *, title: str | None = None) -> Callable[[F], F]:
         if not path.startswith("/"):

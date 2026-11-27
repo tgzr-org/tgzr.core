@@ -39,6 +39,7 @@ change arrives within seconds instead of at the next start.
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 import os
@@ -476,26 +477,47 @@ class DocumentSync:
 
 
 class DocumentPush:
-    """Follows the org's ``user_documents.Document`` events over SSE and asks
-    ``sync`` for a sync when one arrives (a change from another machine, or
-    our own write coming back: the sync then finds nothing to do).
+    """The client's one SSE subscription to the org (V3-D45). It follows the
+    ``user_documents.Document`` events, asking ``sync`` for a sync when one
+    arrives (a change from another machine, or our own write coming back: the
+    sync then finds nothing to do), and the stream types the apps follow
+    (``@app.on_org_events``): each handler gets its events in batches (those
+    received within its ``debounce``), through ``dispatch`` (the event loop).
 
     One background thread per signed-in session; :meth:`follow` starts or
     stops it as the session comes and goes."""
 
-    def __init__(self, session: Any, sync: DocumentSync, *, delay: float = 0.3) -> None:
+    def __init__(
+        self,
+        session: Any,
+        sync: DocumentSync,
+        *,
+        delay: float = 0.3,
+        handlers: Callable[[], Iterable[Any]] = list,
+        dispatch: Callable[[Callable[[], None]], None] = lambda fn: fn(),
+    ) -> None:
         self.session = session
         self.sync = sync
         self.delay = delay
+        self.handlers = handlers  # () -> the apps' OrgEventHandler
+        self.dispatch = dispatch
         self.received = 0
         self.error: str | None = None
         self._stream: Any = None
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._pending: dict[int, tuple[Any, list[Any], threading.Timer]] = {}  # id(handler) -> batch
 
     @property
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def connected(self) -> bool:
+        """The org has opened the stream (it said from which position): every event from
+        now on arrives. ``running`` alone may still be connecting."""
+        stream = self._stream
+        return stream is not None and getattr(stream, "position", None) is not None
 
     def follow(self, signed_in: bool) -> None:
         if signed_in:
@@ -518,14 +540,49 @@ class DocumentPush:
                 stream.close()
 
     def _run(self) -> None:
+        handlers = list(self.handlers())
+        types = sorted({STREAM_TYPE, *(t for h in handlers for t in h.stream_types)})
         try:
-            stream = self.session.stream(stream_types=[STREAM_TYPE])
+            stream = self.session.stream(stream_types=types)
             with self._lock:
                 self._stream = stream
-            for _event in stream:
+            for event in stream:
                 self.received += 1
-                self.sync.request(self.delay)
+                if event.stream_type == STREAM_TYPE:
+                    self.sync.request(self.delay)
+                for handler in handlers:
+                    if event.stream_type in handler.stream_types:
+                        self._queue(handler, event)
         except Exception as e:  # noqa: BLE001 - a background thread: the sync at start still runs
             if self._stream is not None:
                 self.error = str(e)
                 log.warning("user documents: no live push (%s): documents sync at start and on change", e)
+
+    def _queue(self, handler: Any, event: Any) -> None:
+        """Batch ``event`` for ``handler``: delivered ``handler.debounce`` seconds after the
+        first event of the batch."""
+        key = id(handler)
+        with self._lock:
+            if key in self._pending:
+                self._pending[key][1].append(event)
+                return
+            timer = threading.Timer(handler.debounce, self._flush, args=(key,))
+            timer.daemon = True
+            self._pending[key] = (handler, [event], timer)
+        timer.start()
+
+    def _flush(self, key: int) -> None:
+        with self._lock:
+            handler, batch, _timer = self._pending.pop(key)
+
+        def call() -> None:
+            try:
+                result = handler.fn(batch)
+                if inspect.isawaitable(result):
+                    from nicegui import background_tasks
+
+                    background_tasks.create(result, name="tgzr-org-events")  # type: ignore[arg-type]
+            except Exception:  # noqa: BLE001 - one app's handler never stops the others
+                log.exception("org events handler %r failed", getattr(handler.fn, "__qualname__", handler.fn))
+
+        self.dispatch(call)

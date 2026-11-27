@@ -122,3 +122,34 @@ def test_module_list(nc_live, issuer, sub):
     s = client_runtime(url, issuer.token(sub=sub)).require_session()
     assert "tasks" in [m["namespace"] for m in s.modules()]
     assert s.module("nope") is None
+
+
+def test_apps_follow_org_events_over_the_one_stream(nc_live, issuer, tmp_path, org):
+    """@app.on_org_events (V3-D45): the client's one SSE subscription also carries the apps'
+    stream types; a handler gets the events received within its debounce together."""
+    from tgzr.orgs.org.auth import system_principal
+
+    url, ids = nc_live
+    app = NiceApp("watcher")
+    batches: list[list] = []
+
+    @app.on_org_events("entities.Entity", debounce=0.5)
+    def changed(events) -> None:
+        batches.append(events)
+
+    rt = client_runtime(url, issuer.token(sub="alice"), plugins=[app], home=tmp_path / "w")
+    prepare(rt)
+    assert rt.session is not None and rt.session.signed_in()  # starts the stream
+    wait_until(lambda: rt.document_push is not None and rt.document_push.connected)
+    for code in ("T8", "T9"):  # two events close together: one batch
+        org.commands.execute(
+            system_principal("test"),
+            "entities.Entity",
+            "create",
+            {"type": "task", "code": code, "parent_id": ids["PX"]},
+        )
+    wait_until(lambda: sum(len(b) for b in batches) >= 2, timeout=10)
+    assert {e.stream_type for b in batches for e in b} == {"entities.Entity"}
+    assert len(batches) == 1  # debounced together
+    rt.document_push.stop()  # type: ignore[union-attr]
+    rt.document_sync.cancel()  # type: ignore[union-attr]

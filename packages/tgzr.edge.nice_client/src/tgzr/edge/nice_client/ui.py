@@ -138,7 +138,13 @@ def prepare(rt: ClientRuntime, *, give_up_after: float | None = GIVE_UP_AFTER) -
             rt.document_sync.cancel()
         sync = rt.document_sync = DocumentSync(apps.documents, rt.session, lambda: apps.apps, dispatch=_in_event_loop)
         apps.documents.on_local_change = sync.request
-        push = rt.document_push = DocumentPush(rt.session, sync)
+        # The client's one SSE subscription: user documents and the apps' @on_org_events (V3-D45).
+        push = rt.document_push = DocumentPush(
+            rt.session,
+            sync,
+            handlers=lambda: [h for a in apps.apps for h in a.org_event_handlers],
+            dispatch=_in_event_loop,
+        )
 
         def on_change(signed_in: bool) -> None:
             push.follow(signed_in)
