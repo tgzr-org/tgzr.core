@@ -30,6 +30,37 @@ def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
     return (url.scheme, url.host, url.port)
 
 
+_LOCAL_ACTIONS = frozenset({"notify", "set_value", "open", "close", "reload"})
+
+
+def describe_action(action: Mapping[str, Any]) -> str:
+    """What an action does, for the user who confirms it."""
+    name = action["action"]
+    if name == "navigate":
+        return f"Open {action['url']}"
+    if name == "command":
+        target = f" on {action['aggregate_id']}" if action.get("aggregate_id") else ""
+        return f"Run the command {action['command']}{target} as you"
+    if name in ("get", "post"):
+        return f"{'Read from' if name == 'get' else 'Send to'} {action['url']}"
+    if name == "custom":
+        return f"Run {action.get('name', 'an action')}"
+    return name
+
+
+async def _confirm_dialog(description: str) -> bool:
+    with ui.dialog() as dialog, ui.card().classes("min-w-80").mark("remote-ui-confirm"):
+        ui.label("This button will:").classes("font-medium")
+        for line in description.splitlines():
+            ui.label(f"• {line}").classes("text-sm break-all")
+        with ui.row().classes("w-full justify-end"):
+            ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat").mark("remote-ui-confirm-cancel")
+            ui.button("Do it", on_click=lambda: dialog.submit(True)).props("color=primary").mark("remote-ui-confirm-ok")
+    result = await dialog
+    dialog.delete()
+    return bool(result)
+
+
 class RemoteRenderer:
     """Render remote UI documents (made by ``RemoteUI.dump()``) in a NiceGUI page, and perform their actions.
 
@@ -46,6 +77,10 @@ class RemoteRenderer:
         for a RemoteUI subclass)
     :param actions: handlers for ``actions.custom(name, ...)``: ``{name: handler(renderer, args, sender)}``
     :param on_error: called with the exception when an action fails (after a negative notification)
+    :param confirm_actions: ask the user before any action that reaches out (navigate, get, post,
+        command, custom), naming what it does; for documents someone else wrote (a message's body,
+        V3-D45). Actions that only change the page (notify, set_value, open, close) run as is.
+    :param confirm: how to ask (default: a dialog): ``async (description) -> bool``
     """
 
     def __init__(
@@ -58,7 +93,11 @@ class RemoteRenderer:
         catalog: Mapping[str, ElementSpec] | None = None,
         actions: Mapping[str, CustomAction] | None = None,
         on_error: Callable[[Exception], Any] | None = None,
+        confirm_actions: bool = False,
+        confirm: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
+        self.confirm_actions = confirm_actions
+        self.confirm = confirm or _confirm_dialog
         self.client = client
         self.base_url = httpx.URL(base_url) if base_url else (client.base_url if client else None)
         if self.base_url is not None and not str(self.base_url):
@@ -137,6 +176,10 @@ class RemoteRenderer:
         """
         try:
             validate_actions(actions, "actions", custom_actions=self.custom_actions)
+            if self.confirm_actions:
+                reaching = [describe_action(a) for a in actions if a["action"] not in _LOCAL_ACTIONS]
+                if reaching and not await self.confirm("\n".join(reaching)):
+                    return False
             for action in actions:
                 await self._perform(action, sender)
         except Exception as e:  # noqa: BLE001  # HTTP, validation, missing target, custom handler…

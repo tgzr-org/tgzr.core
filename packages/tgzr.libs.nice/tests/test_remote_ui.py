@@ -9,6 +9,7 @@ from nicegui import ui
 from tgzr.libs.nice.demo.app import root as demo_root
 from tgzr.libs.nice.tools.remote_ui import RemoteRenderer, RemoteUI, RemoteUIError, actions, element, validate
 from tgzr.libs.nice.tools.remote_ui.builder import RemoteContainer, RemoteElement
+from tgzr.libs.nice.tools.remote_ui.render import describe_action
 
 BACKEND = "https://backend.test"
 
@@ -505,3 +506,39 @@ async def test_demo_page_round_trip(simulate):
                 isinstance(el, ui.label) and el.text == "Saved sq010_sh0020" for el in user.client.elements.values()
             )
         )  # a document, into "result"
+
+
+def message_doc() -> dict:
+    """A message body someone else wrote: a button that runs a command as the reader."""
+    ui_ = RemoteUI()
+    ui_.button("Approve", on_click=[ui_.actions.notify("Thanks"), ui_.actions.command("tasks.Task.approve", "t1")])
+    ui_.button("Hello", on_click=ui_.actions.notify("Hello"))
+    return ui_.dump()
+
+
+async def test_confirm_actions_asks_before_anything_that_reaches_out(simulate):
+    backend, made, asked = Backend(), {}, []
+    backend.responses["/commands"] = {"position": 1}
+    answers = [False, True]
+
+    async def confirm(description: str) -> bool:
+        asked.append(description)
+        return answers.pop(0)
+
+    async with simulate(renderer_page(backend, message_doc(), made, confirm_actions=True, confirm=confirm)) as user:
+        await user.open("/")
+        user.find("Approve").click()  # refused: nothing runs, the notify neither
+        await asyncio.sleep(0.1)
+        assert asked == ["Run the command tasks.Task.approve on t1 as you"] and backend.requests == []
+        user.find("Approve").click()  # accepted
+        await user.should_see("Thanks")
+        assert [r.url.path for r in backend.requests] == ["/commands"]
+        user.find("Hello").click()  # only changes the page: not asked
+        await user.should_see("Hello")
+        assert len(asked) == 2
+
+
+def test_describe_action():
+    assert describe_action(actions.navigate("https://x.test/a")) == "Open https://x.test/a"
+    assert describe_action(actions.post("/save")) == "Send to /save"
+    assert describe_action(actions.command("org.Role.create")) == "Run the command org.Role.create as you"
