@@ -1,0 +1,40 @@
+[project]
+name = "tgzr.orgs.modules.messages"
+dynamic = ["version"]
+description = "First-party tgzr.orgs.org module: messages between the members of an org (inboxes, outboxes, read receipts)"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+# The base install is the contract only (V3-D10); the org installs tgzr.orgs.modules.messages[org].
+dependencies = ["tgzr.orgs.contract"]
+
+[project.optional-dependencies]
+org = ["tgzr.orgs.org"]
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[project.entry-points."tgzr.orgs.modules"]
+messages = "tgzr.orgs.modules.messages.server:module"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/orgs/modules/messages/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

@@ -55,6 +55,7 @@ members = ["packages/*"]
 "tgzr.orgs.eventstore" = {workspace = true}
 "tgzr.orgs.modules.community" = {workspace = true}
 "tgzr.orgs.modules.directory" = {workspace = true}
+"tgzr.orgs.modules.messages" = {workspace = true}
 "tgzr.orgs.modules.tasks" = {workspace = true}
 "tgzr.orgs.org" = {workspace = true}
 "tgzr.orgs.reactors.example" = {workspace = true}

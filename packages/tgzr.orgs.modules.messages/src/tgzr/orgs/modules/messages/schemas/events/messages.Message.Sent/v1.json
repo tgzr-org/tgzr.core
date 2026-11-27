@@ -1,0 +1,91 @@
+{
+  "additionalProperties": false,
+  "description": "The sender's copy (stream ``messages.Message``).",
+  "properties": {
+    "body": {
+      "title": "Body",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "body_format": {
+      "default": "text",
+      "enum": [
+        "text",
+        "remote_ui"
+      ],
+      "title": "Body Format",
+      "type": "string"
+    },
+    "entity_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Entity Id"
+    },
+    "in_reply_to": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "In Reply To"
+    },
+    "recipients": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Recipients",
+      "type": "array"
+    },
+    "sender": {
+      "title": "Sender",
+      "type": "string"
+    },
+    "sender_label": {
+      "default": "",
+      "title": "Sender Label",
+      "type": "string"
+    },
+    "subject": {
+      "title": "Subject",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "to": {
+      "items": {
+        "type": "string"
+      },
+      "title": "To",
+      "type": "array"
+    }
+  },
+  "required": [
+    "sender",
+    "to",
+    "recipients",
+    "subject",
+    "body"
+  ],
+  "title": "MessageSent",
+  "type": "object",
+  "x-tgzr-data-subject": "sender",
+  "x-tgzr-event-type": "messages.Message.Sent",
+  "x-tgzr-schema-version": 1
+}

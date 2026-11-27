@@ -1,0 +1,85 @@
+{
+  "additionalProperties": false,
+  "description": "A recipient's copy (stream ``messages.Delivery``); its content is theirs.",
+  "properties": {
+    "body": {
+      "title": "Body",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "body_format": {
+      "default": "text",
+      "enum": [
+        "text",
+        "remote_ui"
+      ],
+      "title": "Body Format",
+      "type": "string"
+    },
+    "entity_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Entity Id"
+    },
+    "in_reply_to": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "In Reply To"
+    },
+    "message_id": {
+      "title": "Message Id",
+      "type": "string"
+    },
+    "recipient": {
+      "title": "Recipient",
+      "type": "string"
+    },
+    "sender": {
+      "title": "Sender",
+      "type": "string"
+    },
+    "sender_label": {
+      "default": "",
+      "title": "Sender Label",
+      "type": "string"
+    },
+    "subject": {
+      "title": "Subject",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    }
+  },
+  "required": [
+    "recipient",
+    "message_id",
+    "sender",
+    "subject",
+    "body"
+  ],
+  "title": "DeliveryDelivered",
+  "type": "object",
+  "x-tgzr-data-subject": "recipient",
+  "x-tgzr-event-type": "messages.Delivery.Delivered",
+  "x-tgzr-schema-version": 1
+}

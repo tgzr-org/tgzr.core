@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "DeliveryUnarchived",
+  "type": "object",
+  "x-tgzr-event-type": "messages.Delivery.Unarchived",
+  "x-tgzr-schema-version": 1
+}

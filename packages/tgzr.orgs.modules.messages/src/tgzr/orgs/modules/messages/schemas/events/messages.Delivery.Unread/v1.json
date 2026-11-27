@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "DeliveryUnread",
+  "type": "object",
+  "x-tgzr-event-type": "messages.Delivery.Unread",
+  "x-tgzr-schema-version": 1
+}

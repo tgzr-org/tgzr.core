@@ -1,0 +1,12 @@
+# What the hub shows for this org module (D70, V3-D42); see `tgzr.tools.devops hub-data check`.
+title = "Messages"
+tagline = "Messages between the people of your organization"
+publisher = "TGZR"
+namespace = "messages"
+topics = ["communication", "productivity"]
+provides = [
+    "Messages to members and groups, each recipient with their own copy",
+    "Read receipts for the sender: delivered and first read",
+    "A count of each member's unread messages on their desktop",
+    "The Messages app, installed for every member",
+]

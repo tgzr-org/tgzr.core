@@ -1,0 +1,8 @@
+{
+  "additionalProperties": false,
+  "properties": {},
+  "title": "DeliveryRead",
+  "type": "object",
+  "x-tgzr-event-type": "messages.Delivery.Read",
+  "x-tgzr-schema-version": 1
+}

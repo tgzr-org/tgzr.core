@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "category": {
+      "title": "Category",
+      "type": "string"
+    }
+  },
+  "required": [
+    "category"
+  ],
+  "title": "DeliveryCategorized",
+  "type": "object",
+  "x-tgzr-event-type": "messages.Delivery.Categorized",
+  "x-tgzr-schema-version": 1
+}
