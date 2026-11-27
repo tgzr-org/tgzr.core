@@ -39,3 +39,30 @@ def test_test_helper_modules_have_unique_names():
         owners[py.stem].append(py.parent.parent.name)
     clashes = {name: pkgs for name, pkgs in owners.items() if len(pkgs) > 1}
     assert clashes == {}, f"rename these helpers with a package prefix: {clashes}"
+
+
+def test_every_package_the_hub_lists_has_hub_data():
+    """The hub lists apps and looks by their entry points, and org modules and reactors when
+    they ship hub data (V3-D42). A tgzr.core package with such an entry point must have a
+    tgzr_hub_data.toml with a title and a tagline, or be named here as not advertised (a
+    library holding a module as a side part showed as "Core", an org module)."""
+    import tomllib
+
+    from tgzr.libs.package_management.catalog import KIND_GROUPS, PRODUCT_KINDS, parse_hub_data
+
+    not_advertised: dict[str, str] = {}  # package -> why (none today)
+    problems = []
+    for pyproject in sorted((ROOT / "packages").glob("*/pyproject.toml")):
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        name = data["project"]["name"]
+        groups = data["project"].get("entry-points", {})
+        if not any(KIND_GROUPS.get(g) in PRODUCT_KINDS for g in groups) or name in not_advertised:
+            continue
+        hub_files = list((pyproject.parent / "src").rglob("tgzr_hub_data.toml"))
+        if len(hub_files) != 1:
+            problems.append(f"{name}: {len(hub_files)} tgzr_hub_data.toml (one needed, or list it as not advertised)")
+            continue
+        hub = parse_hub_data(hub_files[0].read_text(encoding="utf-8"))
+        if not hub.title or not hub.tagline:
+            problems.append(f"{name}: its hub data needs a title and a tagline")
+    assert not problems, "\n".join(problems)

@@ -78,6 +78,9 @@ provides = [
 # warns when the user's org lacks one; guard those pages with app.modules_available().
 # org_modules = ["tasks>=1.0"]
 
+# An org module's namespace (V3-D42), when its entry point name is another word.
+# namespace = "tasks"
+
 # Permissions the pages need, and why, in words for users (information only).
 # [permissions]
 # "tasks:write" = "Assign tasks to people"
@@ -156,6 +159,10 @@ class HubReport:
         for name, url in e.links.model_dump(exclude_none=True).items():
             out.append(f"  link {name:7} {url}")
         out.append(f"  kinds        {', '.join(k.value for k in e.kinds) or '(none)'}")
+        if e.namespace:
+            out.append(f"  namespace    {e.namespace}")
+        if not e.installable and e.is_product:
+            out.append("  (advertised by the hub, not installed from it: V3-D42)")
         out += [f"PROBLEM: {p}" for p in self.problems]
         out += [f"note: {n}" for n in self.notes]
         return out

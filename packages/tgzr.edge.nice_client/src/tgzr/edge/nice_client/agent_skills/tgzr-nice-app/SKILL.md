@@ -329,8 +329,9 @@ module stay usable: do not guard the whole app.
 
 ## How your app looks in the hub
 
-The hub (D70) lists every package with an app or branding entry point on the
-org's package indexes. Put a `tgzr_hub_data.toml` next to your package's
+The hub (D70) lists every package with an app, branding or theme entry point on the
+org's package indexes, and advertises org modules and reactors (V3-D42: badged,
+filtered by type, not installed from it). Put a `tgzr_hub_data.toml` next to your package's
 `__init__.py` (shipped in the wheel) for its store page: `title`, `tagline`,
 `publisher`, `icon` and `screenshots` (files next to it, e.g. in
 `hub_assets/`), `topics`, `provides` (what it adds, in plain words for users),

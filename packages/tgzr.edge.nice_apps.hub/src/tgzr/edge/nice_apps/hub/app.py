@@ -44,7 +44,19 @@ installer = app.require(PackageInstaller)
 # Shown first on Discover when the catalog has them (canonical names).
 FEATURED = ("tgzr-edge-nice-apps-home-screen", "tgzr-edge-nice-apps-example")
 
-KIND_LABELS = {Kind.APP: "App", Kind.LOOK_AND_FEEL: "Look and feel"}
+KIND_LABELS = {
+    Kind.APP: "App",
+    Kind.LOOK_AND_FEEL: "Look and feel",
+    Kind.ORG_MODULE: "Org module",  # V3-D42: advertised, not installed from the hub
+    Kind.REACTOR: "Reactor",
+}
+KIND_FILTER_LABELS = {
+    Kind.APP: "Apps",
+    Kind.LOOK_AND_FEEL: "Look and feel",
+    Kind.ORG_MODULE: "Org modules",
+    Kind.REACTOR: "Reactors",
+}
+ORG_SIDE_ICONS = {Kind.ORG_MODULE: "dns", Kind.REACTOR: "bolt"}
 LINKS = (  # HubLinks field, label, icon
     ("website", "Website", "language"),
     ("documentation", "Documentation", "menu_book"),
@@ -61,6 +73,7 @@ class _State:
     source: HubSource | None = None  # set by @setup (tests set their own)
     assets: Path | None = None  # the folder served at ASSETS_URL
     busy: dict[str, str] = {}  # name -> "Installing..." while a change runs
+    kind_filter: Kind | None = None  # the type filter, the same on every page (not saved: until restart)
 
 
 state = _State()
@@ -138,10 +151,45 @@ def app_icon(entry: CatalogEntry, size: int = 64) -> None:
         .classes("flex items-center justify-center text-white font-bold select-none")
         .mark(f"tile-{entry.name}")
     ):
-        if Kind.LOOK_AND_FEEL in entry.kinds and Kind.APP not in entry.kinds:
+        side = next((ORG_SIDE_ICONS[k] for k in entry.kinds if k in ORG_SIDE_ICONS), None)
+        if side is not None and not entry.installable:
+            ui.icon(side).style(f"font-size:{size * 0.5:.0f}px")
+        elif Kind.LOOK_AND_FEEL in entry.kinds and Kind.APP not in entry.kinds:
             ui.icon("palette").style(f"font-size:{size * 0.5:.0f}px")
         else:
             ui.label(entry.initials).style(f"font-size:{size * 0.38:.0f}px")
+
+
+def kind_badge(entry: CatalogEntry) -> None:
+    """Every card says what it is: App, Look and feel, Org module, Reactor (the type filter's
+    kinds); a package of several kinds shows each."""
+    kinds = [k for k in entry.kinds if k in KIND_LABELS]
+    if not kinds:
+        return
+    with ui.row().classes("gap-1").mark(f"badge-{entry.name}"):
+        for k in kinds:
+            ui.badge(KIND_LABELS[k]).props("outline").classes("text-xs").mark(f"badge-{entry.name}-{k.value}")
+
+
+def type_filter(entries: list[CatalogEntry], redraw: Callable[[], None]) -> list[CatalogEntry]:
+    """Toggle chips of the kinds among ``entries`` ("All" first; none when one kind only), and the
+    entries of the chosen kind. The choice (``state.kind_filter``) follows the user from page to
+    page until the client restarts; a page without that kind shows everything, and keeps it."""
+    present = [k for k in KIND_FILTER_LABELS if any(k in e.kinds for e in entries)]
+    if len(present) < 2:
+        return entries
+    chosen = state.kind_filter if state.kind_filter in present else None
+
+    def choose(kind: Kind | None) -> None:
+        state.kind_filter = kind
+        redraw()
+
+    with ui.row().classes("gap-2").mark("hub-type-filter"):
+        for kind, label in [(None, "All"), *((k, KIND_FILTER_LABELS[k]) for k in present)]:
+            ui.button(label, on_click=lambda kind=kind: choose(kind)).props(
+                "rounded no-caps " + ("unelevated color=primary" if kind == chosen else "outline")
+            ).mark(f"hub-type-{kind.value if kind else 'all'}")
+    return [e for e in entries if chosen is None or chosen in e.kinds]
 
 
 def _open(entry: CatalogEntry) -> None:
@@ -160,6 +208,7 @@ def app_card(entry: CatalogEntry) -> None:
             with ui.column().classes("gap-0 min-w-0"):
                 ui.label(entry.title).classes("text-base font-medium truncate w-full")
                 ui.label(entry.tagline).classes("text-sm opacity-70 line-clamp-2")
+                kind_badge(entry)
                 if entry.publisher:
                     ui.label(entry.publisher).classes("text-xs opacity-50 truncate w-full")
 
@@ -184,6 +233,7 @@ def featured_card(entry: CatalogEntry) -> None:
             with ui.column().classes("gap-0 min-w-0"):
                 ui.label(entry.title).classes("text-lg font-medium")
                 ui.label(entry.tagline).classes("text-sm opacity-70 line-clamp-2")
+                kind_badge(entry)
 
 
 def grid(entries: list[CatalogEntry], *, marker: str) -> None:
@@ -433,6 +483,7 @@ async def discover() -> None:
                     else:
                         ui.label("No apps yet.").classes("text-lg opacity-70")
                 return
+            entries = type_filter(entries, draw)
             featured = [e for name in FEATURED if (e := next((x for x in entries if x.name == name), None))]
             featured += [e for e in entries if e.screenshots and e not in featured]
             if featured:
@@ -458,13 +509,8 @@ async def discover() -> None:
             if len(entries) > 6:
                 ui.label("New and updated").classes("text-xl font-medium")
                 grid(newest, marker="hub-new")
-            apps_ = [e for e in entries if Kind.APP in e.kinds]
-            looks = [e for e in entries if Kind.APP not in e.kinds]
-            ui.label("All apps").classes("text-xl font-medium")
-            grid(apps_, marker="hub-all")
-            if looks:
-                ui.label("Look and feel").classes("text-xl font-medium")
-                grid(looks, marker="hub-looks")
+            ui.label("Everything").classes("text-xl font-medium")
+            grid(entries, marker="hub-all")
 
     query.on_value_change(lambda _: draw())
     live(draw)
@@ -525,7 +571,7 @@ def filtered_page(
         body.clear()
         with body:
             restart_banner()
-            found = [e for e in entries if keep(e)]
+            found = type_filter([e for e in entries if keep(e)], draw)
             if found:
                 grid(found, marker="hub-filtered")
             else:
@@ -554,23 +600,11 @@ async def source_page(key: str) -> None:
 
 @app.page("/topic/{topic}")
 async def topic_page(topic: str) -> None:
-    src = source()
-    src.refresh()
-    with ui.column().classes("w-full max-w-6xl mx-auto gap-6 p-4"):
-        page_title(TOPICS.get(topic, topic.title()), back=app.url())
-        body = ui.column().classes("w-full gap-4")
-
-    def draw() -> None:
-        body.clear()
-        with body:
-            restart_banner()
-            entries = [e for e in src.entries() if topic in e.topics]
-            if entries:
-                grid(entries, marker="hub-topic")
-            else:
-                ui.label("No apps in this topic yet.").classes("opacity-70")
-
-    live(draw)
+    filtered_page(
+        lambda _entries: TOPICS.get(topic, topic.title()),
+        lambda e: topic in e.topics,
+        "No apps in this topic yet.",
+    )
 
 
 @dataclass
@@ -605,6 +639,13 @@ def org_facts(permissions: Iterable[str] = ()) -> OrgFacts | None:
     return OrgFacts(modules, granted)
 
 
+def spec_namespace(spec: str) -> str:
+    try:
+        return parse_module_spec(spec).namespace
+    except ValueError:
+        return spec
+
+
 def unmet(spec: str, facts: OrgFacts | None) -> str | None:
     """Why the org does not meet a module spec, in words; None when it does or cannot say."""
     if facts is None:
@@ -629,7 +670,15 @@ def needs_section(entry: CatalogEntry, facts: OrgFacts | None) -> None:
             gone = unmet(spec, facts)
             with ui.row().classes("items-center gap-2 no-wrap").mark(f"hub-needs-module-{spec}"):
                 ui.icon("extension_off" if gone else "extension", color="warning" if gone else None)
-                ui.label(f"The {spec} module")
+                namespace = spec_namespace(spec)
+                module_entry = next(
+                    (m for m in source().entries() if Kind.ORG_MODULE in m.kinds and m.namespace == namespace), None
+                )
+                label = ui.label(f"The {spec} module")
+                if module_entry is not None:  # the hub lists it (V3-D42): its page
+                    label.classes("cursor-pointer hover:underline").on("click", lambda m=module_entry: _open(m)).mark(
+                        f"hub-needs-module-link-{namespace}"
+                    )
                 if gone:
                     ui.label(f"{gone}: ask an admin to install it").classes("text-sm opacity-70").mark(
                         "hub-module-missing"
@@ -643,6 +692,52 @@ def needs_section(entry: CatalogEntry, facts: OrgFacts | None) -> None:
                     ui.label(
                         "not granted to you across the organization: it may be on some entities, or ask an admin"
                     ).classes("text-sm opacity-70").mark("hub-permission-not-held")
+
+
+def copy_line(text: str, marker: str) -> None:
+    """A command or requirement to copy, in a monospace box with a copy button."""
+    with ui.row().classes("items-center gap-1 no-wrap max-w-full").mark(marker):
+        ui.label(text).classes("font-mono text-sm px-2 py-1 rounded-borders bg-grey-5/20 break-all")
+        ui.button(icon="content_copy", on_click=lambda: (ui.clipboard.write(text), ui.notify("Copied"))).props(
+            "flat dense round size=sm"
+        ).tooltip("Copy")
+
+
+def index_option(entry: CatalogEntry) -> str:
+    return f" --index {entry.index_url}" if entry.index_url else ""
+
+
+def org_side_panel(entry: CatalogEntry, facts: OrgFacts | None) -> None:
+    """What the hub says of an org module or a reactor (V3-D42): nobody installs it here."""
+    requirement = f"{entry.distribution}=={entry.version}"
+    with ui.column().classes("gap-2 mt-3").mark("hub-org-side"):
+        # A contract-first module installs its server side with its [org] extra.
+        org_requirement = f"{entry.distribution}[org]=={entry.version}" if "org" in entry.extras else requirement
+        if Kind.ORG_MODULE in entry.kinds:
+            installed = facts.modules.get(entry.namespace) if facts is not None and entry.namespace else None
+            if facts is not None and entry.namespace:
+                if installed:
+                    ui.label(f"Your organization has it (module version {installed}).").classes("text-positive").mark(
+                        "hub-module-installed"
+                    )
+                else:
+                    ui.label("Your organization does not have it.").mark("hub-module-not-installed")
+            if not installed:
+                ui.label("A module is installed on the organization: ask your organization's admin, with:").classes(
+                    "text-sm opacity-80"
+                )
+                copy_line(org_requirement + index_option(entry), "hub-module-requirement")
+        if Kind.REACTOR in entry.kinds:
+            script = entry.commands[0] if entry.commands else entry.distribution
+            index = f"--index {entry.index_url} " if entry.index_url else ""
+            ui.label(
+                "A reactor runs beside your organization, as a service: ask your organization's admin. It runs with:"
+            ).classes("text-sm opacity-80")
+            copy_line(f"uvx {index}--from {requirement} {script}", "hub-reactor-command")
+            if entry.links.documentation:
+                ui.button(
+                    "How to set it up", icon="menu_book", on_click=lambda: open_link(entry.links.documentation or "")
+                ).props("flat no-caps").mark("hub-reactor-docs")
 
 
 def _find(name: str) -> CatalogEntry | None:
@@ -686,10 +781,13 @@ async def app_page(name: str) -> None:
                             if entry.publisher:
                                 ui.label("·")
                             ui.label(", ".join(kinds))
-                    with ui.row().classes("mt-3"):
-                        action_buttons(entry, status)
-                    if status.state is not PackageState.PROVIDED:
-                        dev_warning(status)
+                    if not entry.installable:
+                        org_side_panel(entry, facts)  # V3-D42: advertised, not installed here
+                    else:
+                        with ui.row().classes("mt-3"):
+                            action_buttons(entry, status)
+                        if status.state is not PackageState.PROVIDED:
+                            dev_warning(status)
                     missing = missing_modules(entry, facts)
                     if missing:
                         ui.label(
@@ -728,8 +826,9 @@ async def app_page(name: str) -> None:
             with ui.expansion("Details", icon="info").classes("w-full").mark("hub-details"):
                 with ui.grid(columns="auto 1fr").classes("gap-x-6 gap-y-1 text-sm"):
                     rows = [
+                        ("Kind", ", ".join(KIND_LABELS[k] for k in entry.kinds if k in KIND_LABELS)),
                         ("Version", entry.version),
-                        ("Installed", status.installed or "no"),
+                        ("Installed", (status.installed or "no") if entry.installable else ""),
                         ("Package", entry.distribution),
                         ("Licence", entry.license),
                         ("Python", entry.requires_python),
@@ -762,6 +861,10 @@ def _default_provides(entry: CatalogEntry) -> list[str]:
         )
     if Kind.LOOK_AND_FEEL in entry.kinds:
         out.append("A new look for your TGZR desktop")
+    if Kind.ORG_MODULE in entry.kinds:
+        out.append("A module for your organization")
+    if Kind.REACTOR in entry.kinds:
+        out.append("A reactor: a service working beside your organization")
     return out
 
 
@@ -790,7 +893,7 @@ async def installed_page() -> None:
     def draw() -> None:
         body.clear()
         inst = installer.get()
-        catalog = {e.name: e for e in src.entries()}
+        catalog = {e.name: e for e in src.entries() if e.installable}
         mine, provided = [], []
         names = {e.name for e in src.installed()} | set(catalog)
         for name in sorted(names):
@@ -859,7 +962,7 @@ async def settings_page() -> None:
     description="The newest apps in the hub.",
 )
 def new_apps_widget() -> None:
-    entries = sorted(source().entries(), key=lambda e: -e.seen_at)[:3]
+    entries = sorted((e for e in source().entries() if e.installable), key=lambda e: -e.seen_at)[:3]
     with ui.column().classes("w-full gap-2 p-2").mark("hub-widget-new"):
         ui.label("New apps").classes("font-medium")
         for e in entries:
@@ -881,6 +984,8 @@ def updates_widget() -> None:
     inst = installer.get()
     count = 0
     for e in source().entries():
+        if not e.installable:
+            continue
         s = inst.status(e.name)
         if s.state is PackageState.INSTALLED and is_newer(e.version, s.installed):
             count += 1

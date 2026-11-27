@@ -272,6 +272,7 @@ async def env(monkeypatch):
     yield fake_source, inst
     state.source = None
     state.busy.clear()
+    state.kind_filter = None
 
 
 async def test_discover(user: User, env):
@@ -279,7 +280,12 @@ async def test_discover(user: User, env):
     await user.open("/apps/hub")
     await user.should_see(marker="hub-all")
     await user.should_see(marker="card-acme-notes")
-    await user.should_see(marker="hub-looks")  # the look and feel apart
+    await user.should_see(marker="card-acme-theme")  # in Everything; the type filter picks a kind
+    user.find(marker="hub-type-look_and_feel").click()
+    await user.should_see(marker="card-acme-theme")
+    await user.should_not_see(marker="card-acme-notes")
+    user.find(marker="hub-type-all").click()
+    await user.should_see(marker="card-acme-notes")
     await user.should_see(marker="topic-review")
     assert src.refreshed >= 1
     user.find(marker="hub-search").type("shots")
@@ -535,3 +541,85 @@ async def test_one_publisher_only_offers_no_browsing(user: User, env):
     await user.should_see(marker="hub-all")
     await user.should_not_see(marker="hub-publishers")  # Acme only
     await user.should_not_see(marker="hub-sources")  # one index only
+
+
+TASKS_MODULE = entry(
+    "acme-tasks",
+    "Tasks",
+    kinds=(Kind.ORG_MODULE,),
+    publisher="Acme",
+    tagline="Tasks for the team",
+    namespace="tasks",
+    extras=["org"],
+)
+SYNC_REACTOR = entry(
+    "acme-sync",
+    "Sync",
+    kinds=(Kind.REACTOR,),
+    publisher="Acme",
+    commands=["acme-sync"],
+    links=HubLinks(documentation="https://acme.test/sync"),
+)
+
+
+async def test_org_modules_and_reactors_are_advertised_not_installed(user: User, env, monkeypatch):
+    import importlib
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
+    src, inst = env
+    src._entries += [TASKS_MODULE, SYNC_REACTOR]
+    await user.open("/apps/hub")
+    await user.should_see("Org module", marker="badge-acme-tasks-org_module")  # mixed in, badged
+    await user.should_see("Reactor", marker="badge-acme-sync-reactor")
+    await user.should_see("App", marker="badge-acme-notes-app")  # every kind has its chip
+    await user.should_see("Look and feel", marker="badge-acme-theme-look_and_feel")
+    user.find(marker="hub-type-org_module").click()
+    await user.should_see(marker="card-acme-tasks")
+    await user.should_not_see(marker="card-acme-sync")
+
+    monkeypatch.setattr(module, "org_facts", lambda permissions=(): module.OrgFacts({"tasks": "1.2.0"}, {}))
+    await user.open("/apps/hub/app/acme-tasks")
+    await user.should_see("module version 1.2.0", marker="hub-module-installed")
+    await user.should_not_see(marker="hub-get")
+    monkeypatch.setattr(module, "org_facts", lambda permissions=(): module.OrgFacts({}, {}))
+    await user.open("/apps/hub/app/acme-tasks")
+    await user.should_see(marker="hub-module-not-installed")
+    await user.should_see("acme-tasks[org]==1.0 --index https://pi.test/acme/beta", marker="hub-module-requirement")
+
+    await user.open("/apps/hub/app/acme-sync")
+    await user.should_see(
+        "uvx --index https://pi.test/acme/beta --from acme-sync==1.0 acme-sync", marker="hub-reactor-command"
+    )
+    await user.should_see(marker="hub-reactor-docs")
+    await user.should_not_see(marker="hub-get")
+
+    await user.open("/apps/hub/publisher/acme")  # the type filter on the filtered pages too
+    await user.should_see(marker="hub-type-reactor")
+
+
+async def test_an_apps_needed_module_links_to_its_page(user: User, env, monkeypatch):
+    import importlib
+
+    module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
+    src, _ = env
+    src._entries += [BOARD, TASKS_MODULE]
+    monkeypatch.setattr(module, "org_facts", lambda permissions=(): None)
+    await user.open("/apps/hub/app/acme-board")
+    user.find(marker="hub-needs-module-link-tasks").click()
+    await user.should_see(marker="hub-org-side")
+
+
+async def test_the_type_filter_follows_from_page_to_page(user: User, env):
+    src, _ = env
+    src._entries += [TASKS_MODULE, SYNC_REACTOR]
+    await user.open("/apps/hub")
+    user.find(marker="hub-type-org_module").click()
+    await user.should_not_see(marker="card-acme-notes")
+    await user.open("/apps/hub/publisher/acme")  # another page: the same filter
+    await user.should_see(marker="card-acme-tasks")
+    await user.should_not_see(marker="card-acme-notes")
+    await user.should_not_see(marker="card-acme-sync")
+    await user.open("/apps/hub/topic/review")  # no module there: everything shown, the choice kept
+    await user.should_see(marker="card-acme-review")
+    await user.open("/apps/hub")
+    await user.should_not_see(marker="card-acme-notes")

@@ -1,0 +1,16 @@
+# What the hub shows for this package's org module (D70, V3-D42); see `tgzr.tools.devops hub-data check`.
+# The package is mostly the DCC integration library; the hub advertises its org module.
+title = "DCC sessions"
+tagline = "Open your organization's work in Blender and other DCCs, in the right environment"
+publisher = "TGZR"
+namespace = "dcc"
+topics = ["production"]
+provides = [
+    "Each DCC session gets the integration it needs, in the environment of the entity worked on",
+    "The ground for your studio's DCC tools (Blender first)",
+]
+description = """
+Install it on your organization (`tgzr.dcc.core[org]`) to let members open shots, assets and
+tasks in their DCC from TGZR: each session starts in the environment of the entity being worked
+on, with TGZR's integration for that DCC and your studio's plugins.
+"""

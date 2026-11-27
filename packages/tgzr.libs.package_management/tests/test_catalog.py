@@ -141,8 +141,9 @@ def test_fallbacks_without_hub_data():
 
 def test_the_readme_title_is_skipped_when_it_is_the_package_name():
     e = build_entry(read_wheel(wheel(name="acme.team_notes", readme="# acme.team_notes\n\nHi")), key="k")
-    assert e.title == "Team Notes"
-    assert humanize("tgzr.edge.nice-apps.example-motd") == "Example Motd"
+    # No title anywhere: the package name, not its last word ("tgzr.dcc.core" showed as "Core").
+    assert e.title == "acme.team_notes"
+    assert humanize("tgzr.edge.nice-apps.example-motd") == "Example Motd"  # still hub-data init's suggestion
 
 
 def test_a_marked_readme_section_is_the_description():
@@ -337,3 +338,55 @@ def test_a_theme_package_is_a_look_and_feel_product():
         '[tgzr.libs.nice.themes]\nacme = "acme_look:THEMES"\n'
     )
     assert build_entry(read_wheel(both), key="k", assets_prefix="k").kinds == [Kind.LOOK_AND_FEEL]  # once
+
+
+def test_org_modules_and_reactors_are_products_not_installable():
+    module = build_entry(
+        read_wheel(wheel(entry_points='[tgzr.orgs.modules]\ncommunity_module = "acme.server:module"\n')),
+        key="m",
+        assets_prefix="m",
+    )
+    assert module.kinds == [Kind.ORG_MODULE] and not module.installable
+    assert module.namespace == "community_module"  # the entry point name, without hub data
+    assert not module.is_product  # no hub data: not advertised (a library can hold a module as a side part)
+    named = build_entry(
+        read_wheel(
+            wheel(
+                entry_points='[tgzr.orgs.modules]\ncommunity_module = "acme.server:module"\n',
+                hub='namespace = "community"\n',
+            )
+        ),
+        key="n",
+        assets_prefix="n",
+    )
+    assert named.namespace == "community" and named.is_product
+    reactor = build_entry(
+        read_wheel(
+            wheel(
+                entry_points='[tgzr.orgs.reactors]\nsync = "acme.cli:main"\n[console_scripts]\nacme-sync = "acme.cli:main"\n',
+                hub='title = "Sync"\n',
+            )
+        ),
+        key="r",
+        assets_prefix="r",
+    )
+    assert reactor.kinds == [Kind.REACTOR] and reactor.is_product and not reactor.installable
+    assert reactor.commands == ["acme-sync"]
+    with pytest.raises(HubDataError, match="namespace"):
+        parse_hub_data('namespace = "Not-A-Namespace"\n')
+
+
+def test_extras_are_read():
+    data = wheel(name="acme.tickets")
+    import io
+    import zipfile
+
+    buf = io.BytesIO(data)
+    out = io.BytesIO()
+    with zipfile.ZipFile(buf) as zin, zipfile.ZipFile(out, "w") as zout:
+        for item in zin.infolist():
+            content = zin.read(item.filename)
+            if item.filename.endswith("/METADATA"):
+                content = content.replace(b"Summary:", b"Provides-Extra: org\nSummary:")
+            zout.writestr(item, content)
+    assert build_entry(read_wheel(out.getvalue()), key="k", assets_prefix="k").extras == ["org"]

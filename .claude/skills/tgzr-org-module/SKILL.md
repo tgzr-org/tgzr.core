@@ -443,6 +443,17 @@ Each module has its own Alembic history (version table
 `alembic_version_tickets`). The org runs it on install and upgrade.
 Uninstalling downgrades it to base, which drops your tables; your events stay.
 
+## In the hub
+
+The hub advertises org modules (V3-D42), **only those whose package ships
+hub data**: a `tgzr_hub_data.toml` next to the module's package `__init__.py`
+gives its title, tagline, provides and
+`namespace = "tickets"` (needed when the `tgzr.orgs.modules` entry point name
+is not the namespace). Members see whether their org has it and which module
+version, and the requirement to give their admin (with `[org]` when the
+package has that extra); nobody installs a module
+from the hub. Apps whose pages need it (`org_modules`, V3-D40) link to it.
+
 ## Checks before a release
 
 Run these in your project with the `[org]` extra installed (`uv sync --extra org`):

@@ -47,7 +47,7 @@ import httpx
 from packaging.utils import canonicalize_name
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from tgzr.libs.package_management.index import JSON_ACCEPT, IndexFile, IndexUnavailable, index_files
-from tgzr.libs.package_management.org_modules import check_permission, parse_module_spec
+from tgzr.libs.package_management.org_modules import NAMESPACE_RE, check_permission, parse_module_spec
 
 __all__ = [
     "ASSET_TYPES",
@@ -57,6 +57,7 @@ __all__ = [
     "MAX_ICON_BYTES",
     "MAX_SCREENSHOT_BYTES",
     "PRODUCT_KINDS",
+    "INSTALLABLE_KINDS",
     "ProjectList",
     "TOPICS",
     "Catalog",
@@ -111,6 +112,7 @@ class Kind(enum.StrEnum):
     APP = "app"
     LOOK_AND_FEEL = "look_and_feel"
     ORG_MODULE = "org_module"
+    REACTOR = "reactor"  # V3-D42
     SKILL = "skill"
 
 
@@ -119,9 +121,13 @@ KIND_GROUPS: dict[str, Kind] = {
     "tgzr.libs.nice.branding": Kind.LOOK_AND_FEEL,
     "tgzr.libs.nice.themes": Kind.LOOK_AND_FEEL,  # V3-D41
     "tgzr.orgs.modules": Kind.ORG_MODULE,
+    "tgzr.orgs.reactors": Kind.REACTOR,  # V3-D42: a reactor's entry function
     "tgzr.agent_skills": Kind.SKILL,
 }
-PRODUCT_KINDS = frozenset({Kind.APP, Kind.LOOK_AND_FEEL})
+# What the hub lists (V3-D42: org modules and reactors are advertised, not installed) ...
+PRODUCT_KINDS = frozenset({Kind.APP, Kind.LOOK_AND_FEEL, Kind.ORG_MODULE, Kind.REACTOR})
+# ... and what it installs on the desktop.
+INSTALLABLE_KINDS = frozenset({Kind.APP, Kind.LOOK_AND_FEEL})
 
 # A ``project_urls`` label, lowercased without punctuation -> a HubLinks field.
 LINK_LABELS: dict[str, str] = {
@@ -206,6 +212,9 @@ class HubData(BaseModel):
     org_modules: list[str] = Field(
         default_factory=list, description="Org modules some pages need (module versions), e.g. 'tasks>=1.0'"
     )
+    namespace: str | None = Field(
+        default=None, description="An org module's namespace, e.g. 'tasks' (default: its entry point name)"
+    )
     permissions: dict[str, str] = Field(
         default_factory=dict,
         description="Permissions its pages need, and why in plain words: 'tasks:write' = 'Assign tasks'",
@@ -225,6 +234,13 @@ class HubData(BaseModel):
     def _module_specs(cls, value: list[str]) -> list[str]:
         for spec in value:
             parse_module_spec(spec)
+        return value
+
+    @field_validator("namespace")
+    @classmethod
+    def _namespace(cls, value: str | None) -> str | None:
+        if value is not None and not NAMESPACE_RE.match(value):
+            raise ValueError(f"{value!r} is not a module namespace (lowercase letters, digits and '_')")
         return value
 
     @field_validator("permissions")
@@ -436,6 +452,9 @@ class CatalogEntry(BaseModel):
     index_url: str = ""  # "" for an installed distribution
     kinds: list[Kind] = Field(default_factory=list)
     apps: list[str] = Field(default_factory=list)  # entry point names in the apps group
+    namespace: str = ""  # an org module's namespace (hub data, else its entry point name)
+    commands: list[str] = Field(default_factory=list)  # console scripts (a reactor's run command)
+    extras: list[str] = Field(default_factory=list)  # Provides-Extra (an org module's [org])
     title: str
     tagline: str = ""
     description: str = ""
@@ -456,7 +475,17 @@ class CatalogEntry(BaseModel):
 
     @property
     def is_product(self) -> bool:
-        return any(k in PRODUCT_KINDS for k in self.kinds)
+        """Listed by the hub: an app or a look always; an org module or a reactor only when its
+        publisher wrote hub data to advertise it (V3-D42): a library can hold a module as a side
+        part (``tgzr.dcc.core``) without being one."""
+        if self.installable:
+            return True
+        return self.has_hub_data and any(k in PRODUCT_KINDS for k in self.kinds)
+
+    @property
+    def installable(self) -> bool:
+        """Installed on the desktop from the hub (an app, a look); not an org module or a reactor."""
+        return any(k in INSTALLABLE_KINDS for k in self.kinds)
 
     @property
     def initials(self) -> str:
@@ -551,7 +580,12 @@ def build_entry(
         index_url=index_url,
         kinds=kinds,
         apps=sorted(info.entry_points.get("tgzr.edge.nice_client.plugins", {})),
-        title=hub.title or _readme_title(readme, distribution) or humanize(distribution),
+        namespace=hub.namespace or next(iter(sorted(info.entry_points.get("tgzr.orgs.modules", {}))), ""),
+        commands=sorted(info.entry_points.get("console_scripts", {})),
+        extras=sorted({e.strip() for e in info.metadata.get("provides-extra", []) if e.strip()}),
+        # No title given: the package name as published ("tgzr.dcc.core"), not its last word
+        # ("Core", "Utils" tell users nothing).
+        title=hub.title or _readme_title(readme, distribution) or distribution,
         tagline=hub.tagline or info.first("summary"),
         description=hub.description or info.description_text or _readme_description(readme),
         publisher=hub.publisher or _person(info),

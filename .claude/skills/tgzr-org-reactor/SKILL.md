@@ -39,7 +39,17 @@ dependencies = [
 
 [project.scripts]
 "acme.onboarding_reactor" = "acme_onboarding_reactor.cli:main"
+
+# The hub lists it as a reactor (V3-D42), with the command that runs it
+# (uvx --from <package>==<version> <first console script>).
+[project.entry-points."tgzr.orgs.reactors"]
+onboarding = "acme_onboarding_reactor.cli:main"
 ```
+
+Add a `tgzr_hub_data.toml` next to the package's `__init__.py` (title, tagline,
+provides, a documentation link to set it up): the hub advertises the reactor
+to members and admins, never installs it. Without hub data it is not listed. `uvx tgzr.tools.devops hub-data
+check` shows what it will show.
 
 Three modules: `config.py` (settings), `rules.py` (the rules), `cli.py`.
 

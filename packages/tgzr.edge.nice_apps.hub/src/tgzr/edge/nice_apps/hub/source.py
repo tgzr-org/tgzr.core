@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
-from tgzr.libs.package_management.catalog import KIND_GROUPS, PRODUCT_KINDS, TOPICS, Catalog, CatalogEntry
+from tgzr.libs.package_management.catalog import INSTALLABLE_KINDS, KIND_GROUPS, TOPICS, Catalog, CatalogEntry
 
 log = logging.getLogger("tgzr.edge.nice_apps.hub")
 
@@ -115,7 +115,7 @@ class IndexSource(HubSource):
             found = []
             for dist in distributions():
                 groups = {ep.group for ep in dist.entry_points}
-                if any(KIND_GROUPS.get(g) in PRODUCT_KINDS for g in groups):
+                if any(KIND_GROUPS.get(g) in INSTALLABLE_KINDS for g in groups):
                     try:
                         found.append(self.catalog.installed_entry(dist))
                     except Exception as e:  # noqa: BLE001 - one bad distribution never hides the others

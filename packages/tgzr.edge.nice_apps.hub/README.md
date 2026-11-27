@@ -3,6 +3,13 @@
 The **hub**: find and install apps for the TGZR desktop (`tgzr.edge.nice_client`),
 like an app store (spec D70).
 
+- **Every card shows its kind** (App, Look and feel, Org module, Reactor).
+- **Org modules and reactors** (V3-D42) are listed with the apps, never
+  installed from the hub: a module's page says whether your org has it (and its module
+  version) and gives the requirement for your admin; a reactor's page gives the command
+  that runs it. A **type filter** (apps, look and feel, org modules, reactors) is on
+  Discover and the topic, publisher and source pages; the choice follows you from page to
+  page until the client restarts (it is not saved).
 - **Discover:** featured apps, topics, new and updated, everything, a search box;
   **Browse by publisher** and **Browse by source** (the package index an app comes
   from, e.g. `andartech/beta`) when there is more than one. An app's publisher

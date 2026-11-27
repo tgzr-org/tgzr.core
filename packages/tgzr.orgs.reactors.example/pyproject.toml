@@ -18,6 +18,10 @@ Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 [project.scripts]
 "tgzr.orgs.reactors.example" = "tgzr.orgs.reactors.example.cli:main"
 
+# A reactor (V3-D42): the hub lists it, with the command that runs it.
+[project.entry-points."tgzr.orgs.reactors"]
+example = "tgzr.orgs.reactors.example.cli:main"
+
 [build-system]
 requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
 build-backend = "hatchling.build"

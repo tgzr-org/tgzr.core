@@ -171,6 +171,19 @@ The agent now records the org's lock it derived an environment from and that env
 against those (the old rule only with an agent up to 0.322). Manage → Packages shows Restart once
 the agent reports the new environment built (`UiEnvironment.next_state()`; a restart before would
 start the old one). The hub's Discover browses by publisher and by source index.
+Unreleased (V3-D42, not yet checked by hand): the hub advertises org modules and reactors
+(`Kind.REACTOR`, entry point group `tgzr.orgs.reactors`; `PRODUCT_KINDS` lists them,
+`INSTALLABLE_KINDS` does not): every card shows its kind as a chip, a type filter on Discover and the topic,
+publisher and source pages, the choice kept from page to page until restart (`state.kind_filter`,
+not saved) ("Everything" replaces "All apps" + "Look and feel"); a module's page
+says whether the org has it (hub data `namespace`, else the entry point name) and gives the
+requirement for the admin, a reactor's the `uvx` command. Tasks, Directory, Community and the
+example reactor ship hub data; so does `tgzr.dcc.core` ("DCC sessions", namespace `dcc`), which
+was listed as "Core": modules and reactors are now listed only with hub data, a missing title
+falls back to the package name (not its last word), the module requirement shows `[org]` when
+the package has that extra (`CatalogEntry.extras`), and `tools/tests/test_repo.py` requires hub
+data (title, tagline) for every package the hub lists. A hub that cached those wheels before
+needs Settings → Clear cache (the catalog never reads a release twice).
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

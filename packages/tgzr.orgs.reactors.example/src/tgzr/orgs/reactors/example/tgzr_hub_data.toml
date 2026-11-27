@@ -1,0 +1,9 @@
+# What the hub shows for this reactor (D70, V3-D42); see `tgzr.tools.devops hub-data check`.
+title = "Example reactor"
+tagline = "Reacts to your organization's events from outside it"
+publisher = "TGZR"
+topics = ["examples", "developer"]
+provides = [
+    "A service that follows your organization's events and acts on its tasks",
+    "The reference to build your own reactor with tgzr.orgs.reactors.sdk",
+]
