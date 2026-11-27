@@ -185,6 +185,14 @@ falls back to the package name (not its last word), the module requirement shows
 the package has that extra (`CatalogEntry.extras`), and `tools/tests/test_repo.py` requires hub
 data (title, tagline) for every package the hub lists. A hub that cached those wheels before
 needs Settings → Clear cache (the catalog never reads a release twice).
+Unreleased (2026-11-27, not yet checked by hand): V3-D43, the hub shows an app's client
+services: hub data `[services]` (`provides`, `requires`: contract -> title) written by
+`tgzr.tools.devops hub-data sync` (imports the apps with `uv run` in the project; keeps reworded
+titles), checked by `hub-data check` and `tools/tests` (the core apps synced); a Services section
+on the app page with links both ways. The catalog counts its readers (`READER_VERSION` 2): an entry
+an older hub read is read again (the cache is shared by the home's org clients). V3-D44: a tie
+between brandings uses the first by entry point name, with a warning (andarta failed to start
+with its own branding and the example one).
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

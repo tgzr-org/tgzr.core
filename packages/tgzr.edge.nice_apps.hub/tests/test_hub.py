@@ -623,3 +623,37 @@ async def test_the_type_filter_follows_from_page_to_page(user: User, env):
     await user.should_see(marker="card-acme-review")
     await user.open("/apps/hub")
     await user.should_not_see(marker="card-acme-notes")
+
+
+MOTD = "acme.motd.MotdService"
+MOTD_BASE = entry("acme-motd", "Message of the day", services_provided={MOTD: "A message of the day"})
+MOTD_EMOJI = entry("acme-motd-emoji", "Emoji MOTD", services_provided={MOTD: "A message of the day"})
+MOTD_WIDGET = entry(
+    "acme-motd-widget",
+    "MOTD widget",
+    services_required={MOTD: "A message of the day", "tgzr.edge.nice_client.host.Host": "The desktop"},
+)
+
+
+async def test_an_apps_services_and_the_apps_on_the_other_side(user: User, env):
+    src, _ = env
+    src._entries += [MOTD_BASE, MOTD_EMOJI, MOTD_WIDGET]
+    await user.open("/apps/hub/app/acme-motd")
+    await user.should_see("Provides: A message of the day", marker=f"hub-service-provides-{MOTD}")
+    await user.should_see(marker=f"hub-service-users-{MOTD}")  # used by the widget
+    await user.should_see(marker=f"hub-service-alternatives-{MOTD}")  # also provided by the emoji one
+    await user.should_see(marker="hub-service-link-acme-motd-widget")
+
+    await user.open("/apps/hub/app/acme-motd-widget")
+    await user.should_see("Needs: A message of the day", marker=f"hub-service-requires-{MOTD}")
+    await user.should_see(marker=f"hub-service-providers-{MOTD}")
+    await user.should_see("Provided by TGZR", marker="hub-service-builtin-tgzr.edge.nice_client.host.Host")
+    user.find(marker="hub-service-link-acme-motd-emoji").click()  # to a provider's page
+    await user.should_see("Emoji MOTD", marker="hub-app-title")
+
+
+async def test_a_needed_service_no_app_provides_is_flagged(user: User, env):
+    src, _ = env
+    src._entries.append(MOTD_WIDGET)
+    await user.open("/apps/hub/app/acme-motd-widget")
+    await user.should_see(marker=f"hub-service-unprovided-{MOTD}")

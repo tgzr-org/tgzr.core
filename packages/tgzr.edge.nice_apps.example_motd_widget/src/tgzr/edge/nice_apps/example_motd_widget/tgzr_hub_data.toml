@@ -10,3 +10,6 @@ Adds a widget to your home screen: press it to read the message of the day.
 
 An example for developers: an app using another app's service.
 """
+
+[services.requires]
+"tgzr.edge.nice_apps.example_motd.service.MotdService" = "A message of the day"

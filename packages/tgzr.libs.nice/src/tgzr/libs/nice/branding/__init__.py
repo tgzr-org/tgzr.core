@@ -27,15 +27,18 @@ ENTRY_POINT_GROUP = "tgzr.libs.nice.branding"
 
 
 class BrandingConflict(Exception):
-    """Several installed brandings share the highest weight."""
+    """Several installed brandings share the highest weight. No longer raised (V3-D44): the
+    first by entry point name is used and the tie is logged; kept for code that catches it."""
 
 
 def find_branding_class() -> type[Branding]:
     """The installed branding class with the highest weight, without building it.
 
     An entry point that fails to load, or does not give a :class:`Branding`
-    subclass, is logged and skipped. Raises :class:`BrandingConflict` when
-    several share the highest weight."""
+    subclass, is logged and skipped. When several share the highest weight, the
+    first by entry point name is used and a warning names them all (V3-D44): an
+    app never fails to start over its look (an org's branding and one the user
+    installed from the hub)."""
     found: list[tuple[str, type[Branding]]] = []
     for ep in metadata.entry_points(group=ENTRY_POINT_GROUP):
         try:
@@ -53,9 +56,16 @@ def find_branding_class() -> type[Branding]:
         return TGZRBranding
     top = max(cls.branding_weight for _, cls in found)
     best = [(name, cls) for name, cls in found if cls.branding_weight == top]
+    best.sort(key=lambda item: item[0])
     if len(best) > 1:
-        names = ", ".join(f"{name} ({cls.__module__}.{cls.__qualname__})" for name, cls in sorted(best))
-        raise BrandingConflict(f"several brandings have the highest branding_weight ({top}): {names}")
+        names = ", ".join(f"{name} ({cls.__module__}.{cls.__qualname__})" for name, cls in best)
+        log.warning(
+            "several brandings have the highest branding_weight (%s): %s; using %r (remove the others, "
+            "or give the one to use a higher branding_weight)",
+            top,
+            names,
+            best[0][0],
+        )
     return best[0][1]
 
 

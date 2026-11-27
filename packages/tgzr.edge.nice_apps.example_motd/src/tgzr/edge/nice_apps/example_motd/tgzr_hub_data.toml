@@ -11,3 +11,6 @@ Gives a short message of the day to the apps that show one, such as the
 
 An example for developers: an app offering a service to other apps.
 """
+
+[services.provides]
+"tgzr.edge.nice_apps.example_motd.service.MotdService" = "A message of the day"

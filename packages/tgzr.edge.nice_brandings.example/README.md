@@ -21,7 +21,7 @@ mystudio = "tgzr.edge.nice_brandings.example:MyStudioBranding"
 
 | | |
 |---|---|
-| `branding_weight = 10` | beats a branding of lower weight installed alongside; two at the highest weight are an error (`BrandingConflict`) |
+| `branding_weight = 10` | beats a branding of lower weight installed alongside; two at the highest weight: the first by entry point name is used, with a warning |
 | `name = "mystudio"`, `static_folder` | `static/` is served at `/branding/mystudio/`; `static_url("favicon.png")` gives `/branding/mystudio/favicon.png` |
 | `favicon()` | `static/favicon.png`: the page favicon and the native window icon |
 | `_install()` | once per process: the link to `mystudio.css` |

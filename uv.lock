@@ -3268,6 +3268,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "tgzr-libs-package-management" },
+    { name = "tomlkit" },
 ]
 
 [package.metadata]
@@ -3276,6 +3277,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.16" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "tgzr-libs-package-management", editable = "packages/tgzr.libs.package_management" },
+    { name = "tomlkit", specifier = ">=0.13" },
 ]
 
 [[package]]

@@ -15,3 +15,6 @@ on your home screen.
 
 This app is also the example developers copy to start their own TGZR app.
 """
+
+[services.requires]
+"tgzr.edge.nice_client.host.Host" = "The desktop: notifications, file pickers and links"

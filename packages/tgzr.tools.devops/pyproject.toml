@@ -11,6 +11,7 @@ dependencies = [
     "pydantic-settings>=2.16",
     "pyyaml>=6",
     "tgzr.libs.package_management",  # hub-data: the hub's catalog (D70)
+    "tomlkit>=0.13",  # hub-data sync: rewrites the hub data, keeping its comments
 ]
 
 [project.scripts]

@@ -337,6 +337,12 @@ filtered by type, not installed from it). Put a `tgzr_hub_data.toml` next to you
 `hub_assets/`), `topics`, `provides` (what it adds, in plain words for users),
 `description` and `[links]`. Every field is optional and falls back to the
 package metadata (README, pyproject `description`, authors, `project_urls`).
+**Services** (V3-D43): `uv run tgzr.tools.devops hub-data sync` writes the
+`[services]` your apps provide and require (from `app.provide` /
+`app.require`, imported in your project's environment); reword their titles
+for users there, and run it again after changing services: `hub-data check`
+fails when they no longer match the code. The hub shows both sides, linked to
+the apps that use or provide the same contract.
 Declare what your pages need from the org, for the hub to show (information
 only, nothing is blocked): `org_modules = ["tasks>=1.0"]` (the specs your pages
 check; the hub warns when the user's org lacks one) and a `[permissions]` table,

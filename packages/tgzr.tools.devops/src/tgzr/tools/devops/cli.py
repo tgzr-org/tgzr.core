@@ -11,6 +11,7 @@ Options resolve as flag > env > default. Environment variables use the
     tgzr.tools.devops skills list
     tgzr.tools.devops skills check [--distribution NAME]
     tgzr.tools.devops hub-data init    # in a project: a tgzr_hub_data.toml to fill (D70)
+    tgzr.tools.devops hub-data sync    # the apps' services into it, from the code (V3-D43)
     tgzr.tools.devops hub-data check   # build the wheel, show what the hub will show
 """
 
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, CliApp, CliSubCommand, CliToggleFlag, SettingsConfigDict
-from tgzr.tools.devops.hub_data import HubDataError, check_project, check_wheel, init_hub_data
+from tgzr.tools.devops.hub_data import HubDataError, check_project, check_wheel, init_hub_data, sync_hub_data
 from tgzr.tools.devops.module_check import ModuleCheckError
 from tgzr.tools.devops.skills import SkillError, check_skill, discover, stale, sync, synced
 
@@ -157,10 +158,22 @@ class HubDataCheck(BaseModel):
             raise SystemExit(1)
 
 
+class HubDataSync(BaseModel):
+    """Write the apps' client services (provided, required) into tgzr_hub_data.toml, from the code."""
+
+    project_dir: Path = Field(Path("."), description="the project folder, with its pyproject.toml")
+
+    def cli_cmd(self) -> None:
+        path, found = sync_hub_data(self.project_dir.expanduser().resolve())
+        count = sum(len(v) for v in found.values())
+        print(f"wrote {path}: {count} service{'s' if count != 1 else ''} (reword their titles there if you like)")
+
+
 class HubData(BaseModel):
     """What the hub shows for a package (tgzr_hub_data.toml, D70)."""
 
     init: CliSubCommand[HubDataInit]
+    sync: CliSubCommand[HubDataSync]
     check: CliSubCommand[HubDataCheck]
 
     def cli_cmd(self) -> None:

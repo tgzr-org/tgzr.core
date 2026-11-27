@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 from tgzr.libs.package_management.catalog import (
+    READER_VERSION,
     Catalog,
     HubDataError,
     Kind,
@@ -390,3 +391,39 @@ def test_extras_are_read():
                 content = content.replace(b"Summary:", b"Provides-Extra: org\nSummary:")
             zout.writestr(item, content)
     assert build_entry(read_wheel(out.getvalue()), key="k", assets_prefix="k").extras == ["org"]
+
+
+def test_an_entry_an_older_reader_wrote_is_read_again(tmp_path: Path):
+    """The cache is shared by every org client of a home: an older hub may read a release
+    first (refusing a hub data field it does not know). A newer reader reads it again."""
+    import json
+
+    index = FakeIndex()
+    catalog = Catalog(tmp_path)
+    catalog.refresh(STAGE, index.client())
+    [notes] = catalog.entries([STAGE])
+    assert notes.reader == READER_VERSION and not catalog.is_stale(STAGE, ttl=3600)
+    path = tmp_path / "entries" / f"{notes.key}.json"
+    data = json.loads(path.read_text())
+    data["reader"] = 0  # as an older hub wrote it
+    path.write_text(json.dumps(data))
+
+    older = Catalog(tmp_path)
+    assert older.entries([STAGE]) == [] and older.is_stale(STAGE, ttl=3600)  # not served; read now
+    index.calls.clear()
+    assert older.refresh(STAGE, index.client()).read == 1  # that wheel only
+    [again] = older.entries([STAGE])
+    assert again.reader == READER_VERSION
+
+
+def test_hub_data_services():
+    hub = parse_hub_data(
+        '[services.provides]\n"acme.motd.MotdService" = "A message of the day"\n'
+        '[services.requires]\n"tgzr.edge.nice_client.host.Host" = "The desktop"\n'
+    )
+    assert hub.services.provides == {"acme.motd.MotdService": "A message of the day"}
+    with pytest.raises(HubDataError, match="not service contracts"):
+        parse_hub_data('[services.provides]\n"not a class" = "x"\n')
+    data = wheel(hub='[services.requires]\n"acme.motd.MotdService" = "A message of the day"\n')
+    e = build_entry(read_wheel(data), key="k", assets_prefix="k")
+    assert e.services_required == {"acme.motd.MotdService": "A message of the day"} and e.services_provided == {}

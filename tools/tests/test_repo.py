@@ -66,3 +66,26 @@ def test_every_package_the_hub_lists_has_hub_data():
         if not hub.title or not hub.tagline:
             problems.append(f"{name}: its hub data needs a title and a tagline")
     assert not problems, "\n".join(problems)
+
+
+def test_the_apps_hub_data_lists_their_services():
+    """Each app's hub data lists the services its code provides and requires (V3-D43:
+    written by `tgzr.tools.devops hub-data sync`, never by hand)."""
+    import tomllib
+
+    from tgzr.libs.package_management.catalog import parse_hub_data
+    from tgzr.tools.devops.hub_data import code_services
+
+    problems = []
+    for pyproject in sorted((ROOT / "packages").glob("*/pyproject.toml")):
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        if "tgzr.edge.nice_client.plugins" not in data["project"].get("entry-points", {}):
+            continue
+        name = data["project"]["name"]
+        code = code_services(name)
+        [hub_file] = (pyproject.parent / "src").rglob("tgzr_hub_data.toml")
+        hub = parse_hub_data(hub_file.read_text(encoding="utf-8")).services
+        for side, declared in (("provides", hub.provides), ("requires", hub.requires)):
+            if set(declared) != set(code[side]):
+                problems.append(f"{name}: services {side} {sorted(declared)} != code {sorted(code[side])}")
+    assert not problems, "\n".join(problems) + "\nrun: uv run tgzr.tools.devops hub-data sync --project-dir <package>"

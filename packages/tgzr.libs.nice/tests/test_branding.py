@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import pytest
 from nicegui import ui
 from tgzr.libs.nice import branding
-from tgzr.libs.nice.branding import ENTRY_POINT_GROUP, Branding, BrandingConflict, find_branding_class, get_branding
+from tgzr.libs.nice.branding import ENTRY_POINT_GROUP, Branding, find_branding_class, get_branding
 from tgzr.libs.nice.branding.tgzr_branding import TGZRBranding
 
 BUILT: list[str] = []
@@ -82,10 +83,12 @@ def test_the_highest_weight_wins_and_only_it_is_built(installed, monkeypatch):
     assert get_branding() is chosen  # cached for the process
 
 
-def test_a_tie_at_the_top_is_an_error(installed):
+def test_a_tie_at_the_top_uses_the_first_by_name_and_warns(installed, caplog):
+    """An org's branding and one installed from the hub, both at 10: the client starts (V3-D44)."""
     installed(light=Light, heavy=Heavy, also=AlsoHeavy)
-    with pytest.raises(BrandingConflict, match=r"\(10\): also .*AlsoHeavy.*, heavy .*Heavy"):
-        find_branding_class()
+    with caplog.at_level("WARNING", logger="tgzr.libs.nice.branding"):
+        assert find_branding_class() is AlsoHeavy  # "also" < "heavy"
+    assert re.search(r"\(10\): also .*AlsoHeavy.*, heavy .*Heavy.*using 'also'", caplog.text)
 
 
 def test_a_tie_below_the_top_is_fine(installed):

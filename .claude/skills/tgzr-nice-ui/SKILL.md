@@ -189,8 +189,9 @@ def root() -> None:
 
 `get_branding()` (D67) returns the installed branding with the highest
 `branding_weight` (a class attribute: the others are never built), or
-`TGZRBranding` when none is installed. Two at the highest weight raise
-`BrandingConflict`; an entry point that fails to load, or is not a
+`TGZRBranding` when none is installed. When several share the highest
+weight, the first by entry point name is used and a warning names them all
+(V3-D44); an entry point that fails to load, or is not a
 `Branding` subclass, is logged and skipped. `Branding.get()` gives one
 instance per branding class. The TGZR client calls `get_branding()`; the
 launcher keeps `TGZRBranding`.

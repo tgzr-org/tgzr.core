@@ -9,3 +9,6 @@ description = """
 See every organization you use from this computer, open another one, or stop
 and remove one you no longer need.
 """
+
+[services.requires]
+"tgzr.edge.nice_client.host.Host" = "The desktop: notifications, file pickers and links"

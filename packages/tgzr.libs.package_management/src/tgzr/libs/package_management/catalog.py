@@ -57,12 +57,14 @@ __all__ = [
     "MAX_ICON_BYTES",
     "MAX_SCREENSHOT_BYTES",
     "PRODUCT_KINDS",
+    "READER_VERSION",
     "INSTALLABLE_KINDS",
     "ProjectList",
     "TOPICS",
     "Catalog",
     "CatalogEntry",
     "HubData",
+    "HubServices",
     "HubDataError",
     "HubLinks",
     "IndexStatus",
@@ -106,6 +108,10 @@ MAX_ICON_BYTES = 512 * 1024
 MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
 MAX_WHEEL_BYTES = 50 * 1024 * 1024  # bigger wheels are not read (not products we can show)
 MAX_PROJECTS = 500  # per index read through its simple root
+# The catalog's reader: bump it whenever reading a wheel changes (a new hub data field, a new kind).
+# An entry read by an older reader is read again (another org's older hub may have read it first:
+# the cache is shared by every client of the home, and a release is otherwise read once).
+READER_VERSION = 2  # 2: services
 
 
 class Kind(enum.StrEnum):
@@ -193,6 +199,27 @@ class HubLinks(BaseModel):
         return HubLinks(**{k: getattr(self, k) or getattr(fallback, k) for k in HubLinks.model_fields})
 
 
+SERVICE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$")
+
+
+class HubServices(BaseModel):
+    """An app's client services (D65), as ``tgzr.tools.devops hub-data sync`` writes them from
+    its code: the contract (``module.Class``) -> a title for users."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provides: dict[str, str] = Field(default_factory=dict, description="Contracts the app implements")
+    requires: dict[str, str] = Field(default_factory=dict, description="Contracts the app needs")
+
+    @field_validator("provides", "requires")
+    @classmethod
+    def _ids(cls, value: dict[str, str]) -> dict[str, str]:
+        bad = [k for k in value if not SERVICE_ID.match(k)]
+        if bad:
+            raise ValueError(f"not service contracts (module.Class): {bad}")
+        return value
+
+
 class HubData(BaseModel):
     """The publisher's ``tgzr_hub_data.toml``: every field is optional."""
 
@@ -214,6 +241,9 @@ class HubData(BaseModel):
     )
     namespace: str | None = Field(
         default=None, description="An org module's namespace, e.g. 'tasks' (default: its entry point name)"
+    )
+    services: HubServices = Field(
+        default_factory=HubServices, description="Written by `tgzr.tools.devops hub-data sync` from the code"
     )
     permissions: dict[str, str] = Field(
         default_factory=dict,
@@ -455,6 +485,8 @@ class CatalogEntry(BaseModel):
     namespace: str = ""  # an org module's namespace (hub data, else its entry point name)
     commands: list[str] = Field(default_factory=list)  # console scripts (a reactor's run command)
     extras: list[str] = Field(default_factory=list)  # Provides-Extra (an org module's [org])
+    services_provided: dict[str, str] = Field(default_factory=dict)  # contract -> title (D65)
+    services_required: dict[str, str] = Field(default_factory=dict)
     title: str
     tagline: str = ""
     description: str = ""
@@ -470,6 +502,7 @@ class CatalogEntry(BaseModel):
     license: str = ""
     requires_python: str = ""
     has_hub_data: bool = False
+    reader: int = 0  # the READER_VERSION that read it (0: before readers were counted)
     problem: str = ""  # why the hub data (or the wheel) could not be fully used
     seen_at: float = 0.0  # when this catalog first read this release
 
@@ -583,6 +616,8 @@ def build_entry(
         namespace=hub.namespace or next(iter(sorted(info.entry_points.get("tgzr.orgs.modules", {}))), ""),
         commands=sorted(info.entry_points.get("console_scripts", {})),
         extras=sorted({e.strip() for e in info.metadata.get("provides-extra", []) if e.strip()}),
+        services_provided=dict(hub.services.provides),
+        services_required=dict(hub.services.requires),
         # No title given: the package name as published ("tgzr.dcc.core"), not its last word
         # ("Core", "Utils" tell users nothing).
         title=hub.title or _readme_title(readme, distribution) or distribution,
@@ -600,6 +635,7 @@ def build_entry(
         license=info.first("license-expression") or (info.first("license") if len(info.first("license")) < 80 else ""),
         requires_python=info.first("requires-python"),
         has_hub_data=info.hub_data is not None,
+        reader=READER_VERSION,
         problem=info.hub_data_error,
         seen_at=seen_at,
     )
@@ -758,6 +794,8 @@ class Catalog:
         return self.folder / "entries" / f"{key}.json"
 
     def entry(self, key: str) -> CatalogEntry | None:
+        """The cached entry, or None when there is none, or when an older reader read it (it is
+        read again by the next refresh)."""
         if not key:
             return None
         with self._lock:
@@ -768,7 +806,8 @@ class Catalog:
                     )
                 except (OSError, ValueError):
                     return None
-            return self._entries[key]
+            entry = self._entries[key]
+            return entry if entry.reader >= READER_VERSION or entry.key.startswith("installed-") else None
 
     def _store(self, entry: CatalogEntry, assets: dict[str, bytes]) -> None:
         folder = self.assets_dir / entry.key
@@ -798,8 +837,12 @@ class Catalog:
             return self._state.indexes.get(index_url)
 
     def is_stale(self, index_url: str, ttl: float) -> bool:
+        """Read too long ago, or some of its entries were read by an older reader (a newer hub
+        reads them again now, not in ``ttl``)."""
         s = self.status(index_url)
-        return s is None or time.time() - s.refreshed_at > ttl
+        if s is None or time.time() - s.refreshed_at > ttl:
+            return True
+        return any(self.entry(key) is None for key in s.projects.values() if key)
 
     def entries(self, indexes: Iterable[str], *, products_only: bool = True) -> list[CatalogEntry]:
         """The cached entries of ``indexes``; a project on several indexes
@@ -897,6 +940,7 @@ class Catalog:
                 index_url=index_url,
                 title=humanize(name),
                 problem=report.problems[name],
+                reader=READER_VERSION,  # too big for this reader: not read again until it changes
             )
             self._store(entry, {})
             return key

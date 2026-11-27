@@ -20,3 +20,6 @@ the app is ready.
 
 [links]
 help = "https://github.com/tgzr-org/tgzr.edge.nice_apps.hub#readme"
+
+[services.requires]
+"tgzr.edge.nice_client.installer.PackageInstaller" = "Installing apps on your computer"

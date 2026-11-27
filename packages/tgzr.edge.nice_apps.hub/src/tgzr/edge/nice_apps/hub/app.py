@@ -740,6 +740,51 @@ def org_side_panel(entry: CatalogEntry, facts: OrgFacts | None) -> None:
                 ).props("flat no-caps").mark("hub-reactor-docs")
 
 
+def _app_links(entries: list[CatalogEntry], label: str, marker: str) -> None:
+    with ui.row().classes("items-center gap-1 flex-wrap text-sm").mark(marker):
+        ui.label(label).classes("opacity-70")
+        for other in entries:
+            ui.button(other.title, on_click=lambda o=other: _open(o)).props("flat dense no-caps").mark(
+                f"hub-service-link-{other.name}"
+            )
+
+
+def services_section(entry: CatalogEntry, entries: list[CatalogEntry]) -> None:
+    """The client services (D65) the app provides and needs, as its hub data says (V3-D43), with
+    the other apps on each side: who uses it, who else provides it, who provides what it needs."""
+    if not entry.services_provided and not entry.services_required:
+        return
+    others = [e for e in entries if e.name != entry.name]
+    with ui.column().classes("gap-2").mark("hub-services"):
+        ui.label("Services").classes("text-xl font-medium")
+        for contract, title in entry.services_provided.items():
+            with ui.column().classes("gap-0").mark(f"hub-service-provides-{contract}"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("output", color="positive")
+                    ui.label(f"Provides: {title}")
+                users = [e for e in others if contract in e.services_required]
+                alternatives = [e for e in others if contract in e.services_provided]
+                if users:
+                    _app_links(users, "Used by", f"hub-service-users-{contract}")
+                if alternatives:
+                    _app_links(alternatives, "Also provided by", f"hub-service-alternatives-{contract}")
+        for contract, title in entry.services_required.items():
+            with ui.column().classes("gap-0").mark(f"hub-service-requires-{contract}"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("input")
+                    ui.label(f"Needs: {title}")
+                if contract.startswith("tgzr.edge.nice_client."):
+                    ui.label("Provided by TGZR").classes("text-sm opacity-70").mark(f"hub-service-builtin-{contract}")
+                    continue
+                providers = [e for e in others if contract in e.services_provided]
+                if providers:
+                    _app_links(providers, "Provided by", f"hub-service-providers-{contract}")
+                else:
+                    ui.label("No app in the hub provides it").classes("text-sm text-warning").mark(
+                        f"hub-service-unprovided-{contract}"
+                    )
+
+
 def _find(name: str) -> CatalogEntry | None:
     src = source()
     return src.entry(name) or next((e for e in src.installed() if e.name == name), None)
@@ -808,6 +853,7 @@ async def app_page(name: str) -> None:
                             ui.icon("check_circle", color="positive")
                             ui.label(line)
             needs_section(entry, facts)
+            services_section(entry, src.entries())
             links = [
                 (label, icon, getattr(entry.links, field))
                 for field, label, icon in LINKS

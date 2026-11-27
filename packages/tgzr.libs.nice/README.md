@@ -45,7 +45,7 @@ calls `get_branding()`, which returns the installed branding with the highest `b
 `TGZRBranding` when none is installed. A branding package subclasses `Branding` and declares it in the
 entry point group `tgzr.libs.nice.branding`; its `static_folder` is served at `/branding/<name>/`
 (`static_url(rel)`), and `favicon()` gives the page favicon and the native window icon. A tie at the
-highest weight raises `BrandingConflict`; an entry point that fails to load is logged and skipped.
+highest weight: the first by entry point name is used, with a warning (V3-D44); an entry point that fails to load is logged and skipped.
 See the `tgzr-nice-ui` skill.
 
 ## Tools
