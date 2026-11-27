@@ -346,3 +346,27 @@ class Membership:
                     found = None
             after = batch[-1].position
         return found
+
+
+def group_member_ids(conn: Any, group: str) -> set[str]:
+    """The active members of ``group`` (V3-D45): direct and through nested groups. The access
+    memberships index holds edges (member -> userset); this walks them backwards from the
+    group, as the subject sets walk them forwards. People are ``user:<issuer>|<subject>``."""
+    from sqlalchemy import and_, or_, select
+    from tgzr.orgs.org.access.closure import access_memberships as am
+
+    seen: set[str] = set()
+    frontier = {f"group:{group}#member"}
+    while frontier:
+        found = set(conn.execute(select(am.c.member).where(am.c.userset.in_(sorted(frontier)))).scalars())
+        frontier = {f for f in found - seen if "#" in f}  # usersets: their own members next
+        seen |= found
+    pairs = [s.removeprefix("user:").split("|", 1) for s in seen if s.startswith("user:")]
+    pairs = [p for p in pairs if len(p) == 2]
+    if not pairs:
+        return set()
+    m = org_members
+    q = select(m.c.id).where(
+        m.c.state == "active", or_(*(and_(m.c.issuer == iss, m.c.subject == sub) for iss, sub in pairs))
+    )
+    return set(conn.execute(q).scalars())

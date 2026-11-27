@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Column, MetaData, String, Table, delete, insert, select, update
+from sqlalchemy import JSON, Boolean, Column, MetaData, String, Table, delete, func, insert, select, update
 from tgzr.libs.nice.tools.remote_ui import RemoteUI
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import org as contract
@@ -39,13 +39,14 @@ from tgzr.orgs.contract.builtins.org import (
     SetMembershipPolicy,
 )
 from tgzr.orgs.eventstore import AggregateNotFound
-from tgzr.orgs.org.auth import _grants
+from tgzr.orgs.org.auth import AUTHENTICATED, _grants
 from tgzr.orgs.org.builtin.roles import _check_cap, module
 from tgzr.orgs.org.members import (
     MEMBERS_ACTOR,
     MEMBERS_PROJECTION,
     PERM_MEMBERS_ADMIN,
     PERM_MEMBERS_READ,
+    group_member_ids,
     members_md,
     normalize_email,
     org_members,
@@ -408,6 +409,60 @@ def membership_policy(ctx: QueryCtx, params: NoParams) -> MembershipPolicyRow:
 def members(ctx: QueryCtx, params: MembersParams) -> list[MemberRow]:
     """Org members and pending invitations (erased members show null email and name)."""
     return _member_rows(ctx.conn, params.include_removed)
+
+
+@module.query(contract.lookup, permission=AUTHENTICATED)
+def lookup(ctx: QueryCtx, params: contract.LookupParams) -> list[contract.LookupRow]:
+    """Names for pickers and mentions (V3-D45), open to everyone signed in: active members by
+    display name and groups by name (never emails), a group's members, or names by id."""
+    if params.ids is not None:
+        return _lookup_ids(ctx, params)
+    m = org_members
+    like = f"%{params.text.lower()}%"
+    out: list[contract.LookupRow] = []
+    if "member" in params.kinds:
+        q = select(m.c.id, m.c.name).where(m.c.state == "active", m.c.name.is_not(None))
+        q = q.where(func.lower(m.c.name).like(like))
+        if params.group is not None:
+            ids = group_member_ids(ctx.conn, params.group)
+            if not ids:
+                return []
+            q = q.where(m.c.id.in_(sorted(ids)))
+        for row in ctx.conn.execute(q.order_by(func.lower(m.c.name)).limit(params.limit)):
+            out.append(contract.LookupRow(kind="member", id=f"member:{row.id}", name=row.name))
+    if "group" in params.kinds and params.group is None and len(out) < params.limit:
+        names = sorted((n for n in _group_names(ctx.conn) if params.text.lower() in n.lower()), key=str.lower)
+        for name in names[: params.limit - len(out)]:
+            out.append(contract.LookupRow(kind="group", id=f"group:{name}", name=name))
+    return out
+
+
+def _group_names(conn: Any) -> set[str]:
+    """Every group named in a relation: granted something, or nested in another group."""
+    from tgzr.orgs.org.access.closure import access_memberships, access_tuples
+
+    named = select(access_tuples.c.object_id.label("name")).where(access_tuples.c.object_type == "group")
+    nested = select(access_memberships.c.us_id.label("name")).where(access_memberships.c.us_type == "group")
+    return {str(n) for n in conn.execute(named.union(nested)).scalars()}
+
+
+def _lookup_ids(ctx: QueryCtx, params: contract.LookupParams) -> list[contract.LookupRow]:
+    """``org.lookup(ids=...)``: the names of those members and groups, in the order given."""
+    ids = params.ids or []
+    found: dict[str, contract.LookupRow] = {}
+    members = [i.removeprefix("member:") for i in ids if i.startswith("member:")]
+    if members and "member" in params.kinds:
+        m = org_members
+        q = select(m.c.id, m.c.name).where(m.c.id.in_(members), m.c.state == "active", m.c.name.is_not(None))
+        for row in ctx.conn.execute(q):
+            found[f"member:{row.id}"] = contract.LookupRow(kind="member", id=f"member:{row.id}", name=row.name)
+    groups = [i.removeprefix("group:") for i in ids if i.startswith("group:")]
+    if groups and "group" in params.kinds:
+        known = _group_names(ctx.conn)
+        for name in groups:
+            if name in known:
+                found[f"group:{name}"] = contract.LookupRow(kind="group", id=f"group:{name}", name=name)
+    return [found[i] for i in ids if i in found]
 
 
 # -- admin page (remote_ui) -------------------------------------------------------

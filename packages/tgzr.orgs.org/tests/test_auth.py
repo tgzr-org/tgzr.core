@@ -98,6 +98,7 @@ SAMPLE_PARAMS = {
     ("entities", "path"): {"id": "x"},
     ("entities", "search"): {"text": "x"},
     ("access", "check"): {"permission": "tasks:read"},
+    ("org", "lookup"): {"text": "a"},
     ("access", "who"): {"object": "org:self"},
     ("edge_requirements", "edge_requirements"): {
         "client": "tgzr.edge.home==1.0.0",
@@ -137,7 +138,7 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 83  # 59 commands + 22 queries + 2 pages: update when modules change
+    assert len(routes) == 84  # 59 commands + 23 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command user_documents.Document.create",
         "command user_documents.Document.replace",
@@ -145,6 +146,7 @@ def all_routes(org):
         "query access.check",
         "query edge_requirements.edge_requirements",
         "query org.attention",
+        "query org.lookup",  # names for pickers and mentions, for every member (V3-D45)
         "query org.publisher_policy",  # every member's agent reads its managing org's policy (V3-D26)
         "query user_documents.list",
         "query user_documents.get",

@@ -153,3 +153,37 @@ def test_apps_follow_org_events_over_the_one_stream(nc_live, issuer, tmp_path, o
     assert len(batches) == 1  # debounced together
     rt.document_push.stop()  # type: ignore[union-attr]
     rt.document_sync.cancel()  # type: ignore[union-attr]
+
+
+async def test_org_suggest_offers_people_groups_and_entities(nc_live, issuer, org):
+    """The mention components' suggestions over the live org (V3-D45)."""
+    from org_conftest import add_member
+    from tgzr.edge.nice_client.mentions import org_resolve, org_suggest
+    from tgzr.orgs.org.auth import system_principal
+
+    url, ids = nc_live
+    zed = add_member(org, "zed")
+    org.commands.execute(
+        system_principal("test"),
+        "access.Tuple",
+        "grant",
+        {"object": "group:layout", "relation": "member", "subject": f"user:{ISSUER}|zed"},
+    )
+    org.catch_up()
+    rt = client_runtime(url, issuer.token(sub="alice"))
+    suggest = org_suggest(rt.session)
+    people = await suggest("people", "ze", None)
+    assert ("member", f"member:{zed}", "zed") in [(s.kind, s.id, s.label) for s in people]
+    groups = await suggest("people", "lay", None)
+    assert [s.id for s in groups if s.kind == "group"] == ["group:layout"]
+    assert [s.label for s in await suggest("people", "", "layout")] == ["zed"]
+    found = await suggest("entities", "T1", None)
+    assert [(s.id, s.label) for s in found] == [(f"entity:{ids['T1']}", "PX / T1")]
+    # a field prefilled with ids shows names (an entity: its path); unknown ids stay as they are
+    resolved = await org_resolve(rt.session, [f"entity:{ids['T1']}", "group:layout", f"member:{zed}", "member:ghost"])
+    assert [(s.kind, s.label) for s in resolved] == [
+        ("entity", "PX / T1"),
+        ("group", "layout"),
+        ("member", "zed"),
+        ("member", "ghost"),
+    ]

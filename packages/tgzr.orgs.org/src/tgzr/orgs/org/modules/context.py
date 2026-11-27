@@ -8,7 +8,7 @@ dispatching commands to their own aggregates.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
@@ -61,6 +61,48 @@ class ModuleContext:
     def read_events(self, after: int = 0, limit: int = 100, filter: EventFilter | None = None) -> Sequence[StoredEvent]:
         return self._bus.store.read(after=after, limit=limit, filter=filter)
 
+    # -- people (V3-D45): read-only facts about the org's members, for every module -------------
+
+    def member_id(self, principal: Principal) -> str | None:
+        """The member a principal is (its id), or None (a service, a stranger)."""
+        record = self._org.member_book.by_identity(principal.issuer, principal.subject)
+        return record.id if record is not None else None
+
+    def member_names(self, member_ids: Iterable[str]) -> dict[str, str]:
+        """Display names of members (never emails); an erased member's is ``(erased)``."""
+        from sqlalchemy import select
+        from tgzr.orgs.org.members import org_members as m
+
+        ids = sorted(set(member_ids))
+        if not ids:
+            return {}
+        with self._org.read_engine.connect() as conn:
+            rows = conn.execute(select(m.c.id, m.c.name).where(m.c.id.in_(ids)))
+            return {r.id: r.name or "(erased)" for r in rows}
+
+    def active_members(self, member_ids: Iterable[str]) -> set[str]:
+        """Which of ``member_ids`` are active members."""
+        from sqlalchemy import select
+        from tgzr.orgs.org.members import org_members as m
+
+        ids = sorted(set(member_ids))
+        if not ids:
+            return set()
+        with self._org.read_engine.connect() as conn:
+            return set(conn.execute(select(m.c.id).where(m.c.id.in_(ids), m.c.state == "active")).scalars())
+
+    def group_members(self, group: str) -> set[str]:
+        """The active members of ``group`` (by name), through nested groups."""
+        from tgzr.orgs.org.members import group_member_ids
+
+        with self._org.read_engine.connect() as conn:
+            return group_member_ids(conn, group)
+
+    def allows(self, principal: Principal, permission: str, obj: str = "org:self") -> bool:
+        """May ``principal`` use ``permission`` on ``obj``? Roles and relation bindings (the
+        same decision as the bus's; for a second permission inside a handler)."""
+        return bool(self._org.decide(principal, permission, obj).allowed)
+
 
 class CommandCtx:
     def __init__(self, module: ModuleContext, principal: Principal):
@@ -78,6 +120,11 @@ class CommandCtx:
     def load(self, aggregate_cls: type[A], aggregate_id: str) -> A:
         return self.module.load(aggregate_cls, aggregate_id)
 
+    @property
+    def member_id(self) -> str | None:
+        """The calling member's id (None for a service): ``module.member_id(principal)``."""
+        return self.module.member_id(self.principal)
+
 
 class QueryCtx:
     def __init__(self, module: ModuleContext, principal: Principal, conn: Connection):
@@ -88,6 +135,11 @@ class QueryCtx:
     @property
     def config(self) -> dict[str, Any]:
         return self.module.config
+
+    @property
+    def member_id(self) -> str | None:
+        """The calling member's id (None for a service): ``module.member_id(principal)``."""
+        return self.module.member_id(self.principal)
 
     def visible(self, col: Any, permission: str, object_type: str = "entity") -> Any:
         """A WHERE clause keeping the rows whose ``col`` (object ids without the

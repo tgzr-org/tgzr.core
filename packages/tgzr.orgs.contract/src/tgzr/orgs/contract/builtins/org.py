@@ -14,6 +14,10 @@ from pydantic import BaseModel, Field, field_validator
 from tgzr.orgs.contract.refs import CommandRef, NoParams, NoPayload, QueryRef
 
 __all__ = [
+    "GROUP_NAME_PATTERN",
+    "LookupParams",
+    "LookupRow",
+    "lookup",
     "MEMBERSHIP_POLICY_STREAM_ID",
     "MembershipPolicyRow",
     "SetMembershipPolicy",
@@ -117,6 +121,47 @@ remove_member = CommandRef[NoPayload]("org.Member.remove")
 activate_member = CommandRef[ActivateMember]("org.Member.activate")  # the org itself only
 refresh_profile = CommandRef[RefreshProfile]("org.Member.refresh_profile")  # the org itself only
 list_members = QueryRef[MembersParams, list[MemberRow]]("org.members")
+
+
+# -- lookup (V3-D45): names for pickers and mentions, open to every member ---------------------
+
+GROUP_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+
+
+LOOKUP_ID_PATTERN = r"^(member:[A-Za-z0-9-]{1,64}|group:[A-Za-z0-9][A-Za-z0-9_.-]{0,99})$"
+
+
+class LookupParams(BaseModel):
+    """Members and groups matching ``text`` (in their names, case-insensitive), or, with
+    ``group``, that group's members (direct and through nested groups), or, with ``ids``,
+    those members and groups by id: their names for a picker prefilled with ids (in the
+    order given; unknown or inactive members and unknown groups are left out; ``text``,
+    ``group`` and ``limit`` do not apply, ``kinds`` does)."""
+
+    text: str = Field(default="", max_length=100)
+    group: str | None = Field(default=None, pattern=GROUP_NAME_PATTERN, description="A group's name")
+    ids: list[str] | None = Field(default=None, max_length=200, description="member:<id> and group:<name>: their names")
+    kinds: list[Literal["member", "group"]] = Field(default_factory=lambda: ["member", "group"])
+    limit: int = Field(default=20, ge=1, le=100)
+
+    @field_validator("ids")
+    @classmethod
+    def _ids(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        bad = [v for v in value if not re.match(LOOKUP_ID_PATTERN, v)]
+        if bad:
+            raise ValueError(f"ids are member:<id> or group:<name>: {bad[:5]}")
+        return list(dict.fromkeys(value))
+
+
+class LookupRow(BaseModel):
+    kind: Literal["member", "group"]
+    id: str  # "member:<member id>" or "group:<name>"
+    name: str  # what users see: a member's display name, a group's name (never an email)
+
+
+lookup = QueryRef[LookupParams, list[LookupRow]]("org.lookup")
 
 # -- open membership (V3-D38) ---------------------------------------------------------------
 
