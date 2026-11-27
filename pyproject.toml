@@ -36,6 +36,7 @@ members = ["packages/*"]
 "tgzr.edge.bootstrap" = {workspace = true}
 "tgzr.edge.desktop" = {workspace = true}
 "tgzr.edge.home_manager" = {workspace = true}
+"tgzr.edge.nice_apps.discover" = {workspace = true}
 "tgzr.edge.nice_apps.entity_browser" = {workspace = true}
 "tgzr.edge.nice_apps.example" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd" = {workspace = true}

@@ -1,0 +1,45 @@
+[project]
+name = "tgzr.edge.nice_apps.discover"
+dynamic = ["version"]
+description = "App plugin for tgzr.edge.nice_client: interactive story decks that present TGZR (also runs standalone)"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+# No dependency on tgzr.edge.nice_client or nicegui: the client venv provides them (D48, D51).
+# tgzr.libs.nice: the TGZR theme and branding of the standalone deck.
+dependencies = ["tgzr.libs.nice"]
+
+[project.optional-dependencies]
+# The deck without TGZR installed: `tgzr-discover` (see the README).
+standalone = ["nicegui>=3.19,<4"]
+
+[project.scripts]
+tgzr-discover = "tgzr.edge.nice_apps.discover.standalone:main"
+
+[project.entry-points."tgzr.edge.nice_client.plugins"]
+discover = "tgzr.edge.nice_apps.discover.plugin:DiscoverPlugin"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/nice_apps/discover/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

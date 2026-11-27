@@ -1,0 +1,15 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Discover TGZR"
+tagline = "Interactive stories that present TGZR"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["examples", "communication"]
+provides = [
+    "Stories to present TGZR, slide by slide, with interactive parts",
+    "A presentation mode: fullscreen, keys and presentation remotes, speaker notes",
+]
+description = """
+Present TGZR to anyone: short interactive stories, shown slide by slide. Press F
+to present in fullscreen, use the arrows, Space or a presentation remote, and N
+for your speaker notes. The first story is a five minute introduction for everyone.
+"""

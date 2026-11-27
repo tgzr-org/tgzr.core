@@ -11,6 +11,7 @@ members = [
     "tgzr-edge-bootstrap",
     "tgzr-edge-desktop",
     "tgzr-edge-home-manager",
+    "tgzr-edge-nice-apps-discover",
     "tgzr-edge-nice-apps-entity-browser",
     "tgzr-edge-nice-apps-example",
     "tgzr-edge-nice-apps-example-motd",
@@ -2875,6 +2876,25 @@ requires-dist = [
     { name = "packaging", specifier = ">=24" },
     { name = "tgzr-libs-package-management", editable = "packages/tgzr.libs.package_management" },
 ]
+
+[[package]]
+name = "tgzr-edge-nice-apps-discover"
+source = { editable = "packages/tgzr.edge.nice_apps.discover" }
+dependencies = [
+    { name = "tgzr-libs-nice" },
+]
+
+[package.optional-dependencies]
+standalone = [
+    { name = "nicegui" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "nicegui", marker = "extra == 'standalone'", specifier = ">=3.19,<4" },
+    { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
+]
+provides-extras = ["standalone"]
 
 [[package]]
 name = "tgzr-edge-nice-apps-entity-browser"
