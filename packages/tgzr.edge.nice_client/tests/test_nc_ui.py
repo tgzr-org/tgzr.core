@@ -231,6 +231,33 @@ async def test_drawers_are_resizable_and_the_header_wraps(user: User, started):
     assert (left.props["width"], right.props["width"]) == (260, 640)  # clamped
 
 
+async def test_presenting_hides_the_shell_without_changing_the_panel_states(user: User, started):
+    rt, _ids, app, _seen, _agent = started
+
+    @app.page("/present")
+    def present() -> None:
+        ui.button("Present", on_click=lambda: app.context.set_presenting(True)).mark("present-on")
+        ui.button("Stop", on_click=lambda: app.context.set_presenting(False)).mark("present-off")
+
+    await user.open("/apps/ctxapp/present")
+    await user.should_see(marker="present-on")
+    [header] = user.find(marker="shell-header").elements
+    [left] = user.find(marker="shell-left").elements
+    toggles = [user.find(marker=f"toggle-{name}").elements.pop() for name in ("header", "left_drawer", "right_drawer")]
+    state = rt.require_apps().shell.panels(app)
+    before = (state.header, state.left_drawer, state.right_drawer)
+    assert header.value and left.value
+
+    user.find(marker="present-on").click()
+    assert not header.value and not left.value
+    assert not any(t.visible for t in toggles)
+    assert (state.header, state.left_drawer, state.right_drawer) == before  # not remembered
+
+    user.find(marker="present-off").click()
+    assert header.value and left.value
+    assert all(t.visible for t in toggles)
+
+
 async def test_packages_page_offers_restart_once_the_new_environment_is_ready(user: User, started):
     rt, _ids, _app, _seen, agent = started
     rt.lock_hash = "L1"

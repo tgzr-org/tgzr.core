@@ -294,6 +294,7 @@ class ShellView:
         self.app: NiceApp | None = None  # the app whose page is shown
 
         self.signed_in = False
+        self.presenting = False  # set_presenting: the header, drawers and toggles hidden, not remembered
         self._render_lock = asyncio.Lock()
         self._render_generation = 0
 
@@ -435,7 +436,7 @@ class ShellView:
         return {"header": self.header, "left_drawer": self.left_drawer, "right_drawer": self.right_drawer}[name]
 
     def _remember(self, name: str, value: bool) -> None:
-        if self.app is not None and self.signed_in:
+        if self.app is not None and self.signed_in and not self.presenting:
             setattr(self.shell.panels(self.app), name, bool(value))
 
     def resize_drawer(self, name: str, width: int) -> None:
@@ -446,6 +447,21 @@ class ShellView:
 
     def toggle(self, name: str) -> None:
         self._element(name).toggle()
+
+    def set_presenting(self, on: bool) -> None:
+        """Hide the header, the drawers and their toggles (a slide show, a full-page
+        view), or show them again as they were. Not remembered: the app's panel
+        states stay those the user chose."""
+        if on == self.presenting:
+            return
+        self.presenting = on
+        if on:
+            for name in _PANELS:
+                self._element(name).value = False
+            for toggle in self.toggles.values():
+                toggle.set_visibility(False)
+        else:
+            self.apply_panels()
 
     def apply_panels(self) -> None:
         """Show the shown app's panel states and toggles (or hide everything when signed out)."""
@@ -479,6 +495,7 @@ class ShellView:
         self.show_switcher()
 
         if app is not self.app:
+            self.presenting = False  # another app: its own panels (apply_panels below)
             self.app = app
             self.app_title.set_text(app.title)
             self.apply_panels()

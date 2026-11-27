@@ -14,8 +14,8 @@ from typing import Any, cast
 
 from filelock import FileLock, Timeout
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QFontMetrics, QIcon, QMouseEvent
-from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
+from PySide6.QtGui import QAction, QDesktopServices, QFontMetrics, QIcon, QKeySequence, QMouseEvent, QShortcut
+from PySide6.QtWebEngineCore import QWebEngineFullScreenRequest, QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QApplication,
@@ -135,13 +135,24 @@ class OrgPage(QWebEnginePage):
 
 
 class OrgView(QWidget):
-    """One org's client: a status panel (starting, stopped + Restart) or the web view."""
+    """One org's client: a status panel (starting, stopped + Restart) or the web view.
+
+    A page asking for fullscreen (``requestFullscreen``, NiceGUI's ``ui.fullscreen``)
+    gets it: ``fullscreen(on)`` is called (by default the view's window goes
+    fullscreen and back) and Escape leaves it."""
 
     def __init__(
-        self, org: str, profile: QWebEngineProfile, open_link: Callable[[str], None], restart: Callable[[], None]
+        self,
+        org: str,
+        profile: QWebEngineProfile,
+        open_link: Callable[[str], None],
+        restart: Callable[[], None],
+        fullscreen: Callable[[bool], None] | None = None,
     ) -> None:
         super().__init__()
         self.org = org
+        self.fullscreen = fullscreen or self.window_fullscreen
+        self._window_state: Qt.WindowState | None = None
         self.stack = QStackedWidget()
         status = QWidget()
         lay = QVBoxLayout(status)
@@ -158,6 +169,13 @@ class OrgView(QWidget):
         self.view = QWebEngineView()
         self.page = OrgPage(profile, open_link, self.view)
         self.view.setPage(self.page)
+        self.view.settings().setAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True)
+        self.page.fullScreenRequested.connect(self.fullscreen_requested)
+        # Escape leaves the page's fullscreen; enabled only then (pages use Escape too).
+        self.exit_fullscreen = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.exit_fullscreen.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.exit_fullscreen.activated.connect(lambda: self.page.triggerAction(QWebEnginePage.WebAction.ExitFullScreen))
+        self.exit_fullscreen.setEnabled(False)
         self.stack.addWidget(status)
         self.stack.addWidget(self.view)
         box = QVBoxLayout(self)
@@ -180,6 +198,24 @@ class OrgView(QWidget):
 
     def go(self, path: str) -> None:
         self.view.load(QUrl(self.page.client_origin + path))
+
+    def fullscreen_requested(self, request: QWebEngineFullScreenRequest) -> None:
+        request.accept()
+        on = request.toggleOn()
+        self.exit_fullscreen.setEnabled(on)
+        self.fullscreen(on)
+
+    def window_fullscreen(self, on: bool) -> None:
+        """The view's window fullscreen, then back to its previous state (maximized...)."""
+        win = self.window()
+        if on:
+            if self._window_state is None:
+                self._window_state = win.windowState()
+            win.showFullScreen()
+        elif self._window_state is not None:
+            state, self._window_state = self._window_state, None
+            win.setWindowState(state)
+            win.show()
 
 
 RAIL_WIDTH = 120  # the rail's buttons show each org's full name (elided when too long)
@@ -241,6 +277,7 @@ class MainWindow(QMainWindow):
         self.rows: dict[str, dict[str, Any]] = {}
         self.current: str | None = None
         self._quitting = False
+        self._before_fullscreen: tuple[Qt.WindowState, bool] | None = None  # window state, rail visible
         self.setWindowTitle(self.title_for())
         self.resize(1400, 900)
 
@@ -366,7 +403,9 @@ class MainWindow(QMainWindow):
     def profile(self, org: str) -> QWebEngineProfile:
         if org not in self.profiles:
             profile = QWebEngineProfile(org_slug(org), self)  # one profile per org: isolated cookies and storage
-            folder = self.opts.home / "desktop" / "profiles" / org_slug(org)
+            # Resolved: Chromium refuses a cache path with ".." in it (--home ../dev-home) and
+            # then runs without its HTTP and GPU caches ("Unable to create cache").
+            folder = (self.opts.home / "desktop" / "profiles" / org_slug(org)).resolve()
             profile.setPersistentStoragePath(str(folder))
             profile.setCachePath(str(folder / "cache"))
             self.profiles[org] = profile
@@ -374,7 +413,13 @@ class MainWindow(QMainWindow):
 
     def view(self, org: str) -> OrgView:
         if org not in self.views:
-            view = OrgView(org, self.profile(org), self.open_link, lambda o=org: self.start(o, force=True))
+            view = OrgView(
+                org,
+                self.profile(org),
+                self.open_link,
+                lambda o=org: self.start(o, force=True),
+                fullscreen=self.page_fullscreen,
+            )
             self.views[org] = view
             self.stack.addWidget(view)
         return self.views[org]
@@ -395,6 +440,20 @@ class MainWindow(QMainWindow):
                 view.go(path)
             return
         self.start(org, path=path)
+
+    def page_fullscreen(self, on: bool) -> None:
+        """An org's page went fullscreen (a slide show): the window too, without the
+        rail; back to the previous window state and rail when it leaves."""
+        if on:
+            if self._before_fullscreen is None:
+                self._before_fullscreen = (self.windowState(), self.rail.isVisible())
+            self.rail.hide()
+            self.showFullScreen()
+        elif self._before_fullscreen is not None:
+            (state, rail), self._before_fullscreen = self._before_fullscreen, None
+            self.rail.setVisible(rail)
+            self.setWindowState(state)
+            self.show()
 
     def start(self, org: str, path: str = "/", force: bool = False) -> None:
         view = self.view(org)

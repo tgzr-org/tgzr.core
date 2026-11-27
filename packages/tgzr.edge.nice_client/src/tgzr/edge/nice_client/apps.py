@@ -107,6 +107,9 @@ defaults: whether each one is open when the app is first shown, and whether
 its toggle icon is visible. The user's changes are kept per app while the
 client runs. ``app.context.shell.set_launcher_app(name)`` (in ``@setup`` or
 ``@startup``) makes that app's main page the client's ``/``.
+``app.context.set_presenting(True)`` (in a page handler) hides the window's
+header, drawers and toggles until ``set_presenting(False)`` or another app is
+shown, without changing the user's panel states.
 """
 
 from __future__ import annotations
@@ -283,6 +286,14 @@ class AppContext:
         from tgzr.edge.nice_client.host import Host
 
         return self.manager.service(Host)
+
+    def set_presenting(self, on: bool) -> None:
+        """In a page handler: hide (True) or show again (False) this window's header,
+        drawers and their toggle icons, for a slide show or a full-page view. The
+        user's panel states are not changed; showing another app ends it."""
+        view = self.runtime.view()
+        if view is not None:
+            view.set_presenting(on)
 
 
 @dataclass(frozen=True)

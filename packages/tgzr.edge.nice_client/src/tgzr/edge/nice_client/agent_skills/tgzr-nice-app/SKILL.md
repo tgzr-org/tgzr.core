@@ -46,6 +46,11 @@ Every page belongs to an app, and the shell frames the **shown app**:
 `layout=ShellLayout(...)` sets, per app, whether each part is open when the
 app is first shown and whether its toggle icon is visible. The user's changes
 are kept per app while the client runs, and restored when they come back to it.
+`app.context.set_presenting(True)` (in a page handler, or an event handler of
+the page) hides the window's header, drawers and toggle icons, for a slide show
+or a full-page view; `set_presenting(False)` shows them again as they were.
+The user's panel states do not change, and showing another app ends it. Use it
+rather than CSS that hides the shell.
 
 `/` shows the **launcher app**'s main page: the builtin `apps` app ("Hello, <name>" and a card per
 app) unless an app calls `app.context.shell.set_launcher_app(name)` in

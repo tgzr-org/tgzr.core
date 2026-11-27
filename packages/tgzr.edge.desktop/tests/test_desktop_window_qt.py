@@ -548,3 +548,85 @@ def test_the_rail_hides_itself_and_quits_after_asking(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     w.rail_quit.click()
     assert quits == [True]
+
+
+class FakeFullScreenRequest:
+    def __init__(self, on):
+        self.on = on
+        self.accepted = False
+
+    def accept(self):
+        self.accepted = True
+
+    def toggleOn(self):  # noqa: N802
+        return self.on
+
+
+def test_a_page_going_fullscreen_hides_the_rail_and_escape_brings_it_back(window):
+    from PySide6.QtWebEngineCore import QWebEngineSettings
+
+    w, agent, app = window
+    w.show()
+    w.rail.setVisible(True)  # hidden by default: the tray shows it
+    view = w.view("https://a.example")
+    assert view.view.settings().testAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled)
+    assert not view.exit_fullscreen.isEnabled()
+
+    request = FakeFullScreenRequest(True)
+    view.fullscreen_requested(request)
+    assert request.accepted
+    assert w.windowState() & w.windowState().WindowFullScreen
+    assert not w.rail.isVisible() and view.exit_fullscreen.isEnabled()
+
+    view.fullscreen_requested(FakeFullScreenRequest(False))  # what Escape leads to
+    assert not (w.windowState() & w.windowState().WindowFullScreen)
+    assert w.rail.isVisible() and not view.exit_fullscreen.isEnabled()
+
+
+def test_a_popped_out_page_going_fullscreen_uses_its_own_window(window, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+
+    monkeypatch.setattr(window_module.OrgView, "load", lambda self, url, path="/": None)
+    w, agent, app = window
+    w.pop_out("https://b.example")
+    [popout] = w.popouts
+    view = popout.centralWidget()
+    view.fullscreen_requested(FakeFullScreenRequest(True))
+    assert popout.windowState() & popout.windowState().WindowFullScreen
+    assert not (w.windowState() & w.windowState().WindowFullScreen)
+    view.fullscreen_requested(FakeFullScreenRequest(False))
+    assert not (popout.windowState() & popout.windowState().WindowFullScreen)
+
+
+def test_a_hidden_rail_stays_hidden_after_fullscreen(window):
+    w, agent, app = window
+    w.show()
+    assert not w.rail.isVisible()
+    view = w.view("https://a.example")
+    view.fullscreen_requested(FakeFullScreenRequest(True))
+    view.fullscreen_requested(FakeFullScreenRequest(False))
+    assert not w.rail.isVisible()
+
+
+def test_profile_paths_are_resolved_for_chromium(tmp_path):
+    """A home given with ".." (--home ../dev-home): Chromium refuses such a cache path."""
+    from PySide6.QtWidgets import QApplication
+    from tgzr.edge.desktop.cli import DesktopOptions
+    from tgzr.edge.desktop.window import MainWindow
+    from tgzr.edge.home_manager import Home
+
+    app = QApplication.instance() or QApplication([])
+    Home.create(tmp_path / "home")
+    agent = FakeAgent()
+    w = MainWindow(DesktopOptions(home=tmp_path / "sub" / ".." / "home"), agent)
+    try:
+        profile = w.profile("https://a.example")
+        assert ".." not in profile.persistentStoragePath() and ".." not in profile.cachePath()
+        assert profile.cachePath().startswith(str((tmp_path / "home").resolve()))
+    finally:
+        agent._stop.set()
+        w.events.stop()
+        w.events.wait(6000)
+        w._quitting = True
+        w.close()
+        app.processEvents()

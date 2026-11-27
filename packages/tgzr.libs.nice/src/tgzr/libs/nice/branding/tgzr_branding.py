@@ -6,6 +6,9 @@ NiceGUI shares between pages (static routes, the CSS links), then call
 :meth:`TGZRBranding.apply` in each page for what NiceGUI ties to one page
 (the content padding, the logo hover script).
 
+:func:`logo_svg` (the logo with its CSS inside) and :func:`animate_logos` show
+the logo elsewhere (a slide, a page without this branding).
+
 Colors, fonts, light / dark mode and shape are not set here: they are the
 theme's (``tgzr.libs.nice.tools.themes``, built-in theme "TGZR"), which also
 loads the font files (D68). Use both in a page: ``branding.apply()`` then
@@ -19,10 +22,50 @@ from pathlib import Path
 from .. import static_files
 from .base import Branding
 
+__all__ = ["TGZRBranding", "animate_logos", "logo_svg"]
+
 _CSS = (
     ("tgzr", "tgzr_logo.css"),
     ("tgzr", "tgzr_logo_anim.css"),
 )
+
+
+# The logo's hover animation: glows the pins under the cursor. Containers already
+# animated are skipped, so it can run again for logos added later (a slide).
+_ANIM_JS = """
+for (const container of document.getElementsByClassName('tgzr_logo_container')) {
+    if (container.dataset.tgzrAnimated) continue;
+    container.dataset.tgzrAnimated = '1';
+    container.addEventListener('mousemove', (e) => {
+        const elements = document.elementsFromPoint(e.clientX, e.clientY);
+        document.querySelectorAll('.glow').forEach(el => el.classList.remove('hovered'));
+        elements.forEach(el => {
+            if (el.classList.contains('glow')) el.classList.add('hovered');
+        });
+    });
+    container.addEventListener('mouseleave', () => {
+        document.querySelectorAll('.glow').forEach(el => el.classList.remove('hovered'));
+    });
+}
+"""
+
+
+def logo_svg(with_css: bool = True) -> str:
+    """The TGZR logo's SVG markup. ``with_css``: its two stylesheets inside it (a
+    ``<style>``), so it looks right on a page that did not install the branding."""
+    svg = static_files.get_asset_content("tgzr", "tgzr_logo.svg")
+    if not with_css:
+        return svg
+    css = "\n".join(static_files.get_asset_content(group, name) for group, name in _CSS)
+    head_end = svg.index(">", svg.index("<svg")) + 1
+    return f"{svg[:head_end]}<style>{css}</style>{svg[head_end:]}"
+
+
+def animate_logos() -> None:
+    """In a page: the hover animation for the TGZR logos shown so far."""
+    from nicegui import ui
+
+    ui.run_javascript(f"setTimeout(() => {{ {_ANIM_JS} }}, 100);")
 
 
 class TGZRBranding(Branding):
@@ -57,39 +100,7 @@ class TGZRBranding(Branding):
             ui.add_head_html(f'<link rel="stylesheet" type="text/css" href="/{ref}"/>', shared=True)
 
     def _install_anim(self):
-        from nicegui import ui
-
-        js = """
-const containers = document.getElementsByClassName('tgzr_logo_container');
-for (let container of containers) {
-    // console.log(container);
-    container.addEventListener('mousemove', (e) => {
-        const elements = document.elementsFromPoint(e.clientX, e.clientY);
-
-        // Remove hover from all
-        document.querySelectorAll('.glow').forEach(el => {
-            el.classList.remove('hovered');
-        });
-
-        // Add hover to all under cursor
-        elements.forEach(el => {
-            // console.log('-----');
-            if (el.classList.contains('glow')) {
-                el.classList.add('hovered');
-                // console.log(el);
-            }
-        });
-    });
-
-    container.addEventListener('mouseleave', () => {
-        // console.log('REMOVE');
-        document.querySelectorAll('.glow').forEach(el => {
-            el.classList.remove('hovered');
-        });
-    });
-};
-    """
-        ui.run_javascript(js)
+        animate_logos()
 
     def logo(self, classes="w-12"):
         from nicegui import ui
