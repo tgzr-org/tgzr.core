@@ -123,6 +123,7 @@ a `@setup` handler raises, or a service it requires cannot be given (see
 | `@app.connect` | each time a window or tab connects | both |
 | `@app.page(path, title=None)` | a page at `/apps/<name><path>`; path parameters (`/items/{item_id}`) are passed as arguments; a page with a `title` and no parameter is listed in the left drawer while the app is shown | both |
 | `@app.header` | in the header on **every** page, whichever app is shown; called with `(shown: NiceApp, path: str)` | both |
+| `@app.on_org_events(*stream_types, debounce=0.3)` | the org's new events of those stream types (`"messages.Delivery"`), those received within `debounce` together, as a list of `StoredEvent`; only events the user may read arrive; one SSE connection per client serves every app (V3-D45). Refresh state and let pages follow | both |
 | `@app.header_menu` | in the header's ⋮ menu while one of the app's pages is shown | both |
 | `@app.right_panel` | the app's tab in the right drawer, re-rendered on **every** page; called with `(tab: ui.tab, shown: NiceApp, path: str)` inside the tab's panel; the panel and the tab's children are cleared before each call | both |
 | `@app.widget(name, title=, icon=, description=, size=, min_size=, max_size=, options=)` | a renderer other apps embed by id: `widget:<app>:<name>` | sync only |
@@ -326,6 +327,55 @@ versions. `await app.missing_modules(specs)` returns the unmet ones in words
 it raises the session's exceptions where `modules_available` shows them. The
 org's module list is kept 30 s (`MODULES_TTL`). Pages that do not need the
 module stay usable: do not guard the whole app.
+
+## Mentions
+
+People, groups and entities named in a text or picked in a field (V3-D45),
+with `tgzr.libs.nice`'s components (see `tgzr-nice-ui`) and the client's
+suggestions over the org:
+
+```python no-check
+from tgzr.edge.nice_client.mentions import org_suggest
+from tgzr.libs.nice.controls.mentions import MentionInput, MentionPicker, mentions
+
+suggest = org_suggest(app.context.session)
+to = MentionPicker(suggest, kinds={"member", "group"}, label="To")  # to.picked
+body = MentionInput(suggest, label="Message")  # body.text keeps the tokens
+```
+
+`org.lookup` (any member) gives member and group names (never emails) and a
+group's members; entities come from `entities.search`. Both only answer with
+what the user may read.
+
+A field prefilled with ids shows names with `org_resolve` (`org.lookup(ids=...)`
+for people and groups, the path for an entity; an id the org does not know keeps
+its id as label):
+
+```python no-check
+from tgzr.edge.nice_client.mentions import org_resolve
+
+to = MentionPicker(suggest, label="To", value=await org_resolve(session, ["member:42", "group:layout"]))
+```
+
+### Sending messages from an app
+
+The Messages app (`tgzr.edge.nice_apps.messages`, deployed with the org's
+`messages` module) provides `MessageService`. Depend on the package and
+require the service:
+
+```python no-check
+from tgzr.edge.nice_apps.messages.service import MessageService
+
+messages = app.require(MessageService)
+
+await run.io_bound(messages.get().send, ["group:layout"], "Render done", "SH010 is rendered")
+await messages.get().compose(to=["member:42"], subject="Notes on SH010", entity_id=shot_id)  # the dialog
+```
+
+`send` runs the org's `messages.Message.send` as the user, with their
+permissions; a remote UI body (`body_format="remote_ui"`) also needs
+`messages:send_ui`. Outside the desktop (reactions, reactors), use the
+command from `tgzr.orgs.modules.messages.contract`.
 
 ## How your app looks in the hub
 

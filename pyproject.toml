@@ -43,6 +43,7 @@ members = ["packages/*"]
 "tgzr.edge.nice_apps.example_motd_widget" = {workspace = true}
 "tgzr.edge.nice_apps.home_screen" = {workspace = true}
 "tgzr.edge.nice_apps.hub" = {workspace = true}
+"tgzr.edge.nice_apps.messages" = {workspace = true}
 "tgzr.edge.nice_apps.orgs_connections" = {workspace = true}
 "tgzr.edge.nice_brandings.example" = {workspace = true}
 "tgzr.edge.nice_client" = {workspace = true}

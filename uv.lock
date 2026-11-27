@@ -18,6 +18,7 @@ members = [
     "tgzr-edge-nice-apps-example-motd-widget",
     "tgzr-edge-nice-apps-home-screen",
     "tgzr-edge-nice-apps-hub",
+    "tgzr-edge-nice-apps-messages",
     "tgzr-edge-nice-apps-orgs-connections",
     "tgzr-edge-nice-brandings-example",
     "tgzr-edge-nice-client",
@@ -30,6 +31,7 @@ members = [
     "tgzr-orgs-eventstore",
     "tgzr-orgs-modules-community",
     "tgzr-orgs-modules-directory",
+    "tgzr-orgs-modules-messages",
     "tgzr-orgs-modules-tasks",
     "tgzr-orgs-org",
     "tgzr-orgs-reactors-example",
@@ -2937,6 +2939,20 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tgzr-edge-nice-apps-messages"
+source = { editable = "packages/tgzr.edge.nice_apps.messages" }
+dependencies = [
+    { name = "tgzr-libs-nice" },
+    { name = "tgzr-orgs-modules-messages" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
+    { name = "tgzr-orgs-modules-messages", editable = "packages/tgzr.orgs.modules.messages" },
+]
+
+[[package]]
 name = "tgzr-edge-nice-apps-orgs-connections"
 source = { editable = "packages/tgzr.edge.nice_apps.orgs_connections" }
 
@@ -3132,6 +3148,25 @@ provides-extras = ["org"]
 [[package]]
 name = "tgzr-orgs-modules-directory"
 source = { editable = "packages/tgzr.orgs.modules.directory" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-messages"
+source = { editable = "packages/tgzr.orgs.modules.messages" }
 dependencies = [
     { name = "tgzr-orgs-contract" },
 ]

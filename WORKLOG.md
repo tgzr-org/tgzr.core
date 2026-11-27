@@ -194,6 +194,17 @@ on the app page with links both ways. The catalog counts its readers (`READER_VE
 an older hub read is read again (the cache is shared by the home's org clients). V3-D44: a tie
 between brandings uses the first by entry point name, with a warning (andarta failed to start
 with its own branding and the example one).
+Not yet released (2026-11-27): **messages** (V3-D45). Module `tgzr.orgs.modules.messages`
+(`messages.Message` the sender's copy, `messages.Delivery` one per recipient, fanned out by a
+reaction; read receipts = delivered + first read; categories and archive are the recipient's;
+remote UI bodies need `messages:send_ui`) and app `tgzr.edge.nice_apps.messages` (Inbox in a
+splitter, Outbox with receipts, Settings, `widget:messages:unread`, per-category unread counts in
+the header (Settings), the mini inbox in the right drawer, `MessageService`). Platform: `@app.on_org_events` (one SSE stream per client, debounced),
+`org.lookup` (by name, a group's members, or `ids` for names) + `MentionInput`/`MentionPicker` +
+`org_suggest` / `org_resolve` (people, groups, entities), `DocumentPush.connected`,
+`ModuleContext` people API (`member_id`, `member_names`, `active_members`, `group_members`,
+`allows`), remote UI `confirm_actions`. Skills: `tgzr-org-module` "Per-member data",
+`tgzr-nice-app` "Sending messages from an app". To check by hand on DevOrgV31 with two members.
 0.306 was validated by hand by the owner. Owner decision (2026-11-24): the agent does **not** take
 a ready pending UI environment at a cold start (D63 unchanged).
 

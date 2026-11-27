@@ -1,0 +1,31 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Messages"
+tagline = "Messages between the people of your organization"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["communication", "productivity"]
+provides = [
+    "An Inbox: search, categories, archive, reply; mentions of people and entities",
+    "An Outbox with read receipts: delivered and first read, per recipient",
+    "An unread count widget (all, or one category) and a mini inbox in the right drawer",
+    "A service other apps use to send messages or open the compose dialog",
+]
+description = """
+Send messages to the members and groups of your organization, about an entity or
+not. Your inbox lists them on the left and shows the selected one on the right;
+file them in your own categories, archive them, search them. You are notified
+when a message arrives, and the unread count follows on your desktop.
+
+Installed for every member with the organization's *Messages* module.
+"""
+
+# What its pages need from your organization (V3-D40): the hub marks whether you have it.
+[permissions]
+"messages:read" = "Read your messages"
+"messages:send" = "Send messages"
+
+[services.provides]
+"tgzr.edge.nice_apps.messages.service.MessageService" = "Send messages to the org's members and groups"
+
+[services.requires]
+"tgzr.edge.nice_client.host.Host" = "The desktop: notifications, file pickers and links"

@@ -354,6 +354,38 @@ admins (logs, `/health`, dead letters). **Never put a personal value in an
 exception message**: name ids and event types only. Code that must run outside the org, or that crosses several modules'
 commands, belongs in a reactor (`tgzr-org-reactor` skill), not here.
 
+## Per-member data (inboxes, personal lists)
+
+Data that belongs to one member (a message they received, their own filing)
+follows one pattern; `tgzr.orgs.modules.messages` is the reference.
+
+- **Who is calling:** `ctx.member_id` (commands and queries) is the caller's
+  member id, `None` for a service or the system.
+- **People:** `ctx.module.member_names(ids)` (id -> display name),
+  `ctx.module.active_members(ids)`, `ctx.module.group_members("layout")`
+  (active members, nested groups included) and
+  `ctx.module.allows(principal, "tickets:admin")` for a check that depends on
+  the payload (a stricter rule for some values; the declared permission is
+  still checked first).
+- **Members' permissions:** a third-party module cannot use `authenticated`
+  (built-in modules only). Bind a permission to the org's members instead:
+  `Module(..., permissions={"tickets:read": {"org": "member"}})`.
+- **One aggregate per member and item**, not one per member: a member's
+  inbox as one aggregate is an unbounded, contended stream. Give it a
+  deterministic id (`create_id(item_id, member)` returning a `uuid5`) so a
+  retried reaction finds what it already created, `access_object()` returning
+  `user:<member id>` and `OWNER_READABLE = True`: the event stream then
+  delivers its events to that member only (and the org's event admins).
+- **Personal data per owner:** set the event's `DATA_SUBJECT` to the owner's
+  field, so erasing a member erases their copies and nobody else's.
+- **Fan-out in a reaction** on the creating event: dispatch one creating
+  command per member (a permission only the module's reaction holds), and
+  check ownership in the member's commands (raise `AggregateNotFound` for
+  another member's id, as for an id that does not exist).
+- **Lists, counts, search:** projections keyed by member, filtered with
+  `ctx.member_id` in the queries; `module.attention = fn` (a `QueryCtx -> int`) gives the desktop's
+  badge from the same tables.
+
 ## Pages (UI shipped to clients)
 
 ```python

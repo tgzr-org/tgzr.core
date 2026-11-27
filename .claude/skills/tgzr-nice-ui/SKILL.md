@@ -119,6 +119,10 @@ creating command. In the document the action is
   elements and parameters, no `:prop` (JavaScript) props, no unsafe URLs, no
   `sanitize`. Requests go only to `base_url`'s origin and `allowed_origins`.
   `custom` actions run handlers the renderer was given (`actions={name: handler}`).
+- `RemoteRenderer(confirm_actions=True)` asks the user before any action that
+  reaches out (`navigate`, `get`, `post`, `command`, `custom`), naming what it
+  does; actions that only change the page run as is. Use it for a document
+  someone else wrote (a message's body, V3-D45).
 
 ## themes
 
@@ -272,6 +276,31 @@ when other themes were installed without losing the user's own themes: a
 current theme no longer there becomes the default, a user's theme whose name
 a package now uses is kept as "<name> (mine)"; `manager.notices` says what
 was repaired. A config invalid in itself still raises `ThemeError`.
+
+## Mentions
+
+```python no-check
+from tgzr.libs.nice.controls.mentions import MentionInput, MentionPicker, Suggestion, mentions, render_mentions
+
+
+async def suggest(trigger, text, group):  # trigger: "people" or "entities"
+    return [Suggestion("member", "member:42", "Zoe", icon="person")]
+
+
+body = MentionInput(suggest, label="Message")
+to = MentionPicker(suggest, kinds={"member", "group"}, label="To")
+render_mentions(body.text, on_click=lambda id: print(id))
+```
+
+A mention is stored as a token: `@[Zoe](member:<id>)`, `@[layout](group:layout)`,
+`#[PX / T1](entity:<id>)` (`token(suggestion)`, `mentions(text)` ->
+`(kind, id, label)`, `to_display(text)` -> `@Zoe`). In `MentionInput`, `@`
+suggests people and groups, `@<group>:` that group's members, `#` entities
+(`triggers="@"` for people only); the area shows `@Zoe`, `.text` gives the
+tokens. `MentionPicker` is a chip field (`.picked`: the suggestions).
+`render_mentions` shows sanitized markdown (someone else may have written it)
+with each mention a chip. In a TGZR client, `tgzr.edge.nice_client.mentions.
+org_suggest(session)` gives a ready `suggest`.
 
 ## resize_handle
 
