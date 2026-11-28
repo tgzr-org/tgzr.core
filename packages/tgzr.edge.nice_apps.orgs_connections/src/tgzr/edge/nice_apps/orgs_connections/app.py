@@ -122,7 +122,7 @@ async def index() -> None:
 
     async def refresh() -> None:
         ok, rows = await call(actions.list)
-        if not ok:
+        if not ok or rows is None:  # None: NiceGUI is stopping (run.io_bound)
             return
         data = card_data(rows)
         if data == shown[0]:
@@ -139,9 +139,14 @@ async def index() -> None:
         org = str(row.get("org", ""))
         mark = org.split("://")[-1].replace("/", "_")
         with ui.card().classes("w-72 gap-1").mark(f"org-{mark}"):
-            # if 1:
-            with ui.card_section().classes('w-full').props('horizontal'):
-                with ui.card_section().classes("cursor-pointer").on("click", lambda o=org: open_org(o)):
+            with ui.card_section().classes("w-full").props("horizontal"):
+                # A click on the org opens it (no Open button); the rest is in the menu.
+                with (
+                    ui.card_section()
+                    .classes("cursor-pointer")
+                    .on("click", lambda _e=None, o=org: open_org(o))
+                    .mark(f"org-open-{mark}")
+                ):
                     with ui.row().classes("items-center gap-2 no-wrap"):
                         ui.label(row.get("name") or org).classes("text-lg truncate")
                         if row.get("badge"):
@@ -153,10 +158,6 @@ async def index() -> None:
                     if row.get("message"):
                         ui.label(row["message"]).classes("text-xs text-warning")
                     signed_in = row.get("signed_in")  # None: unknown (an older agent, a keyring error): offer both
-                    # with ui.row().classes("gap-1 items-center"):
-                    #     ui.button("Open", on_click=lambda o=org: open_org(o)).classes("grow").props("dense").mark(
-                    #         f"org-open-{mark}"
-                    #     )
 
                 with ui.card_actions().props("vertical side"):
                     with ui.button(icon="more_vert").props("flat round dense").mark(f"org-menu-{mark}"):

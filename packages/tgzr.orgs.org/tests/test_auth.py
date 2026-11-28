@@ -228,6 +228,7 @@ def test_groups_claims_grant_nothing(client, issuer):
     assert r.status_code == 403 and "eve@test.example is not a member" in r.json()["detail"]
 
 
+@pytest.mark.filterwarnings("ignore::jwt.warnings.InsecureKeyLengthWarning")  # the forged HMAC key is short on purpose
 def test_forged_and_malformed_tokens(client, issuer):
     path = "/queries/directory/people"
     now = int(time.time())

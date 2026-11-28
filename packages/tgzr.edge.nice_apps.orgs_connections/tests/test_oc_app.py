@@ -76,6 +76,7 @@ async def test_lists_the_orgs_from_the_agent(user: User, agent):
 
 async def test_open_shows_the_org_in_the_desktop(user: User, agent):
     await user.open("/apps/orgs_connections")
+    await user.should_see(marker="org-open-b.test")
     user.find(marker="org-open-b.test").click()
     await until(lambda: ("open", {"target": "tgzr://b.test"}) in host_ops(agent))
     assert agent.ops("/clients/https%3A%2F%2Fb.test/start") == []  # the desktop starts it
@@ -84,6 +85,7 @@ async def test_open_shows_the_org_in_the_desktop(user: User, agent):
 @pytest.mark.parametrize("agent", [False], indirect=True)
 async def test_outside_the_desktop_open_starts_the_client_in_the_browser(user: User, agent):
     await user.open("/apps/orgs_connections")
+    await user.should_see(marker="org-open-b.test")
     user.find(marker="org-open-b.test").click()
     await until(lambda: agent.ops("/clients/https%3A%2F%2Fb.test/start") == [{"window": "browser", "wait": True}])
     await user.should_see("https://b.test is open.", marker="orgs-message")
@@ -92,12 +94,12 @@ async def test_outside_the_desktop_open_starts_the_client_in_the_browser(user: U
     await user.should_not_see(marker="org-newwindow-b.test")  # a pop-out needs the desktop
 
 
-async def test_open_is_the_only_button_the_rest_is_in_the_menu(user: User, agent):
+async def test_a_click_on_the_org_opens_it_the_rest_is_in_the_menu(user: User, agent):
     await user.open("/apps/orgs_connections")
     await user.should_see(marker="org-open-b.test")
     card = user.find(marker="org-b.test").elements.pop()
-    labelled = [b for b in card.descendants() if isinstance(b, ui.button) and b.text]
-    assert [b.text for b in labelled] == ["Open"]
+    buttons = [b for b in card.descendants() if isinstance(b, ui.button)]
+    assert [b.props.get("icon") for b in buttons] == ["more_vert"]  # no Open button: only the menu
 
 
 async def test_open_in_a_new_window(user: User, agent):

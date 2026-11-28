@@ -45,8 +45,8 @@
     },
     "tgzr-orgs-connections": {
       "distribution": "tgzr.edge.nice_apps.orgs_connections",
-      "version": "0.309.3.dev3+ge04c9a17f.d20261125",
-      "digest": "1c8a1e12763fb693d77d63712bf1718d5632a702ffb2d14c45eea957b2c22d21"
+      "version": "0.327.dev1+gbed78c793.d20261127",
+      "digest": "e57d585ab0ccbb43565db6f1051f4a24f812a07d76c0b10340cfcbedc8546cbc"
     },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
