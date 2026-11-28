@@ -53,12 +53,14 @@ BLENDER_PACKAGES = (
     "tgzr.dcc.core",
     "tgzr.dcc.blender",
     "tgzr.libs.plugins",
+    "tgzr.libs.services",
     "tgzr.orgs.modules.directory",
     "tgzr.orgs.modules.tasks",
 )
 BLENDER_TEST_PACKAGES = ("tgzr.dcc.blender", "tgzr.dcc.core", "tgzr.edge.agent")
 BLENDER_IMPORTS = (
-    "tgzr.dcc.blender, tgzr.dcc.blender.example, tgzr.orgs.connect, tgzr.orgs.modules.tasks.contract, tgzr.libs.plugins"
+    "tgzr.dcc.blender, tgzr.dcc.blender.example, tgzr.orgs.connect, tgzr.orgs.modules.tasks.contract, tgzr.libs.plugins,"
+    " tgzr.libs.services"
 )
 
 CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "test", "audit", "blender")

@@ -52,6 +52,7 @@ members = ["packages/*"]
 "tgzr.libs.nice" = {workspace = true}
 "tgzr.libs.package_management" = {workspace = true}
 "tgzr.libs.plugins" = {workspace = true}
+"tgzr.libs.services" = {workspace = true}
 "tgzr.libs.telemetry" = {workspace = true}
 "tgzr.orgs.connect" = {workspace = true}
 "tgzr.orgs.contract" = {workspace = true}

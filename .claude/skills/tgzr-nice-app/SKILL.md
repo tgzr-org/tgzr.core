@@ -277,6 +277,34 @@ base app's implementation works but ties you to its internals):
 - Tests: `NiceAppManager(report, services={TicketService: FakeTickets(app)})`
   gives an implementation of your own, no provider needed.
 
+**Services for every runtime (V3-D48).** The mechanism is `tgzr.libs.services`
+(no dependencies; `tgzr.edge.nice_client.services` re-exports it), shared with
+DCC plugins and `tgzr run --with-services` scripts. A service that must also
+work outside the client goes in a **service package**, in a module that imports
+no UI toolkit:
+
+```python
+# studio_naming/services.py
+from tgzr.libs.services import Provide, ServicePackage
+
+package = ServicePackage("studio_naming", provides=(Provide(NamingService, StudioNaming),))
+```
+
+```toml
+[project.entry-points."tgzr.edge.services"]
+studio_naming = "studio_naming.services:package"
+```
+
+- The client binds service packages with the apps, in one resolution, and sets
+  them up first (`NiceAppManager(report, packages=[...])` in tests).
+- A service package's implementation gets a provider with only `name` and a
+  `context` with `session` and `entity` (`self.provider.context.entity`), in the
+  client too: code that reaches for `host` or `agent` fails in your client
+  tests, not later in Blender.
+- Read `session` and `entity` when a method is called, never in `__init__`:
+  the implementation is built once and the user changes context. `session` is
+  `None` in an offline client.
+
 ### Installing packages from an app
 
 The builtin `manage` app provides `PackageInstaller`

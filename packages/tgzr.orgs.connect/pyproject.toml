@@ -8,6 +8,7 @@ license-files = ["LICENSE"]
 dependencies = [
     "httpx>=0.27",
     "tgzr.orgs.contract",
+    "tgzr.libs.services",  # script.current.service with --with-services (V3-D48)
 ]
 
 [project.urls]

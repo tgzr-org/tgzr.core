@@ -565,7 +565,7 @@ class NiceApp:
         """Offer ``implementation`` (built once, with this app) for ``contract``
         (see :mod:`tgzr.edge.nice_client.services`). The base app that defines
         the contract gives its own implementation ``ServicePriority.DEFAULT``."""
-        check_provision(self.name, contract, implementation)
+        check_provision(f"app {self.name!r}", contract, implementation)
         if any(p.contract is contract for p in self.provisions):
             raise ValueError(f"app {self.name!r}: the service {contract.__qualname__} is already provided")
         self.provisions.append(Provision(self.name, contract, implementation, ServicePriority(priority)))
@@ -574,10 +574,10 @@ class NiceApp:
         """Declare that this app uses ``contract``; the client refuses the app
         when no app provides it, and sets the provider up first. Call it at
         module level; ``.get()`` on the result gives the implementation."""
-        check_contract(self.name, contract)
+        check_contract(f"app {self.name!r}", contract)
         if contract not in self.requirements:
             self.requirements.append(contract)
-        return ServiceRef(self, contract)
+        return ServiceRef(self, contract, lambda c: self.context.manager.service(c))
 
     # -- helpers ----------------------------------------------------------
 

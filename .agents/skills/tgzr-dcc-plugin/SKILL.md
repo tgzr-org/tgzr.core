@@ -130,6 +130,39 @@ def mark_done(ctx: BlenderContext, task_id: str) -> None:
 The reference plugin `tgzr.dcc.blender.example` lists the context's tasks, marks one
 done and submits a render job (`jobs` module, when the org has it).
 
+## Services (V3-D48)
+
+Plugins offer and use typed services (`tgzr.libs.services`, the same mechanism as
+NiceApps and scripts). Declare them as class attributes; they are read before any
+`register`:
+
+```python
+from tgzr.dcc.core import Provide, ServicePriority
+
+
+class SymphonyTools(BlenderPlugin):
+    name = "symphony"
+    provides = (Provide(NamingService, StudioNaming),)  # PROD unless told otherwise
+    requires = (WorkFiles,)
+
+    def register(self, ctx: BlenderContext) -> None:
+        files = ctx.service(WorkFiles)
+```
+
+- Loading is three steps: import every plugin class, resolve, then register providers
+  before consumers, whatever their entry point names.
+- The highest priority wins: a studio's `PROD` plugin replaces the integration's
+  `DEFAULT` (the integration module's `PROVIDES`) without forking anything. Two
+  providers at the highest priority refuse the consumers, naming both.
+- A plugin requiring a contract nothing provides is **refused** with the reason (in
+  the TGZR menu); so are the plugins using what it provides.
+- **Service packages** (`tgzr.edge.services` entry points, `ServicePackage`) in the
+  entity's environment take part too: the same services work in the client and in
+  `tgzr run --with-services` scripts. Their implementations get only `name` and a
+  context with `session` and `entity`.
+- An implementation is built once per process, with its provider (`self.provider`;
+  for a plugin, `self.provider.context` is the `DccContext`).
+
 ## Deploying a plugin to some shots
 
 Plugins reach Blender through the entity's **`dcc:blender` environment spec**

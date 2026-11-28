@@ -31,7 +31,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 | PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
 | Between M7 and M8: `tgzr.libs.plugins`, one `EntityRef` (V3-D50, V3-D51) | built 2026-11-28, not released |
-| M8 Headless and farm | next; starts with V3-D48, then V3-D52 and V3-D53 |
+| M8 Headless and farm | in progress: V3-D48 built (services, the script context V3-D54); next V3-D52, V3-D53 |
 | After M8: settings (V3-D49) | `settings.md` first, reviewed by ANDARTECH |
 
 ## M1 progress (2026-11-23)
@@ -130,6 +130,26 @@ V3-D48 to V3-D53 (decisions.md); milestones.md places them. Built 2026-11-28, no
   `DccContext.resolve_entity` uses `from_path`, so a DCC's entity now has its `name`.
   `tgzr.dcc.core` depends on `tgzr.orgs.contract` explicitly.
 Then M8, which starts with V3-D48 (`tgzr.libs.services`), then V3-D52, V3-D53, then its own scope.
+
+**M8 step 1, V3-D48 (C1), built 2026-11-28 (owner away; commits allowed between milestones, no push,
+no release):**
+- New package `tgzr.libs.services` (35 members), no dependencies: `Service` (`self.provider`;
+  `self.app` kept), `ServicePriority`, `Provide`, `Provision`, `ServiceRef`, `resolve` (with
+  `kind=` naming providers in reasons), `ServiceRegistry` (resolve, ready, build once,
+  overrides), `ServicePackage` / `PackageProvider` / `PackageContext`, `load_service_packages`
+  (`tgzr.edge.services`). `tgzr.edge.nice_client.services` re-exports it.
+- Client: `NiceAppManager` binds through the registry; service packages are bound with the apps
+  and set up first (`packages=` in tests; refused ones in `refused_packages`).
+- DCC: `DccPlugin.provides` / `requires`, the integration's `PROVIDES`, service packages; loading
+  imports, resolves, then registers providers first; `ctx.service(Contract)`; refused service
+  packages listed with the plugins.
+- Scripts (V3-D54, decided by the agent, to confirm): `tgzr.orgs.connect.script.current`
+  (`entity`, `session`, `lock_hash`, `service()`), `AgentLink` / `AgentTokens` moved to
+  `tgzr.orgs.connect.agent`; `tgzr run|python --with-services` sets `TGZR_SERVICES=1`.
+- Checked: the libs, client, MOTD, DCC and agent tests; `ci types`, `ci blender`, and the real
+  Blender 5.3 background test (`TGZR_TEST_BLENDER=.tools/blender/blender-5.3.0-linux-x64/blender
+  uv run pytest -m blender packages/tgzr.dcc.blender`): a plugin gets its service from a
+  `tgzr.edge.services` package.
 
 Read `tgzr.pm.claude/handoff-2026-11-27-discover.md` first (0.327: the Discover app, presenting, desktop fullscreen; what to check by hand).
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;

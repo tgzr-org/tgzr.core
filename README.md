@@ -27,6 +27,7 @@ describes the package.
 | [`tgzr.tools.devops`](packages/tgzr.tools.devops) | Agent skills sync and check, hub data |
 | [`tgzr.libs.package_management`](packages/tgzr.libs.package_management) | uv subprocesses, indexes, resolution, the hub catalog |
 | [`tgzr.libs.plugins`](packages/tgzr.libs.plugins) | plugins discovered through entry points; `packaging` only, runs inside DCCs |
+| [`tgzr.libs.services`](packages/tgzr.libs.services) | typed services for NiceApps, DCC plugins and scripts; no dependencies |
 | [`tgzr.libs.nice`](packages/tgzr.libs.nice) | NiceGUI controls, remote UI, themes, branding |
 | [`tgzr.edge.home_manager`](packages/tgzr.edge.home_manager) | The tgzr home folder: layout, atomic files, locks |
 | [`tgzr.edge.nice_apps.example`](packages/tgzr.edge.nice_apps.example) and the MOTD examples | Example NiceApps |

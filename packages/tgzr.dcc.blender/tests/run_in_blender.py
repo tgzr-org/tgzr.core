@@ -56,6 +56,8 @@ def main() -> None:
     out["example_ops_after_unload"] = _ops_registered("TGZR_OT_example_tasks")
     rt.load_plugins()
     out["plugins"] = [p.to_json() for p in rt.plugins]
+    svc_user = next((p.plugin for p in rt.plugins if p.name == "svc_user" and p.plugin), None)
+    out["service_hello"] = getattr(svc_user, "said", None)
     out["hello_registered"] = _ops_registered("TGZR_OT_test_hello")
     out["menu"] = [[m.label, m.operator] for m in rt.ctx.menu_items]
     rt.unload_plugins()

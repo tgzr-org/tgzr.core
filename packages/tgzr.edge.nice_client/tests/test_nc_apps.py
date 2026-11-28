@@ -88,3 +88,48 @@ def test_entity_ref_is_the_contracts():
     from tgzr.orgs.contract.builtins import entities
 
     assert context.EntityRef is entities.EntityRef  # V3-D51
+
+
+def test_a_service_package_is_bound_in_the_client():
+    """V3-D48: a tgzr.edge.services package, set up before the apps, with a narrow context."""
+    from abc import abstractmethod
+
+    from tgzr.edge.nice_client.app_manager import NiceAppManager
+    from tgzr.edge.nice_client.plugins import LoadedPlugin, PluginReport
+    from tgzr.edge.nice_client.runtime import ClientRuntime
+    from tgzr.edge.nice_client.services import Provide, Service, ServicePackage
+
+    class Where(Service):
+        @abstractmethod
+        def here(self) -> str: ...
+
+    class PackageWhere(Where):
+        def here(self) -> str:
+            entity = self.provider.context.entity
+            return entity.label if entity else "nowhere"
+
+    app = NiceApp("where_user")
+    where = app.require(Where)
+    rt = ClientRuntime(org_url="https://org.test")
+    manager = NiceAppManager(
+        PluginReport(loaded=[LoadedPlugin(app, "test", "test", "0")]),
+        packages=[ServicePackage("wherever", provides=(Provide(Where, PackageWhere),))],
+    )
+    manager.setup(rt)
+    assert where.get().here() == "nowhere"
+    rt.context.set(SHOT)
+    assert where.get().here() == SHOT.label  # read at call time
+    assert not hasattr(where.get().provider.context, "host")  # only session and entity
+    assert manager.resolution.order[0] == "wherever"
+
+
+def test_a_service_package_named_like_an_app_is_refused():
+    from tgzr.edge.nice_client.app_manager import NiceAppManager
+    from tgzr.edge.nice_client.plugins import LoadedPlugin, PluginReport
+    from tgzr.edge.nice_client.runtime import ClientRuntime
+    from tgzr.edge.nice_client.services import ServicePackage
+
+    app = NiceApp("twin")
+    manager = NiceAppManager(PluginReport(loaded=[LoadedPlugin(app, "t", "t", "0")]), packages=[ServicePackage("twin")])
+    manager.setup(ClientRuntime(org_url="https://org.test"))
+    assert manager.refused_packages == {"twin": "the name 'twin' is an app's"}

@@ -7,8 +7,8 @@ sub-commands to :func:`main`; this package keeps the ``tgzr-agent`` script.
 
     tgzr [--home-dir PATH] agent                         # run the agent (also: --headless later)
     tgzr signin --org URL | signout --org URL
-    tgzr run --org URL --context ENTITY [--profile python] [--detach] -- ARGV...
-    tgzr python --org URL --context ENTITY [--profile python] [ARGS...]
+    tgzr run --org URL --context ENTITY [--profile python] [--detach] [--with-services] -- ARGV...
+    tgzr python --org URL --context ENTITY [--profile python] [--with-services] [ARGS...]
     tgzr envs list | gc [--budget-gb N] [--dry-run] | pin HASH | unpin HASH
 """
 
@@ -20,6 +20,7 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from tgzr.edge.home_manager import home_dir_from
 
@@ -52,6 +53,11 @@ def parser() -> argparse.ArgumentParser:
         sp.add_argument("--context", required=True, help="the entity id")
         sp.add_argument("--profile", default="python", help="the environment profile (default: python)")
         sp.add_argument("--detach", action="store_true", help="let the agent start it and return at once")
+        sp.add_argument(
+            "--with-services",
+            action="store_true",
+            help="bind the tgzr.edge.services packages for tgzr.orgs.connect.script.current.service() (V3-D48)",
+        )
         sp.add_argument(
             "argv",
             nargs=argparse.REMAINDER,
@@ -105,7 +111,15 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
     if not argv and not is_dcc:
         print("tgzr run: nothing to run (give the command after --)", file=sys.stderr)
         return 2
-    body = {"org": args.org, "entity_id": args.context, "profile": args.profile, "argv": argv, "cwd": str(Path.cwd())}
+    body: dict[str, Any] = {
+        "org": args.org,
+        "entity_id": args.context,
+        "profile": args.profile,
+        "argv": argv,
+        "cwd": str(Path.cwd()),
+    }
+    if args.with_services:
+        body["env"] = {"TGZR_SERVICES": "1"}
 
     def progress(msg: str) -> None:
         print(f"tgzr: {msg}", file=sys.stderr)

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -287,3 +288,54 @@ def test_console_python_keeps_any_other_interpreter(tmp_path):
     assert console_python("/usr/bin/python3") == str(Path("/usr/bin/python3"))
     lonely = tmp_path / "pythonw.exe"  # no python.exe next to it: kept
     assert console_python(str(lonely)) == str(lonely)
+
+
+def _service_package(root: Path) -> None:
+    """An installed-looking distribution with a tgzr.edge.services entry point (V3-D48)."""
+    (root / "svc_demo.py").write_text(
+        "from abc import abstractmethod\n"
+        "from tgzr.libs.services import Provide, Service, ServicePackage\n"
+        "class Hello(Service):\n"
+        "    @abstractmethod\n"
+        "    def hello(self) -> str: ...\n"
+        "class DemoHello(Hello):\n"
+        "    def hello(self) -> str:\n"
+        "        return 'hello from ' + self.provider.name\n"
+        "package = ServicePackage('demo', provides=(Provide(Hello, DemoHello),))\n"
+    )
+    info = root / "svc_demo-0.1.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: svc-demo\nVersion: 0.1\n")
+    (info / "entry_points.txt").write_text("[tgzr.edge.services]\ndemo = svc_demo:package\n")
+
+
+def test_cli_run_with_services_binds_the_service_packages(api, fake_org, tmp_path, monkeypatch):
+    client, _ = api
+    monkeypatch.setattr(cli, "_client", lambda home: client)
+    fake_org.add_context("e", H)
+    site = tmp_path / "site"
+    site.mkdir()
+    _service_package(site)
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    out = tmp_path / "svc.txt"
+    code = (
+        "import svc_demo\n"
+        "from tgzr.orgs.connect.script import current\n"
+        "try:\n"
+        "    current.service(svc_demo.Hello)\n"
+        "except LookupError as e:\n"
+        "    first = 'refused: ' + str(e)\n"
+        "current.services_enabled = True\n"
+        f"open({str(out)!r}, 'w').write(first + '|' + current.service(svc_demo.Hello).hello() + '|' + current.lock_hash)\n"
+    )
+    home = ["--home-dir", str(tmp_path / "home")]
+    args = ["run", "--org", fake_org.url, "--context", "e"]
+    assert cli.main([*home, *args, "--", sys.executable, "-c", code]) == 0
+    first, hello, lock = out.read_text().split("|")
+    assert "run it with --with-services" in first and hello == "hello from demo" and lock == H
+    code_flag = (
+        f"import svc_demo, os\nfrom tgzr.orgs.connect.script import current\n"
+        f"open({str(out)!r}, 'w').write(os.environ['TGZR_SERVICES'] + current.service(svc_demo.Hello).hello())\n"
+    )
+    assert cli.main([*home, *args, "--with-services", "--", sys.executable, "-c", code_flag]) == 0
+    assert out.read_text() == "1hello from demo"

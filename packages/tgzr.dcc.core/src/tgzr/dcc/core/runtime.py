@@ -6,10 +6,12 @@
   plugins use (menu entries, cleanups undone at unregister).
 * :func:`decide_open`: the one-context-per-process rule for a file being opened.
 * :func:`start`: imports the integration ``tgzr.dcc.<name>`` and loads the
-  plugins of ``tgzr.dcc.<name>.plugins``.
+  plugins of ``tgzr.dcc.<name>.plugins``, with the services they declare and
+  those of the ``tgzr.edge.services`` packages (V3-D48): ``ctx.service(contract)``.
 
 The integration module may define ``CONTEXT_CLASS`` (a :class:`DccContext`
-subclass), ``PLUGIN_BASE`` (a :class:`~.plugins.DccPlugin` subclass) and the
+subclass), ``PLUGIN_BASE`` (a :class:`~.plugins.DccPlugin` subclass),
+``PROVIDES`` (its default services, ``Provide(...)`` declarations) and the
 functions ``install(runtime)`` (before plugins), ``refresh(runtime)`` (after
 plugins load or change) and ``uninstall(runtime)``.
 """
@@ -23,11 +25,15 @@ import urllib.parse
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
+from tgzr.libs.services import Service, ServiceMissing, ServiceRegistry, contract_name, load_service_packages
+from tgzr.orgs.connect.agent import AgentLink, AgentTokens  # shared with scripts (V3-D54)
 from tgzr.orgs.contract.builtins.entities import EntityRef  # one class for clients and DCCs (V3-D51)
 
 from .plugins import DccPlugin, PluginRecord, load_plugins, unload_plugins
+
+S = TypeVar("S", bound=Service)
 
 __all__ = [
     "AgentLink",
@@ -44,68 +50,6 @@ __all__ = [
 ]
 
 CONTEXT_PROPERTY = "tgzr_context"  # the key integrations store the stamp under in work files
-
-
-class AgentLink:
-    """The few agent calls a DCC makes (``TGZR_AGENT_URL`` / ``TGZR_AGENT_SECRET``):
-    tokens from the broker, and runs (relaunch in another context)."""
-
-    def __init__(self, url: str, secret: str, http: Any = None) -> None:
-        self.url = url.rstrip("/")
-        self.secret = secret
-        self._http = http
-
-    @classmethod
-    def from_env(cls, environ: Mapping[str, str] | None = None) -> AgentLink | None:
-        env = os.environ if environ is None else environ
-        url, secret = env.get("TGZR_AGENT_URL"), env.get("TGZR_AGENT_SECRET")
-        return cls(url, secret) if url and secret else None
-
-    @property
-    def http(self) -> Any:
-        if self._http is None:
-            import httpx
-
-            self._http = httpx.Client(timeout=3600)
-        return self._http
-
-    def _json(self, method: str, path: str, body: Any = None) -> Any:
-        r = self.http.request(method, self.url + path, json=body, headers={"Authorization": f"Bearer {self.secret}"})
-        try:
-            payload = r.json()
-        except ValueError:
-            payload = {"error": r.text.strip()}
-        if r.status_code >= 400:
-            message = payload.get("error") if isinstance(payload, dict) else None
-            raise RuntimeError(str(message or r.status_code))
-        return payload
-
-    def token(self, org: str) -> str:
-        slug = urllib.parse.quote(urllib.parse.urlparse(org).netloc or org, safe="")
-        return self._json("GET", f"/tokens/{slug}?{urllib.parse.urlencode({'org': org})}")["access_token"]
-
-    def invalidate(self, org: str, token: str | None) -> None:
-        self._json("POST", "/tokens/invalidate", {"org": org, "token": token or ""})
-
-    def run(self, body: Mapping[str, Any]) -> dict[str, Any]:
-        return self._json("POST", "/run", dict(body))
-
-
-class AgentTokens:
-    """A ``tgzr.orgs.connect.TokenSource`` asking the agent's broker."""
-
-    def __init__(self, agent: AgentLink, org: str) -> None:
-        self.agent = agent
-        self.org = org
-        self._last: str | None = None
-
-    def access_token(self) -> str:
-        self._last = self.agent.token(self.org)
-        return self._last
-
-    def invalidate(self) -> None:
-        self.agent.invalidate(self.org, self._last)
-        self._last = None
 
 
 @dataclass(frozen=True)
@@ -193,6 +137,7 @@ class DccContext:
     _owner: str = ""
     _cleanups: dict[str, list[Callable[[], None]]] = field(default_factory=dict[str, list[Callable[[], None]]])
     _session: Any = None
+    _services: ServiceRegistry | None = None
 
     @classmethod
     def from_env(cls, dcc: str, environ: Mapping[str, str] | None = None, **kw: Any) -> DccContext:
@@ -230,6 +175,21 @@ class DccContext:
         except Exception as e:  # noqa: BLE001 - the menu says it, the DCC still works
             self.warnings.append(f"could not read the context's path from the org: {e}")
         return self.entity
+
+    # -- services (V3-D48) ------------------------------------------------------------------
+
+    def bind_services(self, registry: ServiceRegistry) -> None:
+        """Called by plugin loading: the services of this process."""
+        self._services = registry
+
+    def service(self, contract: type[S]) -> S:
+        """The implementation bound to ``contract`` (a plugin's, the integration's
+        default, or a service package's); raises ``ServiceMissing``,
+        ``ServiceConflict`` or ``ServiceNotReady``. Declare it in the plugin's
+        ``requires`` so the plugin is refused, not broken, when it is missing."""
+        if self._services is None:
+            raise ServiceMissing(f"{contract_name(contract)}: the plugins are not loaded yet")
+        return self._services.get(contract)
 
     # -- one context per process ----------------------------------------------------------
 
@@ -299,8 +259,17 @@ class DccRuntime:
         return f"tgzr.dcc.{self.ctx.dcc}.plugins"
 
     def load_plugins(self, **kw: Any) -> list[PluginRecord]:
+        """The plugins, the integration's ``PROVIDES`` and the service packages,
+        resolved together (V3-D48); refused service packages are listed too."""
         base = getattr(self.integration, "PLUGIN_BASE", DccPlugin)
-        self.plugins = load_plugins(self.group, self.ctx, base, **kw)
+        refused: list[PluginRecord] = []
+        if "packages" not in kw:
+            found = load_service_packages()
+            kw["packages"] = found.packages
+            refused = [PluginRecord(n, "refused", f"service package: {r}") for n, r in found.refused.items()]
+        kw.setdefault("defaults", tuple(getattr(self.integration, "PROVIDES", ())))
+        kw.setdefault("integration", f"tgzr.dcc.{self.ctx.dcc}")
+        self.plugins = refused + load_plugins(self.group, self.ctx, base, **kw)
         self._refresh()
         return self.plugins
 

@@ -26,23 +26,23 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from tgzr.edge.nice_client._version import __version__
 from tgzr.edge.nice_client.apps import AppContext, NiceApp, WidgetInfo, WidgetNotFound, parse_widget_id
 from tgzr.edge.nice_client.plugins import BUILTIN_APP_NAMES, LoadedPlugin, PluginReport
 from tgzr.edge.nice_client.services import (
+    PackageProvider,
     Resolution,
     Service,
-    ServiceConflict,
-    ServiceMissing,
-    ServiceNotReady,
-    contract_name,
-    resolve,
+    ServicePackage,
+    ServiceRegistry,
+    load_service_packages,
 )
 from tgzr.edge.nice_client.shell import Shell
 from tgzr.edge.nice_client.user_documents import DocumentStore
+from tgzr.libs.services import PackageContext
 
 if TYPE_CHECKING:
     from tgzr.edge.nice_client.context import EntityRef
@@ -78,25 +78,33 @@ def wrap_page(handler: Callable[..., Any], app: NiceApp, enter: EnterPage) -> Ca
 
 class NiceAppManager:
     def __init__(
-        self, report: PluginReport | None = None, *, services: Mapping[type[Service], Service] | None = None
+        self,
+        report: PluginReport | None = None,
+        *,
+        services: Mapping[type[Service], Service] | None = None,
+        packages: Sequence[ServicePackage] | None = None,
     ) -> None:
         """``services``: implementations given for contracts instead of any
-        provider's (tests: a fake service)."""
+        provider's (tests: a fake service). ``packages``: the service packages
+        to bind (default: those of the ``tgzr.edge.services`` entry point group,
+        loaded at setup)."""
         self.report = report if report is not None else PluginReport()
         self.report.loaded[:0] = builtin_apps()
         self.shell = Shell(self)
         # The apps' user documents (D62): in memory until setup() gives a home.
         self.documents = DocumentStore()
         self._started = False
-        # Services (D65).
-        self._overrides: dict[type[Service], Service] = dict(services or {})
-        for contract, impl in self._overrides.items():
-            if not isinstance(impl, contract):
-                raise TypeError(f"services: {impl!r} is not a {contract_name(contract)}")
-        self.resolution = Resolution()
-        self._ready: set[str] = set()  # apps whose @setup ran
+        # Services (D65, V3-D48): the apps and the service packages, one resolution.
+        self.services = ServiceRegistry(services, kind="app")
+        self._packages_given = None if packages is None else list(packages)
+        self.package_providers: dict[str, PackageProvider] = {}  # bound or not refused yet
+        self.refused_packages: dict[str, str] = {}  # name -> reason
+        self._packages_loaded = False
         self.runtime: ClientRuntime | None = None
-        self._instances: dict[type[Service], Service] = {}
+
+    @property
+    def resolution(self) -> Resolution:
+        return self.services.resolution
 
     @property
     def apps(self) -> list[NiceApp]:
@@ -133,25 +141,55 @@ class NiceAppManager:
             self.documents.open(apps_dir)
         if self._context_listener not in runtime.context.listeners:
             runtime.context.listeners.append(self._context_listener)
+        self._load_packages(runtime)
         while True:
             self._resolve()
-            name = next((n for n in self.resolution.order if n not in self._ready), None)
+            name = self.services.next_to_set_up()
             if name is None:
                 return runtime
             loaded = self._loaded(name)
             app = loaded.app
             app.bind(AppContext(runtime, self, self.shell, nicegui_app))
-            self._ready.add(name)
+            self.services.set_ready(name)
             try:
                 for handler in app.setup_handlers:
                     handler()
             except Exception as e:  # noqa: BLE001
                 log.exception("app %s: setup failed", app.name)
                 app.bind(None)
-                self._ready.discard(name)
-                for p in app.provisions:
-                    self._instances.pop(p.contract, None)
+                self.services.set_ready(name, False)
                 self.report.refuse(loaded, f"setup failed: {type(e).__name__}: {e}")
+
+    def _load_packages(self, runtime: ClientRuntime) -> None:
+        """The service packages (V3-D48), once: ready from the start, with a
+        context giving only the session and the current entity."""
+        if self._packages_loaded:
+            return
+        self._packages_loaded = True
+        if self._packages_given is None:
+            found = load_service_packages()
+            packages = found.packages
+            self.refused_packages.update(found.refused)
+        else:
+            packages = self._packages_given
+        apps = {a.name for a in self.apps}
+        context = PackageContext(lambda: runtime.session, lambda: runtime.context.entity)
+        for package in packages:
+            if package.name in apps:
+                self._refuse_package(package.name, f"the name {package.name!r} is an app's")
+                continue
+            try:
+                package.provisions()
+            except (TypeError, ValueError) as e:
+                self._refuse_package(package.name, str(e))
+                continue
+            self.package_providers[package.name] = PackageProvider(package, context)
+            self.services.set_ready(package.name)
+
+    def _refuse_package(self, name: str, reason: str) -> None:
+        log.error("service package %s refused: %s", name, reason)
+        self.refused_packages[name] = reason
+        self.package_providers.pop(name, None)
 
     def _context_listener(self, entity: EntityRef | None) -> None:
         """The context changed: the apps' ``@on_context_change`` handlers, in the event loop."""
@@ -185,15 +223,18 @@ class NiceAppManager:
         return next(p for p in self.report.loaded if p.app.name == name)
 
     def _resolve(self) -> None:
-        """Bind the contracts among the loaded apps; refuse those that cannot work."""
+        """Bind the contracts among the service packages and the loaded apps;
+        refuse those that cannot work."""
         apps = self.apps
-        self.resolution = resolve(
-            [a.name for a in apps],
-            [p for a in apps for p in a.provisions],
-            {a.name: a.requirements for a in apps},
-            fixed=self._overrides,
-        )
+        packages = list(self.package_providers.values())
+        providers: dict[str, Any] = {p.name: p for p in packages} | {a.name: a for a in apps}
+        provisions = [v for p in packages for v in p.package.provisions()] + [v for a in apps for v in a.provisions]
+        requirements = {p.name: list(p.package.requires) for p in packages} | {a.name: a.requirements for a in apps}
+        self.services.resolve(providers, provisions, requirements)
         for name, reason in self.resolution.refused.items():
+            if name in self.package_providers:
+                self._refuse_package(name, reason)
+                continue
             log.error("app %s refused: %s", name, reason)
             self.report.refuse(self._loaded(name), reason)
 
@@ -204,28 +245,9 @@ class NiceAppManager:
 
     def service(self, contract: type[S]) -> S:
         """The implementation bound to ``contract``, built once with its
-        provider app; raises :class:`ServiceMissing`, :class:`ServiceConflict`
+        provider; raises :class:`ServiceMissing`, :class:`ServiceConflict`
         or :class:`ServiceNotReady` (the provider is not set up yet)."""
-        override = self._overrides.get(contract)
-        if override is not None:
-            return override  # type: ignore[return-value]
-        instance = self._instances.get(contract)
-        if instance is not None:
-            return instance  # type: ignore[return-value]
-        provision = self.resolution.bindings.get(contract)
-        if provision is None:
-            conflict = self.resolution.conflicts.get(contract)
-            if conflict:
-                raise ServiceConflict(
-                    f"{contract_name(contract)}: provided by {[p.app for p in conflict]} "
-                    f"at priority {conflict[0].priority.name}"
-                )
-            raise ServiceMissing(f"{contract_name(contract)}: no loaded app provides it")
-        if provision.app not in self._ready:
-            raise ServiceNotReady(f"{contract_name(contract)}: its provider {provision.app!r} is not set up yet")
-        instance = provision.implementation(self.get_app(provision.app))
-        self._instances[contract] = instance
-        return instance  # type: ignore[return-value]
+        return self.services.get(contract)
 
     async def startup(self) -> None:
         """The apps' ``@startup`` handlers, once per process."""

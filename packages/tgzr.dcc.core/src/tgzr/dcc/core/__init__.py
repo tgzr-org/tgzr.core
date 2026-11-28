@@ -6,10 +6,13 @@
   range, placing the bootstrap (used by the agent);
 * :mod:`.bootstrap`: stdlib-only, copied next to the environment and run by the DCC;
 * :mod:`.runtime`: ``DccContext``, one context per process, ``start``;
-* :mod:`.plugins`: ``DccPlugin`` and contained plugin loading.
+* :mod:`.plugins`: ``DccPlugin`` and contained plugin loading, with services (V3-D48);
+  ``Provide`` and ``ServicePriority`` come from ``tgzr.libs.services``.
 
 Nothing here imports a DCC module (``bpy``...): integrations do.
 """
+
+from tgzr.libs.services import Provide, ServicePriority
 
 from ._version import __version__
 from .descriptor import DccDescriptor, DccInstall, DccProbe, ProbeFailed
@@ -29,6 +32,8 @@ __all__ = [
     "OpenDecision",
     "PluginRecord",
     "ProbeFailed",
+    "Provide",
+    "ServicePriority",
     "__version__",
     "decide_open",
 ]

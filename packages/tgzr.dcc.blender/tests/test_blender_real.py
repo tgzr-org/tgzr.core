@@ -40,6 +40,7 @@ IN_BLENDER = [  # the packages imported inside Blender (V3-D34)
     "tgzr.dcc.blender",
     "tgzr.orgs.modules.directory",
     "tgzr.orgs.modules.tasks",
+    "tgzr.libs.services",
 ]
 
 
@@ -111,6 +112,32 @@ def _plugins_folder(tmp_path: Path) -> Path:
                 name = "broken"
                 def register(self, ctx):
                     raise RuntimeError("broken on purpose")
+
+            from tgzr_test_blender_services import Hello as HelloService
+
+            class SvcUser(BlenderPlugin):
+                name = "svc_user"
+                requires = (HelloService,)
+                def register(self, ctx):
+                    self.said = ctx.service(HelloService).hello()
+            """
+        )
+    )
+    (folder / "tgzr_test_blender_services.py").write_text(  # a service package (V3-D48)
+        textwrap.dedent(
+            """
+            from abc import abstractmethod
+            from tgzr.libs.services import Provide, Service, ServicePackage
+
+            class Hello(Service):
+                @abstractmethod
+                def hello(self): ...
+
+            class DemoHello(Hello):
+                def hello(self):
+                    return "hello from " + self.provider.name + " in " + self.provider.context.entity.label
+
+            package = ServicePackage("demo", provides=(Provide(Hello, DemoHello),))
             """
         )
     )
@@ -121,6 +148,9 @@ def _plugins_folder(tmp_path: Path) -> Path:
         "[tgzr.dcc.blender.plugins]\n"
         "hello = tgzr_test_blender_plugins:Hello\n"
         "broken = tgzr_test_blender_plugins:Broken\n"
+        "svc_user = tgzr_test_blender_plugins:SvcUser\n"
+        "[tgzr.edge.services]\n"
+        "demo = tgzr_test_blender_services:package\n"
     )
     return folder
 
@@ -232,6 +262,8 @@ def test_two_shots_in_blender(blender, probe, wheels, tmp_path, monkeypatch):
         states = {p["name"]: (p["state"], p["reason"]) for p in a["plugins"]}
         assert states["hello"] == ("loaded", "")
         assert states["broken"][0] == "refused" and "broken on purpose" in states["broken"][1]
+        assert states["svc_user"] == ("loaded", "")  # its service from a tgzr.edge.services package
+        assert a["service_hello"] == "hello from demo in sh010"
         assert a["hello_registered"] is True and a["hello_after_unload"] is False
         assert ["Hello", "tgzr.test_hello"] in a["menu"] and a["menu_after_unload"] == []
         # context written on save

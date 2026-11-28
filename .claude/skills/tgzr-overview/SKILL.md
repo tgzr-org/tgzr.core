@@ -77,7 +77,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.orgs.modules.directory`, `tgzr.orgs.modules.tasks` | first-party modules (contract-first: `contract.py` + `server.py`), and reference code |
 | `tgzr.orgs.contract` | the light contract (pydantic only): `DomainEvent`, `CommandRef` / `QueryRef`, envelopes, problem documents; what module contracts import |
 | `tgzr.orgs.eventstore` | the event store and aggregates under the org |
-| `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream) |
+| `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream), a script's context (`script.current`) |
 | `tgzr.orgs.reactors.sdk` | helpers for reactors (the dependency of a reactor project) |
 | `tgzr.orgs.reactors.example` | the reference reactor, to copy |
 | `tgzr.edge.desktop`, `tgzr.edge.agent`, `tgzr.edge.home_manager` | the desktop window, the local agent, home management |
@@ -91,6 +91,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.libs.nice` | NiceGUI elements and tools: pydantic forms, remote_ui, themes, sortable |
 | `tgzr.libs.package_management` | uv driven from Python, index reading, the hub's `Catalog` (D70) |
 | `tgzr.libs.plugins` | `PluginManager`: plugins discovered through entry points; `packaging` only, runs inside DCCs (V3-D50) |
+| `tgzr.libs.services` | typed services for NiceApps, DCC plugins and scripts, service packages (`tgzr.edge.services`); no dependencies (V3-D48) |
 | `tgzr.tools.devops` | developer tools: these skills (`tgzr.tools.devops skills sync`) |
 
 The source of each package is at `https://github.com/tgzr-org/<package name>`.

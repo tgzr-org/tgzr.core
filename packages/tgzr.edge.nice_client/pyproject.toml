@@ -14,6 +14,7 @@ dependencies = [
     "tgzr.libs.localserver",  # the guard, the reloader, the stop notice (V3-D29)
     "tgzr.libs.package_management",  # org module specs (V3-D40)
     "tgzr.libs.plugins",  # plugin loading (V3-D50)
+    "tgzr.libs.services",  # services between apps and service packages (V3-D48)
     "tgzr.orgs.connect",  # OrgSession
     "tgzr.orgs.contract",  # the builtins' contracts
     "tgzr.edge.agent",  # AgentClient, BrokerTokenSource (tokens from the broker, V3-D14)

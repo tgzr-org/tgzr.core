@@ -128,6 +128,14 @@ its port and pid. Callers authenticate with a per-process secret
   `TGZR_ORG`, `TGZR_CONTEXT`, `TGZR_PROFILE`, `TGZR_LOCK_HASH`, `TGZR_AGENT_URL`,
   `TGZR_AGENT_SECRET`, `traceparent` and the spec's `env`. Offline, it uses the
   last answer for that context and says so; without one it refuses.
+- **The script's context (V3-D54):** `from tgzr.orgs.connect.script import current`
+  gives `current.entity` (an `EntityRef`, resolved from the org once),
+  `current.session` (an `OrgSession` acting as the member, tokens from the broker),
+  `current.lock_hash` and `current.profile`. A tool using it depends on
+  `tgzr.orgs.connect`; nothing is added to environments for it.
+  `tgzr run --with-services` (also `tgzr python`) sets `TGZR_SERVICES=1`:
+  `current.service(Contract)` then resolves the `tgzr.edge.services` packages of the
+  environment (V3-D48), the same services NiceApps and DCC plugins use.
 - **GC:** keeps environments in use, pinned (`tgzr envs pin <hash>`), used in the
   last 30 days, or an org client's current/previous/pending UI environment; above
   20 GB removes the least recently used. `tgzr envs list|gc|pin|unpin`.
