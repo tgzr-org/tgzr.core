@@ -156,6 +156,7 @@ async def test_callback_signs_in_and_shows_overview(env):
         "environments",
         "links",
         "org",
+        "settings",
         "tasks",
         "user_documents",
     ]
@@ -472,6 +473,36 @@ async def test_entities_page_defines_a_type_and_creates_entities(env):
     env.user.find(marker="new-entity-code").type("X")
     env.user.find(marker="new-entity-create").click()
     await _until(lambda: "unknown entity type" in env.user.find(marker="entity-error").elements.pop().text)
+
+
+async def test_entities_page_sets_and_resets_settings(tmp_path, issuer, first_party_modules, monkeypatch):
+    """V3-D49: the org root's settings, a field set there, then given back to the default."""
+    from pydantic import BaseModel
+    from tgzr.orgs.contract import SettingsKeyRef
+    from tgzr.orgs.org.modules import Module, SettingsKey
+
+    class Shot(BaseModel):
+        fps: float = 24.0
+
+    acme = Module(
+        "acme", "1.0.0", publisher="platform", settings=[SettingsKey(SettingsKeyRef[Shot]("acme.shot"), title="Shot")]
+    )
+    async with admin_env(tmp_path, issuer, [*first_party_modules, acme], monkeypatch) as env:
+        await env.sign_in()
+        await env.user.open("/adminui/entities")
+        await env.user.should_see(marker="settings-acme.shot", retries=50)
+        await env.user.should_see("default", marker="setting-origin-acme.shot-fps")
+        box = env.user.find(marker="setting-acme.shot-fps")
+        box.clear()
+        box.type("25")
+        env.user.find(marker="setting-set-acme.shot-fps").click()
+        await env.user.should_see(marker="setting-reset-acme.shot-fps", retries=50)
+        await env.user.should_see("set here", marker="setting-origin-acme.shot-fps")
+        assert env.org.queries.run(system_principal("t"), "settings", "effective", {"key": "acme.shot"}).values == {
+            "fps": 25.0
+        }
+        env.user.find(marker="setting-reset-acme.shot-fps").click()
+        await env.user.should_see("default", marker="setting-origin-acme.shot-fps", retries=50)
 
 
 def _icon_name(env, marker: str) -> str:

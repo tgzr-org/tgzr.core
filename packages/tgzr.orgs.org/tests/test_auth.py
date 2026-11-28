@@ -92,6 +92,13 @@ SAMPLE_PAYLOADS = {
     ("org.PublisherPolicy", "set"): {"accepted": {}},
     ("org.PublisherPolicy", "reset"): {},
     ("org.Subject", "record_erased"): {"subject_id": "s1"},
+    ("org.Reactor", "declare"): {"name": "r1", "package": "p", "publisher": "platform", "service_id": "s1"},
+    ("org.Reactor", "update"): {"version": "1"},
+    ("org.Reactor", "remove"): {},
+    # Open to members (each level checks settings:read/write on its object): without
+    # "values"/"fields" the payload is refused (422) before any key is looked up.
+    ("settings.Value", "set"): {"key": "x"},
+    ("settings.Value", "unset"): {"key": "x"},
 }
 SAMPLE_PARAMS = {
     ("entities", "get"): {"id": "x"},
@@ -138,8 +145,10 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 84  # 59 commands + 23 queries + 2 pages: update when modules change
+    assert len(routes) == 93  # 64 commands + 27 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
+        "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
+        "command settings.Value.unset",
         "command user_documents.Document.create",
         "command user_documents.Document.replace",
         "command user_documents.Document.delete",
@@ -148,6 +157,9 @@ def all_routes(org):
         "query org.attention",
         "query org.lookup",  # names for pickers and mentions, for every member (V3-D45)
         "query org.publisher_policy",  # every member's agent reads its managing org's policy (V3-D26)
+        "query settings.keys",  # keys and schemas are not data
+        "query settings.effective",  # settings:read is checked on the entity (V3-D49)
+        "query settings.levels",
         "query user_documents.list",
         "query user_documents.get",
     ]

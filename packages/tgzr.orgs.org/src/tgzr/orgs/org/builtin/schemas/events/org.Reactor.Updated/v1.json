@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "placement": {
+      "title": "Placement",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "placement"
+  ],
+  "title": "Updated",
+  "type": "object",
+  "x-tgzr-event-type": "org.Reactor.Updated",
+  "x-tgzr-schema-version": 1
+}

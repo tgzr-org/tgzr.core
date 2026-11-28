@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import click
 from tgzr.orgs.org.crypto import generate_master_key
@@ -777,6 +778,129 @@ def services_create(
         "The service gets tokens with the client_credentials grant at the IdP's token endpoint "
         f"(audience {settings.oidc_audience}); reactors read TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET."
     )
+
+
+@main.group()
+def reactors() -> None:
+    """Reactors that run for this org (headless-and-farm.md "Running reactors"): their
+    declarations, health and service definitions. Acts as the org itself."""
+
+
+@reactors.command("declare")
+@click.argument("name")
+@click.option("--package", required=True, help="The reactor's distribution.")
+@click.option("--version", default="", help="The version to run (default: the newest).")
+@click.option("--publisher", required=True, help="One of the org's accepted publishers.")
+@click.option("--service", "service_id", required=True, help="The service it acts as ('services list').")
+@click.option("--placement", type=click.Choice(["lan", "org", "external"]), default="external")
+@click.option("--script", default="", help="Its console script (default: the package name).")
+def reactors_declare(
+    name: str, package: str, version: str, publisher: str, service_id: str, placement: str, script: str
+) -> None:
+    """Declare a reactor (packages of accepted publishers only)."""
+    from tgzr.orgs.org.auth import system_principal
+    from tgzr.orgs.org.modules import CommandRejected
+
+    org = _org()
+    try:
+        payload = {
+            "name": name,
+            "package": package,
+            "version": version,
+            "publisher": publisher,
+            "service_id": service_id,
+            "placement": placement,
+            "script": script,
+        }
+        try:
+            rid = org.commands.execute(system_principal("cli"), "org.Reactor", "declare", payload).aggregate_id
+        except CommandRejected as e:
+            raise click.ClickException(str(e)) from None
+    finally:
+        org.close()
+    click.echo(f"reactor {name} declared ({rid}); write its service definition with 'reactors export {name}'")
+
+
+def _reactor_rows(org: Any) -> list[Any]:
+    from tgzr.orgs.contract import NoParams
+    from tgzr.orgs.org.auth import system_principal
+    from tgzr.orgs.org.builtin.reactors import REACTORS_PROJECTION
+
+    org.projections.get(REACTORS_PROJECTION).catch_up()
+    return list(org.queries.run(system_principal("cli"), "org", "reactors", NoParams()))
+
+
+@reactors.command("list")
+def reactors_list() -> None:
+    """The declared reactors and their health."""
+    org = _org()
+    try:
+        rows = _reactor_rows(org)
+    finally:
+        org.close()
+    if not rows:
+        click.echo("no reactors")
+    for r in rows:
+        health = (
+            "never seen"
+            if r.seen_at is None
+            else ("online" if r.online else f"offline since {r.seen_at:%Y-%m-%d %H:%M}")
+        )
+        behind = f", {r.behind} events behind" if r.behind else ""
+        click.echo(f"{r.name}  {r.package} {r.version or '(newest)'}  {r.placement}  {health}{behind}")
+
+
+@reactors.command("remove")
+@click.argument("name")
+def reactors_remove(name: str) -> None:
+    """Remove a reactor's declaration (its heartbeats are then refused)."""
+    from tgzr.orgs.org.auth import system_principal
+
+    org = _org()
+    try:
+        row = next((r for r in _reactor_rows(org) if r.name == name), None)
+        if row is None:
+            raise click.ClickException(f"no reactor {name}")
+        org.commands.execute(system_principal("cli"), "org.Reactor", "remove", {}, row.id)
+    finally:
+        org.close()
+    click.echo(f"reactor {name} removed")
+
+
+@reactors.command("export")
+@click.argument("name")
+@click.option("--format", "fmt", type=click.Choice(["compose", "systemd", "winsw"]), required=True)
+@click.option("--org-url", default=None, help="The org's URL as the reactor reaches it (default: PUBLIC_URL).")
+@click.option("--index", default="", help="The package index to install it from (default: uv's).")
+def reactors_export(name: str, fmt: str, org_url: str | None, index: str) -> None:
+    """Write a service definition running the reactor (compose, systemd or WinSW)."""
+    from tgzr.orgs.org.builtin.services import org_services
+    from tgzr.orgs.org.reactor_exports import ReactorRun, export
+
+    org = _org()
+    try:
+        row = next((r for r in _reactor_rows(org) if r.name == name), None)
+        if row is None:
+            raise click.ClickException(f"no reactor {name}")
+        from sqlalchemy import select
+
+        with org.read_engine.connect() as conn:
+            svc = conn.execute(select(org_services.c.client_id).where(org_services.c.id == row.service_id)).first()
+        url = org_url or org.settings.public_url
+        if not url:
+            raise click.ClickException("give --org-url (the org has no PUBLIC_URL)")
+    finally:
+        org.close()
+    run = ReactorRun(
+        name=row.name,
+        package=row.package,
+        version=row.version,
+        org_url=url,
+        client_id=svc.client_id if svc else "",
+        script=row.script,
+        index=index,
+    )
+    click.echo(export(run, fmt), nl=False)
 
 
 @services.command("list")

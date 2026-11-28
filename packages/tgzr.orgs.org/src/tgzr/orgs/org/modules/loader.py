@@ -48,7 +48,7 @@ ENTRY_POINT_GROUP = "tgzr.orgs.modules"
 # always loaded, skip the publisher and provenance checks, and no other module
 # may claim them.
 RESERVED_NAMESPACES = frozenset(
-    {"org", "edge_requirements", "user_documents", "entities", "access", "environments", "links"}
+    {"org", "edge_requirements", "user_documents", "entities", "access", "environments", "links", "settings"}
 )
 
 

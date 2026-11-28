@@ -62,6 +62,9 @@ class ClientRuntime:
     stop_notice: str = ""  # the head script that stops a page whose client stopped (D66)
     stop: Any = None  # callable: stop this process (Restart, /_tgzr/shutdown)
     _org_modules: tuple[float, dict[str, str]] | None = field(default=None, repr=False)
+    # Effective settings read by app.context.settings (V3-D49): (entity id, key) -> values,
+    # cleared when the org's settings change (the manage app follows settings.Value).
+    settings_cache: dict[tuple[str | None, str], dict[str, Any]] = field(default_factory=dict, repr=False)
 
     @property
     def host_kind(self) -> str:

@@ -36,7 +36,7 @@ from .envelopes import (
 )
 from .events import DomainEvent, StoredEvent, upcast, upcasters_of
 from .problems import PROBLEM_BASE, PROBLEM_MEDIA_TYPE, Problem, ProblemCode, ProblemError
-from .refs import CommandRef, NoParams, NoPayload, QueryRef
+from .refs import CommandRef, NoParams, NoPayload, QueryRef, SettingsKeyRef
 
 EventModel = DomainEvent
 """The name api.md's contract examples use for :class:`DomainEvent`."""
@@ -65,6 +65,7 @@ __all__ = [
     "ProblemError",
     "QueryEnvelope",
     "QueryRef",
+    "SettingsKeyRef",
     "QueryResponse",
     "StoredEvent",
     "__version__",

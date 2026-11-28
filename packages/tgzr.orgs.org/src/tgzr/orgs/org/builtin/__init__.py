@@ -12,6 +12,9 @@
   the ``org`` module also keeps the publisher policy (V3-D26, :mod:`.publisher_policy`).
 * ``user_documents``: documents a member's edge apps keep, synced across
   their machines (D62, :mod:`.user_documents`).
+* ``settings``: settings keys declared by modules, inherited down the entity
+  tree (V3-D49, :mod:`.settings`); the ``org`` module also keeps reactor
+  declarations and health (:mod:`.reactors`).
 
 Their module contexts get the ``Org`` as ``ctx.module.org``.
 """
@@ -19,6 +22,7 @@ Their module contexts get the ``Org`` as ``ctx.module.org``.
 from tgzr.orgs.org.builtin import members as _members  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import module_changes as _module_changes  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import publisher_policy as _publisher_policy  # noqa: F401  (registers on the module)
+from tgzr.orgs.org.builtin import reactors as _reactors  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import services as _services  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin.access import module as access_module
 from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_module
@@ -26,6 +30,7 @@ from tgzr.orgs.org.builtin.entities import module as entities_module
 from tgzr.orgs.org.builtin.environments import module as environments_module
 from tgzr.orgs.org.builtin.links import module as links_module
 from tgzr.orgs.org.builtin.roles import module as org_module
+from tgzr.orgs.org.builtin.settings import module as settings_module
 from tgzr.orgs.org.builtin.user_documents import module as user_documents_module
 
 BUILTIN_MODULES = [
@@ -36,6 +41,7 @@ BUILTIN_MODULES = [
     user_documents_module,
     environments_module,
     links_module,
+    settings_module,
 ]
 
 __all__ = ["BUILTIN_MODULES"]

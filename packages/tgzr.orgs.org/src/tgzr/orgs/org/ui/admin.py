@@ -628,6 +628,68 @@ async def entities_page() -> None:
                             f"archive-{r.code}"
                         )
 
+    @ui.refreshable
+    async def settings_view() -> None:
+        """The settings keys (V3-D49) at the selected level: each field's effective value and
+        where it comes from; Set here (a JSON value) and Reset to inherited."""
+        import json
+
+        from tgzr.orgs.org.builtin.settings import PERM_WRITE, declared_keys
+
+        level = state["parent"]
+        where = state["trail"][-1][1] if state["trail"] else "the organization"
+        ui.label(f"Settings of {where}").classes("text-lg mt-4").mark("settings-title")
+        keys = declared_keys(n)
+        if not keys:
+            ui.label("No installed module declares settings.").classes("opacity-60").mark("settings-none")
+            return
+        obj = f"entity:{level}" if level else "org:self"
+        head = n.store.max_position() or None
+        for name, key in sorted(keys.items()):
+            params = {"entity_id": level, "key": name}
+            try:
+                eff = await run.io_bound(n.queries.run, p, "settings", "effective", params, head)
+                levels = await run.io_bound(n.queries.run, p, "settings", "levels", params, head)
+            except Forbidden:
+                continue
+            here = levels[-1].values if levels else {}
+            writable = n.decide(p, key.write or PERM_WRITE, obj).allowed
+            with ui.card().classes("w-full").mark(f"settings-{name}"):
+                ui.label(f"{key.title} ({name})").classes("font-medium")
+                for field, value in eff.values.items():
+                    source = eff.sources.get(field)
+                    origin = "set here" if field in here else (f"from {source.label}" if source else "default")
+                    with ui.row().classes("items-center gap-3"):
+                        ui.label(field).classes("w-40 font-mono text-sm")
+                        box = ui.input(value=json.dumps(value)).props("dense").classes("w-72")
+                        box.mark(f"setting-{name}-{field}")
+                        ui.label(origin).classes("text-sm opacity-70").mark(f"setting-origin-{name}-{field}")
+                        if not writable:
+                            box.props("readonly")
+                            continue
+
+                        async def set_here(box: Any = box, field: str = field, name: str = name) -> None:
+                            try:
+                                parsed = json.loads(box.value)
+                            except ValueError:
+                                error.set_text(f"{field}: not a JSON value (strings need quotes)")
+                                return
+                            payload = {"entity_id": level, "key": name, "values": {field: parsed}}
+                            if await execute("settings.Value", "set", payload):
+                                settings_view.refresh()
+
+                        ui.button("Set here", on_click=set_here).props("flat dense").mark(f"setting-set-{name}-{field}")
+                        if field in here:
+
+                            async def reset(field: str = field, name: str = name) -> None:
+                                payload = {"entity_id": level, "key": name, "fields": [field]}
+                                if await execute("settings.Value", "unset", payload):
+                                    settings_view.refresh()
+
+                            ui.button("Reset to inherited", on_click=reset).props("flat dense").mark(
+                                f"setting-reset-{name}-{field}"
+                            )
+
     def go(entity_id: str | None, code: str | None = None, up: bool = False) -> None:
         if up:
             state["trail"] = state["trail"][:-1]
@@ -635,10 +697,12 @@ async def entities_page() -> None:
             state["trail"] = [*state["trail"], (entity_id, code)]
         state["parent"] = entity_id
         tree_view.refresh()
+        settings_view.refresh()
 
     await types_list()
     ui.label("Tree").classes("text-lg mt-4")
     await tree_view()
+    await settings_view()
     if p.allows("entities:write"):
         ui.label("New entity here").classes("text-lg mt-4")
         with ui.row().classes("items-end gap-2"):

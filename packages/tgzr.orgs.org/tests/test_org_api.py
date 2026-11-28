@@ -37,6 +37,7 @@ def test_health_and_info_are_public(client):
         "entities": "1.0.0",  # built in (V3-D15)
         "access": "1.0.0",  # built in (V3-D16)
         "links": "1.0.0",  # built in (V3-D25)
+        "settings": "1.0.0",  # built in (V3-D49)
         "tasks": tgzr.orgs.modules.tasks.__version__,
     }
     assert info["auth"]["issuer"] == "https://issuer.test"
@@ -190,6 +191,7 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
         "environments",
         "links",
         "org",
+        "settings",
         "tasks",
         "user_documents",
     }

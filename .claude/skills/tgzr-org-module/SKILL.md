@@ -420,6 +420,45 @@ built, so a `reload` after a command shows its effect. For a richer desktop
 UI, write a NiceApp instead (`tgzr-nice-app` skill) and deploy it with
 `edge_requirements`.
 
+## Settings inherited down the entity tree (V3-D49)
+
+A module declares **settings keys**: configuration set on the org root or any entity and
+overridden lower (frame rate, color space, storage roots, presets). The model lives in the
+contract, so clients read it typed:
+
+```python
+# contract.py
+class ProjectSettings(BaseModel):  # every field needs a default
+    fps: float = 24.0
+    color_space: Literal["ACEScg", "sRGB"] = "ACEScg"
+    storage_roots: dict[str, str] = {}
+
+
+project = SettingsKeyRef[ProjectSettings]("acme.project")
+
+# server.py
+module = Module(
+    namespace="acme",
+    version=__version__,
+    publisher="acme",
+    permissions={"acme:configure": {"org": "admin"}},
+    settings=[SettingsKey(contract.project, title="Project", write="acme:configure")],
+)
+```
+
+- The **fold**: the model's defaults, the org root, each ancestor from the root down, the
+  entity; per top-level field the closest level wins (dicts are replaced, not merged).
+- `settings.Value.set {entity_id, key, values}` sets some fields at a level, `unset {fields}`
+  gives them back; `settings.effective {entity_id, key}` answers values and where each comes
+  from; `settings.levels` the raw values per level (editors); `settings.keys` the keys and
+  their JSON Schemas.
+- Permissions: `settings:read` (entity viewer) and `settings:write` (entity manager, org admin),
+  or the key's own `read=` / `write=` (permissions of your namespace).
+- **Evolution:** additive only (a new field with a default, a wider type). A removed field is
+  ignored and reported; an incompatible change needs a new key. No personal data, no secrets.
+- Clients: `session.settings(project, entity_id)`, `ctx.settings(project)` in a DCC or a script,
+  `app.context.settings(project)` in a NiceApp.
+
 ## Desktop apps the module needs (`edge_requirements`)
 
 ```python

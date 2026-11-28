@@ -1,0 +1,204 @@
+"""Settings inherited down the entity tree (V3-D49, settings.md)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+import pytest
+import tgzr.orgs.modules.directory.server
+import tgzr.orgs.modules.tasks.server
+from org_conftest import ISSUER, member_token
+from pydantic import BaseModel
+from tgzr.orgs.contract import SettingsKeyRef
+from tgzr.orgs.org.auth import Forbidden, system_principal
+from tgzr.orgs.org.modules import CommandRejected, Module, ModuleDefinitionError
+from tgzr.orgs.org.modules.api import SettingsKey
+
+A = system_principal("test")
+
+
+class ShotSettings(BaseModel):
+    fps: float = 24.0
+    resolution: tuple[int, int] = (1920, 1080)
+    color_space: Literal["ACEScg", "sRGB"] = "ACEScg"
+    storage_roots: dict[str, str] = {}
+
+
+shot_key = SettingsKeyRef[ShotSettings]("acme.shot")
+
+
+class TrackerSettings(BaseModel):
+    url: str = ""
+
+
+tracker_key = SettingsKeyRef[TrackerSettings]("acme.tracker")
+
+acme = Module(
+    namespace="acme",
+    version="1.0.0",
+    publisher="platform",
+    permissions={"acme:configure": {"org": "admin"}},
+    settings=[
+        SettingsKey(shot_key, title="Shot"),
+        SettingsKey(tracker_key, title="Tracker", write="acme:configure"),
+    ],
+)
+
+
+@pytest.fixture
+def first_party_modules():
+    return [tgzr.orgs.modules.directory.server.module, tgzr.orgs.modules.tasks.server.module, acme]
+
+
+class Tree:
+    """PX > EP01 > SH010, EP03 > SH030. ben manages EP03, cy views PX."""
+
+    def __init__(self, org, issuer) -> None:
+        self.org = org
+        org.seed_access()
+        org.seed_entity_types()
+        for t in ("episode", "shot"):
+            parents = {"episode": ["project"], "shot": ["episode"]}[t]
+            org.commands.execute(
+                A, "entities.EntityType", "define", {"name": t, "title": t, "allowed_parents": parents}
+            )
+        org.catch_up()
+
+        def make(t: str, code: str, parent: str | None) -> str:
+            payload = {"type": t, "code": code, "parent_id": parent}
+            return org.commands.execute(A, "entities.Entity", "create", payload).aggregate_id
+
+        self.px = make("project", "PX", None)
+        self.ep01, self.ep03 = make("episode", "EP01", self.px), make("episode", "EP03", self.px)
+        self.sh010, self.sh030 = make("shot", "SH010", self.ep01), make("shot", "SH030", self.ep03)
+        self.ben = org.authenticator.authenticate(member_token(org, issuer, "ben", "member"))
+        self.cy = org.authenticator.authenticate(member_token(org, issuer, "cy", "member"))
+        for sub, obj, rel in (("ben", self.ep03, "manager"), ("cy", self.px, "viewer")):
+            org.commands.execute(
+                A,
+                "access.Tuple",
+                "grant",
+                {"object": f"entity:{obj}", "relation": rel, "subject": f"user:{ISSUER}|{sub}"},
+            )
+        org.catch_up()
+
+    def set(self, who, entity_id, values, key="acme.shot"):
+        self.org.commands.execute(who, "settings.Value", "set", {"entity_id": entity_id, "key": key, "values": values})
+        self.org.catch_up()
+
+    def unset(self, who, entity_id, fields, key="acme.shot"):
+        self.org.commands.execute(
+            who, "settings.Value", "unset", {"entity_id": entity_id, "key": key, "fields": fields}
+        )
+        self.org.catch_up()
+
+    def effective(self, who, entity_id, key="acme.shot"):
+        return self.org.queries.run(who, "settings", "effective", {"entity_id": entity_id, "key": key})
+
+
+@pytest.fixture
+def tree(org, issuer):
+    return Tree(org, issuer)
+
+
+def test_the_closest_level_wins_and_unset_gives_the_inherited_value_back(tree):
+    tree.set(A, None, {"fps": 24})
+    tree.set(A, tree.ep03, {"fps": 25})
+    e = tree.effective(A, tree.sh030)
+    assert e.values["fps"] == 25 and e.sources["fps"].level == tree.ep03 and e.sources["fps"].label == "EP03"
+    assert tree.effective(A, tree.sh010).values["fps"] == 24
+    assert tree.effective(A, tree.sh010).sources["fps"].label == "the organization"
+    assert tree.effective(A, tree.sh010).values["color_space"] == "ACEScg"  # the model's default
+    tree.unset(A, tree.ep03, ["fps"])
+    assert tree.effective(A, tree.sh030).values["fps"] == 24
+
+
+def test_moving_an_entity_changes_its_effective_values(tree):
+    tree.set(A, tree.ep03, {"fps": 25})
+    assert tree.effective(A, tree.sh010).values["fps"] == 24.0
+    tree.org.commands.execute(A, "entities.Entity", "move", {"parent_id": tree.ep03}, tree.sh010)
+    tree.org.catch_up()
+    assert tree.effective(A, tree.sh010).values["fps"] == 25
+
+
+def test_a_partial_set_keeps_the_other_fields_and_dicts_are_replaced(tree):
+    tree.set(A, tree.px, {"fps": 30, "storage_roots": {"linux": "/mnt", "windows": "P:"}})
+    tree.set(A, tree.px, {"color_space": "sRGB"})
+    tree.set(A, tree.ep01, {"storage_roots": {"linux": "/fast"}})
+    e = tree.effective(A, tree.sh010)
+    assert (e.values["fps"], e.values["color_space"]) == (30, "sRGB")
+    assert e.values["storage_roots"] == {"linux": "/fast"}  # replaced, not merged (settings.md)
+
+
+def test_unknown_keys_fields_and_invalid_values_are_refused(tree):
+    with pytest.raises(CommandRejected, match="unknown settings key"):
+        tree.set(A, None, {"fps": 1}, key="acme.nope")
+    with pytest.raises(CommandRejected, match="unknown field"):
+        tree.set(A, None, {"frames": 1})
+    with pytest.raises(CommandRejected, match="invalid value: color_space"):
+        tree.set(A, None, {"color_space": "P3"})
+    with pytest.raises(CommandRejected, match="no entity"):
+        tree.set(A, "nope", {"fps": 1})
+
+
+def test_managers_set_their_subtree_and_viewers_read(tree):
+    tree.set(tree.ben, tree.ep03, {"fps": 25})
+    tree.set(tree.ben, tree.sh030, {"fps": 50})
+    with pytest.raises(Forbidden):
+        tree.set(tree.ben, tree.ep01, {"fps": 12})
+    with pytest.raises(Forbidden):
+        tree.set(tree.ben, None, {"fps": 12})
+    assert tree.effective(tree.cy, tree.sh030).values["fps"] == 50
+    with pytest.raises(Forbidden):
+        tree.set(tree.cy, tree.sh030, {"fps": 1})
+
+
+def test_a_key_with_its_own_write_permission(tree):
+    with pytest.raises(Forbidden, match="acme:configure"):
+        tree.set(tree.ben, tree.ep03, {"url": "https://tracker"}, key="acme.tracker")
+    tree.set(A, None, {"url": "https://tracker"}, key="acme.tracker")
+    assert tree.effective(tree.cy, tree.sh010, key="acme.tracker").values["url"] == "https://tracker"
+
+
+def test_levels_list_each_level_with_who_changed_it(tree):
+    tree.set(A, tree.ep03, {"fps": 25})
+    e = tree.effective(tree.ben, tree.sh030)  # ben manages EP03
+    assert e.sources["fps"].label == "EP03"
+    levels = tree.org.queries.run(tree.ben, "settings", "levels", {"entity_id": tree.sh030, "key": "acme.shot"})
+    # Every member reads the entity tree (entities:read); a level a caller could not read
+    # would be named "inherited", without its id.
+    assert [lv.label for lv in levels] == ["the organization", "PX", "EP03", "SH030"]
+    assert levels[2].values == {"fps": 25} and levels[2].changed_by == "org|test" and levels[2].changed_at
+    assert levels[1].values == {} and levels[1].level == tree.px
+
+
+def test_keys_are_published_with_their_schema(tree):
+    keys = {k.name: k for k in tree.org.queries.run(tree.cy, "settings", "keys", {})}
+    assert keys["acme.shot"].schema_["properties"]["fps"]["default"] == 24.0
+    assert keys["acme.tracker"].write == "acme:configure" and keys["acme.shot"].write == "settings:write"
+
+
+def test_a_stored_value_that_no_longer_fits_is_skipped():
+    from tgzr.orgs.org.builtin.settings import fold
+
+    class Old(BaseModel):
+        fps: float = 24.0
+
+    model, sources, ignored = fold(Old, [("org:self", {"fps": 30, "gone": 1}), ("e1", {"fps": "fast"})])
+    assert model.fps == 30 and sources == {"fps": "org:self"}
+    assert ignored == [("org:self", "gone", "not in the model any more"), ("e1", "fps", "no longer a valid value")]
+
+
+def test_keys_are_checked_when_the_module_is_defined():
+    class Required(BaseModel):
+        fps: float
+
+    with pytest.raises(ModuleDefinitionError, match="fps has no default"):
+        Module(
+            namespace="bad",
+            version="1.0",
+            publisher="p",
+            settings=[SettingsKey(SettingsKeyRef[Required]("bad.shot"), title="x")],
+        )
+    with pytest.raises(ModuleDefinitionError, match="must be in the module's namespace"):
+        Module(namespace="bad", version="1.0", publisher="p", settings=[SettingsKey(shot_key, title="x")])

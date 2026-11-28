@@ -254,6 +254,28 @@ class OrgSession:
             return min(hint, self.max_backoff)
         return min(self.backoff * (2**attempt), self.max_backoff)
 
+    def settings(self, ref: Any, entity_id: str | None = None) -> Any:
+        """A settings key's effective values for an entity (``None``: the org root), as
+        the key's model (V3-D49): ``session.settings(project, shot_id).fps``."""
+        return ref.validate(self.settings_explain(ref, entity_id).values)
+
+    def settings_explain(self, ref: Any, entity_id: str | None = None) -> Any:
+        """The whole ``settings.effective`` answer: ``values``, ``sources`` (the level
+        of each field set somewhere) and ``ignored``."""
+        from tgzr.orgs.contract.builtins import settings as contract
+
+        return self.query(contract.effective_settings, {"entity_id": entity_id, "key": ref.name})
+
+    def reactor_heartbeat(self, name: str, position: int, version: str = "") -> None:
+        """A declared reactor's heartbeat (``POST /admin/reactors/{name}/heartbeat``):
+        the last handled position and the version running. Its own service only."""
+        self._request(
+            "POST",
+            f"/admin/reactors/{name}/heartbeat",
+            safe_to_retry=True,
+            json_body={"position": int(position), "version": version},
+        )
+
     def _request(
         self,
         method: str,

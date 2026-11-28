@@ -184,6 +184,11 @@ class DccContext:
             self.warnings.append(f"could not read the context's path from the org: {e}")
         return self.entity
 
+    def settings(self, ref: Any) -> Any:
+        """A settings key's effective values for this context's entity, as its model
+        (V3-D49), read from the org when called: ``ctx.settings(project).fps``."""
+        return self.session.settings(ref, self.entity.id or None)
+
     # -- services (V3-D48) ------------------------------------------------------------------
 
     def bind_services(self, registry: ServiceRegistry | None) -> None:

@@ -18,6 +18,7 @@ checkers see an ordinary ``Generic`` class.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any, ClassVar, Generic, TypeVar, cast, get_args, get_origin
 
@@ -25,11 +26,12 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from .envelopes import CommandEnvelope, QueryEnvelope, check_command_name, check_query_name
 
-__all__ = ["CommandRef", "NoParams", "NoPayload", "QueryRef"]
+__all__ = ["CommandRef", "NoParams", "NoPayload", "QueryRef", "SettingsKeyRef"]
 
 PayloadT = TypeVar("PayloadT", bound=BaseModel)
 ParamsT = TypeVar("ParamsT", bound=BaseModel)
 ResultT = TypeVar("ResultT")
+SettingsT = TypeVar("SettingsT", bound=BaseModel)
 
 
 class NoPayload(BaseModel):
@@ -276,3 +278,51 @@ class QueryRef(Generic[ParamsT, ResultT]):
     def __repr__(self) -> str:
         cls = type(self)
         return f"QueryRef[{_type_name(cls._params_type)}, {_type_name(cls._result_type)}]({self._name!r})"
+
+
+_SETTINGS_KEY = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
+
+
+class SettingsKeyRef(Generic[SettingsT]):
+    """A typed handle on a settings key (V3-D49): ``SettingsKeyRef[Model]("<ns>.<name>")``.
+
+    The model's fields must all have defaults: the effective value of any entity
+    always validates. The module declares the key (``SettingsKey(ref, title=...)``)
+    and clients read it (``session.settings(ref, entity_id)``)."""
+
+    __slots__ = ("_name",)
+    _model_type: ClassVar[type[BaseModel] | None] = None
+
+    def __class_getitem__(cls, item: Any) -> Any:
+        if _is_unspecialized(item):
+            return cls
+        if cls._model_type is not None:
+            raise TypeError(f"{cls.__name__} already has its model")
+        model = _model_class("SettingsKeyRef", "model", item)
+        return _specialize(cls, model, {"_model_type": model}, _type_name(model))
+
+    def __init__(self, name: str) -> None:
+        if type(self)._model_type is None:
+            raise TypeError(f"SettingsKeyRef({name!r}) has no model: write SettingsKeyRef[MyModel]({name!r})")
+        if not _SETTINGS_KEY.match(name):
+            raise ValueError(f"settings key {name!r}: expected '<module namespace>.<name>' (lowercase, digits, _)")
+        self._name = name
+
+    def __repr__(self) -> str:
+        return f"SettingsKeyRef[{_type_name(self.model)}]({self._name!r})"
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def namespace(self) -> str:
+        return self._name.split(".", 1)[0]
+
+    @property
+    def model(self) -> type[SettingsT]:
+        return cast(type[SettingsT], type(self)._model_type)
+
+    def validate(self, values: Mapping[str, Any]) -> SettingsT:
+        """Effective values (``settings.effective``'s ``values``) as the model."""
+        return self.model.model_validate(dict(values))

@@ -30,6 +30,7 @@ from tgzr.orgs.contract import (
     ProblemError,
     QueryEnvelope,
 )
+from tgzr.orgs.contract.builtins.reactors import ReactorHeartbeat
 from tgzr.orgs.eventstore import (
     AggregateNotFound,
     ConcurrencyError,
@@ -386,6 +387,15 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         return p
 
     Auth = Annotated[Principal, Depends(principal)]
+
+    @app.post("/admin/reactors/{name}/heartbeat", tags=["org"], status_code=204, operation_id="reactor_heartbeat")
+    def reactor_heartbeat(name: str, beat: ReactorHeartbeat, p: Auth) -> Response:
+        """A declared reactor's heartbeat, every 30 s, by its own service (headless-and-farm.md
+        "Running reactors"): kept in a plain table, shown by ``org.reactors``."""
+        from tgzr.orgs.org.builtin.reactors import record_heartbeat
+
+        record_heartbeat(org, p, name, beat)
+        return Response(status_code=204)
 
     @app.get("/.well-known/jwks.json", tags=["org"], operation_id="job_token_keys")
     def job_token_keys() -> dict[str, Any]:

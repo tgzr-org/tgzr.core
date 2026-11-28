@@ -97,6 +97,9 @@ def test_the_example_reads_the_context_tasks_and_marks_one_done(ctx):
     assert c1[3]["idempotency_key"] and c1[3]["idempotency_key"] == c2[3]["idempotency_key"]  # a retry is safe
 
 
-def test_submit_render_says_when_the_org_has_no_jobs_module(ctx):
-    with pytest.raises(RuntimeError, match="no jobs module yet"):
+def test_submit_render_says_when_the_jobs_contract_is_missing(ctx, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "tgzr.orgs.modules.jobs", None)  # not in this environment
+    with pytest.raises(RuntimeError, match="jobs module's contract is not in this environment"):
         submit_render(ctx, "C:/work/sh010.blend")

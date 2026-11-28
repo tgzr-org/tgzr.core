@@ -280,6 +280,9 @@ class Reactor(Generic[S]):
         except httpx.HTTPError as e:
             raise Fatal(f"cannot read {settings.org_url}/info to find the token endpoint: {e}") from e
 
+    def _heartbeats(self, settings: Any, session: Any, checkpoint: Any, done: threading.Event) -> None:
+        _heartbeat_loop(self, settings, session, checkpoint, done)
+
     def run(
         self,
         settings: S,
@@ -336,6 +339,14 @@ class Reactor(Generic[S]):
 
             watcher = threading.Thread(target=close_on_stop, name=f"{self.name}-stop", daemon=True)
             watcher.start()
+            if getattr(settings, "name", None):
+                beat = threading.Thread(
+                    target=self._heartbeats,
+                    args=(settings, session, checkpoint, done),
+                    name=f"{self.name}-heartbeat",
+                    daemon=True,
+                )
+                beat.start()
             in_flight: StoredEvent | None = None
             try:
                 for event in stream:
@@ -361,6 +372,18 @@ class Reactor(Generic[S]):
         finally:
             if own:
                 session.close()
+
+
+def _heartbeat_loop(reactor: Reactor[Any], settings: Any, session: Any, checkpoint: Any, done: threading.Event) -> None:
+    """Every ``heartbeat_seconds``: the declared reactor's position and version (the org
+    shows "3 events behind" or "offline since 10:42"). A failed heartbeat is logged, not fatal."""
+    while True:
+        try:
+            session.reactor_heartbeat(settings.name, checkpoint.position or 0, settings.reactor_version)
+        except Exception as e:  # noqa: BLE001 - health reporting never stops the reactor
+            reactor.log.warning("%s: heartbeat failed: %s", reactor.name, e)
+        if done.wait(settings.heartbeat_seconds):
+            return
 
 
 @dataclass

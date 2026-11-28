@@ -133,3 +133,36 @@ def test_a_service_package_named_like_an_app_is_refused():
     manager = NiceAppManager(PluginReport(loaded=[LoadedPlugin(app, "t", "t", "0")]), packages=[ServicePackage("twin")])
     manager.setup(ClientRuntime(org_url="https://org.test"))
     assert manager.refused_packages == {"twin": "the name 'twin' is an app's"}
+
+
+def test_app_context_settings_are_cached_until_settings_change():
+    """V3-D49: app.context.settings(ref) for the current context, cached per (entity, key)."""
+    from types import SimpleNamespace
+
+    from pydantic import BaseModel
+    from tgzr.orgs.contract import SettingsKeyRef
+
+    class Shot(BaseModel):
+        fps: float = 24.0
+
+    ref = SettingsKeyRef[Shot]("acme.shot")
+    asked: list[tuple[str | None, str]] = []
+
+    class Session:
+        def settings_explain(self, r, entity_id):
+            asked.append((entity_id, r.name))
+            return SimpleNamespace(values={"fps": 25.0 if entity_id else 24.0})
+
+    app = NiceApp("settings_user")
+    rt = client_runtime("https://org.test", None, plugins=[app])
+    rt.session = Session()  # type: ignore[assignment]
+    assert app.context.settings(ref).fps == 24.0  # no context: the org root's
+    rt.context.set(SHOT)
+    assert app.context.settings(ref).fps == 25.0
+    assert app.context.settings(ref).fps == 25.0
+    assert asked == [(None, "acme.shot"), (SHOT.id, "acme.shot")]  # the second read came from the cache
+    manage = rt.require_apps().get_app("manage")
+    [handler] = [h for h in manage.org_event_handlers if "settings.Value" in h.stream_types]
+    handler.fn([])  # an org event: settings changed
+    app.context.settings(ref)
+    assert len(asked) == 3

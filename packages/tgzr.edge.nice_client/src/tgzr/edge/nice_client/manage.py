@@ -117,6 +117,11 @@ def build_app() -> NiceApp:
     app.provide(PackageInstaller, ClientInstaller, priority=ServicePriority.DEFAULT)
     app.provide(Host, ClientHost, priority=ServicePriority.DEFAULT)
 
+    @app.on_org_events("settings.Value")
+    def _settings_changed(_events: list[Any]) -> None:
+        """Settings changed somewhere in the org (V3-D49): app.context.settings reads again."""
+        app.context.runtime.settings_cache.clear()
+
     theme_document = app.document("theme", ThemeDocument)
     settings_document = app.document("settings", ManageSettings)
     context_document = app.document("context", ContextDocument)

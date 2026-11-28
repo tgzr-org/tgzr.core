@@ -219,6 +219,42 @@ class ReactionSpec:
         return f"reaction:{self.module}.{self.name}"
 
 
+@dataclass(frozen=True)
+class SettingsKey:
+    """A settings key a module declares (V3-D49, settings.md): ``ref`` names it and
+    carries its model (from the module's contract); ``read`` and ``write`` may name
+    permissions of the module's namespace instead of ``settings:read`` / ``settings:write``."""
+
+    ref: Any  # tgzr.orgs.contract.SettingsKeyRef
+    title: str
+    description: str = ""
+    read: str | None = None
+    write: str | None = None
+
+    @property
+    def name(self) -> str:
+        return str(self.ref.name)
+
+    @property
+    def model(self) -> type[BaseModel]:
+        return self.ref.model
+
+
+def check_settings_model(name: str, model: type[BaseModel]) -> None:
+    """A key's model: every field has a default, no extra fields, a JSON Schema."""
+    for field_name, info in model.model_fields.items():
+        if info.is_required():
+            raise ModuleDefinitionError(
+                f"settings key {name}: field {field_name} has no default (every field needs one)"
+            )
+    if model.model_config.get("extra") == "allow":
+        raise ModuleDefinitionError(f"settings key {name}: the model must not allow extra fields")
+    try:
+        model.model_json_schema()
+    except Exception as e:  # noqa: BLE001 - a field type pydantic cannot describe
+        raise ModuleDefinitionError(f"settings key {name}: no JSON Schema for the model ({e})") from e
+
+
 @dataclass
 class Module:
     namespace: str
@@ -252,6 +288,9 @@ class Module:
     # "viewer", "org": "member"}}``. An org admin can override them
     # (``access.Binding.Set``); ``org:self#admin`` grants everything regardless.
     permissions: Mapping[str, Mapping[str, str | Sequence[str]]] = field(default_factory=dict)
+    # Settings keys this module declares (V3-D49): SettingsKey(ref, title=...), named
+    # "<namespace>.<name>"; the settings builtin folds their values down the entity tree.
+    settings: Iterable[SettingsKey] = ()
 
     aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
     commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
@@ -275,6 +314,18 @@ class Module:
             )
         if self.migrations is not None:
             self.migrations = Path(self.migrations)
+        self.settings = tuple(self.settings)
+        for key in self.settings:
+            if not isinstance(key, SettingsKey):
+                raise ModuleDefinitionError(f"{self.namespace}: settings holds SettingsKey(...) declarations")
+            if key.ref.namespace != self.namespace:
+                raise ModuleDefinitionError(
+                    f"settings key {key.name} must be in the module's namespace ('{self.namespace}.<name>')"
+                )
+            check_settings_model(key.name, key.model)
+            for perm in (key.read, key.write):
+                if perm is not None:
+                    self._check_permission(perm)
         self.permissions = {p: dict(b) for p, b in self.permissions.items()}
         for perm, bindings in self.permissions.items():
             self._check_permission(perm)

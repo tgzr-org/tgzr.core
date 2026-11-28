@@ -1,0 +1,113 @@
+"""The ``settings`` builtin's contract (V3-D49, settings.md): settings inherited down the entity tree.
+
+A module declares keys with a model from its own contract::
+
+    class ProjectSettings(BaseModel):
+        fps: float = 24.0
+        color_space: Literal["ACEScg", "sRGB"] = "ACEScg"
+
+    project = SettingsKeyRef[ProjectSettings]("symphony.project")
+
+and reads the effective values for an entity (``None``: the org root)::
+
+    values: ProjectSettings = session.settings(project, entity_id)
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+from tgzr.orgs.contract.refs import CommandRef, NoParams, QueryRef
+
+__all__ = [
+    "EffectiveParams",
+    "EffectiveSettings",
+    "FieldSource",
+    "IgnoredField",
+    "KeyRow",
+    "LevelRow",
+    "LevelsParams",
+    "SetSettings",
+    "UnsetSettings",
+    "effective_settings",
+    "set_settings",
+    "settings_keys",
+    "settings_levels",
+    "unset_settings",
+]
+
+
+class SetSettings(BaseModel):
+    entity_id: str | None = Field(default=None, description="None: the org root")
+    key: str = Field(description="<module namespace>.<name>")
+    values: dict[str, Any] = Field(description="Only the fields to set at this level")
+    message: str = Field(default="", max_length=500, description="Kept forever: no personal data")
+
+
+class UnsetSettings(BaseModel):
+    entity_id: str | None = None
+    key: str
+    fields: list[str] = Field(min_length=1, description="Fields given back to the level above")
+    message: str = Field(default="", max_length=500)
+
+
+class EffectiveParams(BaseModel):
+    entity_id: str | None = None
+    key: str
+
+
+class LevelsParams(BaseModel):
+    entity_id: str | None = None
+    key: str
+
+
+class KeyRow(BaseModel):
+    name: str
+    title: str
+    description: str
+    module: str
+    schema_: dict[str, Any] = Field(alias="schema")
+    read: str
+    write: str
+
+    model_config = {"populate_by_name": True}
+
+
+class FieldSource(BaseModel):
+    """Where a field's effective value comes from: ``level`` is an entity id or
+    ``org:self``, None for a level the caller may not read (``label`` "inherited")."""
+
+    level: str | None
+    label: str
+
+
+class IgnoredField(BaseModel):
+    level: str | None
+    label: str
+    field: str
+    reason: str
+
+
+class EffectiveSettings(BaseModel):
+    key: str
+    entity_id: str | None
+    values: dict[str, Any]  # the effective model, in its JSON form
+    sources: dict[str, FieldSource]  # only the fields set somewhere (the others are defaults)
+    ignored: list[IgnoredField] = Field(default_factory=list[IgnoredField])
+
+
+class LevelRow(BaseModel):
+    level: str | None  # None: a level the caller may not read
+    label: str
+    values: dict[str, Any]
+    changed_by: str | None = None
+    changed_at: datetime | None = None
+
+
+set_settings = CommandRef[SetSettings]("settings.Value.set", creates=True)
+unset_settings = CommandRef[UnsetSettings]("settings.Value.unset", creates=True)
+settings_keys = QueryRef[NoParams, list[KeyRow]]("settings.keys")
+effective_settings = QueryRef[EffectiveParams, EffectiveSettings]("settings.effective")
+settings_levels = QueryRef[LevelsParams, list[LevelRow]]("settings.levels")

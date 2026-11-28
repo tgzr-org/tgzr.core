@@ -474,6 +474,12 @@ entry="studio.batch:build")` runs a function in Blender without its window, V3-D
 environments, `agent.context(entity, profile)` gives the org's answer (lock
 hash, env, requirements, explain).
 
+**Settings (V3-D49):** `app.context.settings(ref)` gives a module's settings key for the current
+context (the org root's without one), typed: `app.context.settings(acme.project).fps`. Values are
+folded down the entity tree by the org and cached until settings change; follow changes with
+`@app.on_org_events("settings.Value")`. Blocking on a cache miss: call it from `io_bound` in async
+handlers.
+
 The **Host service** is what an app asks of the window it runs in. Require it
 at module level; never use pywebview or `app.native` (removed in client API 3):
 

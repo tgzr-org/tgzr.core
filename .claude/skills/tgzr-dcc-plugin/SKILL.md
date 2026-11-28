@@ -107,6 +107,7 @@ class StudioTools(BlenderPlugin):
 | `ctx.org`, `ctx.lock_hash`, `ctx.profile` | the org URL, the environment's lock hash, `dcc:blender` |
 | `ctx.agent` | the local agent (relaunches) |
 | `ctx.warnings` | sentences shown in the TGZR menu |
+| `ctx.settings(ref)` | a module's settings key for the context's entity, folded down the tree by the org (V3-D49): `ctx.settings(acme.project).fps`; read when called |
 
 Call the org only through **module contracts** (the module's base install, never its
 `[org]` extra), and give commands a retry could send twice an idempotency key:

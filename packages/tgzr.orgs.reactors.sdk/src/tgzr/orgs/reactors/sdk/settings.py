@@ -49,6 +49,11 @@ class ReactorSettings(BaseSettings):
     # Only used when there is no state file yet: only new events, or the whole log.
     start: Literal["head", "beginning"] = "head"
     # A failing rule is tried this many times (with backoff) before its event is parked.
+    # The reactor's declared name in the org ('tgzr.orgs.org reactors declare'): with it, the
+    # reactor posts a heartbeat (its position and version) every heartbeat_seconds.
+    name: str | None = None
+    reactor_version: str = ""
+    heartbeat_seconds: float = 30.0
     max_attempts: int = 5
     backoff_start: float = 1.0
     backoff_max: float = 60.0

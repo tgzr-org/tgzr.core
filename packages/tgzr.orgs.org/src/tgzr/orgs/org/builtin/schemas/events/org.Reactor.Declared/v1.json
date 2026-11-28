@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "package": {
+      "title": "Package",
+      "type": "string"
+    },
+    "placement": {
+      "title": "Placement",
+      "type": "string"
+    },
+    "publisher": {
+      "title": "Publisher",
+      "type": "string"
+    },
+    "script": {
+      "title": "Script",
+      "type": "string"
+    },
+    "service_id": {
+      "title": "Service Id",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "package",
+    "version",
+    "publisher",
+    "placement",
+    "service_id",
+    "script"
+  ],
+  "title": "Declared",
+  "type": "object",
+  "x-tgzr-event-type": "org.Reactor.Declared",
+  "x-tgzr-schema-version": 1
+}

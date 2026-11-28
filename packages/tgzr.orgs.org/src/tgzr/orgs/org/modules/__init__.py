@@ -6,7 +6,7 @@ module API version bump.
 
 from tgzr.orgs.eventstore import EventFilter, StoredEvent
 from tgzr.orgs.org.domain import OrgAggregate, event
-from tgzr.orgs.org.modules.api import CommandRejected, EdgeInfo, EnvContext, Module
+from tgzr.orgs.org.modules.api import CommandRejected, EdgeInfo, EnvContext, Module, ModuleDefinitionError, SettingsKey
 from tgzr.orgs.org.modules.api import EmptyPayload as NoPayload
 from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, QueryCtx, ReactionCtx
 from tgzr.orgs.org.projections import Projection
@@ -19,11 +19,13 @@ __all__ = [
     "EventFilter",
     "Module",
     "ModuleContext",
+    "ModuleDefinitionError",
     "NoPayload",
     "OrgAggregate",
     "Projection",
     "QueryCtx",
     "ReactionCtx",
+    "SettingsKey",
     "StoredEvent",
     "event",
 ]

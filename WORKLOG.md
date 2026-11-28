@@ -31,8 +31,8 @@ Working status for whoever continues (human or agent). The binding plan is
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 | PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
 | Between M7 and M8: `tgzr.libs.plugins`, one `EntityRef` (V3-D50, V3-D51) | built 2026-11-28, not released |
-| M8 Headless and farm | in progress: V3-D48, V3-D52, V3-D53, jobs, job tokens, Deadline (event plugin, submit) built; next: running reactors |
-| After M8: settings (V3-D49) | `settings.md` first, reviewed by ANDARTECH |
+| M8 Headless and farm | mostly built (handoff-2026-11-28-M8): V3-D48, V3-D52, V3-D53, jobs, job tokens, Deadline, reactor declarations/heartbeats/exports; open: the reactor supervisors, the end-to-end farm check with one trace |
+| After M8: settings (V3-D49) | core and admin UI editor built 2026-11-28; the client Manage view editor left |
 
 ## M1 progress (2026-11-23)
 
@@ -113,6 +113,9 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
   concurrent run (timing); it passes alone.
 
 ## Next step
+
+**Read `tgzr.pm.claude/handoff-2026-11-28-M8.md` first** (ANDARTECH's C1 to C6 and M8, built while the
+owner was away: not pushed, not released; hand checks and decisions to confirm are listed there).
 
 ANDARTECH's proposals from the Symphony integration (`tgzr.pm.claude/V3/tgzr-core-proposals.md`,
 C1 to C6) were answered (`tgzr-core-proposals-reply.md`, validated by ANDARTECH) and decided as
@@ -204,6 +207,30 @@ no release):**
 - Checked: the Deadline tests (job documents, submit against a fake Web Service, the event logic
   against the org's API with the job token, a requeue as attempt 2, the installer) and the agent
   tests. **Not checked:** a real Deadline repository and worker (owner).
+
+**M8 step 6, running reactors (first part), built 2026-11-28:**
+- `org.Reactor` (builtin `org`): `declare` (accepted publishers, an active service), `update`, `remove`;
+  heartbeats in `org_reactor_heartbeats` (`POST /admin/reactors/{name}/heartbeat`, its own service only);
+  `org.reactors` with health (behind, online within 90 s); `tgzr.orgs.org reactors declare|list|remove|export`;
+  `tgzr.orgs.org.reactor_exports` (compose, systemd, WinSW).
+- SDK: `TGZR_REACTOR_NAME` turns on heartbeats (`OrgSession.reactor_heartbeat`).
+- **Not built (open, recorded in decisions.md):** the org-side and agent supervisors (how a machine gets
+  the service's secret), the admin UI reactors page and the offline notification.
+
+**Settings (V3-D49), the core, built 2026-11-28:** `settings.md`'s open points settled (no dict merge,
+client forms from the JSON Schema subset, on-demand reads in DCCs and scripts, levels with who/when).
+- Builtin `settings` (`tgzr.orgs.org.builtin.settings`, reserved namespace): `settings.Value` (Set,
+  Unset), projection `settings.values` (column `data`), the fold (defaults, org root, ancestors, entity;
+  stale fields skipped and reported), queries `settings.keys|effective|levels`, per-level permission
+  checks (the key's own or `settings:read` / `settings:write`), schemas.
+- `Module(settings=[SettingsKey(ref, title=..., read=, write=)])` (checked: every field has a default,
+  namespace, JSON Schema), `tgzr.orgs.contract.SettingsKeyRef`, `OrgSession.settings` /
+  `settings_explain`, `DccContext.settings`, `ScriptContext.settings`, `AppContext.settings` (cached in
+  `ClientRuntime.settings_cache`, cleared by the manage app's `@on_org_events("settings.Value")`).
+- Skills: tgzr-org-module (declaring keys), tgzr-nice-app, tgzr-dcc-plugin.
+- Admin UI: the Entities page shows "Settings of <level>" (each field's value and origin, a JSON value to Set
+  here, Reset to inherited; tested with the NiceGUI user simulation, not looked at in a real window).
+- **Not built:** the client's Manage view editor.
 
 Read `tgzr.pm.claude/handoff-2026-11-27-discover.md` first (0.327: the Discover app, presenting, desktop fullscreen; what to check by hand).
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;

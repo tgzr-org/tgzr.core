@@ -277,6 +277,20 @@ class AppContext:
     def entity(self) -> EntityRef | None:
         return self.runtime.context.entity
 
+    def settings(self, ref: Any) -> Any:
+        """A settings key's effective values for the current context (the org root's
+        without one), as the key's model (V3-D49). Cached per (entity, key) until the
+        org's settings change. Blocking on a cache miss: call it from ``io_bound`` in
+        async handlers; follow changes with ``@app.on_org_events("settings.Value")``."""
+        if self.session is None:
+            raise RuntimeError("no org session: settings need a signed-in client")
+        entity = self.entity
+        key = (entity.id if entity is not None else None, ref.name)
+        cache = self.runtime.settings_cache
+        if key not in cache:
+            cache[key] = dict(self.session.settings_explain(ref, key[0]).values)
+        return ref.validate(cache[key])
+
     def set_entity(self, entity: EntityRef | None) -> None:
         """Change the user's context (the picker does this; apps may too)."""
         self.runtime.context.set(entity)

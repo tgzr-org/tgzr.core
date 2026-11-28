@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "entity_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Entity Id"
+    },
+    "key": {
+      "title": "Key",
+      "type": "string"
+    },
+    "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+    },
+    "values": {
+      "additionalProperties": true,
+      "title": "Values",
+      "type": "object"
+    }
+  },
+  "required": [
+    "entity_id",
+    "key",
+    "values"
+  ],
+  "title": "Set",
+  "type": "object",
+  "x-tgzr-event-type": "settings.Value.Set",
+  "x-tgzr-schema-version": 1
+}

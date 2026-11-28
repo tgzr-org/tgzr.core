@@ -121,6 +121,11 @@ class ScriptContext:
                 self.warnings.append(f"could not read the context's path from the org: {e}")
         return self._entity
 
+    def settings(self, ref: Any) -> Any:
+        """A settings key's effective values for the script's entity, as its model (V3-D49)."""
+        entity = self.entity
+        return self.session.settings(ref, entity.id if entity is not None else None)
+
     # -- services (V3-D48) -------------------------------------------------------------------
 
     def service(self, contract: type[S]) -> S:
