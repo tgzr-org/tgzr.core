@@ -1147,6 +1147,38 @@ async def services() -> None:
     ui.label("Services").classes("text-lg mt-4")
     await service_list()
 
+    ui.label("Reactors").classes("text-lg mt-4")
+    ui.label(
+        "Reactors declared for this org ('tgzr.orgs.org reactors declare'), with their health from the "
+        "heartbeat each one sends every 30 s."
+    ).classes("opacity-70")
+
+    @ui.refreshable
+    async def reactor_list() -> None:
+        from tgzr.orgs.contract import NoParams
+
+        found = await run.io_bound(n.queries.run, p, "org", "reactors", NoParams(), n.store.max_position() or None)
+        if not found:
+            ui.label("No reactors declared.").classes("opacity-70").mark("no-reactors")
+            return
+        with ui.column().classes("w-full gap-1").mark("reactors"):
+            for r in found:
+                if r.seen_at is None:
+                    health, color = "never seen", "text-warning"
+                elif r.online:
+                    behind = f", {r.behind} events behind" if r.behind else ""
+                    health, color = f"online{behind}", "text-positive"
+                else:
+                    health, color = f"offline since {r.seen_at:%Y-%m-%d %H:%M} UTC", "text-negative"
+                with ui.row().classes("w-full items-center gap-4 border-b py-1").mark(f"reactor-{r.name}"):
+                    ui.label(r.name).classes("font-medium min-w-40")
+                    ui.label(f"{r.package} {r.running_version or r.version or ''}").classes("font-mono text-xs")
+                    ui.label(r.placement).classes("min-w-20")
+                    ui.label(health).classes(color).mark(f"reactor-health-{r.name}")
+
+    await reactor_list()
+    ui.button("Refresh", icon="refresh", on_click=reactor_list.refresh).props("flat dense").mark("reactors-refresh")
+
 
 # -- links between orgs (cross-org.md, V3-D38) -------------------------------------------------
 

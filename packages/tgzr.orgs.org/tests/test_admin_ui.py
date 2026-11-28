@@ -505,6 +505,35 @@ async def test_entities_page_sets_and_resets_settings(tmp_path, issuer, first_pa
         await env.user.should_see("default", marker="setting-origin-acme.shot-fps", retries=50)
 
 
+async def test_services_page_shows_the_reactors_health(env):
+    """headless-and-farm.md: heartbeats shown in the admin UI."""
+    from org_conftest import add_service
+    from tgzr.orgs.contract.builtins.reactors import ReactorHeartbeat
+    from tgzr.orgs.org.builtin.reactors import record_heartbeat
+
+    sid = add_service(env.org, "bridge-client")
+    for name in ("bridge", "quiet"):
+        payload = {
+            "name": name,
+            "package": "acme.bridge",
+            "version": "1.2.0",
+            "publisher": "platform",
+            "service_id": sid,
+        }
+        env.org.commands.execute(ADMIN, "org.Reactor", "declare", payload)
+    env.org.catch_up()
+    principal = env.org.authenticator.principal_from_claims(
+        {"iss": env.org.settings.oidc_issuer, "sub": "bridge-client"}
+    )
+    record_heartbeat(env.org, principal, "bridge", ReactorHeartbeat(position=0, version="1.2.1"))
+    await env.sign_in()
+    await env.user.open("/adminui/services")
+    await env.user.should_see(marker="reactor-bridge", retries=50)
+    await env.user.should_see("online", marker="reactor-health-bridge")
+    await env.user.should_see("never seen", marker="reactor-health-quiet")
+    await env.user.should_see("acme.bridge 1.2.1")
+
+
 def _icon_name(env, marker: str) -> str:
     [icon] = env.user.find(marker=marker).elements
     return icon.props["name"]

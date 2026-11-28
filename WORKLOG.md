@@ -214,8 +214,10 @@ no release):**
   `org.reactors` with health (behind, online within 90 s); `tgzr.orgs.org reactors declare|list|remove|export`;
   `tgzr.orgs.org.reactor_exports` (compose, systemd, WinSW).
 - SDK: `TGZR_REACTOR_NAME` turns on heartbeats (`OrgSession.reactor_heartbeat`).
+- Admin UI: the Services page lists the declared reactors with their health (online, events behind,
+  offline since, never seen); NiceGUI simulation test.
 - **Not built (open, recorded in decisions.md):** the org-side and agent supervisors (how a machine gets
-  the service's secret), the admin UI reactors page and the offline notification.
+  the service's secret) and the admin notification when a reactor goes offline.
 
 **Settings (V3-D49), the core, built 2026-11-28:** `settings.md`'s open points settled (no dict merge,
 client forms from the JSON Schema subset, on-demand reads in DCCs and scripts, levels with who/when).
