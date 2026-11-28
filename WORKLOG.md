@@ -30,7 +30,9 @@ Working status for whoever continues (human or agent). The binding plan is
 | M6 Blender | done (handoff-2026-11-23-M6); desktop clicking check and a `tgzr.tools.devops ci blender` run open |
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 | PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
-| M8 Headless and farm | next |
+| Between M7 and M8: `tgzr.libs.plugins`, one `EntityRef` (V3-D50, V3-D51) | built 2026-11-28, not released |
+| M8 Headless and farm | next; starts with V3-D48, then V3-D52 and V3-D53 |
+| After M8: settings (V3-D49) | `settings.md` first, reviewed by ANDARTECH |
 
 ## M1 progress (2026-11-23)
 
@@ -111,6 +113,23 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
   concurrent run (timing); it passes alone.
 
 ## Next step
+
+ANDARTECH's proposals from the Symphony integration (`tgzr.pm.claude/V3/tgzr-core-proposals.md`,
+C1 to C6) were answered (`tgzr-core-proposals-reply.md`, validated by ANDARTECH) and decided as
+V3-D48 to V3-D53 (decisions.md); milestones.md places them. Built 2026-11-28, not released yet
+(the next release, before M8):
+- **V3-D50 (C3):** new package `tgzr.libs.plugins` (34 members now), depending on `packaging`
+  only: the code of `tgzr.libs.package_management.plugin_manager` moved there with its tests
+  (`test_plugins.py`, helper `plugins_samples.py`); the old module re-exports the same objects
+  (identity test), and importing the new one loads none of httpx, pydantic, tomlkit, uv
+  (subprocess test). `tgzr.edge.nice_client` imports it directly; `ci blender` installs and
+  imports it with Blender's interpreter (not run yet).
+- **V3-D51 (C4):** `EntityRef` lives in `tgzr.orgs.contract.builtins.entities` (fields default to
+  `""`, `label = path or code or id`, `to_json`, `from_json`, `from_row`, `from_path`,
+  `PATH_SEPARATOR`); `tgzr.edge.nice_client.context` and `tgzr.dcc.core.runtime` re-export it.
+  `DccContext.resolve_entity` uses `from_path`, so a DCC's entity now has its `name`.
+  `tgzr.dcc.core` depends on `tgzr.orgs.contract` explicitly.
+Then M8, which starts with V3-D48 (`tgzr.libs.services`), then V3-D52, V3-D53, then its own scope.
 
 Read `tgzr.pm.claude/handoff-2026-11-27-discover.md` first (0.327: the Discover app, presenting, desktop fullscreen; what to check by hand).
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;

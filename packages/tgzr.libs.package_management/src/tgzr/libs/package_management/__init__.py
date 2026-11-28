@@ -11,8 +11,8 @@
   (``tgzr_hub_data.toml`` and its fallbacks), cached on disk (D70).
 * :mod:`.resolve`: merge declarations and resolve them for another platform.
 * :mod:`.venv`: standalone virtual environments filled with ``uv pip``.
-* :mod:`.plugin_manager`: plugins discovered through entry points, with a
-  process-wide registry for reports.
+* :mod:`.plugin_manager`: re-exports :mod:`tgzr.libs.plugins` (V3-D50), plugins
+  discovered through entry points.
 """
 
 from tgzr.libs.package_management.catalog import Catalog, CatalogEntry, HubData, HubDataError, HubLinks, Kind

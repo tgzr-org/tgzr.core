@@ -25,6 +25,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from tgzr.orgs.contract.builtins.entities import EntityRef  # one class for clients and DCCs (V3-D51)
+
 from .plugins import DccPlugin, PluginRecord, load_plugins, unload_plugins
 
 __all__ = [
@@ -42,20 +44,6 @@ __all__ = [
 ]
 
 CONTEXT_PROPERTY = "tgzr_context"  # the key integrations store the stamp under in work files
-
-
-@dataclass(frozen=True)
-class EntityRef:
-    """The entity this DCC process works in. ``path`` is filled when the org answered."""
-
-    id: str
-    type: str | None = None
-    code: str | None = None
-    path: str | None = None
-
-    @property
-    def label(self) -> str:
-        return self.path or self.code or self.id
 
 
 class AgentLink:
@@ -233,18 +221,12 @@ class DccContext:
         return self._session
 
     def resolve_entity(self) -> EntityRef:
-        """Fill ``entity.path`` from the org (``entities.path``); kept as is offline."""
+        """Fill the entity's type, code, name and readable path from the org
+        (``entities.path``); kept as is offline."""
         try:
             from tgzr.orgs.contract.builtins import entities
 
-            chain = self.session.query(entities.path, {"id": self.entity.id})
-            row = chain[-1]
-            self.entity = EntityRef(
-                self.entity.id,
-                getattr(row, "type", None),
-                getattr(row, "code", None),
-                " / ".join(str(getattr(r, "code", "")) for r in chain),
-            )
+            self.entity = EntityRef.from_path(self.session.query(entities.path, {"id": self.entity.id}))
         except Exception as e:  # noqa: BLE001 - the menu says it, the DCC still works
             self.warnings.append(f"could not read the context's path from the org: {e}")
         return self.entity

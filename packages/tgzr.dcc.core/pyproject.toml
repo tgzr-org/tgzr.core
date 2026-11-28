@@ -9,6 +9,7 @@ dependencies = [
     "packaging>=24",
     "pydantic>=2.7",
     "tgzr.orgs.connect",  # OrgSession inside the DCC (httpx comes with it)
+    "tgzr.orgs.contract",  # EntityRef (V3-D51), the entities queries
 ]
 
 [project.optional-dependencies]

@@ -12,7 +12,8 @@ dependencies = [
     "watchfiles>=0.21",  # --reload
     "tgzr.libs.nice",  # pydantic_ui, remote_ui, themes, branding
     "tgzr.libs.localserver",  # the guard, the reloader, the stop notice (V3-D29)
-    "tgzr.libs.package_management",  # plugin loading
+    "tgzr.libs.package_management",  # org module specs (V3-D40)
+    "tgzr.libs.plugins",  # plugin loading (V3-D50)
     "tgzr.orgs.connect",  # OrgSession
     "tgzr.orgs.contract",  # the builtins' contracts
     "tgzr.edge.agent",  # AgentClient, BrokerTokenSource (tokens from the broker, V3-D14)

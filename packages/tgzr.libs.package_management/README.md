@@ -36,14 +36,7 @@ Package management through [uv](https://docs.astral.sh/uv/), shared by the tgzr 
   this machine's target.
 - `create_venv`, `pip_install`, `pip_list`, `venv_python`: standalone virtual
   environments filled with `uv pip` (the edge keeps one per org).
-- `Plugin`, `PluginManager`: plugins discovered through one entry-point group.
-  An entry point may give a plugin instance, a plugin class, a list of these, or a
-  callable returning one. Each loaded plugin carries its `PluginOrigin` (group,
-  entry point, distribution, version). A plugin that fails to import, resolve or
-  pass `PluginManager.validate` (or reuses a name) becomes a `BrokenPlugin` with a
-  reason and never stops the others, unless the manager is `strict`.
-  `PluginManagerRegistry.report()` lists every manager of the process as plain
-  data. `distributions_providing(group)` lists the installed distributions of a group.
+- `plugin_manager`: re-exports `tgzr.libs.plugins` (V3-D50), for code written before it moved.
 
 uv is a dependency (the `uv` package). `uv_executable()` runs, in this order:
 `TGZR_UV` (an explicit path; an error if it is not a file), the uv installed

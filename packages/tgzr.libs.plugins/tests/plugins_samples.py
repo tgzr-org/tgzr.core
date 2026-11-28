@@ -1,10 +1,10 @@
-"""Entry point targets for test_plugin_manager."""
+"""Entry point targets for test_plugins."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tgzr.libs.package_management.plugin_manager import Plugin
+from tgzr.libs.plugins import Plugin
 
 
 class Exporter(Plugin):

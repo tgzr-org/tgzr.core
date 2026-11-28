@@ -103,7 +103,7 @@ class StudioTools(BlenderPlugin):
 | Attribute | What |
 |---|---|
 | `ctx.session` | a `tgzr.orgs.connect.OrgSession` on the context's org; tokens come from the agent's broker |
-| `ctx.entity` | `EntityRef(id, type, code, path)`; `ctx.entity.label` is the path ("PRJ / SQ01 / SH010") |
+| `ctx.entity` | `EntityRef(id, type, code, path, name)` from `tgzr.orgs.contract.builtins.entities`, the same class as NiceApps' (V3-D51); `ctx.entity.label` is the path ("PRJ / SQ01 / SH010"), or the id when the org could not be reached |
 | `ctx.org`, `ctx.lock_hash`, `ctx.profile` | the org URL, the environment's lock hash, `dcc:blender` |
 | `ctx.agent` | the local agent (relaunches) |
 | `ctx.warnings` | sentences shown in the TGZR menu |

@@ -306,3 +306,46 @@ def test_the_module_adds_the_integration_to_dcc_profiles():
     assert integration_requirements(EnvContext("dcc:blender", target, dcc_name="blender")) == ["tgzr.dcc.blender"]
     assert integration_requirements(EnvContext("python", target)) == []
     assert module.namespace == "dcc" and module.environment_requirements is integration_requirements
+
+
+# -- the entity (V3-D51) ----------------------------------------------------------------------
+
+
+def test_entity_ref_is_the_contracts():
+    import tgzr.dcc.core.runtime as runtime
+    from tgzr.orgs.contract.builtins import entities
+
+    assert EntityRef is runtime.EntityRef is entities.EntityRef
+
+
+class _PathSession:
+    def __init__(self, rows: list[object] | Exception) -> None:
+        self.rows = rows
+
+    def query(self, ref: object, params: dict[str, str]) -> list[object]:
+        if isinstance(self.rows, Exception):
+            raise self.rows
+        return self.rows
+
+
+def test_a_context_from_the_environment_resolves_its_entity():
+    from tgzr.orgs.contract.builtins.entities import EntityRow
+
+    def row(id: str, type: str, code: str, name: str) -> EntityRow:
+        return EntityRow(
+            id=id, type=type, code=code, name=name, parent_id=None, path="", depth=0, status="", archived=False
+        )
+
+    chain = [row("p", "project", "PX", "Project X"), row("sh", "shot", "SH010", "Opening")]
+    env = {"TGZR_ORG": "http://org.test", "TGZR_CONTEXT": "sh", "TGZR_LOCK_HASH": "hash-a"}
+    ctx = DccContext.from_env("fakedcc", env, _session=_PathSession(chain))
+    assert ctx.entity == EntityRef("sh") and ctx.entity.label == "sh"
+    assert ctx.resolve_entity() == EntityRef("sh", "shot", "SH010", "PX / SH010", "Opening")
+    assert ctx.stamp().entity_label == "PX / SH010"
+
+
+def test_an_unresolved_entity_is_kept_with_a_warning():
+    env = {"TGZR_ORG": "http://org.test", "TGZR_CONTEXT": "sh", "TGZR_LOCK_HASH": "hash-a"}
+    ctx = DccContext.from_env("fakedcc", env, _session=_PathSession(ConnectionError("offline")))
+    assert ctx.resolve_entity() == EntityRef("sh")
+    assert ctx.warnings == ["could not read the context's path from the org: offline"]

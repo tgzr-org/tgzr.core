@@ -26,6 +26,7 @@ members = [
     "tgzr-libs-localserver",
     "tgzr-libs-nice",
     "tgzr-libs-package-management",
+    "tgzr-libs-plugins",
     "tgzr-libs-telemetry",
     "tgzr-orgs-connect",
     "tgzr-orgs-contract",
@@ -2789,6 +2790,7 @@ dependencies = [
     { name = "packaging" },
     { name = "pydantic" },
     { name = "tgzr-orgs-connect" },
+    { name = "tgzr-orgs-contract" },
 ]
 
 [package.optional-dependencies]
@@ -2801,6 +2803,7 @@ requires-dist = [
     { name = "packaging", specifier = ">=24" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
     { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
 ]
 provides-extras = ["org"]
@@ -2991,6 +2994,7 @@ dependencies = [
     { name = "tgzr-libs-localserver" },
     { name = "tgzr-libs-nice" },
     { name = "tgzr-libs-package-management" },
+    { name = "tgzr-libs-plugins" },
     { name = "tgzr-orgs-connect" },
     { name = "tgzr-orgs-contract" },
     { name = "watchfiles" },
@@ -3005,6 +3009,7 @@ requires-dist = [
     { name = "tgzr-libs-localserver", editable = "packages/tgzr.libs.localserver" },
     { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
     { name = "tgzr-libs-package-management", editable = "packages/tgzr.libs.package_management" },
+    { name = "tgzr-libs-plugins", editable = "packages/tgzr.libs.plugins" },
     { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
     { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
     { name = "watchfiles", specifier = ">=0.21" },
@@ -3046,6 +3051,7 @@ dependencies = [
     { name = "httpx" },
     { name = "packaging" },
     { name = "pydantic" },
+    { name = "tgzr-libs-plugins" },
     { name = "tomlkit" },
     { name = "uv" },
 ]
@@ -3055,9 +3061,20 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "packaging", specifier = ">=24" },
     { name = "pydantic", specifier = ">=2.7" },
+    { name = "tgzr-libs-plugins", editable = "packages/tgzr.libs.plugins" },
     { name = "tomlkit", specifier = ">=0.13" },
     { name = "uv", specifier = ">=0.9" },
 ]
+
+[[package]]
+name = "tgzr-libs-plugins"
+source = { editable = "packages/tgzr.libs.plugins" }
+dependencies = [
+    { name = "packaging" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "packaging", specifier = ">=24" }]
 
 [[package]]
 name = "tgzr-libs-telemetry"

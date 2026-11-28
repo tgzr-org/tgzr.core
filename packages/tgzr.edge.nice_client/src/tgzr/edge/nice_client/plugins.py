@@ -7,7 +7,7 @@ A plugin distribution declares entry points in the group
 :data:`ENTRY_POINT_GROUP`. Each gives an :class:`AppPlugin` whose
 ``get_app()`` returns the plugin's :class:`~tgzr.edge.nice_client.apps.NiceApp`
 (see that module for what an app declares). Loading goes through
-:class:`tgzr.libs.package_management.PluginManager`, so an entry point may give
+:class:`tgzr.libs.plugins.PluginManager`, so an entry point may give
 an :class:`AppPlugin`, a subclass of it (built without arguments), a list of
 these, or a callable returning one::
 
@@ -45,7 +45,7 @@ from importlib.metadata import EntryPoint
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
 from tgzr.edge.nice_client.apps import NiceApp
-from tgzr.libs.package_management.plugin_manager import (
+from tgzr.libs.plugins import (
     BrokenPlugin,
     BrokenStage,
     Plugin,

@@ -8,8 +8,8 @@ from importlib.metadata import EntryPoint
 from typing import TypeVar
 
 import pytest
-from pm_plugin_samples import Exporter, NamedExporter, PngExporter
-from tgzr.libs.package_management.plugin_manager import (
+from plugins_samples import Exporter, NamedExporter, PngExporter
+from tgzr.libs.plugins import (
     AmbiguousPlugin,
     BrokenStage,
     PluginLoadError,
@@ -23,7 +23,7 @@ from tgzr.libs.package_management.plugin_manager import (
 GROUP = "tests.exporters"
 
 
-def _ep(name: str, attr: str, module: str = "pm_plugin_samples") -> EntryPoint:
+def _ep(name: str, attr: str, module: str = "plugins_samples") -> EntryPoint:
     return EntryPoint(name, f"{module}:{attr}", GROUP)
 
 
@@ -40,18 +40,15 @@ def test_every_entry_point_form():
     names = [p.plugin_name() for p in pm.get_plugins()]
     # PngExporter from two entry points: the second is a duplicate name.
     [dup] = pm.get_broken_plugins()
-    assert dup.stage is BrokenStage.VALIDATE and dup.origin.entry_point == "c = pm_plugin_samples:several"
-    assert (
-        dup.reason
-        == "plugin name 'pm_plugin_samples.PngExporter' already provided by b = pm_plugin_samples:PngExporter"
-    )
-    assert names == ["instance", "pm_plugin_samples.PngExporter", "one", "two", "made"]
+    assert dup.stage is BrokenStage.VALIDATE and dup.origin.entry_point == "c = plugins_samples:several"
+    assert dup.reason == "plugin name 'plugins_samples.PngExporter' already provided by b = plugins_samples:PngExporter"
+    assert names == ["instance", "plugins_samples.PngExporter", "one", "two", "made"]
 
 
 def test_origin_is_attached_to_every_plugin_even_frozen_ones():
     pm = Exporters([_ep("a", "instance"), _ep("d", "factory")])
     origins = {p.plugin_name(): p.plugin_origin for p in pm.get_plugins()}
-    assert origins["instance"].entry_point == "a = pm_plugin_samples:instance"
+    assert origins["instance"].entry_point == "a = plugins_samples:instance"
     assert origins["made"].group == GROUP
     assert origins["made"].distribution is None  # not installed
 
@@ -191,7 +188,7 @@ def test_registry_report_is_plain_data_and_holds_no_manager_alive():
     assert sorted(r.has_loaded for r in reports) == [False, True]
     loaded = next(r for r in reports if r.has_loaded)
     assert [p.name for p in loaded.plugins] == ["instance"]
-    assert loaded.plugins[0].cls == "pm_plugin_samples.NamedExporter"
+    assert loaded.plugins[0].cls == "plugins_samples.NamedExporter"
     assert loaded.broken[0].reason == "supports API 2, this host provides 1"
     assert loaded.manager.endswith("Exporters")
     json.dumps([r.to_dict() for r in reports])
@@ -206,7 +203,7 @@ def test_plugin_defaults():
     p = PngExporter()
     assert PngExporter.plugin_type_name() == "PngExporter"
     assert p.plugin_origin is None
-    assert p.plugin_info().name == "pm_plugin_samples.PngExporter"
+    assert p.plugin_info().name == "plugins_samples.PngExporter"
 
 
 def test_distributions_providing():

@@ -417,7 +417,7 @@ org (a project, a shot, a task... only those they can view), kept in the
 `manage/context` user document. Apps read it and follow it:
 
 ```python
-from tgzr.edge.nice_client.context import EntityRef
+from tgzr.orgs.contract.builtins.entities import EntityRef  # also re-exported by tgzr.edge.nice_client.context
 
 
 @app.on_context_change  # sync or async, in the event loop, outside any page
@@ -427,9 +427,15 @@ def changed(entity: EntityRef | None) -> None:
 
 @app.page("/", title="Here")
 def here() -> None:
-    entity = app.context.entity  # EntityRef(id, type, code, path) or None
+    entity = app.context.entity  # EntityRef(id, type, code, path, name) or None
     ui.label(entity.label if entity else "Pick a context in the header")
 ```
+
+`EntityRef` is the same class in NiceApps, DCC plugins and scripts (V3-D51), so a
+studio library can take one from any of them. `path` is readable (codes joined by
+`" / "`, root first); `EntityRef.from_row(row, path)` and `EntityRef.from_path(rows)`
+(an `entities.path` result) build one from the org's rows; `to_json` / `from_json`
+store it.
 
 `app.context.agent` is the local agent (`None` when the client was not
 started by TGZR): `agent.run(entity, "python", argv)` starts a process in the

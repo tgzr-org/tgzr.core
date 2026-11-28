@@ -81,3 +81,10 @@ def test_context_properties():
 @pytest.mark.parametrize("name", ["apps", "manage"])
 def test_builtin_names_are_reserved(name):
     assert name in [a.name for a in client_runtime("https://org.test", None).require_apps().apps]
+
+
+def test_entity_ref_is_the_contracts():
+    from tgzr.edge.nice_client import context
+    from tgzr.orgs.contract.builtins import entities
+
+    assert context.EntityRef is entities.EntityRef  # V3-D51

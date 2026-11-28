@@ -11,38 +11,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
+from tgzr.orgs.contract.builtins.entities import EntityRef  # one class for clients and DCCs (V3-D51)
 
 __all__ = ["ContextDocument", "ContextState", "EntityRef"]
 
 log = logging.getLogger("tgzr.edge.nice_client.context")
-
-
-@dataclass(frozen=True)
-class EntityRef:
-    """An entity of the org: what the user picked as their context."""
-
-    id: str
-    type: str
-    code: str
-    path: str = ""  # readable: "Project X / EP03 / SH010" (codes, root first)
-    name: str = ""
-
-    @property
-    def label(self) -> str:
-        return self.path or self.code
-
-    def to_json(self) -> dict[str, str]:
-        return {"id": self.id, "type": self.type, "code": self.code, "path": self.path, "name": self.name}
-
-    @classmethod
-    def from_row(cls, row: Any, path: str = "") -> EntityRef:
-        """From an ``entities`` ``EntityRow`` (or its dict)."""
-        get = (lambda k: row.get(k, "")) if isinstance(row, dict) else (lambda k: getattr(row, k, ""))
-        return cls(id=str(get("id")), type=str(get("type")), code=str(get("code")), path=path, name=str(get("name")))
 
 
 class ContextDocument(BaseModel):
@@ -116,10 +92,4 @@ class ContextState:
 def _ref(data: dict[str, str] | None) -> EntityRef | None:
     if not data or not data.get("id"):
         return None
-    return EntityRef(
-        id=data["id"],
-        type=data.get("type", ""),
-        code=data.get("code", ""),
-        path=data.get("path", ""),
-        name=data.get("name", ""),
-    )
+    return EntityRef.from_json(data)

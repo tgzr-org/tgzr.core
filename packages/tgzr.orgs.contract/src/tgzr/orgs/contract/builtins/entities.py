@@ -7,6 +7,8 @@ entity type with their own aggregate keyed by the entity id ("entity extension")
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -15,6 +17,7 @@ from tgzr.orgs.contract.refs import CommandRef, NoPayload, QueryRef
 
 __all__ = [
     "ORG_PARENT",
+    "PATH_SEPARATOR",
     "TYPE_NAME_PATTERN",
     "ArchiveEntity",
     "ChangeAttributes",
@@ -26,6 +29,7 @@ __all__ = [
     "EntityAttributesChanged",
     "EntityCreated",
     "EntityMoved",
+    "EntityRef",
     "EntityRenamed",
     "EntityRestored",
     "EntityRow",
@@ -241,3 +245,61 @@ children = QueryRef[ChildrenParams, list[EntityRow]]("entities.children")
 get_entity = QueryRef[GetEntityParams, EntityRow]("entities.get")
 search = QueryRef[SearchParams, list[EntityRow]]("entities.search")
 path = QueryRef[PathParams, list[EntityRow]]("entities.path")  # root first, the entity last
+
+
+# -- a reference to an entity, for clients (V3-D51) ----------------------------------------
+
+PATH_SEPARATOR = " / "  # between the codes of a readable path: "Project X / EP03 / SH010"
+
+
+@dataclass(frozen=True)
+class EntityRef:
+    """An entity of the org, as NiceApps, DCC plugins and scripts hold it (V3-D51).
+
+    ``path`` is readable: the codes from the root to the entity, joined by
+    :data:`PATH_SEPARATOR`. It is not :attr:`EntityRow.path` (ids). Fields the
+    holder does not know yet are empty strings (a DCC started with only the id).
+    """
+
+    id: str
+    type: str = ""
+    code: str = ""
+    path: str = ""
+    name: str = ""
+
+    @property
+    def label(self) -> str:
+        return self.path or self.code or self.id
+
+    def to_json(self) -> dict[str, str]:
+        return {"id": self.id, "type": self.type, "code": self.code, "path": self.path, "name": self.name}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> EntityRef:
+        """From :meth:`to_json`'s form; missing fields are empty, a missing ``id`` is an error."""
+        if not data.get("id"):
+            raise ValueError(f"an entity reference needs an id, got {dict(data)!r}")
+        return cls(
+            id=str(data["id"]),
+            type=str(data.get("type") or ""),
+            code=str(data.get("code") or ""),
+            path=str(data.get("path") or ""),
+            name=str(data.get("name") or ""),
+        )
+
+    @classmethod
+    def from_row(cls, row: EntityRow | Mapping[str, Any], path: str = "") -> EntityRef:
+        """From an :class:`EntityRow` (or its dict), with a readable ``path`` if known."""
+        return cls.from_json({k: _field(row, k) for k in ("id", "type", "code", "name")} | {"path": path})
+
+    @classmethod
+    def from_path(cls, rows: Sequence[EntityRow | Mapping[str, Any]]) -> EntityRef:
+        """From an ``entities.path`` result (root first, the entity last)."""
+        if not rows:
+            raise ValueError("an empty entities.path result names no entity")
+        return cls.from_row(rows[-1], PATH_SEPARATOR.join(_field(r, "code") for r in rows))
+
+
+def _field(row: Any, name: str) -> str:
+    value = row.get(name) if isinstance(row, Mapping) else getattr(row, name, None)
+    return "" if value is None else str(value)
