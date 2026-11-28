@@ -27,7 +27,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M3 Entities and access | done (handoff-2026-11-23-M3) |
 | M4 Requirements, environments, agent | done (handoff-2026-11-23-M4) |
 | M5 Desktop and client API 3 | done (handoff-2026-11-23-M5); manual desktop check in progress (owner); executables built by CI |
-| M6 Blender | done (handoff-2026-11-23-M6); desktop clicking check and blender.yml CI run open |
+| M6 Blender | done (handoff-2026-11-23-M6); desktop clicking check and a `tgzr.tools.devops ci blender` run open |
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 | PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
 | M8 Headless and farm | next |
@@ -268,8 +268,12 @@ Released in 0.309.2:
 0.309.2 was validated by hand by the owner (2026-11-25, Linux and Windows).
 
 In order (details in the 2026-11-25 handoff):
-1. **Next session: the GitHub CI jobs** (`ci.yml`, `blender.yml`) failing on `main`, never
-   examined: test-sqlite, test-postgres, test-slow, blender. Go through them and fix them.
+1. The GitHub CI jobs are gone (V3-D46, 2026-11-28): GitHub Actions only builds the release
+   artifacts (`executables.yml`, `image.yml`); the checks run here with
+   `uv run tgzr.tools.devops ci all` (fast suite, PostgreSQL included: green on 2026-11-28;
+   `--slow`: green after a `uv sync`). Still to run once: `ci blender` (downloads Blender 5.3)
+   and `ci audit`. The org image builds and runs here: `image build --version 0.327` and
+   `image build --local`, both smoke-tested.
 2. M8 (headless-and-farm.md).
 
 To do (owner, 2026-11-25): **hub: a "Check for updates" button.** The hub has no manual

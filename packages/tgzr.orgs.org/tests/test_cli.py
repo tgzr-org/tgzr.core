@@ -283,6 +283,7 @@ def test_init_wheels_dir_pins_org_and_connect_to_it(tmp_path):
         "tgzr_orgs_connect-0.1.0-py3-none-any.whl",
         "tgzr_libs_nice-0.1.0-py3-none-any.whl",
         "tgzr_libs_package_management-0.1.0-py3-none-any.whl",
+        "tgzr_libs_telemetry-0.1.0-py3-none-any.whl",  # one of tgzr.orgs.org's own dependencies
     ):
         (wheels / name).write_bytes(b"")
     r = CliRunner().invoke(main, ["init", str(proj), "--organization", "Img", "--wheels-dir", str(wheels), "--no-sync"])
@@ -294,6 +295,10 @@ def test_init_wheels_dir_pins_org_and_connect_to_it(tmp_path):
     assert '"tgzr.orgs.connect" = { index = "org-wheels" }' in pyproject
     assert '"tgzr.libs.nice" = { index = "org-wheels" }' in pyproject
     assert '"tgzr.libs.package_management" = { index = "org-wheels" }' in pyproject
+    # every tgzr wheel there is listed and pinned to it (the index is explicit)
+    assert (
+        '"tgzr.libs.telemetry" = { index = "org-wheels" }' in pyproject and '    "tgzr.libs.telemetry",\n' in pyproject
+    )
     assert "ALLOW_LOCAL_MODULES" not in (proj / ".env").read_text()
     both = CliRunner().invoke(
         main,

@@ -179,7 +179,7 @@ Do not keep state that assumes the context can change inside a process.
 
 ## Adding another DCC
 
-One descriptor, one integration package, one plugin base class and one CI job; nothing
+One descriptor, one integration package, one plugin base class and one check (like `tgzr.tools.devops ci blender`); nothing
 changes in the org or the agent:
 
 - a `DccDescriptor` subclass (`find_installs`, `probe_argv`, `launch_argv`, optionally

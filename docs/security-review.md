@@ -41,7 +41,7 @@ An organization runs its own org. The desktop client signs in once to the organi
 - `tests/test_api_tokens.py`: bad, unknown, revoked and expired tokens all get the same 401; roles are resolved per request; the grant cap; no tokens from tokens; a subscription closes after a revoke; the CLI and admin API.
 - `tests/test_modules.py`: ownership refusals, allowlist, provenance, API compatibility.
 - `tests/test_erasure.py`: encryption at rest; erased data absent from projections, queries, replays, subscriptions, aggregates and the raw SQLite file.
-- CI runs `pip-audit` on every push and fails on any known vulnerability.
+- `tgzr.tools.devops ci audit` runs `pip-audit` on the locked set and fails on any known vulnerability (run before a release, V3-D46).
 
 ## Outcome
 

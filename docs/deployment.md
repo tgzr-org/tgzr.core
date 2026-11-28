@@ -39,6 +39,12 @@ comes from PyPI). Build it with `deploy/` as the context. Build arguments:
 The org project the image creates uses that index as its only index, and is
 pinned to the image's version (`init --org-index … --org-version …`).
 
+From a tgzr.core checkout, `tgzr.tools.devops image build --version 0.327` does this build
+with the release's tags and labels (`--latest`, `--push` to publish to ghcr.io after
+`docker login ghcr.io`), and `tgzr.tools.devops image smoke --image <name> --module-from-index`
+checks an image: init, a module install, migrate, run and `/health` in a fresh volume.
+By hand:
+
 ```sh
 docker build -t tgzr.orgs.org --build-arg TGZR_ORG_VERSION=0.300 deploy/
 docker volume create acme-org
@@ -68,13 +74,13 @@ The `/org` volume holds everything that must persist:
 
 Run every `tgzr.orgs.org` command the same way, for example `docker run --rm -v acme-org:/org tgzr.orgs.org modules list`.
 
-**Unreleased code** (not yet adapted to the monorepo: it still expects V2-style sibling
-checkouts). `deploy/docker_build.sh [IMAGE]` builds wheels of
-`tgzr.orgs.org`, `tgzr.orgs.connect`, `tgzr.libs.nice` and
-`tgzr.libs.package_management` from the sibling checkouts, then an image from
-`docker/Dockerfile.wheels` that installs them. Its org projects are pinned to
-those wheels (`init --wheels-dir /opt/wheels`). First start and upgrades work
-the same way.
+**Unreleased code.** `tgzr.tools.devops image build --local` (from a tgzr.core checkout)
+builds wheels of `tgzr.orgs.org` and of every workspace package it needs into
+`deploy/build/docker-wheels`, then an image (`tgzr.orgs.org:dev` by default) from
+`deploy/docker/Dockerfile.wheels` that installs them. Its org projects are pinned to
+those wheels (`init --wheels-dir /opt/wheels`); modules come from an index or a mounted
+wheel. `tgzr.tools.devops image smoke` checks it (it installs a module from a wheel built
+from the checkout). First start and upgrades work the same way.
 
 ### On CapRover
 

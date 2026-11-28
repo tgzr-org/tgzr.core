@@ -492,7 +492,7 @@ Run these in your project with the `[org]` extra installed (`uv sync --extra org
 
 ```sh
 uv run tgzr.orgs.org schemas export acme_tickets   # after any event change; commit the files
-uv run tgzr.orgs.org schemas check acme_tickets    # in CI: missing, stale or incompatible schemas
+uv run tgzr.orgs.org schemas check acme_tickets    # before a release: missing, stale or incompatible schemas
 ```
 
 **The contract must import without the org.** Test it in a fresh
@@ -516,7 +516,7 @@ uv run tgzr.tools.devops module check      # in your module project
 ```
 
 In the `tgzr.core` monorepo, `uv run python tools/check_contracts.py` (the
-CI job `contracts`) does the stronger check for every first-party module: it
+`tgzr.tools.devops ci contracts`) does the stronger check for every first-party module: it
 installs the package and `tgzr.orgs.contract` without dependencies in a clean
 venv, with pydantic only, and imports its `contract` module.
 

@@ -8,7 +8,7 @@ project **without** its extras in a throwaway environment (``uv run
 failing if it pulls in ``tgzr.orgs.org``, SQLAlchemy or FastAPI.
 
 The tgzr.core repository runs the same check over its own modules with
-``tools/check_contracts.py`` (CI job ``contracts``).
+``tools/check_contracts.py`` (``tgzr.tools.devops ci contracts``).
 """
 
 from __future__ import annotations

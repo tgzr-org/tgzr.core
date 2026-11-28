@@ -41,7 +41,7 @@ This package lives in `packages/tgzr.orgs.org` of the tgzr.core monorepo.
 | `src/tgzr/orgs/org/builtin/schemas/events/` | JSON Schemas of the built-in modules' events (`tgzr.orgs.org schemas export`) |
 | `tests/` | The test suite (SQLite and PostgreSQL), including end-to-end tests of the first-party modules and of `tgzr.orgs.connect` |
 | `src/tgzr/orgs/org/agent_skills/tgzr-org-module/SKILL.md` | Writing modules (an agent skill, also for humans; synced into module projects by `tgzr.tools.devops skills sync`) |
-| [`deploy/`](../../deploy) | `Dockerfile` (the image published as `ghcr.io/tgzr-org/tgzr-org:<version>`, deployed on CapRover with `caprover deploy -i`), `docker/entrypoint.sh`, `docker/Dockerfile.wheels`, `docker_build.sh`, `docker_smoke.sh`, `compose.yaml`. The unreleased-code path (`docker_build.sh`, `Dockerfile.wheels`) is not yet adapted to the monorepo |
+| [`deploy/`](../../deploy) | `Dockerfile` (the image published as `ghcr.io/tgzr-org/tgzr-org:<version>`, deployed on CapRover with `caprover deploy -i`), `docker/entrypoint.sh`, `docker/Dockerfile.wheels` (an image of the checkout's code), `compose.yaml`. Built and checked with `tgzr.tools.devops image build` and `image smoke` |
 | [`docs/deployment.md`](../../docs/deployment.md) | Operator guide |
 | [`docs/security-review.md`](../../docs/security-review.md) | External review packet (review still **pending**) |
 | [tgzr.pm.claude](https://github.com/tgzr-org/tgzr.pm.claude) | The design (V3), decision log and handoff notes |
@@ -144,6 +144,7 @@ V3-D3); there are no per-package tags. It is written to
 committed. `tgzr.orgs.org.__version__`, `/info` and the admin UI all report it.
 Releases are made with `tools/release.py` at the repository root.
 
-The `deploy/Dockerfile` installs a released version from the package index;
-`deploy/docker_build.sh` builds an image from local wheels. Both still expect
-the old one-repository-per-package layout and are adapted in milestone M9.
+The `deploy/Dockerfile` installs a released version from the package index
+(`tgzr.tools.devops image build --version X`); `deploy/docker/Dockerfile.wheels` installs
+wheels built from the checkout (`tgzr.tools.devops image build --local`). See
+[docs/deployment.md](../../docs/deployment.md).

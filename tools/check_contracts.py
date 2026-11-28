@@ -1,4 +1,4 @@
-"""Check that every module contract imports without the org server (CI job ``contracts``, V3-D10).
+"""Check that every module contract imports without the org server (``tgzr.tools.devops ci contracts``, V3-D10).
 
 For each package under ``packages/`` whose distribution is ``tgzr.orgs.contract``
 or ``tgzr.orgs.modules.*``, this creates a clean temporary venv, installs

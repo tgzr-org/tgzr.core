@@ -6,7 +6,7 @@ version, at ``<package dir>/schemas/events/<event_type>/v<N>.json``:
 - :func:`event_schema` generates it (``model_json_schema()`` plus the
   ``x-tgzr-*`` keywords);
 - :func:`export_schemas` writes the current versions;
-- :func:`check_schemas` is what CI runs (``tgzr.orgs.org schemas check``):
+- :func:`check_schemas` is what ``tgzr.tools.devops ci schemas`` runs (``tgzr.orgs.org schemas check``):
   1. a file exists for every version from 1 to ``class_version``;
   2. the generated schema of the current version equals the committed file;
   3. a difference is classified: compatible (a new optional property with a

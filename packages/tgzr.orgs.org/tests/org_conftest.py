@@ -1,9 +1,9 @@
 """Every test runs on SQLite and PostgreSQL (spec: Testing requirements).
 
-PostgreSQL: ``TGZR_TEST_PG_URL`` (CI) or the ``TGZR_TEST_PG_*`` variables when
+PostgreSQL: ``TGZR_TEST_PG_URL`` or the ``TGZR_TEST_PG_*`` variables when
 set; otherwise one local server per test session from the ``pgserver`` package
 (a dev dependency). Each test gets its own schema, dropped afterwards. Without
-any server the postgres variants are skipped, unless TGZR_REQUIRE_PG=1 (CI),
+any server the postgres variants are skipped, unless TGZR_REQUIRE_PG=1 (``tgzr.tools.devops ci test``),
 in which case they fail.
 """
 

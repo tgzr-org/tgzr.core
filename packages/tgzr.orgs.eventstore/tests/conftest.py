@@ -1,6 +1,6 @@
 """Fixtures of the event store tests: one database per test, on SQLite and PostgreSQL.
 
-PostgreSQL: ``TGZR_TEST_PG_URL`` when set (CI), otherwise one local ``pgserver``
+PostgreSQL: ``TGZR_TEST_PG_URL`` when set, otherwise one local ``pgserver``
 instance per session. Each test gets a fresh schema. Without a server the
 ``postgres`` tests are skipped, unless ``TGZR_REQUIRE_PG=1`` (then they fail).
 """

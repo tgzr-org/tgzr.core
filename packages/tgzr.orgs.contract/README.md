@@ -83,4 +83,4 @@ including the extensions `tgzrposition`, `tgzrstreamversion`, `tgzrcorrelation`,
 
 - Tests: `uv run pytest packages/tgzr.orgs.contract` from the repository root.
 - `uv run python tools/check_contracts.py` installs this package and every module contract in a
-  clean venv without `tgzr.orgs.org` and imports them (CI job `contracts`).
+  clean venv without `tgzr.orgs.org` and imports them (`tgzr.tools.devops ci contracts`).

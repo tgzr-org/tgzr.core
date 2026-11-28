@@ -5,8 +5,8 @@
   "skills": {
     "tgzr-dcc-plugin": {
       "distribution": "tgzr.dcc.core",
-      "version": "3.0.0.dev6+g22af8f91d.d20261123",
-      "digest": "aca06fae789f1ff15ce28cd3cf368a0885d4901eed02b91c8d617e8fe033f22e"
+      "version": "0.328.dev2+gbb2ab2498.d20261128",
+      "digest": "1aa272404d9b01d44f5ab105075be179b0389d569ca89545de5e69ca8c0f99a6"
     },
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",
@@ -35,8 +35,8 @@
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
-      "version": "0.326.dev1+ga5b8bfb52.d20261127",
-      "digest": "675d791d0cc3eb3a306b5f538827b4e9075c4d52c14a86824921da4a8648e379"
+      "version": "0.328.dev2+gbb2ab2498.d20261128",
+      "digest": "7b3f512032d32fc24f56daf3ec0abfcb3a29a299d42e38fb712bc88a15d286c1"
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",
@@ -55,8 +55,8 @@
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",
-      "version": "0.302.dev1+g711bce225.d20261124",
-      "digest": "35abeece6bc1fe93cf7847498a482db2dbc1722ceaedc445f62bee9555a67543"
+      "version": "0.328.dev2+gbb2ab2498.d20261128",
+      "digest": "6b8180f526fd55f921202b6c4c2d8bf90c69152baa83452627e6554fd0df264d"
     }
   }
 }

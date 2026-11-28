@@ -1,7 +1,8 @@
-# tgzr.orgs.org image built from wheels of local checkouts (development and
-# unreleased code): scripts/docker_build.sh builds the wheels, then this file
-# with 'docker build -f docker/Dockerfile.wheels .'. The root Dockerfile
-# installs a released version from the package index instead.
+# tgzr.orgs.org image built from wheels of the tgzr.core checkout (development and
+# unreleased code): `tgzr.tools.devops image build --local` builds the wheels of
+# tgzr.orgs.org and the workspace packages it needs into deploy/build/docker-wheels,
+# then this file with deploy/ as the context. deploy/Dockerfile installs a released
+# version from the package index instead.
 #
 # The org project (pyproject.toml, uv.lock, .env, secrets/, data/, the
 # environment with installed modules) lives in the /org volume, so module
@@ -24,9 +25,9 @@ ENV UV_LINK_MODE=copy \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# The org, tgzr.orgs.connect, tgzr.libs.nice and tgzr.libs.package_management (direct dependencies of every
-# org project, D43) come in as wheels, built on the host by scripts/docker_build.sh (each
-# checkout has its .git there, so hatch-vcs knows the versions). The
+# tgzr.orgs.org and the workspace packages it needs come in as wheels, built on the host
+# by `tgzr.tools.devops image build --local` (the checkout has its .git there, so
+# hatch-vcs knows the versions). The
 # entrypoint's 'init' pins the org project to them (--wheels-dir). Modules
 # are installed from an index, or from a mounted wheel or path.
 COPY build/docker-wheels/ /opt/wheels/

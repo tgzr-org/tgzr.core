@@ -85,13 +85,13 @@ tickets = "acme_tickets.server:module"
   `tgzr.orgs.modules.tasks` does with the directory module).
 - `contract.py` (and `__init__.py`) must import without the `[org]` extra.
   Test it (the module skill has a test); in the `tgzr.core` monorepo,
-  `uv run python tools/check_contracts.py` (CI job `contracts`) imports each
+  `uv run python tools/check_contracts.py` (`tgzr.tools.devops ci contracts`) imports each
   first-party module's contract in a clean venv with pydantic and
   `tgzr.orgs.contract` only.
 - **Event schemas are exported and committed.** After any event change, run
   `uv run tgzr.orgs.org schemas export <pkg>` (with the `[org]` extra installed)
   and commit `src/<pkg>/schemas/events/`; `uv run tgzr.orgs.org schemas check`
-  in CI fails on a missing or stale schema, or an incompatible change without
+  (`tgzr.tools.devops ci schemas`) fails on a missing or stale schema, or an incompatible change without
   a `class_version` bump.
 
 ## Versions
@@ -195,7 +195,7 @@ member's hatch-vcs settings, `version-file`, `cache-keys` and
 `requires-python`. `build`:
 1. runs `check` and stops on a problem;
 2. copies the repository to a temporary folder (`--in-place` pins the checkout
-   itself, for CI, whose checkout is thrown away) and pins every sibling to
+   itself, for a throwaway checkout) and pins every sibling to
    `==X.Y.Z` there, so the working tree is never changed;
 3. builds every wheel and sdist with `uv build --all-packages --no-sources`,
    with `SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z`, into `dist/` (`--out`);
@@ -205,6 +205,28 @@ member's hatch-vcs settings, `version-file`, `cache-keys` and
    `https://pi.alpha.tgzr.net/tgzr/beta`) only with `--publish`.
 
 Push the tag only after the upload succeeded, as for your own packages.
+
+**Checks run on the developer's machine** (V3-D46): GitHub Actions only builds the
+release artifacts. In the repository:
+
+```sh
+uv run tgzr.tools.devops ci all                    # workspace, lint, types, skills, schemas, contracts, docs, test
+uv run tgzr.tools.devops ci all --slow --blender --audit --keep-going
+uv run tgzr.tools.devops ci test --slow            # one check: workspace, lint, types, skills, schemas,
+                                                   # contracts, docs, test, audit, blender
+```
+
+`ci test` requires PostgreSQL (a local `pgserver`, or `--pg-url`; `--no-require-pg`
+skips those variants). `ci blender` downloads Blender 5.3 once into `.tools/blender`
+(or `--blender-exe`).
+
+**The org image**, the same as the release workflow's, or from the checkout's code:
+
+```sh
+uv run tgzr.tools.devops image build --version X.Y.Z [--latest] [--push]   # tgzr.orgs.org X.Y.Z from the index
+uv run tgzr.tools.devops image build --local                               # tgzr.orgs.org:dev, wheels built here
+uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]  # init, module, migrate, run, /health
+```
 
 **How a platform release is made** (by hand, not by CI):
 1. `git tag -a v<version>` on the release commit (versions follow the index:
@@ -218,7 +240,9 @@ Push the tag only after the upload succeeded, as for your own packages.
    to 3.14) is downloaded from PyPI and uploaded to
    `https://pi.alpha.tgzr.net/pypi/allowed/`.
 5. Push the tag, then publish a GitHub release on it: the `executables`
-   workflow builds the Linux and Windows `tgzr` executables and attaches them.
+   workflow builds the Linux and Windows `tgzr` executables and attaches them,
+   and the `image` workflow pushes `ghcr.io/tgzr-org/tgzr-org:<version>` and
+   `:latest` (`image build --version <version> --latest --push` does the same here).
 
 ## Tests for your skills
 

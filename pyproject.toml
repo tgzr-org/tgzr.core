@@ -16,7 +16,7 @@ dev = [
     "tomlkit>=0.13",              # tools/release.py
     "packaging>=24",              # tools/release.py
     "nicegui>=3.19,<4",           # NiceGUI user simulation in the UI packages' tests
-    "tgzr.libs.telemetry[otlp,prometheus]",  # the extras' tests run in CI too
+    "tgzr.libs.telemetry[otlp,prometheus]",  # the extras' tests run with the others
     "pgserver>=0.1.4",
     "psycopg[binary]>=3.2",
     "opentelemetry-sdk>=1.45",

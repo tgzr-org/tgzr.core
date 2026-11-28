@@ -39,4 +39,4 @@ PostgreSQL needs the `postgres` extra (`psycopg`).
 From the repository root: `uv run pytest packages/tgzr.orgs.eventstore`. The
 PostgreSQL tests (marker `postgres`) use `TGZR_TEST_PG_URL` when set, otherwise a
 local `pgserver` instance when installed, and are skipped otherwise;
-`TGZR_REQUIRE_PG=1` turns a missing server into an error (CI).
+`TGZR_REQUIRE_PG=1` turns a missing server into an error (`tgzr.tools.devops ci test` sets it).

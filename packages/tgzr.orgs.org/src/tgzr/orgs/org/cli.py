@@ -46,6 +46,14 @@ def main(project_dir: Path | None, verbose: bool) -> None:
 # index sources apply to them (D43): tgzr.orgs.org and its sibling dependencies.
 ORG_PACKAGES = ("tgzr.orgs.org", "tgzr.orgs.connect", "tgzr.libs.nice", "tgzr.libs.package_management")
 
+
+def _wheel_distributions(folder: Path, exclude: tuple[str, ...] = ()) -> list[str]:
+    """The tgzr distributions with a wheel in ``folder`` (dotted names), but ``exclude``."""
+    skip = {e.replace(".", "_").replace("-", "_") for e in exclude}
+    names = {w.name.split("-")[0] for w in folder.glob("tgzr_*.whl")}
+    return [n.replace("_", ".") for n in sorted(names - skip)]
+
+
 PYPROJECT_TEMPLATE = """\
 # The org's Python environment (spec: Installation and upgrades, D43).
 # This is a deployment folder, not a package: the file lists what to install
@@ -60,7 +68,7 @@ dependencies = [
     "tgzr.orgs.connect",
     "tgzr.libs.nice",
     "tgzr.libs.package_management",
-]
+{extra_dependencies}]
 
 [tool.uv]
 package = false
@@ -160,6 +168,7 @@ def init(
         raise click.ClickException("--org-index can't be combined with --wheels-dir or --editable-packages-dir")
     sources = ""
     wheels_index = ""
+    extra: list[str] = []  # more of the org's own packages, listed directly so their source applies
     if wheels_dir:
         # An explicit index: only the packages that name it come from there, so
         # a same-named package on another index can never take their place.
@@ -171,7 +180,12 @@ def init(
         wheels_index = (
             f'\n[[tool.uv.index]]\nname = "org-wheels"\nurl = "{wheels.as_posix()}"\nformat = "flat"\nexplicit = true\n'
         )
-        sources = "\n[tool.uv.sources]\n" + "".join(f'"{p}" = {{ index = "org-wheels" }}\n' for p in ORG_PACKAGES)
+        # Every tgzr wheel there comes from there too: tgzr.orgs.org's own workspace
+        # dependencies (tgzr.libs.telemetry...) are on no other index for a dev build.
+        extra = _wheel_distributions(wheels, exclude=ORG_PACKAGES)
+        sources = "\n[tool.uv.sources]\n" + "".join(
+            f'"{p}" = {{ index = "org-wheels" }}\n' for p in (*ORG_PACKAGES, *extra)
+        )
     if org_index:
         # The default index (replaces PyPI), and the org's own packages are
         # pinned to it, so an extra --index can never provide them.
@@ -204,7 +218,13 @@ def init(
     if org_version:
         org += f"=={org_version}"
     (directory / "pyproject.toml").write_text(
-        PYPROJECT_TEMPLATE.format(slug=slug, org=org, sources=sources, indexes=idx)
+        PYPROJECT_TEMPLATE.format(
+            slug=slug,
+            org=org,
+            sources=sources,
+            indexes=idx,
+            extra_dependencies="".join(f'    "{p}",\n' for p in extra),
+        )
     )
     (directory / ".env").write_text(
         ENV_TEMPLATE.format(

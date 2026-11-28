@@ -1,4 +1,4 @@
-"""Check relative links in the repository's Markdown (CI job ``docs``).
+"""Check relative links in the repository's Markdown (``tgzr.tools.devops ci docs``).
 
 Scans ``docs/``, the root ``README.md`` and ``AGENTS.md``, and every package's
 ``README.md``. A relative link must point to an existing file or folder, and a

@@ -1,8 +1,9 @@
 # tgzr.tools.devops
 
-Developer tools for the tgzr ecosystem. For now: **agent skills**, so that a
-coding agent (Claude Code, Codex, Cursor, ...) understands tgzr when you
-write an org module, a reactor or a NiceApp.
+Developer tools for the tgzr ecosystem: **agent skills**, so that a coding agent
+(Claude Code, Codex, Cursor, ...) understands tgzr when you write an org module, a
+reactor or a NiceApp; **hub data** for your packages; and, in the tgzr.core repository,
+its **checks** and the **org image** (see the end).
 
 ## For developers using tgzr
 
@@ -108,3 +109,25 @@ release pins them (the `tgzr-packaging-release` skill).
 
 The version comes from the `tgzr.core` repository's latest git tag (`vX.Y.Z`)
 through hatch-vcs, written to `src/tgzr/tools/devops/_version.py` (not committed).
+
+## For tgzr.core maintainers: checks and the org image
+
+GitHub Actions only builds the release artifacts (the executables, the org image); every
+other check runs on your machine (V3-D46), from the repository:
+
+```sh
+uv run tgzr.tools.devops ci all                      # every check but audit and blender, with a summary
+uv run tgzr.tools.devops ci all --slow --blender --audit --keep-going
+uv run tgzr.tools.devops ci <check>                  # workspace, lint, types, skills, schemas,
+                                                     # contracts, docs, test (--slow), audit, blender
+uv run tgzr.tools.devops image build --version X.Y.Z [--latest] [--push]
+uv run tgzr.tools.devops image build --local         # the checkout's code: tgzr.orgs.org:dev
+uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]
+```
+
+`ci test` requires PostgreSQL (a local `pgserver`, or `--pg-url`; `--no-require-pg`
+skips those variants). `ci blender` downloads Blender 5.3 once into `.tools/blender`, or
+uses `--blender-exe`. `image build --version` checks that the version is on the index,
+then builds `deploy/Dockerfile` with the release workflow's tags and labels; `--push`
+needs `docker login ghcr.io`. `image build --local` builds wheels of `tgzr.orgs.org` and
+the workspace packages it needs, then `deploy/docker/Dockerfile.wheels`.
