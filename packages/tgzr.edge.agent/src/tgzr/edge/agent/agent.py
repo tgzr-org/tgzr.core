@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import secrets
 import subprocess
 import sys
@@ -93,8 +94,17 @@ def traceparent() -> str:
     return f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
 
 
+ENTRY_RE = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$")
+
+
 @dataclass
 class ProcessRecord:
+    """A run the agent prepared. Runs with a folder (``<home>/agent/runs/<id>``)
+    keep their record there: ``record.json``, the captured output
+    (``output.log``), the entry's result (``result.json``) and its end
+    (``status.json``, written by the entry runner itself), so the end survives
+    an agent restart (V3-D52)."""
+
     id: str
     org: str
     entity_id: str
@@ -105,11 +115,57 @@ class ProcessRecord:
     pid: int | None = None
     secret: str = field(default="", repr=False)
     popen: subprocess.Popen[bytes] | None = field(default=None, repr=False)
+    background: bool = False
+    entry: str | None = None
+    run_dir: Path | None = None
+    ended_at: str | None = None
+    exit_code: int | None = None
 
     def alive(self) -> bool:
+        if self.ended_at is not None:
+            return False
         if self.popen is not None:
             return self.popen.poll() is None
         return self.pid is not None and pid_alive(self.pid)
+
+    def _path(self, name: str) -> Path | None:
+        return self.run_dir / name if self.run_dir is not None else None
+
+    @property
+    def output_path(self) -> Path | None:
+        return self._path("output.log")
+
+    @property
+    def result_path(self) -> Path | None:
+        return self._path("result.json")
+
+    @property
+    def status_path(self) -> Path | None:
+        return self._path("status.json")
+
+    def refresh_end(self) -> bool:
+        """Record the end when it is known (the process we spawned ended, or the
+        entry runner wrote its status); True when it changed."""
+        if self.exit_code is not None:
+            return False
+        try:
+            status = read_json(self.status_path) if self.status_path is not None else None
+        except ValueError:  # being written
+            status = None
+        if isinstance(status, dict) and isinstance(status.get("exit_code"), int):
+            self.exit_code = int(status["exit_code"])
+            self.ended_at = str(status.get("ended_at") or _now())
+            return True
+        if self.popen is not None and self.popen.poll() is not None:
+            self.exit_code = self.popen.returncode
+            self.ended_at = _now()
+            return True
+        return False
+
+    def end(self, exit_code: int) -> None:
+        if self.exit_code is None:
+            self.exit_code = exit_code
+            self.ended_at = _now()
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -122,7 +178,45 @@ class ProcessRecord:
             "argv": self.argv,
             "started_at": self.started_at,
             "alive": self.alive(),
+            "background": self.background,
+            "entry": self.entry,
+            "ended_at": self.ended_at,
+            "exit_code": self.exit_code,
+            "output": str(self.output_path) if self.output_path is not None else None,
+            "result": str(self.result_path) if self.result_path is not None else None,
         }
+
+    def save(self) -> None:
+        if self.run_dir is not None:
+            data = self.to_json()
+            data.pop("alive")
+            write_json(self.run_dir / "record.json", data)
+
+    @classmethod
+    def load(cls, run_dir: Path) -> ProcessRecord | None:
+        try:
+            data = read_json(run_dir / "record.json")
+        except ValueError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        record = cls(
+            id=str(data["id"]),
+            org=str(data.get("org", "")),
+            entity_id=str(data.get("entity_id", "")),
+            profile=str(data.get("profile", "")),
+            lock_hash=str(data.get("lock_hash", "")),
+            argv=list(data.get("argv") or []),
+            started_at=str(data.get("started_at", "")),
+            pid=data.get("pid"),
+            background=bool(data.get("background")),
+            entry=data.get("entry"),
+            run_dir=run_dir,
+            ended_at=data.get("ended_at"),
+            exit_code=data.get("exit_code"),
+        )
+        record.refresh_end()
+        return record
 
 
 @dataclass
@@ -320,13 +414,16 @@ class Agent:
         return rows
 
     def gc(self, *, budget_gb: float | None = None, dry_run: bool = False) -> _gc.GcResult:
-        return _gc.collect(
+        result = _gc.collect(
             self.store,
             in_use=self.in_use(),
             ui=self.ui.protected(),
             budget_gb=_gc.ENV_BUDGET_GB if budget_gb is None else budget_gb,
             dry_run=dry_run,
         )
+        running = {p.id for p in self.processes() if p.alive()}
+        result.runs_removed = _gc.collect_runs(self.runs_dir, running=running, dry_run=dry_run)
+        return result
 
     # -- processes --------------------------------------------------------------
 
@@ -338,6 +435,8 @@ class Agent:
             records = list(self._processes.values())
         for record in records:
             if record.pid is not None and not record.alive():
+                if record.refresh_end():
+                    record.save()
                 with self._lock:
                     self._processes.pop(record.id, None)
                 self.secrets.revoke(record.secret)
@@ -355,17 +454,26 @@ class Agent:
         env: Mapping[str, str] | None = None,
         dcc: Mapping[str, Any] | None = None,
         progress: Progress = lambda _m: None,
+        background: bool = False,
+        entry: str | None = None,
     ) -> RunPlan:
         """Context query, ensure, then the command and environment to spawn.
         The process is tracked from here (its secret is live); :meth:`attach`
-        gives its pid when the caller spawns it."""
+        gives its pid when the caller spawns it.
+
+        ``background``: a DCC without its window. ``entry``
+        (``package.module:function``, V3-D52): inside a DCC, called after the
+        plugins load; in the ``python`` and ``farm:`` profiles, run instead of a
+        command (``argv`` are its arguments)."""
+        if entry is not None and not ENTRY_RE.match(entry):
+            raise ValueError(f"entry {entry!r}: expected 'package.module:function'")
         choice: DccChoice | None = None
         name = dcc_name(profile, dcc)
         if name:
             # dcc.md "Launching": probe the chosen install, ask the org with its target and provided set
             choice = choose_dcc(self, org, entity_id, profile, name, progress=progress)
             dcc = choice.mapping
-        elif not argv:
+        elif not argv and entry is None:
             raise ValueError("nothing to run: argv is empty")
         answer, info, note = self.ensure_context(
             org, entity_id, profile, dcc=dcc, progress=progress, known=choice.answer if choice else None
@@ -378,6 +486,9 @@ class Agent:
                 child_env[name] = value
         child_env.update(env or {})
         command = list(argv)
+        if entry is not None and choice is None:
+            # python / farm: the entry runner of tgzr.orgs.connect (the tool depends on it, V3-D54)
+            command = ["python", "-m", "tgzr.orgs.connect.entry", "--entry", entry, *argv]
         if info.kind == "venv" and info.python is not None:
             bindir = str(info.python.parent)
             child_env["VIRTUAL_ENV"] = str(info.env_path)
@@ -387,8 +498,10 @@ class Agent:
                 command[0] = str(info.python)
         elif info.kind == "target" and choice is not None:
             # dcc.md: the DCC's executable with the bootstrap, copied next to the environment
-            command, launch_env = choice.launch(info, [Path(a) for a in argv])
+            command, launch_env = choice.launch(info, [Path(a) for a in argv], background=background)
             child_env.update(launch_env)
+            if entry is not None:
+                child_env["TGZR_DCC_ENTRY"] = entry
         elif info.kind == "target":
             # A bare embedded interpreter given by path (no descriptor): PYTHONPATH.
             child_env["PYTHONPATH"] = os.pathsep.join(
@@ -396,14 +509,19 @@ class Agent:
             )
             if dcc and dcc.get("executable") and command[0] in ("dcc", "python"):
                 command[0] = str(dcc["executable"])
+        run_id = secrets.token_hex(8)
         record = ProcessRecord(
-            id=secrets.token_hex(8),
+            id=run_id,
             org=org.rstrip("/"),
             entity_id=entity_id,
             profile=profile,
             lock_hash=info.lock_hash,
             argv=command,
+            background=background,
+            entry=entry,
+            run_dir=self.runs_dir / run_id,
         )
+        record.run_dir.mkdir(parents=True, exist_ok=True)  # type: ignore[union-attr]
         record.secret = self.secrets.add(
             Principal("process", name=record.id, attrs={"org": record.org, "lock_hash": info.lock_hash})
         )
@@ -415,29 +533,85 @@ class Agent:
                 "TGZR_LOCK_HASH": info.lock_hash,
                 "TGZR_AGENT_URL": self.url,
                 "TGZR_AGENT_SECRET": record.secret,
+                "TGZR_RUN_RESULT": str(record.result_path),
+                "TGZR_RUN_STATUS": str(record.status_path),
                 "traceparent": traceparent(),
             }
         )
+        record.save()
         with self._lock:
             self._processes[record.id] = record
         return RunPlan(record=record, argv=command, env=child_env, cwd=cwd, env_info=info, note=note)
 
-    def attach(self, record_id: str, pid: int) -> ProcessRecord:
+    def attach(self, record_id: str, pid: int | None = None, exit_code: int | None = None) -> ProcessRecord:
+        """The caller spawned the run (``pid``), or it ended (``exit_code``)."""
         with self._lock:
             record = self._processes[record_id]
-            record.pid = pid
-            return record
+            if pid is not None:
+                record.pid = pid
+            if exit_code is not None:
+                record.end(exit_code)
+        record.save()
+        return record
 
     def spawn(self, plan: RunPlan) -> ProcessRecord:
-        popen = subprocess.Popen(plan.argv, env=plan.env, cwd=plan.cwd, stdin=subprocess.DEVNULL)
-        plan.record.popen = popen
-        plan.record.pid = popen.pid
-        return plan.record
+        """Start the run with its output in ``output.log`` (a file, not a pipe: the
+        process survives an agent restart), and record its end when it comes."""
+        record = plan.record
+        output = record.output_path
+        log = open(output, "ab") if output is not None else None  # noqa: SIM115 - handed to the child
+        try:
+            popen = subprocess.Popen(
+                plan.argv,
+                env=plan.env,
+                cwd=plan.cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT if log is not None else None,
+            )
+        finally:
+            if log is not None:
+                log.close()
+        record.popen = popen
+        record.pid = popen.pid
+        record.save()
+        threading.Thread(target=self._wait_end, args=(record,), daemon=True, name=f"run-{record.id}").start()
+        return record
+
+    def _wait_end(self, record: ProcessRecord) -> None:
+        if record.popen is None:
+            return
+        record.popen.wait()
+        if record.refresh_end():
+            record.save()
 
     def run(self, org: str, entity_id: str, profile: str, argv: Sequence[str], **kw: Any) -> tuple[ProcessRecord, str]:
         """``POST /run``: prepare and spawn. Returns the record and the offline note."""
         plan = self.prepare_run(org, entity_id, profile, argv, **kw)
         return self.spawn(plan), plan.note
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.home / "agent" / "runs"
+
+    def process(self, record_id: str) -> ProcessRecord:
+        """A run, tracked or ended (its record in the runs folder survives agent
+        restarts); raises ``KeyError`` for an unknown id."""
+        with self._lock:
+            record = self._processes.get(record_id)
+        if record is None:
+            if not ENTRY_RE.match(f"a:{record_id}") or not record_id.isalnum():
+                raise KeyError(record_id)
+            record = ProcessRecord.load(self.runs_dir / record_id)
+            if record is None:
+                raise KeyError(record_id)
+            if record.ended_at is None and record.pid is not None and not pid_alive(record.pid):
+                record.ended_at = _now()  # ended while no agent watched it, without a status
+                record.save()
+            return record
+        if record.refresh_end():
+            record.save()
+        return record
 
     def wait_all(self, timeout: float = 10) -> None:
         deadline = time.monotonic() + timeout

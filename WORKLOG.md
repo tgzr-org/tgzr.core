@@ -31,7 +31,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 | PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
 | Between M7 and M8: `tgzr.libs.plugins`, one `EntityRef` (V3-D50, V3-D51) | built 2026-11-28, not released |
-| M8 Headless and farm | in progress: V3-D48 built (services, the script context V3-D54); next V3-D52, V3-D53 |
+| M8 Headless and farm | in progress: V3-D48 (services, script context V3-D54) and V3-D52 (entry points) built; next V3-D53 |
 | After M8: settings (V3-D49) | `settings.md` first, reviewed by ANDARTECH |
 
 ## M1 progress (2026-11-23)
@@ -150,6 +150,23 @@ no release):**
   Blender 5.3 background test (`TGZR_TEST_BLENDER=.tools/blender/blender-5.3.0-linux-x64/blender
   uv run pytest -m blender packages/tgzr.dcc.blender`): a plugin gets its service from a
   `tgzr.edge.services` package.
+
+**M8 step 2, V3-D52 (C5), built 2026-11-28:**
+- `tgzr run|python --background --entry package.module:function`; `POST /run` and
+  `ClientAgent.run(..., background=, entry=)`; `GET /processes/{id}?wait=` (`AgentClient.process`,
+  `ClientAgent.process`).
+- `tgzr.orgs.connect.entry`: `call_entry`, the status file, and the `python` profile runner
+  (`python -m tgzr.orgs.connect.entry --entry ...`, with `script.current`).
+- DCC: `launch_argv(..., background=)` in the base descriptor; `start` runs `TGZR_DCC_ENTRY` after
+  the plugins (`DccRuntime.start_entry`: background then the integration's `exit`, GUI through its
+  `schedule`); Blender: `is_background`, `schedule` (a timer), `exit` (`sys.exit`, checked on 5.3);
+  the reference entry `tgzr.dcc.blender.example:batch_info`.
+- Agent: every run has `<home>/agent/runs/<id>` (`record.json`, `output.log` given to the process as
+  a file, `result.json`, `status.json` written by the entry runner); records survive restarts; the
+  GC removes old run folders and trims long logs.
+- Checked: unit and agent tests (an agent restarted during a run still gives the exit code), the
+  real Blender 5.3 background runs through the agent (result file, failing entry, another lock
+  hash's file). **Not checked:** GUI-mode entries (no display here), Windows.
 
 Read `tgzr.pm.claude/handoff-2026-11-27-discover.md` first (0.327: the Discover app, presenting, desktop fullscreen; what to check by hand).
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;

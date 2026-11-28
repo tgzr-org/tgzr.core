@@ -7,7 +7,11 @@ Disabled unless the org's spec adds it: ``tgzr.dcc.blender[example]`` in the
 * the context's tasks (``tasks.board`` through the ``tasks`` contract);
 * a **Mark done** command (``tasks.Assignment.complete``, with an idempotency key);
 * **Submit render**: creates a ``jobs`` job (headless-and-farm.md) when the org
-  has the jobs module, and says so otherwise.
+  has the jobs module, and says so otherwise;
+* :func:`batch_info`, a reference entry point for background runs (V3-D52)::
+
+      tgzr run --org ORG --context SH010 --profile dcc:blender --background \
+          --entry tgzr.dcc.blender.example:batch_info -- sh010.blend
 
 Every call goes through module contracts with ``ctx.session``.
 """
@@ -18,7 +22,7 @@ from typing import Any
 
 from .plugin import BlenderContext, BlenderPlugin
 
-__all__ = ["ExamplePlugin", "context_tasks", "mark_done", "submit_render"]
+__all__ = ["ExamplePlugin", "batch_info", "context_tasks", "mark_done", "submit_render"]
 
 
 def context_tasks(ctx: BlenderContext) -> list[Any]:
@@ -129,3 +133,26 @@ class ExamplePlugin(BlenderPlugin):
         ):
             ctx.register_class(cls)
             ctx.menu(label, cls.bl_idname)
+
+
+def batch_info(runtime: Any) -> int:
+    """A reference entry point (V3-D52): writes what Blender has open to the
+    run's result file (``runtime.result_path``) and prints it; returns 0."""
+    import json
+
+    import bpy  # pyright: ignore[reportMissingImports]
+
+    info = {
+        "entity": runtime.entity.id,
+        "lock_hash": runtime.lock_hash,
+        "file": bpy.data.filepath,
+        "objects": len(bpy.data.objects),
+        "blender": bpy.app.version_string,
+        "background": bool(bpy.app.background),
+        "plugins": [p.name for p in runtime.plugins if p.state == "loaded"],
+    }
+    if runtime.result_path:
+        with open(runtime.result_path, "w", encoding="utf-8") as f:
+            json.dump(info, f)
+    print("TGZR batch_info:", json.dumps(info), flush=True)
+    return 0

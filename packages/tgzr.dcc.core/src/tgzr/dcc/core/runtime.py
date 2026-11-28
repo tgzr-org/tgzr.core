@@ -13,7 +13,14 @@ The integration module may define ``CONTEXT_CLASS`` (a :class:`DccContext`
 subclass), ``PLUGIN_BASE`` (a :class:`~.plugins.DccPlugin` subclass),
 ``PROVIDES`` (its default services, ``Provide(...)`` declarations) and the
 functions ``install(runtime)`` (before plugins), ``refresh(runtime)`` (after
-plugins load or change) and ``uninstall(runtime)``.
+plugins load or change), ``uninstall(runtime)``, and for entry points
+(V3-D52) ``is_background()``, ``schedule(fn)`` (run ``fn`` once the GUI is
+ready) and ``exit(runtime, code)`` (end a background process with ``code``).
+
+**Entry points (V3-D52):** with ``TGZR_DCC_ENTRY=package.module:function``
+(``tgzr run --entry``), :func:`start` calls ``function(runtime)`` after the
+plugins load. In background mode the process then ends with its code; in GUI
+mode the entry runs once the GUI is ready and the session stays open.
 """
 
 from __future__ import annotations
@@ -29,6 +36,7 @@ from typing import Any, Literal, TypeVar
 
 from tgzr.libs.services import Service, ServiceMissing, ServiceRegistry, contract_name, load_service_packages
 from tgzr.orgs.connect.agent import AgentLink, AgentTokens  # shared with scripts (V3-D54)
+from tgzr.orgs.connect.entry import RESULT_VAR, STATUS_VAR, call_entry
 from tgzr.orgs.contract.builtins.entities import EntityRef  # one class for clients and DCCs (V3-D51)
 
 from .plugins import DccPlugin, PluginRecord, load_plugins, unload_plugins
@@ -247,12 +255,59 @@ class DccContext:
                 self.warnings.append(f"{owner}: cleanup failed: {e}")
 
 
+ENTRY_VAR = "TGZR_DCC_ENTRY"
+
+
 @dataclass
 class DccRuntime:
     ctx: DccContext
     integration: Any
     plugins: list[PluginRecord] = field(default_factory=list[PluginRecord])
     last_decision: OpenDecision | None = None
+    environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
+    entry_exit_code: int | None = None  # set once an entry point ran (V3-D52)
+
+    @property
+    def session(self) -> Any:
+        return self.ctx.session
+
+    @property
+    def entity(self) -> EntityRef:
+        return self.ctx.entity
+
+    @property
+    def lock_hash(self) -> str:
+        return self.ctx.lock_hash
+
+    @property
+    def result_path(self) -> str | None:
+        """Where an entry point writes its result (``TGZR_RUN_RESULT``), when the agent gave one."""
+        return self.environ.get(RESULT_VAR) or None
+
+    def background(self) -> bool:
+        is_background = getattr(self.integration, "is_background", None)
+        return bool(is_background()) if callable(is_background) else True
+
+    def run_entry(self, entry: str) -> int:
+        """Call ``entry`` with this runtime; returns its exit code and writes the run's status."""
+        code = call_entry(entry, self, status=self.environ.get(STATUS_VAR))
+        self.entry_exit_code = code
+        return code
+
+    def start_entry(self, entry: str) -> None:
+        """Background: run ``entry`` now, then end the process with its code (the
+        integration's ``exit``). GUI: run it once the GUI is ready; the session stays."""
+        if self.background():
+            code = self.run_entry(entry)
+            exit_hook = getattr(self.integration, "exit", None)
+            if callable(exit_hook):
+                exit_hook(self, code)
+            return
+        schedule = getattr(self.integration, "schedule", None)
+        if callable(schedule):
+            schedule(lambda: self.run_entry(entry))
+        else:
+            self.run_entry(entry)
 
     @property
     def group(self) -> str:
@@ -297,21 +352,26 @@ def current() -> DccRuntime | None:
 
 
 def start(dcc: str, *, environ: Mapping[str, str] | None = None, resolve: bool = True) -> DccRuntime:
-    """Import ``tgzr.dcc.<dcc>``, build the context, install the integration, load the plugins."""
+    """Import ``tgzr.dcc.<dcc>``, build the context, install the integration, load the
+    plugins, then run the entry point when ``TGZR_DCC_ENTRY`` names one (V3-D52)."""
     global _CURRENT
     if _CURRENT is not None:
         return _CURRENT
     integration = importlib.import_module(f"tgzr.dcc.{dcc}")
+    env = os.environ if environ is None else environ
     cls = getattr(integration, "CONTEXT_CLASS", DccContext)
-    ctx = cls.from_env(dcc, environ)
+    ctx = cls.from_env(dcc, env)
     if resolve and ctx.agent is not None and ctx.entity.id:
         ctx.resolve_entity()
-    rt = DccRuntime(ctx, integration)
+    rt = DccRuntime(ctx, integration, environ=env)
     _CURRENT = rt
     install = getattr(integration, "install", None)
     if callable(install):
         install(rt)
     rt.load_plugins()
+    entry = env.get(ENTRY_VAR)
+    if entry:
+        rt.start_entry(entry)
     return rt
 
 

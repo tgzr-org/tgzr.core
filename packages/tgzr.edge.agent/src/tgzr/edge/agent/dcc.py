@@ -80,9 +80,9 @@ class DccChoice:
     def mapping(self) -> dict[str, Any]:
         return self.chosen.as_run_dcc()
 
-    def launch(self, info: EnvInfo, files: list[Path]) -> tuple[list[str], dict[str, str]]:
+    def launch(self, info: EnvInfo, files: list[Path], *, background: bool = False) -> tuple[list[str], dict[str, str]]:
         bootstrap = place_bootstrap(info.path)
-        argv = self.descriptor.launch_argv(self.chosen.install, bootstrap, files)
+        argv = self.descriptor.launch_argv(self.chosen.install, bootstrap, files, background=background)
         return argv, self.descriptor.launch_env(self.chosen.install, info.env_path)
 
 

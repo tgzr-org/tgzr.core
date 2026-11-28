@@ -37,7 +37,10 @@ class FakeDescriptor(DccDescriptor):
         result = super().probe(install)
         return result.model_copy(update={"dcc_version": self.installs[Path(install.executable)]})
 
-    def launch_argv(self, install: DccInstall, bootstrap: Path, files: list[Path]) -> list[str]:
+    def launch_argv(
+        self, install: DccInstall, bootstrap: Path, files: list[Path], *, background: bool = False
+    ) -> list[str]:
+        self.background = background
         return [sys.executable, str(bootstrap), *[str(f) for f in files]]
 
 

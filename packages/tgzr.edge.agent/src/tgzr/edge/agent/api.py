@@ -7,8 +7,9 @@
 | ``GET /environments`` | hash, kind, size, last used, pinned, in use |
 | ``POST /environments/gc`` | ``{budget_gb?, dry_run?}``: remove unused environments |
 | ``POST /environments/{hash}/pin`` / ``DELETE`` | pin, unpin |
-| ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?}`` |
-| ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid of a ``detach: false`` run |
+| ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?, background?, entry?}`` (V3-D52) |
+| ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid (or the exit code) of a ``detach: false`` run |
+| ``GET /processes/{id}?wait=<s>`` | one run's record (also ended, after an agent restart): ``ended_at``, ``exit_code``, ``output``, ``result``; ``wait`` long-polls for the end |
 | ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out (also org clients) |
 | ``POST /clients/overlay``, ``POST /clients/restart`` | ``{org, packages}`` / ``{org}``: the user's packages overlay; restart (an org client: its own org only) |
 | ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``); ``GET`` rows add ``signed_in`` |
@@ -28,6 +29,7 @@ import asyncio
 import json
 import queue
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -325,6 +327,8 @@ def create_app(agent: Agent) -> Starlette:
                 "cwd": data.get("cwd"),
                 "env": {str(k): str(v) for k, v in (data.get("env") or {}).items()},
                 "dcc": data.get("dcc"),
+                "background": bool(data.get("background")),
+                "entry": str(data["entry"]) if data.get("entry") else None,
             }
             args = (str(data["org"]), str(data["entity_id"]), str(data.get("profile") or "python"), argv)
             if data.get("detach", True):
@@ -345,10 +349,31 @@ def create_app(agent: Agent) -> Starlette:
             return denied
         data = await _body(request)
         try:
-            record = agent.attach(request.path_params["id"], int(data["pid"]))
+            pid = int(data["pid"]) if data.get("pid") is not None else None
+            code = int(data["exit_code"]) if data.get("exit_code") is not None else None
+            if pid is None and code is None:
+                raise ValueError("give pid or exit_code")
+            record = agent.attach(request.path_params["id"], pid, code)
         except (KeyError, ValueError, TypeError) as e:
             return JSONResponse({"error": f"no such run or bad pid: {e}"}, status_code=404)
         return JSONResponse(record.to_json())
+
+    async def process(request: Request) -> Response:
+        """One run; ``?wait=<seconds>`` (at most 60) answers as soon as it ended."""
+        run_id = request.path_params["id"]
+        try:
+            wait = min(60.0, max(0.0, float(request.query_params.get("wait") or 0)))
+        except ValueError:
+            return JSONResponse({"error": "wait: seconds expected"}, status_code=400)
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                record = await run_in_threadpool(agent.process, run_id)
+            except KeyError:
+                return JSONResponse({"error": f"no such run: {run_id}"}, status_code=404)
+            if record.ended_at is not None or time.monotonic() >= deadline:
+                return JSONResponse(record.to_json())
+            await asyncio.sleep(0.2)
 
     async def signin(request: Request) -> Response:
         if denied := _user_or_client(request):
@@ -554,6 +579,7 @@ def create_app(agent: Agent) -> Starlette:
         Route("/run", run, methods=["POST"]),
         Route("/processes", processes),
         Route("/processes/{id}", attach, methods=["POST"]),
+        Route("/processes/{id}", process, methods=["GET"]),
         Route("/signin", signin, methods=["POST"]),
         Route("/signout", signout, methods=["POST"]),
         Route("/clients", clients),

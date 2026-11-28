@@ -240,7 +240,7 @@ def test_cli_run_starts_a_dcc_without_a_command(api, agent, fake_org, tmp_path, 
     out = tmp_path / "dcc.txt"
 
     class Launching(FakeDescriptor):
-        def launch_argv(self, install, bootstrap, files):
+        def launch_argv(self, install, bootstrap, files, *, background=False):
             code = f"import os, sys; open({str(out)!r}, 'w').write(os.environ['TGZR_DCC_SITE'] + '|' + sys.argv[1])"
             return [sys.executable, "-c", code, *[str(f) for f in files]]
 

@@ -145,8 +145,12 @@ class DccDescriptor(ABC):
         return parse_probe_output(proc.stdout + "\n" + proc.stderr, dcc_version=install.version)
 
     @abstractmethod
-    def launch_argv(self, install: DccInstall, bootstrap: Path, files: list[Path]) -> list[str]:
-        """The command starting the DCC so that it runs ``bootstrap`` after startup."""
+    def launch_argv(
+        self, install: DccInstall, bootstrap: Path, files: list[Path], *, background: bool = False
+    ) -> list[str]:
+        """The command starting the DCC so that it runs ``bootstrap`` after startup;
+        ``background``: without its window (``blender -b``, ``mayapy``, ``hython``,
+        ``nuke -t``; V3-D52)."""
 
     def launch_env(self, install: DccInstall, site: Path) -> dict[str, str]:
         """Variables the DCC needs on top of the context variables. The bootstrap

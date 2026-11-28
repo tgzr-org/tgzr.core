@@ -467,7 +467,10 @@ store it.
 
 `app.context.agent` is the local agent (`None` when the client was not
 started by TGZR): `agent.run(entity, "python", argv)` starts a process in the
-entity's environment, `agent.environments()` lists this computer's
+entity's environment (`agent.run(entity, "dcc:blender", [file], background=True,
+entry="studio.batch:build")` runs a function in Blender without its window, V3-D52;
+`agent.process(run_id, wait=60)`, blocking, gives its `exit_code`, `output` log and
+`result` file), `agent.environments()` lists this computer's
 environments, `agent.context(entity, profile)` gives the org's answer (lock
 hash, env, requirements, explain).
 

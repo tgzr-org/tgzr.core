@@ -161,6 +161,18 @@ def _headless(argv: list[str], script: Path) -> list[str]:
     return [argv[0], "-b", "--factory-startup", "--python-exit-code", "1", *argv[1:], "--python", str(script)]
 
 
+def _wait_run(agent: Agent, run_id: str, timeout: float = 300) -> dict:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        record = agent.process(run_id)
+        if record.ended_at is not None:
+            return record.to_json()
+        time.sleep(0.2)
+    raise AssertionError(f"run {run_id} did not end")
+
+
 def _run(argv: list[str], env: dict[str, str], out: Path) -> dict:
     proc = subprocess.run(
         argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600
@@ -292,6 +304,36 @@ def test_two_shots_in_blender(blender, probe, wheels, tmp_path, monkeypatch):
         r = _run(_headless(relaunch.argv, HERE / "run_in_blender.py"), env_r, tmp_path / "r.json")
         assert r["start_decision"]["kind"] == "same" and Path(r["sys_path0"]) == site_b
         agent.wait_all(1)
+        # V3-D52: background runs with an entry point, through the agent
+        batch, _ = agent.run(
+            org.url,
+            "sh010",
+            "dcc:blender",
+            [str(sh010_file)],
+            background=True,
+            entry="tgzr.dcc.blender.example:batch_info",
+        )
+        done = _wait_run(agent, batch.id)
+        assert done["exit_code"] == 0, Path(done["output"]).read_text()[-3000:]
+        info = json.loads(Path(done["result"]).read_text())
+        assert info["entity"] == "sh010" and info["lock_hash"] == lock_a.lock_hash and info["background"] is True
+        assert Path(info["file"]) == sh010_file and "example" in info["plugins"]
+        failing, _ = agent.run(
+            org.url, "sh010", "dcc:blender", [], background=True, entry="tgzr.dcc.blender.example:no_such_entry"
+        )
+        done = _wait_run(agent, failing.id)
+        assert done["exit_code"] == 1 and "AttributeError" in Path(done["output"]).read_text()
+        other, _ = agent.run(  # another lock hash's file: the decision is in the output, nothing waits
+            org.url,
+            "sh010",
+            "dcc:blender",
+            [str(sh020_file)],
+            background=True,
+            entry="tgzr.dcc.blender.example:batch_info",
+        )
+        done = _wait_run(agent, other.id)
+        output = Path(done["output"]).read_text()
+        assert done["exit_code"] == 0 and "TGZR_OPEN_DECISION:" in output and '"relaunch"' in output
     finally:
         agent_api.stop()
         org.stop()

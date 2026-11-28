@@ -86,6 +86,11 @@ class ScriptContext:
         return f"ScriptContext(org={self.org!r}, entity={self._entity!r}, lock_hash={self.lock_hash[:12]!r})"
 
     @property
+    def result_path(self) -> str | None:
+        """Where an entry point writes its result (``TGZR_RUN_RESULT``, V3-D52), when the agent gave one."""
+        return os.environ.get("TGZR_RUN_RESULT") or None
+
+    @property
     def started_by_agent(self) -> bool:
         return self.agent is not None and bool(self.org)
 

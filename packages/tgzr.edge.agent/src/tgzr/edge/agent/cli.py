@@ -7,7 +7,8 @@ sub-commands to :func:`main`; this package keeps the ``tgzr-agent`` script.
 
     tgzr [--home-dir PATH] agent                         # run the agent (also: --headless later)
     tgzr signin --org URL | signout --org URL
-    tgzr run --org URL --context ENTITY [--profile python] [--detach] [--with-services] -- ARGV...
+    tgzr run --org URL --context ENTITY [--profile python] [--detach] [--with-services]
+             [--background] [--entry package.module:function] -- ARGV...
     tgzr python --org URL --context ENTITY [--profile python] [--with-services] [ARGS...]
     tgzr envs list | gc [--budget-gb N] [--dry-run] | pin HASH | unpin HASH
 """
@@ -53,6 +54,13 @@ def parser() -> argparse.ArgumentParser:
         sp.add_argument("--context", required=True, help="the entity id")
         sp.add_argument("--profile", default="python", help="the environment profile (default: python)")
         sp.add_argument("--detach", action="store_true", help="let the agent start it and return at once")
+        sp.add_argument("--background", action="store_true", help="a DCC without its window (blender -b; V3-D52)")
+        sp.add_argument(
+            "--entry",
+            default=None,
+            help="package.module:function to call: inside the DCC after its plugins load, or instead of a"
+            " command for the python profile (its arguments after --)",
+        )
         sp.add_argument(
             "--with-services",
             action="store_true",
@@ -105,10 +113,10 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
     argv = list(args.argv)
     if argv and argv[0] == "--":
         argv = argv[1:]
-    if args.command == "python":
+    if args.command == "python" and not args.entry:
         argv = ["python", *argv]
     is_dcc = str(args.profile).startswith("dcc:")  # argv are the files to open (dcc.md)
-    if not argv and not is_dcc:
+    if not argv and not is_dcc and not args.entry:
         print("tgzr run: nothing to run (give the command after --)", file=sys.stderr)
         return 2
     body: dict[str, Any] = {
@@ -120,6 +128,10 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
     }
     if args.with_services:
         body["env"] = {"TGZR_SERVICES": "1"}
+    if args.background:
+        body["background"] = True
+    if args.entry:
+        body["entry"] = args.entry
 
     def progress(msg: str) -> None:
         print(f"tgzr: {msg}", file=sys.stderr)
@@ -142,10 +154,15 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
     proc = subprocess.Popen(plan["argv"], env=plan["env"], cwd=plan.get("cwd"))
     client.attach(plan["id"], proc.pid)
     try:
-        return proc.wait()
+        code = proc.wait()
     except KeyboardInterrupt:
         proc.terminate()
-        return proc.wait()
+        code = proc.wait()
+    try:
+        client.ended(plan["id"], code)
+    except AgentError:
+        pass  # the agent restarted meanwhile: the exit code is ours to return anyway
+    return code
 
 
 def main(argv: Sequence[str] | None = None) -> int:

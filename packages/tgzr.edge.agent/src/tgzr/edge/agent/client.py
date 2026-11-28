@@ -101,6 +101,15 @@ class AgentClient:
     def attach(self, run_id: str, pid: int) -> dict[str, Any]:
         return self._json("POST", f"/processes/{run_id}", {"pid": pid})
 
+    def ended(self, run_id: str, exit_code: int) -> dict[str, Any]:
+        """A run the caller spawned ended with ``exit_code``."""
+        return self._json("POST", f"/processes/{run_id}", {"exit_code": exit_code})
+
+    def process(self, run_id: str, *, wait: float = 0) -> dict[str, Any]:
+        """One run's record (V3-D52); ``wait`` (seconds, at most 60) waits for its end."""
+        suffix = f"?wait={wait:g}" if wait else ""
+        return self._json("GET", f"/processes/{run_id}{suffix}")
+
     def processes(self) -> list[dict[str, Any]]:
         return self._json("GET", "/processes")["processes"]
 

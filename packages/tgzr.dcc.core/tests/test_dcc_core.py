@@ -349,3 +349,64 @@ def test_an_unresolved_entity_is_kept_with_a_warning():
     ctx = DccContext.from_env("fakedcc", env, _session=_PathSession(ConnectionError("offline")))
     assert ctx.resolve_entity() == EntityRef("sh")
     assert ctx.warnings == ["could not read the context's path from the org: offline"]
+
+
+# -- entry points (V3-D52) --------------------------------------------------------------------
+
+
+def _fake_integration(name: str, *, background: bool):
+    import sys
+    import types
+
+    mod = types.ModuleType(f"tgzr.dcc.{name}")
+    calls: dict[str, object] = {}
+    mod.is_background = lambda: background  # type: ignore[attr-defined]
+    mod.exit = lambda rt, code: calls.setdefault("exit", code)  # type: ignore[attr-defined]
+    mod.schedule = lambda fn: calls.setdefault("scheduled", fn)  # type: ignore[attr-defined]
+    sys.modules[mod.__name__] = mod
+    return mod, calls
+
+
+@pytest.fixture
+def entry_env(tmp_path, monkeypatch):
+    from tgzr.dcc.core import runtime
+
+    runtime.reset()
+    yield {
+        "TGZR_ORG": "http://org.test",
+        "TGZR_CONTEXT": "sh010",
+        "TGZR_LOCK_HASH": "hash-a",
+        "TGZR_RUN_STATUS": str(tmp_path / "status.json"),
+        "TGZR_RUN_RESULT": str(tmp_path / "result.json"),
+    }
+    runtime.reset()
+
+
+def test_a_background_entry_runs_after_the_plugins_then_exits_with_its_code(entry_env, tmp_path):
+    import json
+
+    from tgzr.dcc.core import runtime
+
+    _, calls = _fake_integration("entrybg", background=True)
+    rt = runtime.start("entrybg", environ={**entry_env, "TGZR_DCC_ENTRY": "dcc_entries:batch"}, resolve=False)
+    assert calls["exit"] == 5 and rt.entry_exit_code == 5
+    assert json.loads((tmp_path / "result.json").read_text()) == {"entity": "sh010", "lock_hash": "hash-a"}
+    assert json.loads((tmp_path / "status.json").read_text())["exit_code"] == 5
+
+
+def test_a_gui_entry_waits_for_the_gui_and_the_session_stays(entry_env):
+    from tgzr.dcc.core import runtime
+
+    _, calls = _fake_integration("entrygui", background=False)
+    rt = runtime.start("entrygui", environ={**entry_env, "TGZR_DCC_ENTRY": "dcc_entries:batch"}, resolve=False)
+    assert "exit" not in calls and rt.entry_exit_code is None  # not run yet
+    calls["scheduled"]()  # type: ignore[operator]  # the GUI is ready
+    assert rt.entry_exit_code == 5 and "exit" not in calls
+
+
+def test_a_failing_entry_ends_with_code_1(entry_env, capsys):
+    from tgzr.dcc.core import runtime
+
+    _, calls = _fake_integration("entryboom", background=True)
+    runtime.start("entryboom", environ={**entry_env, "TGZR_DCC_ENTRY": "dcc_entries:boom"}, resolve=False)
+    assert calls["exit"] == 1 and "ValueError: no scene" in capsys.readouterr().err

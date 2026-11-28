@@ -163,6 +163,44 @@ class SymphonyTools(BlenderPlugin):
 - An implementation is built once per process, with its provider (`self.provider`;
   for a plugin, `self.provider.context` is the `DccContext`).
 
+## Batch work: entry points (V3-D52)
+
+An **entry point** is a function the agent runs in a DCC of the entity's environment,
+after the plugins load, with or without the DCC's window:
+
+```python
+# studio_tools/batch.py (in the dcc:blender environment)
+import json
+
+
+def build_scene(runtime) -> int:  # runtime: tgzr.dcc.core.runtime.DccRuntime
+    files = runtime.ctx.service(WorkFiles)  # services work as in a plugin
+    ...
+    with open(runtime.result_path, "w") as f:  # TGZR_RUN_RESULT, read by whoever started the run
+        json.dump({"built": True}, f)
+    return 0  # the process's exit code (None is 0, an exception is 1)
+```
+
+```sh
+tgzr run --org ORG --context SH010 --profile dcc:blender --background \
+    --entry studio_tools.batch:build_scene -- sh010.blend
+```
+
+- `runtime` has `session`, `entity`, `lock_hash`, `ctx` (the `DccContext`), `plugins` and
+  `result_path`. The same signature works in the `python` profile, with
+  `tgzr.orgs.connect.script.current` as the argument.
+- **Background** (`--background`, `blender -b`): the entry runs right after the plugins,
+  then Blender ends with its code. Nothing ever prompts: a file of another environment
+  prints its relaunch decision (`TGZR_OPEN_DECISION:`) and is not relaunched.
+- **GUI:** the entry runs once Blender's window is up; the session stays open for the
+  artist ("open, build, hand over").
+- From a NiceApp: `app.context.agent.run(entity, "dcc:blender", [file], background=True,
+  entry=...)`, then `app.context.agent.process(record["id"], wait=60)` for `exit_code`,
+  `output` (the log file) and `result`.
+- The reference: `tgzr.dcc.blender.example:batch_info`.
+- An integration supports entries with `is_background()`, `schedule(fn)` (run once the GUI
+  is ready) and `exit(runtime, code)`.
+
 ## Deploying a plugin to some shots
 
 Plugins reach Blender through the entity's **`dcc:blender` environment spec**
@@ -215,11 +253,14 @@ Do not keep state that assumes the context can change inside a process.
 One descriptor, one integration package, one plugin base class and one check (like `tgzr.tools.devops ci blender`); nothing
 changes in the org or the agent:
 
-- a `DccDescriptor` subclass (`find_installs`, `probe_argv`, `launch_argv`, optionally
-  `launch_env` and `version_expr`) in the `tgzr.dcc.descriptors` entry point group;
+- a `DccDescriptor` subclass (`find_installs`, `probe_argv`, `launch_argv` honouring
+  `background=`, optionally `launch_env` and `version_expr`) in the
+  `tgzr.dcc.descriptors` entry point group;
 - a package `tgzr.dcc.<name>` whose module defines `CONTEXT_CLASS`, `PLUGIN_BASE` and
   `install(runtime)` / `refresh(runtime)` / `uninstall(runtime)` (the menu, the save and
-  load hooks writing and checking the context);
+  load hooks writing and checking the context), `is_background()` / `schedule(fn)` /
+  `exit(runtime, code)` for entry points, and later `PROVIDES` with its `WorkFiles` and
+  `DccUI` (V3-D53);
 - startup hooks: Maya a module file on `MAYA_MODULE_PATH` with a `userSetup.py`,
   Houdini a package JSON on `HOUDINI_PATH`, Nuke `NUKE_PATH` with `init.py`; Qt UIs
   use the DCC's own PySide (a provided package).

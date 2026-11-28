@@ -136,6 +136,19 @@ its port and pid. Callers authenticate with a per-process secret
   `tgzr run --with-services` (also `tgzr python`) sets `TGZR_SERVICES=1`:
   `current.service(Contract)` then resolves the `tgzr.edge.services` packages of the
   environment (V3-D48), the same services NiceApps and DCC plugins use.
+- **Entry points and background runs (V3-D52):** `tgzr run --entry package.module:function`
+  calls the function instead of a command in the `python` profile (`python -m
+  tgzr.orgs.connect.entry`, with `current`; the arguments after `--` are its `sys.argv`),
+  or inside the DCC after its plugins load for a `dcc:` profile; `--background` starts the
+  DCC without its window. The function returns the exit code (an exception is 1).
+  - Every run has a folder `<home>/agent/runs/<id>`: `record.json`, `output.log` (the
+    captured output of runs the agent spawns), `result.json` (`TGZR_RUN_RESULT`, written
+    by the entry) and `status.json` (`TGZR_RUN_STATUS`: the exit code and end time,
+    written by the entry runner itself, so they survive an agent restart).
+  - `GET /processes/{id}?wait=<s>` (at most 60) returns the record with `ended_at`,
+    `exit_code`, `output` and `result`, as soon as the run ended.
+  - The GC removes run folders ended more than 30 days ago (`TGZR_RUN_KEEP_DAYS`) and
+    keeps the last 10 MB of longer logs (`TGZR_RUN_LOG_MAX_MB`).
 - **GC:** keeps environments in use, pinned (`tgzr envs pin <hash>`), used in the
   last 30 days, or an org client's current/previous/pending UI environment; above
   20 GB removes the least recently used. `tgzr envs list|gc|pin|unpin`.

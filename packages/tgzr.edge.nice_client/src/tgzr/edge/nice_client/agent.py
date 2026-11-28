@@ -72,9 +72,16 @@ class ClientAgent:
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
         dcc: str | None = None,
+        background: bool = False,
+        entry: str | None = None,
     ) -> dict[str, Any]:
         """Start ``argv`` in ``entity``'s environment for ``profile`` (detached).
-        Returns the agent's process record (``id``, ``pid``, ``note``...)."""
+        Returns the agent's process record (``id``, ``pid``, ``note``...).
+
+        For a ``dcc:`` profile ``argv`` are files to open; ``background`` starts
+        the DCC without its window. ``entry`` (``package.module:function``,
+        V3-D52) is called inside the DCC after its plugins load, or instead of a
+        command in the ``python`` profile. Follow the run with :meth:`process`."""
         entity_id = _entity_id(entity)
         if entity_id is None:
             raise ValueError("pick a context first: run needs an entity")
@@ -86,6 +93,8 @@ class ClientAgent:
             "cwd": cwd,
             "env": dict(env or {}),
             "dcc": dcc,
+            "background": background,
+            "entry": entry,
             "detach": True,
         }
         return self.client.run(body)
@@ -106,6 +115,12 @@ class ClientAgent:
 
     def processes(self) -> list[dict[str, Any]]:
         return self.client.processes()
+
+    def process(self, run_id: str, *, wait: float = 0) -> dict[str, Any]:
+        """One run's record: ``ended_at``, ``exit_code``, ``output`` (the log file),
+        ``result`` (the file the entry writes); ``wait`` (seconds, at most 60)
+        answers as soon as it ended. Blocking: call it with ``io_bound``."""
+        return self.client.process(run_id, wait=wait)
 
     def connection(self, org_url: str, *, app: str) -> Any:
         """An ``OrgSession`` on another org through a service connection (cross-org.md): this
