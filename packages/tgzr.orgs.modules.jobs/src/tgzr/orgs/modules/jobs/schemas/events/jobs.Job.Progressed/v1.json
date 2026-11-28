@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "description": "At most one per job per 30 seconds (``at``: the org's time, epoch seconds).",
+  "properties": {
+    "at": {
+      "title": "At",
+      "type": "number"
+    },
+    "attempt": {
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+    },
+    "percent": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Percent"
+    }
+  },
+  "required": [
+    "attempt",
+    "at"
+  ],
+  "title": "JobProgressed",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.Progressed",
+  "x-tgzr-schema-version": 1
+}

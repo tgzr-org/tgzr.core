@@ -1,0 +1,12 @@
+# What the hub shows for this org module (D70, V3-D42); see `tgzr.tools.devops hub-data check`.
+title = "Jobs"
+tagline = "Render and batch jobs on any farm, in the exact environment they were submitted from"
+publisher = "TGZR"
+namespace = "jobs"
+topics = ["rendering", "production"]
+provides = [
+    "Jobs submitted from DCCs, scripts and apps, recorded with their environment's lock hash",
+    "Farm-neutral events: started, progress, completed, failed, cancelled, with attempt fencing",
+    "Job tokens: a farm node acts for the submitter, for that one job only",
+    "A watchdog failing jobs whose farm node went silent",
+]

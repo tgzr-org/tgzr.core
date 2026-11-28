@@ -18,7 +18,7 @@ from opentelemetry import metrics, trace
 from pydantic import BaseModel
 from sqlalchemy import Engine
 from tgzr.orgs.eventstore import AggregateNotFound, AppendContext, ConcurrencyError, EventStore, Idempotency
-from tgzr.orgs.org.auth import Principal
+from tgzr.orgs.org.auth import Forbidden, Principal
 from tgzr.orgs.org.domain import OrgAggregate
 from tgzr.orgs.org.modules.api import CommandRejected
 from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, OwnershipError, QueryCtx
@@ -144,6 +144,13 @@ class CommandBus:
             if isinstance(payload, model)
             else model.model_validate(payload.model_dump() if isinstance(payload, BaseModel) else payload)
         )
+        if principal.job_id is not None:
+            # A job token (V3-D33): only its job's listed commands, then the submitter's relations.
+            name = f"{aggregate_type}.{command}"
+            if name not in principal.claims.get("cmds", ()) or aggregate_id != principal.job_id:
+                raise Forbidden(
+                    f"{name} on {aggregate_id or 'a new aggregate'} (a job token)", f"job:{principal.job_id}"
+                )
         # The central policy check, on the command's object (on=, default org:self).
         cctx = CommandCtx(self._contexts[spec.module], principal)
         # A callable gets the aggregate id (None for a creating command), never the loaded
@@ -260,6 +267,8 @@ class QueryBus:
         spec = self.registry.queries.get((namespace, name))
         if spec is None:
             raise UnknownQuery(f"{namespace}/{name}")
+        if principal.job_id is not None:
+            raise Forbidden(f"{namespace}.{name} (a job token runs no queries)", f"job:{principal.job_id}")
         model = spec.params_model
         data = params if isinstance(params, model) else model.model_validate(params)
         obj = spec.on(None, data, None) if callable(spec.on) else spec.on

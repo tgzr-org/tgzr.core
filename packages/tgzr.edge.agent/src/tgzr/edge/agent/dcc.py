@@ -118,3 +118,36 @@ def choose_dcc(
     if chosen.install != highest.install and _target_of(chosen) != _target_of(highest):
         answer = None  # ensure_context asks again with this install's target
     return DccChoice(desc, chosen, answer)
+
+
+def choose_dcc_for_lock(
+    agent: Agent,
+    name: str,
+    lock_text: str,
+    *,
+    what: str = "This job",
+    progress: Progress = lambda _m: None,
+) -> DccChoice:
+    """A farm job's DCC (V3-D33: its token runs no queries): the highest install
+    whose Python matches the lock's ``# target:`` header, without asking the org."""
+    from tgzr.dcc.core.bootstrap import _platform_matches  # pyright: ignore[reportPrivateUsage]
+
+    from .agent import lock_target
+
+    found = agent.dcc_descriptors if agent.dcc_descriptors is not None else descriptors()
+    if name not in found:
+        known = ", ".join(sorted(found)) or "none"
+        raise UnknownDcc(f"no tgzr integration for {name!r} is installed with the agent (known DCCs: {known})")
+    desc = found[name]
+    title = desc.title or name.capitalize()
+    progress(f"looking for {title}")
+    target = lock_target(lock_text)
+    probed = [
+        (i, p)
+        for i, p in probe_all(ProbeCache(agent.home), desc)
+        if target is None or (p.python_minor == target[0] and _platform_matches(target[1], p.python_platform))
+    ]
+    if not probed:
+        wanted = f" with Python {target[0]} on {target[1]}" if target else ""
+        raise DccNotInstalled(f"{what} needs {title}{wanted}, which was not found on this computer")
+    return DccChoice(desc, choose_install(probed, "", what=what, title=title))

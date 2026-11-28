@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "exit_code": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Exit Code"
+    },
+    "logs_ref": {
+      "default": "",
+      "title": "Logs Ref",
+      "type": "string"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "attempt",
+    "reason"
+  ],
+  "title": "JobFailed",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.Failed",
+  "x-tgzr-schema-version": 1
+}

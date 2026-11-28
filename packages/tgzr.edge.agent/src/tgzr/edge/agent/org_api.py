@@ -89,15 +89,19 @@ class OrgApi:
         self.invalidate = invalidate
         self.http = http or httpx.Client(timeout=130)  # the org may resolve for up to 120 s
 
-    def _call(self, org: str, method: str, path: str, json_body: Any = None) -> httpx.Response:
+    def _call(
+        self, org: str, method: str, path: str, json_body: Any = None, *, token: str | None = None
+    ) -> httpx.Response:
+        """``token``: use this bearer (a farm job's token, V3-D33) instead of the broker's."""
         url = org.rstrip("/") + path
+        given = token
         for attempt in (1, 2):
-            token = self.token(org)
+            token = given or self.token(org)
             try:
                 r = self.http.request(method, url, json=json_body, headers={"Authorization": f"Bearer {token}"})
             except httpx.TransportError as e:
                 raise OrgUnreachable(f"{org} cannot be reached: {e}") from e
-            if r.status_code == 401 and attempt == 1:
+            if r.status_code == 401 and attempt == 1 and given is None:
                 self.invalidate(org, token)
                 continue
             if r.status_code >= 400:
@@ -113,8 +117,8 @@ class OrgApi:
             raise OrgRefused(f"{org} gave no lock for this context: {str(result)[:200]}")
         return ContextAnswer.from_json(result)
 
-    def lock(self, org: str, lock_hash: str) -> str:
-        return self._call(org, "GET", f"/locks/{lock_hash}").text
+    def lock(self, org: str, lock_hash: str, *, token: str | None = None) -> str:
+        return self._call(org, "GET", f"/locks/{lock_hash}", token=token).text
 
     def edge_requirements(self, org: str, params: Mapping[str, Any]) -> dict[str, Any]:
         """The ``edge_requirements`` answer (V3-D22): ``lock_hash``, ``lock_text``, ``conflicts``..."""

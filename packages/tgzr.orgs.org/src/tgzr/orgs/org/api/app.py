@@ -343,6 +343,14 @@ def _error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_error)
 
 
+def _job_route(request: Request) -> bool:
+    """The routes a job token may use: send a command, read an environment lock."""
+    path = request.url.path
+    return (request.method == "POST" and path == "/commands") or (
+        request.method == "GET" and path.startswith("/locks/")
+    )
+
+
 def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -365,14 +373,24 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     _error_handlers(app)
 
     def principal(
+        request: Request,
         creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     ) -> Principal:
         # Sync dependency: runs in the threadpool (JWKS fetch may do I/O).
         if creds is None or creds.scheme.lower() != "bearer":
             raise AuthError("missing bearer token")
-        return org.authenticator.authenticate(creds.credentials)
+        p = org.authenticator.authenticate(creds.credentials, allow_job=True)
+        if p.job_id is not None and not _job_route(request):
+            # A job token (V3-D33) sends its job's commands and reads locks, nothing else.
+            raise Forbidden("its job's commands only (a job token)", request.url.path)
+        return p
 
     Auth = Annotated[Principal, Depends(principal)]
+
+    @app.get("/.well-known/jwks.json", tags=["org"], operation_id="job_token_keys")
+    def job_token_keys() -> dict[str, Any]:
+        """The public key of this org's job tokens (V3-D33). No authentication."""
+        return org.job_tokens.jwks()
 
     # -- operational ----------------------------------------------------
 

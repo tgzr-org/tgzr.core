@@ -41,6 +41,7 @@ IN_BLENDER = [  # the packages imported inside Blender (V3-D34)
     "tgzr.orgs.modules.directory",
     "tgzr.orgs.modules.tasks",
     "tgzr.libs.services",
+    "tgzr.orgs.modules.jobs",
 ]
 
 

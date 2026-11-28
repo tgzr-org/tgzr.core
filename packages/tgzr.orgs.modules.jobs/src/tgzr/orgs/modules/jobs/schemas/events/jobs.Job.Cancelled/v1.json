@@ -1,0 +1,14 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "title": "JobCancelled",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.Cancelled",
+  "x-tgzr-schema-version": 1
+}

@@ -8,15 +8,17 @@ sub-commands to :func:`main`; this package keeps the ``tgzr-agent`` script.
     tgzr [--home-dir PATH] agent                         # run the agent (also: --headless later)
     tgzr signin --org URL | signout --org URL
     tgzr run --org URL --context ENTITY [--profile python] [--detach] [--with-services]
-             [--background] [--entry package.module:function] -- ARGV...
+             [--background] [--entry package.module:function] [--lock HASH] -- ARGV...
     tgzr python --org URL --context ENTITY [--profile python] [--with-services] [ARGS...]
     tgzr envs list | gc [--budget-gb N] [--dry-run] | pin HASH | unpin HASH
+    tgzr envs ensure --org URL --lock HASH [--kind venv|target] [--interpreter X]
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -62,6 +64,17 @@ def parser() -> argparse.ArgumentParser:
             " command for the python profile (its arguments after --)",
         )
         sp.add_argument(
+            "--env",
+            action="append",
+            metavar="KEY=VALUE",
+            help="an environment variable for the process (repeatable): frames of a farm task...",
+        )
+        sp.add_argument(
+            "--lock",
+            default=None,
+            help="run in this lock hash's environment instead of the context's current one (a farm job's)",
+        )
+        sp.add_argument(
             "--with-services",
             action="store_true",
             help="bind the tgzr.edge.services packages for tgzr.orgs.connect.script.current.service() (V3-D48)",
@@ -81,6 +94,11 @@ def parser() -> argparse.ArgumentParser:
         es.add_parser(name, help=f"{'protect' if name == 'pin' else 'unprotect'} an environment from GC").add_argument(
             "hash", help="the environment's lock hash (see envs list)"
         )
+    ensure = es.add_parser("ensure", help="build a lock hash's environment if missing (a farm job's pre-task step)")
+    ensure.add_argument("--org", required=True, help="the org's URL (where the lock is fetched)")
+    ensure.add_argument("--lock", required=True, help="the lock hash")
+    ensure.add_argument("--kind", choices=["venv", "target"], default="venv", help="venv (default) or a DCC's folder")
+    ensure.add_argument("--interpreter", default="", help="venv: a Python version (default: the lock's)")
     return p
 
 
@@ -132,6 +150,16 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
         body["background"] = True
     if args.entry:
         body["entry"] = args.entry
+    if args.lock:
+        body["lock_hash"] = args.lock
+        if os.environ.get("TGZR_JOB_TOKEN"):  # a farm node: the job's token, not a member's sign-in (V3-D33)
+            body["job_token"] = os.environ["TGZR_JOB_TOKEN"]
+    for item in args.env or ():
+        key, sep, value = item.partition("=")
+        if not sep or not key:
+            print(f"tgzr run: --env takes KEY=VALUE, got {item!r}", file=sys.stderr)
+            return 2
+        body.setdefault("env", {})[key] = value
 
     def progress(msg: str) -> None:
         print(f"tgzr: {msg}", file=sys.stderr)
@@ -139,9 +167,12 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
     # Build first with progress on the terminal; /run then finds it ready. A DCC's
     # environment depends on the install the agent picks: /run probes and builds it.
     if not is_dcc:
-        ensured = client.ensure(
-            {"org": args.org, "context": {"entity_id": args.context, "profile": args.profile}}, progress
+        what: dict[str, Any] = (
+            {"lock_hash": args.lock, "job_token": body.get("job_token")}
+            if args.lock
+            else {"context": {"entity_id": args.context, "profile": args.profile}}
         )
+        ensured = client.ensure({"org": args.org, **what}, progress)
         if ensured.get("note"):
             progress(str(ensured["note"]))
     else:
@@ -230,6 +261,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.envs_command in ("pin", "unpin"):
             client.pin(args.hash, args.envs_command == "pin")
             print(f"{args.envs_command}ned {args.hash}")
+        elif args.envs_command == "ensure":
+            body = {"org": args.org, "lock_hash": args.lock, "kind": args.kind, "interpreter": args.interpreter}
+            if os.environ.get("TGZR_JOB_TOKEN"):
+                body["job_token"] = os.environ["TGZR_JOB_TOKEN"]
+            env = client.ensure(body, lambda m: print(f"tgzr: {m}", file=sys.stderr))
+            print(json.dumps(env))
     except AgentError as e:
         print(f"tgzr: {e}", file=sys.stderr)
         return 1

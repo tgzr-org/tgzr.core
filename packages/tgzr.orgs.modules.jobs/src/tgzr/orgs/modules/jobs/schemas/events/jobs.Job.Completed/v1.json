@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "exit_code": {
+      "default": 0,
+      "title": "Exit Code",
+      "type": "integer"
+    },
+    "outputs_ref": {
+      "default": "",
+      "title": "Outputs Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "attempt"
+  ],
+  "title": "JobCompleted",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.Completed",
+  "x-tgzr-schema-version": 1
+}

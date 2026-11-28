@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "A heartbeat, at most one per job per minute (``at``: the org's time, epoch seconds).",
+  "properties": {
+    "at": {
+      "title": "At",
+      "type": "number"
+    },
+    "attempt": {
+      "title": "Attempt",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "attempt",
+    "at"
+  ],
+  "title": "JobAlive",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.Alive",
+  "x-tgzr-schema-version": 1
+}

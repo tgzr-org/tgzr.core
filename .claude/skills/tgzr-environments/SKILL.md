@@ -149,6 +149,12 @@ its port and pid. Callers authenticate with a per-process secret
     `exit_code`, `output` and `result`, as soon as the run ended.
   - The GC removes run folders ended more than 30 days ago (`TGZR_RUN_KEEP_DAYS`) and
     keeps the last 10 MB of longer logs (`TGZR_RUN_LOG_MAX_MB`).
+- **Runs by lock hash (farm jobs):** `tgzr run --lock <hash>` runs in that environment, not the
+  context's current one (a job runs in the lock it was submitted with); `tgzr envs ensure --org
+  <org> --lock <hash>` builds it ahead (a farm task's pre-step); `--env KEY=VALUE` adds variables
+  (a task's frames). With `TGZR_JOB_TOKEN` set (a farm worker, no member signed in) the agent
+  fetches the lock with the job's token (V3-D33) and chooses a DCC install from the lock's
+  `# target:` header, without asking the org; workers use an unmanaged home with approved indexes.
 - **GC:** keeps environments in use, pinned (`tgzr envs pin <hash>`), used in the
   last 30 days, or an org client's current/previous/pending UI environment; above
   20 GB removes the least recently used. `tgzr envs list|gc|pin|unpin`.

@@ -10,7 +10,7 @@ dependencies = ["tgzr.dcc.core"]
 [project.optional-dependencies]
 # The example plugin's contracts; an org enables the example with
 # tgzr.dcc.blender[example] in its spec and TGZR_DCC_PLUGINS=example in its env.
-example = ["tgzr.orgs.modules.tasks"]
+example = ["tgzr.orgs.modules.tasks", "tgzr.orgs.modules.jobs"]
 
 [project.entry-points."tgzr.dcc.descriptors"]
 blender = "tgzr.dcc.blender.descriptor:BlenderDescriptor"

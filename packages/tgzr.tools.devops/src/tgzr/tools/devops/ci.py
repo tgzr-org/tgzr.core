@@ -56,6 +56,7 @@ BLENDER_PACKAGES = (
     "tgzr.libs.services",
     "tgzr.orgs.modules.directory",
     "tgzr.orgs.modules.tasks",
+    "tgzr.orgs.modules.jobs",
 )
 BLENDER_TEST_PACKAGES = ("tgzr.dcc.blender", "tgzr.dcc.core", "tgzr.edge.agent")
 BLENDER_IMPORTS = (

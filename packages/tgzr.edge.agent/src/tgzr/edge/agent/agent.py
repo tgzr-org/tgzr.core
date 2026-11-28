@@ -38,7 +38,7 @@ from tgzr.libs.localserver import Principal, Secrets
 from . import gc as _gc
 from .broker import TokenBroker
 from .clients import ClientManager
-from .dcc import DccChoice, choose_dcc, context_params, dcc_name
+from .dcc import DccChoice, choose_dcc, choose_dcc_for_lock, context_params, dcc_name
 from .managed import Connections, ManagedPolicy, Managing
 from .org_api import ContextAnswer, OrgApi, OrgUnreachable
 from .policy import PublisherPolicy
@@ -59,6 +59,26 @@ ENV_VARS = (
 
 class Offline(Exception):
     """The org cannot be reached and there is no cached answer for this context."""
+
+
+def lock_target(lock_text: str) -> tuple[str, str] | None:
+    """The Python minor version and platform a lock was resolved for (its
+    ``# target:`` header line), or None."""
+    for line in lock_text.splitlines():
+        if line.startswith("# target:"):
+            parts = line[len("# target:") :].split()
+            if len(parts) >= 2:
+                return ".".join(parts[0].split(".")[:2]), parts[1]
+            return None
+        if line and not line.startswith("#"):
+            break
+    return None
+
+
+def lock_python(lock_text: str) -> str:
+    """The Python minor version of :func:`lock_target`, or ""."""
+    target = lock_target(lock_text)
+    return target[0] if target else ""
 
 
 def _now() -> str:
@@ -352,15 +372,19 @@ class Agent:
         lock_text: str | None = None,
         what: str = "This environment",
         progress: Progress = lambda _m: None,
+        token: str | None = None,
     ) -> EnvInfo:
-        """The ready environment for ``lock_hash``, fetching the lock from the org if needed."""
+        """The ready environment for ``lock_hash``, fetching the lock from the org if
+        needed (with ``token``, a farm job's, instead of the broker's)."""
         info = self.store.get(lock_hash)
         if info is not None and info.ready:
             self.store.touch(lock_hash)
             return info
         if lock_text is None:
             progress(f"fetching lock {lock_hash[:12]} from {org}")
-            lock_text = self.org_api.lock(org, lock_hash)
+            lock_text = self.org_api.lock(org, lock_hash, token=token)
+        if kind != "target" and not interpreter:
+            interpreter = lock_python(lock_text)  # built by lock hash alone (a farm job): the lock's Python
         req = BuildRequest(
             lock_hash=lock_hash,
             lock_text=lock_text,
@@ -457,6 +481,8 @@ class Agent:
         progress: Progress = lambda _m: None,
         background: bool = False,
         entry: str | None = None,
+        lock_hash: str | None = None,
+        job_token: str | None = None,
     ) -> RunPlan:
         """Context query, ensure, then the command and environment to spawn.
         The process is tracked from here (its secret is live); :meth:`attach`
@@ -465,22 +491,46 @@ class Agent:
         ``background``: a DCC without its window. ``entry``
         (``package.module:function``, V3-D52): inside a DCC, called after the
         plugins load; in the ``python`` and ``farm:`` profiles, run instead of a
-        command (``argv`` are its arguments)."""
+        command (``argv`` are its arguments). ``lock_hash``: run in that
+        environment, not the context's current one (a farm job runs in the lock hash
+        it was submitted with); the spec's environment variables then come from the
+        context only if its lock is the same. ``job_token`` (with ``lock_hash``): a
+        farm node without a member's sign-in: the lock is fetched with the job's
+        token (V3-D33) and a DCC install is chosen from the lock's header."""
         if entry is not None and not ENTRY_RE.match(entry):
             raise ValueError(f"entry {entry!r}: expected 'package.module:function'")
         choice: DccChoice | None = None
         name = dcc_name(profile, dcc)
-        if name:
+        if name and lock_hash and job_token:
+            lock_text = self.org_api.lock(org, lock_hash, token=job_token)
+            choice = choose_dcc_for_lock(self, name, lock_text, what=f"job {lock_hash[:12]}", progress=progress)
+            dcc = choice.mapping
+        elif name:
             # dcc.md "Launching": probe the chosen install, ask the org with its target and provided set
             choice = choose_dcc(self, org, entity_id, profile, name, progress=progress)
             dcc = choice.mapping
         elif not argv and entry is None:
             raise ValueError("nothing to run: argv is empty")
-        answer, info, note = self.ensure_context(
-            org, entity_id, profile, dcc=dcc, progress=progress, known=choice.answer if choice else None
-        )
+        if lock_hash:
+            info = self.ensure(
+                org,
+                lock_hash,
+                kind="target" if dcc else "venv",
+                interpreter=str(dcc["python"]) if dcc else "",
+                target=host_target(),
+                what=f"{entity_id} ({profile}, lock {lock_hash[:12]})",
+                progress=progress,
+                token=job_token,
+            )
+            known = choice.answer if choice else None
+            answer = known[0] if known is not None and known[0].lock_hash == lock_hash else None
+            note = ""
+        else:
+            answer, info, note = self.ensure_context(
+                org, entity_id, profile, dcc=dcc, progress=progress, known=choice.answer if choice else None
+            )
         child_env = dict(os.environ)
-        for name, value in answer.env.items():
+        for name, value in answer.env.items() if answer is not None else ():
             if value is None:
                 child_env.pop(name, None)
             else:

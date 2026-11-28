@@ -1,0 +1,68 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "entry": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Entry"
+    },
+    "farm": {
+      "title": "Farm",
+      "type": "string"
+    },
+    "inputs_hash": {
+      "default": "",
+      "title": "Inputs Hash",
+      "type": "string"
+    },
+    "job_type": {
+      "title": "Job Type",
+      "type": "string"
+    },
+    "lock_hash": {
+      "title": "Lock Hash",
+      "type": "string"
+    },
+    "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+    },
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    },
+    "submitted_by": {
+      "title": "Submitted By",
+      "type": "string"
+    },
+    "title": {
+      "default": "",
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "entity_id",
+    "farm",
+    "job_type",
+    "profile",
+    "lock_hash",
+    "submitted_by"
+  ],
+  "title": "JobSubmitted",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.Submitted",
+  "x-tgzr-schema-version": 1
+}

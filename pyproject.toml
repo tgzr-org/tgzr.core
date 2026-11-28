@@ -48,6 +48,7 @@ members = ["packages/*"]
 "tgzr.edge.nice_apps.orgs_connections" = {workspace = true}
 "tgzr.edge.nice_brandings.example" = {workspace = true}
 "tgzr.edge.nice_client" = {workspace = true}
+"tgzr.farm.deadline" = {workspace = true}
 "tgzr.libs.localserver" = {workspace = true}
 "tgzr.libs.nice" = {workspace = true}
 "tgzr.libs.package_management" = {workspace = true}
@@ -59,6 +60,7 @@ members = ["packages/*"]
 "tgzr.orgs.eventstore" = {workspace = true}
 "tgzr.orgs.modules.community" = {workspace = true}
 "tgzr.orgs.modules.directory" = {workspace = true}
+"tgzr.orgs.modules.jobs" = {workspace = true}
 "tgzr.orgs.modules.messages" = {workspace = true}
 "tgzr.orgs.modules.tasks" = {workspace = true}
 "tgzr.orgs.org" = {workspace = true}

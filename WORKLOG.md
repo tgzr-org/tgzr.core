@@ -31,7 +31,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 | PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
 | Between M7 and M8: `tgzr.libs.plugins`, one `EntityRef` (V3-D50, V3-D51) | built 2026-11-28, not released |
-| M8 Headless and farm | in progress: V3-D48 (services, script context V3-D54), V3-D52 (entry points), V3-D53 (WorkFiles, DccUI) built; next: jobs |
+| M8 Headless and farm | in progress: V3-D48, V3-D52, V3-D53, jobs, job tokens, Deadline (event plugin, submit) built; next: running reactors |
 | After M8: settings (V3-D49) | `settings.md` first, reviewed by ANDARTECH |
 
 ## M1 progress (2026-11-23)
@@ -178,6 +178,32 @@ no release):**
 - Checked: unit tests; real Blender 5.3 background: defaults, notify/progress lines, ask and
   `InputRequired`, the dialog's operator executed directly, save/open/new, a PROD plugin replacing
   `WorkFiles`. **Not checked:** the GUI paths (popup, progress, the dialog) — no display here.
+
+**M8 step 4, jobs and job tokens (V3-D27, V3-D33), built 2026-11-28:**
+- New package `tgzr.orgs.modules.jobs` (36 members): contract (`SubmitJob`... `FARM_COMMANDS`, `JobRow`,
+  `jobs.get|list|lost|token`), server (aggregate `jobs.Job` with attempt fencing, throttled `Progressed`
+  and `Alive`, projection `jobs.jobs`, migration `jobs_0001`, schemas), watchdog
+  (`python -m tgzr.orgs.modules.jobs.watchdog`, extra `[watchdog]`), hub data, the `tgzr-farm-jobs` skill.
+- Org: `tgzr.orgs.org.job_tokens` (Ed25519, setting `job_signing_key` / `secrets/job_signing_key`,
+  generated when unset; `job_token_hours`), `GET /.well-known/jwks.json`, `Principal.job_id`,
+  `Authenticator.authenticate(..., allow_job=)`, the API takes job tokens on `POST /commands` and
+  `GET /locks/...` only, the command bus checks the token's commands and job, the query bus refuses them.
+- The Blender example's Submit render uses the contract (the session's lock hash, entry
+  `tgzr.dcc.blender.example:render`); `tgzr.dcc.blender[example]` adds the jobs contract.
+- Checked: the jobs tests on SQLite and PostgreSQL (events, fencing, throttling, idempotent retries,
+  permissions, the watchdog, job tokens in process and through the API).
+
+**M8 step 5, the Deadline adapter and runs by lock hash, built 2026-11-28:**
+- New package `tgzr.farm.deadline` (37 members): `submit.submit` (a CommandLine job running
+  `tgzr run --lock <hash> ...` with `TGZR_JOB_TOKEN`; records `external_id`), `DeadlineWebService`,
+  `events.TgzrJobEvents` (standard library only), the plugin files (`plugin/TGZR/TGZR.py`, `.param`),
+  `tgzr-deadline install-plugin <repository>`.
+- Agent: `tgzr run --lock` / `--env`, `tgzr envs ensure --lock`, `POST /run {lock_hash, job_token}`;
+  with `TGZR_JOB_TOKEN` the lock is fetched with the job's token and the DCC install chosen from the
+  lock's header (`choose_dcc_for_lock`).
+- Checked: the Deadline tests (job documents, submit against a fake Web Service, the event logic
+  against the org's API with the job token, a requeue as attempt 2, the installer) and the agent
+  tests. **Not checked:** a real Deadline repository and worker (owner).
 
 Read `tgzr.pm.claude/handoff-2026-11-27-discover.md` first (0.327: the Discover app, presenting, desktop fullscreen; what to check by hand).
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;

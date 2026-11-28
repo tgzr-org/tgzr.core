@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "external_id": {
+      "title": "External Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "external_id"
+  ],
+  "title": "JobExternalIdRecorded",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.ExternalIdRecorded",
+  "x-tgzr-schema-version": 1
+}

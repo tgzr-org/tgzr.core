@@ -168,3 +168,64 @@ def test_tgzr_run_entry_returns_the_entrys_code_and_records_it(agent, fake_org, 
     assert cli.main([*home, *args]) == 7
     [run_dir] = [p for p in agent.runs_dir.iterdir() if (p / "status.json").exists()]
     assert agent.process(run_dir.name).exit_code == 7
+
+
+H_JOB = "d" * 64  # the lock a job was submitted with; the context has moved on to H since
+
+
+def test_a_run_by_lock_hash_uses_that_environment_not_the_contexts(agent, fake_org, builder):
+    _python(agent, fake_org)  # the context's current lock: H
+    fake_org.locks[H_JOB] = "# target: 3.12.9 x86_64-unknown-linux-gnu\niniconfig==2.0.0 --hash=sha256:00\n"
+    plan = agent.prepare_run(fake_org.url, "e", "python", ["python", "-V"], lock_hash=H_JOB)
+    assert plan.env["TGZR_LOCK_HASH"] == H_JOB and plan.record.lock_hash == H_JOB
+    built = agent.store.get(H_JOB)
+    assert built is not None and built.interpreter == "3.12"  # from the lock's header
+    assert builder.builds[-1] == H_JOB
+    agent.attach(plan.record.id, exit_code=0)
+
+
+def test_tgzr_envs_ensure_builds_a_lock_hash(agent, fake_org, builder, monkeypatch, tmp_path, capsys):
+    from starlette.testclient import TestClient
+    from tgzr.edge.agent import AgentClient, cli
+    from tgzr.edge.agent.server import build_server
+
+    fake_org.locks[H_JOB] = "# target: 3.12.9 x86_64-unknown-linux-gnu\niniconfig==2.0.0 --hash=sha256:00\n"
+    server, _ = build_server(agent.home, agent=agent, port=45996, secret="user-secret")
+    client = AgentClient(
+        "http://127.0.0.1:45996", "user-secret", http=TestClient(server.config.app, base_url="http://127.0.0.1:45996")
+    )
+    monkeypatch.setattr(cli, "_client", lambda home: client)
+    home = ["--home-dir", str(tmp_path / "home")]
+    assert cli.main([*home, "envs", "ensure", "--org", fake_org.url, "--lock", H_JOB]) == 0
+    assert json.loads(capsys.readouterr().out)["hash"] == H_JOB and builder.builds == [H_JOB]
+
+
+def test_a_farm_node_fetches_the_lock_with_the_job_token(agent, fake_org, builder, tmp_path):
+    """No member signed in on a farm node: the job's token (V3-D33) fetches its lock, and a
+    DCC install is chosen from the lock's header, without asking the org for a context."""
+    from dcc_fakes import FakeDescriptor
+
+    exe = tmp_path / "fakedcc-5.3" / "fakedcc.exe"
+    exe.parent.mkdir()
+    exe.write_text("")
+    agent.dcc_descriptors = {"fakedcc": FakeDescriptor({exe: "5.3.0"})}
+    probe_python = f"{sys.version_info.major}.{sys.version_info.minor}"
+    from tgzr.edge.agent.agent import host_target
+
+    platform = host_target()["python_platform"]
+    fake_org.locks[H_JOB] = f"# target: {probe_python}.0 {platform}\niniconfig==2.0.0 --hash=sha256:00\n"
+    plan = agent.prepare_run(
+        fake_org.url,
+        "sh010",
+        "dcc:fakedcc",
+        [],
+        background=True,
+        entry="studio.render:run",
+        lock_hash=H_JOB,
+        job_token="job-token-1",
+    )
+    assert plan.env["TGZR_LOCK_HASH"] == H_JOB and plan.env["TGZR_DCC_ENTRY"] == "studio.render:run"
+    assert fake_org.tokens_seen and set(fake_org.tokens_seen) == {"Bearer job-token-1"}  # no context query
+    fake_org.locks["e" * 64] = f"# target: 2.7.0 {platform}\nx==1 --hash=sha256:00\n"
+    with pytest.raises(LookupError, match="needs FakeDCC with Python 2.7"):
+        agent.prepare_run(fake_org.url, "sh010", "dcc:fakedcc", [], lock_hash="e" * 64, job_token="job-token-1")

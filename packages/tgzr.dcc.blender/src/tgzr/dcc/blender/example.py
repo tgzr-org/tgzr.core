@@ -18,11 +18,12 @@ Every call goes through module contracts with ``ctx.session``.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from .plugin import BlenderContext, BlenderPlugin
 
-__all__ = ["ExamplePlugin", "batch_info", "context_tasks", "mark_done", "submit_render"]
+__all__ = ["ExamplePlugin", "batch_info", "context_tasks", "mark_done", "render", "submit_render"]
 
 
 def context_tasks(ctx: BlenderContext) -> list[Any]:
@@ -40,25 +41,50 @@ def mark_done(ctx: BlenderContext, task_id: str) -> None:
     )
 
 
-def submit_render(ctx: BlenderContext, blend_file: str, frames: str = "1") -> str:
-    """Create a ``jobs`` job rendering ``blend_file``; returns the job id."""
+def submit_render(ctx: BlenderContext, blend_file: str, frames: str = "1", farm: str = "local") -> str:
+    """Submit a ``jobs`` job rendering ``blend_file`` in this session's environment
+    (its lock hash: the farm node runs the same plugins); returns the job id. The
+    node runs :func:`render` (a V3-D52 entry point) in Blender, in background."""
     try:
         from tgzr.orgs.modules.jobs import contract as jobs  # pyright: ignore[reportMissingImports]
     except ImportError as e:
-        raise RuntimeError("this org has no jobs module yet (headless-and-farm.md): nothing was submitted") from e
+        raise RuntimeError("the jobs module's contract is not in this environment: nothing was submitted") from e
     from tgzr.orgs.connect import idempotency_key_for
 
     result = ctx.session.command(
-        jobs.create_job,
-        {
-            "entity_id": ctx.entity.id,
-            "profile": "farm:render",
-            "kind": "blender.render",
-            "params": {"file": blend_file, "frames": frames},
-        },
+        jobs.submit_job,
+        jobs.SubmitJob(
+            entity_id=ctx.entity.id,
+            farm=farm,
+            job_type="blender.render",
+            profile=ctx.profile or "dcc:blender",
+            lock_hash=ctx.lock_hash,
+            entry="tgzr.dcc.blender.example:render",
+            params={"file": blend_file, "frames": frames},
+            title=f"Render {Path(blend_file).name} {frames}",
+        ),
         idempotency_key=idempotency_key_for("render", ctx.entity.id, blend_file, frames),
     )
     return str(getattr(result, "aggregate_id", "") or "")
+
+
+def render(runtime: Any) -> int:
+    """The farm side of :func:`submit_render` (an entry point): renders the frames of
+    the open file (``TGZR_JOB_FRAMES``, default the scene's range) to ``TGZR_JOB_OUTPUT``."""
+    import os
+
+    import bpy  # pyright: ignore[reportMissingImports]
+
+    scene = bpy.context.scene
+    frames = os.environ.get("TGZR_JOB_FRAMES", "")
+    if frames:
+        first, _, last = frames.partition("-")
+        scene.frame_start, scene.frame_end = int(first), int(last or first)
+    output = os.environ.get("TGZR_JOB_OUTPUT")
+    if output:
+        scene.render.filepath = output
+    bpy.ops.render.render(animation=True)
+    return 0
 
 
 class ExamplePlugin(BlenderPlugin):

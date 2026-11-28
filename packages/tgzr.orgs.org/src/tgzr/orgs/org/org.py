@@ -6,6 +6,7 @@ import logging
 import threading
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from packaging.version import Version
@@ -116,6 +117,15 @@ class Org:
         # Set when the server is asked to stop (serve): long-lived responses (event streams)
         # end by themselves, so the stop does not wait for them.
         self.stopping = threading.Event()
+        # Farm job tokens (V3-D33), signed with the org's own key.
+        from tgzr.orgs.org.job_tokens import JobTokens, load_or_create_key
+
+        signing = settings.job_signing_key.get_secret_value() if settings.job_signing_key else None
+        self.job_tokens = JobTokens(
+            load_or_create_key(signing, Path(settings.project_dir) / "secrets" / "job_signing_key"),
+            issuer=(settings.public_url or f"tgzr-org:{settings.name}").rstrip("/"),
+            ttl_hours=settings.job_token_hours,
+        )
         self.authenticator = Authenticator(
             settings,
             jwks_fetch=jwks_fetch,
@@ -125,6 +135,7 @@ class Org:
             members=self.members,
             links=self.link_book,
         )
+        self.authenticator.job_tokens = self.job_tokens
         # Relation-based access (V3-D16/17): the closure index is kept by the
         # entities tree projection; the buses ask decide() (see there).
         from tgzr.orgs.org.builtin.entities import ancestors as entities_ancestors

@@ -15,8 +15,13 @@
     },
     "tgzr-environments": {
       "distribution": "tgzr.orgs.org",
-      "version": "0.328.dev4+g6ae4cf24a.d20261128",
-      "digest": "4017e3854de61df2e87f26516482c0419657ca77a1f048aad5d06683433cca2b"
+      "version": "0.328.dev7+g637f690c0.d20261128",
+      "digest": "80bed8d90bcbc6f2f71c44db2a030b47dd5a66abc7673dc2efcd3cd4619b344f"
+    },
+    "tgzr-farm-jobs": {
+      "distribution": "tgzr.orgs.modules.jobs",
+      "version": "0.328.dev7+g637f690c0.d20261128",
+      "digest": "ce104cd9ca980038c7f6d489de8e79d6f1e576b90174dad9372ee6d389ed337e"
     },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",
@@ -50,8 +55,8 @@
     },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
-      "version": "0.328.dev4+g6ae4cf24a.d20261128",
-      "digest": "bf5286fe12b0589c3cba231f48f7f0c1f7d509fa19ca846a5f6a8718cbe9fd2c"
+      "version": "0.328.dev7+g637f690c0.d20261128",
+      "digest": "0753ce8a61ec85b9c7521636ac60f8841fb91621aef0968fb7423955121630d5"
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",

@@ -139,6 +139,10 @@ class OrgSettings(BaseSettings):
     org_client_id: str | None = None
     org_client_subject: str | None = None  # the tokens' 'sub' (default: org_client_id)
     org_client_secret: SecretStr | None = None  # secrets/org_client_secret
+    # Farm job tokens (V3-D33): the Ed25519 signing key (PEM, secrets/job_signing_key;
+    # generated there when unset) and how long a token lives.
+    job_signing_key: SecretStr | None = None
+    job_token_hours: float = 72.0
 
     # -- admin UI (D38; extra 'tgzr.orgs.org[admin-ui]') -------------------------
     admin_ui: bool = False  # mount the NiceGUI admin UI at /adminui

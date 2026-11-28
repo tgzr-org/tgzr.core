@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "node": {
+      "title": "Node",
+      "type": "string"
+    }
+  },
+  "required": [
+    "attempt",
+    "node"
+  ],
+  "title": "JobStarted",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.Started",
+  "x-tgzr-schema-version": 1
+}

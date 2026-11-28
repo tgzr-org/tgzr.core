@@ -7,7 +7,7 @@
 | ``GET /environments`` | hash, kind, size, last used, pinned, in use |
 | ``POST /environments/gc`` | ``{budget_gb?, dry_run?}``: remove unused environments |
 | ``POST /environments/{hash}/pin`` / ``DELETE`` | pin, unpin |
-| ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?, background?, entry?}`` (V3-D52) |
+| ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?, background?, entry?, lock_hash?}`` (V3-D52; ``lock_hash``: a farm job's environment) |
 | ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid (or the exit code) of a ``detach: false`` run |
 | ``GET /processes/{id}?wait=<s>`` | one run's record (also ended, after an agent restart): ``ended_at``, ``exit_code``, ``output``, ``result``; ``wait`` long-polls for the end |
 | ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out (also org clients) |
@@ -245,6 +245,7 @@ def create_app(agent: Agent) -> Starlette:
                     interpreter=str(data.get("interpreter") or ""),
                     lock_text=data.get("lock_text"),
                     progress=progress,
+                    token=str(data["job_token"]) if data.get("job_token") else None,
                 )
                 return _env_payload(info)
             ctx = data.get("context")
@@ -329,6 +330,8 @@ def create_app(agent: Agent) -> Starlette:
                 "dcc": data.get("dcc"),
                 "background": bool(data.get("background")),
                 "entry": str(data["entry"]) if data.get("entry") else None,
+                "lock_hash": str(data["lock_hash"]) if data.get("lock_hash") else None,
+                "job_token": str(data["job_token"]) if data.get("job_token") else None,
             }
             args = (str(data["org"]), str(data["entity_id"]), str(data.get("profile") or "python"), argv)
             if data.get("detach", True):
