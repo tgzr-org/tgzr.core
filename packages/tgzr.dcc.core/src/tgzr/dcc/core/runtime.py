@@ -186,7 +186,7 @@ class DccContext:
 
     # -- services (V3-D48) ------------------------------------------------------------------
 
-    def bind_services(self, registry: ServiceRegistry) -> None:
+    def bind_services(self, registry: ServiceRegistry | None) -> None:
         """Called by plugin loading: the services of this process."""
         self._services = registry
 
@@ -319,7 +319,7 @@ class DccRuntime:
         base = getattr(self.integration, "PLUGIN_BASE", DccPlugin)
         refused: list[PluginRecord] = []
         if "packages" not in kw:
-            found = load_service_packages()
+            found = load_service_packages(runtime="dcc")
             kw["packages"] = found.packages
             refused = [PluginRecord(n, "refused", f"service package: {r}") for n, r in found.refused.items()]
         kw.setdefault("defaults", tuple(getattr(self.integration, "PROVIDES", ())))

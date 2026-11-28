@@ -19,6 +19,10 @@ org = ["tgzr.orgs.org"]  # the module contribution adding tgzr.dcc.<name> to dcc
 [project.entry-points."tgzr.orgs.modules"]
 dcc = "tgzr.dcc.core.org_module:module"
 
+# The printing DccUI for `tgzr run --with-services` scripts (runtimes=("script",), V3-D53).
+[project.entry-points."tgzr.edge.services"]
+dcc_headless_ui = "tgzr.dcc.core.services:HEADLESS_UI"
+
 # Agent skills for DCC plugin developers, synced by `tgzr.tools.devops skills sync`.
 [project.entry-points."tgzr.agent_skills"]
 dcc_core = "tgzr.dcc.core.agent_skills"

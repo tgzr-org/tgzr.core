@@ -448,11 +448,19 @@ class ServicePackage:
             provides=(Provide(NamingService, StudioNaming),),
             requires=(),
         )
+
+    ``runtimes``: where the package applies, among ``"client"``, ``"dcc"`` and
+    ``"script"`` (empty: everywhere). A package for one runtime is skipped
+    elsewhere, not refused (for example a printing UI for scripts only).
     """
 
     name: str
     provides: Sequence[Provide] = ()
     requires: Sequence[type[Service]] = ()
+    runtimes: Sequence[str] = ()
+
+    def applies_to(self, runtime: str | None) -> bool:
+        return runtime is None or not self.runtimes or runtime in self.runtimes
 
     def provisions(self) -> list[Provision]:
         return provisions_of(self.name, self.provides, who=f"service package {self.name!r}")
@@ -502,8 +510,11 @@ def _short_error(e: BaseException) -> str:
     return f"{type(e).__name__}: {e}{where}"
 
 
-def load_service_packages(group: str = SERVICES_GROUP, *, eps: Iterable[EntryPoint] | None = None) -> LoadedPackages:
-    """Import the service packages of ``group`` (sorted by entry point name).
+def load_service_packages(
+    group: str = SERVICES_GROUP, *, eps: Iterable[EntryPoint] | None = None, runtime: str | None = None
+) -> LoadedPackages:
+    """Import the service packages of ``group`` (sorted by entry point name)
+    that apply to ``runtime`` (``"client"``, ``"dcc"``, ``"script"``; None: all).
     A package that fails to import, is not a :class:`ServicePackage`, declares
     an invalid service or reuses a name is refused with its reason; the others load."""
     loaded = LoadedPackages()
@@ -516,6 +527,8 @@ def load_service_packages(group: str = SERVICES_GROUP, *, eps: Iterable[EntryPoi
             continue
         if not isinstance(obj, ServicePackage):
             loaded.refused[ep.name] = f"not a ServicePackage: {obj!r}"
+            continue
+        if not obj.applies_to(runtime):
             continue
         if obj.name in names:
             loaded.refused[ep.name] = f"the service package name {obj.name!r} is already used"

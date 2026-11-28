@@ -167,11 +167,11 @@ class NiceAppManager:
             return
         self._packages_loaded = True
         if self._packages_given is None:
-            found = load_service_packages()
+            found = load_service_packages(runtime="client")
             packages = found.packages
             self.refused_packages.update(found.refused)
         else:
-            packages = self._packages_given
+            packages = [p for p in self._packages_given if p.applies_to("client")]
         apps = {a.name for a in self.apps}
         context = PackageContext(lambda: runtime.session, lambda: runtime.context.entity)
         for package in packages:

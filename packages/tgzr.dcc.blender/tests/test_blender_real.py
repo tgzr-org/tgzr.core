@@ -120,6 +120,19 @@ def _plugins_folder(tmp_path: Path) -> Path:
                 requires = (HelloService,)
                 def register(self, ctx):
                     self.said = ctx.service(HelloService).hello()
+
+            from tgzr.dcc.blender.services import BlenderWorkFiles
+            from tgzr.dcc.core import Provide
+            from tgzr.dcc.core.services import WorkFiles
+
+            class StudioFiles(BlenderWorkFiles):
+                pass
+
+            class StudioFilesPlugin(BlenderPlugin):
+                name = "studio_files"
+                provides = (Provide(WorkFiles, StudioFiles),)  # PROD: replaces the integration's DEFAULT
+                def register(self, ctx):
+                    pass
             """
         )
     )
@@ -149,6 +162,7 @@ def _plugins_folder(tmp_path: Path) -> Path:
         "hello = tgzr_test_blender_plugins:Hello\n"
         "broken = tgzr_test_blender_plugins:Broken\n"
         "svc_user = tgzr_test_blender_plugins:SvcUser\n"
+        "studio_files = tgzr_test_blender_plugins:StudioFilesPlugin\n"
         "[tgzr.edge.services]\n"
         "demo = tgzr_test_blender_services:package\n"
     )
@@ -179,6 +193,7 @@ def _run(argv: list[str], env: dict[str, str], out: Path) -> dict:
     )
     data = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
     assert proc.returncode == 0 and "error" not in data, (data.get("error"), proc.stdout[-3000:], proc.stderr[-3000:])
+    data["_stdout"] = proc.stdout
     return data
 
 
@@ -276,6 +291,17 @@ def test_two_shots_in_blender(blender, probe, wheels, tmp_path, monkeypatch):
         assert states["broken"][0] == "refused" and "broken on purpose" in states["broken"][1]
         assert states["svc_user"] == ("loaded", "")  # its service from a tgzr.edge.services package
         assert a["service_hello"] == "hello from demo in sh010"
+        # the default DCC services (V3-D53), in background mode
+        svc = a["services"]
+        assert svc["classes"] == ["BlenderWorkFiles", "BlenderUI"] and svc["missing"] == ["frames"]
+        assert svc["answers"] == [{"frames": 10, "quality": "draft"}, {"frames": 12, "quality": "final"}]
+        assert svc["new_current"] == "None"  # is_modified: background Blender does not track changes
+        assert Path(svc["saved"]) == sh010_file and json.loads(svc["stamp"])["entity_id"] == "sh010"
+        assert svc["open_other"] == ["relaunch", "None"]
+        assert svc["open_own"][0] == "same" and Path(svc["open_own"][1]) == sh010_file
+        assert a["workfiles_after_prod"] == "StudioFiles"
+        assert 'TGZR_NOTIFY:{"level": "warning", "message": "hello from the test"}' in a["_stdout"]
+        assert 'TGZR_PROGRESS:{"title": "Building", "done": 1, "total": 3, "message": "one"}' in a["_stdout"]
         assert a["hello_registered"] is True and a["hello_after_unload"] is False
         assert ["Hello", "tgzr.test_hello"] in a["menu"] and a["menu_after_unload"] == []
         # context written on save

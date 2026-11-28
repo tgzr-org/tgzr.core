@@ -3,7 +3,8 @@
 The bootstrap imports this module inside Blender (``tgzr.dcc.core.runtime.start``):
 ``install`` registers the built-in TGZR add-on (top-bar **TGZR** menu, the
 ``tgzr_context`` scene property written on save and checked on load), then the
-plugins of ``tgzr.dcc.blender.plugins`` are loaded. The agent only uses
+plugins of ``tgzr.dcc.blender.plugins`` are loaded, with the default
+``WorkFiles`` and ``DccUI`` services (``PROVIDES``, V3-D53). The agent only uses
 :mod:`.descriptor`; nothing imports ``bpy`` until ``install`` runs.
 """
 
@@ -12,8 +13,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from tgzr.dcc.core.services import DccUI, WorkFiles
+from tgzr.libs.services import Provide, ServicePriority
+
 from ._version import __version__
 from .plugin import BlenderContext, BlenderPlugin
+from .services import BlenderUI, BlenderWorkFiles
 
 if TYPE_CHECKING:
     from tgzr.dcc.core.runtime import DccRuntime
@@ -21,6 +26,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CONTEXT_CLASS",
     "PLUGIN_BASE",
+    "PROVIDES",
     "BlenderContext",
     "BlenderPlugin",
     "__version__",
@@ -33,6 +39,11 @@ __all__ = [
 
 CONTEXT_CLASS = BlenderContext
 PLUGIN_BASE = BlenderPlugin
+# The default DCC services (V3-D53); a studio replaces one at PROD.
+PROVIDES = (
+    Provide(WorkFiles, BlenderWorkFiles, ServicePriority.DEFAULT),
+    Provide(DccUI, BlenderUI, ServicePriority.DEFAULT),
+)
 
 
 def install(rt: DccRuntime) -> None:

@@ -95,6 +95,7 @@ def traceparent() -> str:
 
 
 ENTRY_RE = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$")
+RUN_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 
 
 @dataclass
@@ -600,7 +601,7 @@ class Agent:
         with self._lock:
             record = self._processes.get(record_id)
         if record is None:
-            if not ENTRY_RE.match(f"a:{record_id}") or not record_id.isalnum():
+            if not RUN_ID_RE.match(record_id):  # a folder name: never a path
                 raise KeyError(record_id)
             record = ProcessRecord.load(self.runs_dir / record_id)
             if record is None:

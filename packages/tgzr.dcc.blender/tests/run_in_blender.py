@@ -16,6 +16,7 @@ import json
 import os
 import sys
 import traceback
+from pathlib import Path
 
 import bpy  # pyright: ignore[reportMissingImports]
 
@@ -24,6 +25,49 @@ out: dict[str, object] = {"python": ".".join(map(str, sys.version_info[:3])), "b
 
 def _ops_registered(name: str) -> bool:
     return hasattr(bpy.types, name)
+
+
+def default_services(rt) -> dict[str, object]:
+    from typing import Literal
+
+    from pydantic import BaseModel, Field
+    from tgzr.dcc.blender.services import ask_operator
+    from tgzr.dcc.core.services import DccUI, InputRequired, WorkFiles
+
+    class ShotForm(BaseModel):
+        frames: int = Field(ge=1, le=100, title="Frames")
+        quality: Literal["draft", "final"] = "draft"
+
+    seen: dict[str, object] = {}
+    files, ui = rt.ctx.service(WorkFiles), rt.ctx.service(DccUI)
+    seen["classes"] = [type(files).__name__, type(ui).__name__]
+    ui.notify("hello from the test", "warning")
+    with ui.progress("Building", 3) as progress:
+        progress.update(1, "one")
+    answers: list[object] = []
+    ui.ask(ShotForm, title="Shot", values={"frames": 10}, on_done=answers.append)
+    try:
+        ui.ask(ShotForm, title="Shot", on_done=answers.append)
+    except InputRequired as e:
+        seen["missing"] = e.missing
+    # the GUI's dialog operator, executed without its dialog
+    _cls, idname = ask_operator(ShotForm, title="Shot", values=None, on_done=answers.append)
+    group, name = idname.split(".")
+    getattr(getattr(bpy.ops, group), name)("EXEC_DEFAULT", frames=12, quality="final")
+    seen["answers"] = [a.model_dump() if a is not None else None for a in answers]
+    # work files
+    own, other = os.environ["TGZR_TEST_FILE"], os.environ["TGZR_TEST_OTHER_FILE"]
+    files.new()
+    seen["new_current"] = str(files.current())
+    bpy.ops.object.empty_add()  # through an operator: Blender marks the file modified
+    seen["modified"] = files.is_modified()
+    seen["saved"] = str(files.save(Path(own)))
+    seen["stamp"] = bpy.context.scene.get("tgzr_context")
+    seen["modified_after_save"] = files.is_modified()
+    decision = files.open(Path(other))
+    seen["open_other"] = [decision.kind, str(files.current())]  # background: not kept open
+    seen["open_own"] = [files.open(Path(own)).kind, str(files.current())]
+    return seen
 
 
 def main() -> None:
@@ -50,12 +94,18 @@ def main() -> None:
     out["menu_at_start"] = [[m.label, m.operator] for m in rt.ctx.menu_items]
     out["example_ops"] = _ops_registered("TGZR_OT_example_tasks")
 
+    # the default DCC services (V3-D53), before the test plugins replace WorkFiles
+    out["services"] = default_services(rt)
+
     # a test plugin and a refused one, from a folder the test prepared
     sys.path.append(os.environ["TGZR_TEST_PLUGINS"])
     rt.unload_plugins()
     out["example_ops_after_unload"] = _ops_registered("TGZR_OT_example_tasks")
     rt.load_plugins()
     out["plugins"] = [p.to_json() for p in rt.plugins]
+    from tgzr.dcc.core.services import WorkFiles
+
+    out["workfiles_after_prod"] = type(rt.ctx.service(WorkFiles)).__name__
     svc_user = next((p.plugin for p in rt.plugins if p.name == "svc_user" and p.plugin), None)
     out["service_hello"] = getattr(svc_user, "said", None)
     out["hello_registered"] = _ops_registered("TGZR_OT_test_hello")

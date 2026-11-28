@@ -189,6 +189,8 @@ def load_plugins(
         fixed_provisions += provisions_of(integration, defaults, who=f"integration {integration!r}")
     context = PackageContext(lambda: ctx.session, lambda: ctx.entity)
     for package in packages:
+        if not package.applies_to("dcc"):
+            continue
         if package.name in candidates or package.name in fixed:
             records.append(PluginRecord(package.name, "refused", f"service package: the name {package.name!r} is used"))
             continue
@@ -233,6 +235,9 @@ def load_plugins(
 
 
 def unload_plugins(records: list[PluginRecord], ctx: DccContext) -> None:
+    """Unregister the loaded plugins; their services (and the defaults bound with
+    them) are gone until plugins load again."""
+    ctx.bind_services(None)
     for record in reversed(records):
         if record.state != "loaded" or record.plugin is None:
             continue

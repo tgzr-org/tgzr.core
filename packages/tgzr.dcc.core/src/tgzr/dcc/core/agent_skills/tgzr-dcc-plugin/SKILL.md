@@ -163,6 +163,49 @@ class SymphonyTools(BlenderPlugin):
 - An implementation is built once per process, with its provider (`self.provider`;
   for a plugin, `self.provider.context` is the `DccContext`).
 
+### Work files and the artist's UI: `WorkFiles`, `DccUI` (V3-D53)
+
+Every integration provides two services at `DEFAULT` priority (Blender: `PROVIDES` in
+`tgzr.dcc.blender`), so a plugin never writes `bpy` (or `maya.cmds`...) code for them:
+
+```python
+from pydantic import BaseModel, Field
+from tgzr.dcc.core.services import DccUI, InputRequired, WorkFiles
+
+
+class ShotForm(BaseModel):  # bool, int, float (bounds: a range), str, Literal/Enum, Path
+    frames: int = Field(ge=1, le=500, title="Frames", description="How many to render")
+    quality: Literal["draft", "final"] = "draft"
+
+
+class Tools(BlenderPlugin):
+    name = "tools"
+    requires = (WorkFiles, DccUI)
+
+    def register(self, ctx):
+        files, ui = ctx.service(WorkFiles), ctx.service(DccUI)
+        decision = files.open(path)  # one context per process: "relaunch" for another lock hash
+        files.save()  # stamps the context
+        ui.notify("Scene built", "info")
+        with ui.progress("Exporting", total=10) as p:
+            p.update(3, "camera")
+        ui.ask(ShotForm, title="Render", values={"frames": 24}, on_done=self.render)  # None: cancelled
+```
+
+- **`ask` takes a callback**: a Blender dialog cannot block Python code. Another field
+  type is refused (`UnsupportedField`). Labels and hints come from the fields' `title`
+  and `description`, as in `pydantic_ui`.
+- **Background mode** never waits: `notify` and `progress` print one JSON line each
+  (`TGZR_NOTIFY:`, `TGZR_PROGRESS:`); `ask` calls `on_done` at once with complete
+  `values`, otherwise raises `InputRequired` naming the missing fields; `open` of another
+  lock hash's file returns the decision and does not keep the file open.
+- `WorkFiles` covers the current file only: naming, versions and storage paths are yours
+  (a studio replaces `WorkFiles` at `PROD` to add them).
+- Blender's `is_modified()` is only meaningful in the GUI (background Blender keeps no
+  undo stack).
+- In the `python` profile, `tgzr run --with-services` gives the printing `HeadlessUI` as
+  `DccUI` (`tgzr.dcc.core`'s service package, for scripts only), so shared code runs there too.
+
 ## Batch work: entry points (V3-D52)
 
 An **entry point** is a function the agent runs in a DCC of the entity's environment,

@@ -31,7 +31,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M7 Cross-org primitives | done (commit c2ecacd, handoff-2026-11-23-M7); reduced by V3-D38 (handoff-2026-11-23-M7b) |
 | PostgreSQL (all milestones) | done 2026-11-24: 306 passed, 1 skipped by design (handoff-2026-11-24) |
 | Between M7 and M8: `tgzr.libs.plugins`, one `EntityRef` (V3-D50, V3-D51) | built 2026-11-28, not released |
-| M8 Headless and farm | in progress: V3-D48 (services, script context V3-D54) and V3-D52 (entry points) built; next V3-D53 |
+| M8 Headless and farm | in progress: V3-D48 (services, script context V3-D54), V3-D52 (entry points), V3-D53 (WorkFiles, DccUI) built; next: jobs |
 | After M8: settings (V3-D49) | `settings.md` first, reviewed by ANDARTECH |
 
 ## M1 progress (2026-11-23)
@@ -167,6 +167,17 @@ no release):**
 - Checked: unit and agent tests (an agent restarted during a run still gives the exit code), the
   real Blender 5.3 background runs through the agent (result file, failing entry, another lock
   hash's file). **Not checked:** GUI-mode entries (no display here), Windows.
+
+**M8 step 3, V3-D53 (C6), built 2026-11-28:**
+- `tgzr.dcc.core.services`: `WorkFiles`, `DccUI` (`ask` with `on_done`), `Progress`, `InputRequired`,
+  `form_fields` (the field subset, `pydantic_ui` conventions), `form_values`, `HeadlessUI` (JSON lines)
+  and the script-only service package `HEADLESS_UI` (entry point `dcc_headless_ui`).
+  `ServicePackage.runtimes` (client, dcc, script) and `load_service_packages(runtime=)`.
+- `tgzr.dcc.blender.services`: `BlenderWorkFiles`, `BlenderUI` (background: headless; GUI: popup,
+  window manager progress, `ask_operator` dialog); `PROVIDES` at DEFAULT.
+- Checked: unit tests; real Blender 5.3 background: defaults, notify/progress lines, ask and
+  `InputRequired`, the dialog's operator executed directly, save/open/new, a PROD plugin replacing
+  `WorkFiles`. **Not checked:** the GUI paths (popup, progress, the dialog) — no display here.
 
 Read `tgzr.pm.claude/handoff-2026-11-27-discover.md` first (0.327: the Discover app, presenting, desktop fullscreen; what to check by hand).
 Read `tgzr.pm.claude/handoff-2026-11-25-b.md` first (0.311: the Basic Entity Browser, `tgzr-drawer`;

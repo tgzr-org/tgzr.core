@@ -80,7 +80,7 @@ def test_the_exit_code_survives_an_agent_restart_during_the_run(agent, fake_org,
 
 def test_unknown_runs_and_bad_entries_are_refused(agent, fake_org):
     with pytest.raises(KeyError):
-        agent.process("0123456789abcdef")
+        agent.process("0123456789abcdef")  # well formed, unknown
     with pytest.raises(KeyError):
         agent.process("../escape")
     fake_org.add_context("e", H)

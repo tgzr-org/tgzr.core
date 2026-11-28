@@ -5,8 +5,8 @@
   "skills": {
     "tgzr-dcc-plugin": {
       "distribution": "tgzr.dcc.core",
-      "version": "0.328.dev4+g6ae4cf24a.d20261128",
-      "digest": "3f938457d88020f1d9e55dbf49c02e24b64e23ef1645f27f836db982cf6cd7da"
+      "version": "0.328.dev6+g3d314733f.d20261128",
+      "digest": "9a6903e24ae46b01f397abfd5118d6e726a1da6b7ec3190300e58ac3e4cb9113"
     },
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",

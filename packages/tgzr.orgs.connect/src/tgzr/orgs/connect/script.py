@@ -135,7 +135,7 @@ class ScriptContext:
         return self._services.get(contract)
 
     def _bind_services(self) -> ServiceRegistry:
-        found = load_service_packages()
+        found = load_service_packages(runtime="script")
         for name, reason in found.refused.items():
             self.warnings.append(f"service package {name} refused: {reason}")
         registry = ServiceRegistry(kind="service package")
