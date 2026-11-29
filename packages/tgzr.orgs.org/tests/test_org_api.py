@@ -27,7 +27,7 @@ def register(client, token, name="Ada", email="ada@example.com"):
 def test_health_and_info_are_public(client):
     assert client.get("/health").json()["status"] == "ok"
     info = client.get("/info").json()
-    assert info["module_api"] == "2.0" and info["client_api"] == "3.0"
+    assert info["module_api"] == "2.0" and info["client_api"] == "3.1"
     assert {m["namespace"]: m["version"] for m in info["modules"]} == {
         "directory": tgzr.orgs.modules.directory.__version__,
         "org": "1.1.0",  # built in (D46; members D52)
@@ -250,3 +250,12 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
     for m in mods.values():
         for item in m["commands"] + m["queries"]:
             assert item["path"] in routes, item
+
+
+def test_the_published_client_api_is_the_clients():
+    """/info publishes the client API the org's apps are written against: the one
+    tgzr.edge.nice_client provides (the 3.1 bump once left the org saying 3.0)."""
+    plugins = pytest.importorskip("tgzr.edge.nice_client.plugins")
+    from tgzr.orgs.org import CLIENT_API_VERSION
+
+    assert CLIENT_API_VERSION == plugins.CLIENT_API_VERSION
