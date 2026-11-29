@@ -52,6 +52,9 @@ SAMPLE_PAYLOADS = {
     ("org.Service", "set_roles"): {"roles": ["member"]},
     ("org.Service", "rotate"): {"client_id": "c1"},
     ("org.Service", "remove"): {},
+    ("org.Service", "issue_credential"): {"secret_hash": "0" * 64},
+    ("org.Host", "enroll"): {"name": "h1", "secret_hash": "0" * 64},
+    ("org.Host", "remove"): {},
     ("org.Member", "invite"): {"email": "new@test.example", "roles": ["member"]},
     ("org.Member", "set_roles"): {"roles": ["member"]},
     ("org.Member", "suspend"): {},
@@ -145,7 +148,7 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 93  # 64 commands + 27 queries + 2 pages: update when modules change
+    assert len(routes) == 97  # 67 commands + 28 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
         "command settings.Value.unset",

@@ -741,16 +741,46 @@ def _service_cmd(command: str, service_id: str | None, payload: dict | None = No
 @services.command("create")
 @click.argument("name")
 @click.option("--role", "roles", multiple=True, help="Role granted to the service (repeatable).")
-@click.option("--client-id", default=None, help="The IdP client's id (needed with the manual IdP adapter).")
-@click.option("--subject", default=None, help="The client's token 'sub' when it is not the client id.")
 @click.option("--description", default="")
+@click.option(
+    "--idp-client",
+    is_flag=True,
+    help="Deprecated (V3-D12): authenticate with a client of the org's IdP instead of a credential issued by the org.",
+)
+@click.option("--client-id", default=None, help="With --idp-client: the IdP client's id (manual IdP adapter).")
+@click.option(
+    "--subject", default=None, help="With --idp-client: the client's token 'sub' when it is not the client id."
+)
 def services_create(
-    name: str, roles: tuple[str, ...], client_id: str | None, subject: str | None, description: str
+    name: str, roles: tuple[str, ...], description: str, idp_client: bool, client_id: str | None, subject: str | None
 ) -> None:
-    """Register a service and obtain its IdP client through the IdP adapter."""
+    """Register a service. By default the org issues its credential (V3-D55): a client id and a
+    secret shown once, exchanged at the org's POST /services/token. Nothing is configured in the IdP."""
+    settings = _settings()
+    if not idp_client:
+        from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_client_id, new_secret
+
+        cid, secret = new_client_id(), new_secret()
+        payload = {
+            "name": name,
+            "description": description,
+            "issuer": ORG_ISSUER,
+            "client_id": cid,
+            "roles": list(roles),
+        }
+        sid = _service_cmd("register", None, payload)
+        _service_cmd("issue_credential", sid, {"secret_hash": hash_secret(secret)})
+        click.echo(f"service {sid} registered, with a credential issued by the org")
+        click.echo(f"client id: {cid}")
+        click.echo("client secret (shown once, store it where the service runs):")
+        click.echo(secret)
+        click.echo(
+            "Reactors read TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET; the token endpoint is "
+            "<org>/services/token (client credentials)."
+        )
+        return
     from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
 
-    settings = _settings()
     adapter = load_adapter(settings)
     try:
         client = adapter.create_client(name, settings.oidc_audience, client_id)
@@ -770,14 +800,10 @@ def services_create(
             "roles": list(roles),
         },
     )
-    click.echo(f"service {sid} registered: client {client.client_id} of {settings.oidc_issuer}")
+    click.echo(f"service {sid} registered: client {client.client_id} of {settings.oidc_issuer} (deprecated, V3-D55)")
     if client.client_secret is not None:
         click.echo("client secret (shown once, store it where the service runs):")
         click.echo(client.client_secret.get_secret_value())
-    click.echo(
-        "The service gets tokens with the client_credentials grant at the IdP's token endpoint "
-        f"(audience {settings.oidc_audience}); reactors read TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET."
-    )
 
 
 @main.group()
@@ -867,6 +893,57 @@ def reactors_remove(name: str) -> None:
     click.echo(f"reactor {name} removed")
 
 
+@reactors.command("supervise")
+@click.option("--workdir", type=click.Path(path_type=Path), default=Path("data/reactors"), show_default=True)
+@click.option("--org-url", default=None, help="The org's URL as reactors reach it (default: PUBLIC_URL).")
+@click.option("--index", default="", help="The package index to install reactors from (default: uv's).")
+@click.option("--every", type=float, default=5.0, show_default=True, help="Seconds between two checks.")
+def reactors_supervise(workdir: Path, org_url: str | None, index: str, every: float) -> None:
+    """Run the reactors declared placement: org, next to the org (V3-D55): the org mints their
+    tokens itself and hands them over in a file; no secret exists. Runs until SIGTERM or Ctrl-C."""
+    import signal
+    import threading
+
+    from sqlalchemy import select
+    from tgzr.orgs.connect.supervisor import Supervised, Supervisor
+    from tgzr.orgs.org.builtin.reactors import org_reactors
+
+    org = _org()
+    url = org_url or org.settings.public_url
+    if not url:
+        org.close()
+        raise click.ClickException("give --org-url (the org has no PUBLIC_URL)")
+
+    def rows() -> list[Any]:
+        with org.read_engine.connect() as conn:
+            return list(
+                conn.execute(
+                    select(org_reactors).where(org_reactors.c.state == "declared", org_reactors.c.placement == "org")
+                )
+            )
+
+    def list_reactors() -> list[Supervised]:
+        org.service_book.refresh()
+        return [
+            Supervised(r.name, r.package, r.version, r.script) for r in rows() if org.service_book.by_id(r.service_id)
+        ]
+
+    def mint(name: str) -> tuple[str, float]:
+        row = next(r for r in rows() if r.name == name)
+        token, _ = org.service_tokens.issue(row.service_id, app=f"reactor:{name}@org", reactor=name, host="org")
+        return token, org.service_tokens.ttl
+
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    click.echo(f"supervising the reactors declared placement: org (in {workdir}); Ctrl-C stops them")
+    try:
+        Supervisor(url, list_reactors, mint, workdir, index=index).run(stop, every=every)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        org.close()
+
+
 @reactors.command("export")
 @click.argument("name")
 @click.option("--format", "fmt", type=click.Choice(["compose", "systemd", "winsw"]), required=True)
@@ -936,12 +1013,13 @@ def services_set_roles(service_id: str, roles: tuple[str, ...]) -> None:
 
 @services.command("rotate")
 @click.argument("service_id")
-@click.option("--client-id", default=None, help="The client id after rotation (default: unchanged).")
+@click.option("--client-id", default=None, help="IdP clients only: the client id after rotation (default: unchanged).")
 def services_rotate(service_id: str, client_id: str | None) -> None:
-    """Rotate the service's client secret through the IdP adapter, and record it."""
+    """A new secret: issued by the org (V3-D55; the old one stops working at once), or rotated
+    through the IdP adapter for a deprecated IdP client."""
     from sqlalchemy import select
     from tgzr.orgs.org.builtin.services import org_services
-    from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
+    from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_secret
 
     org = _org()
     try:
@@ -952,21 +1030,29 @@ def services_rotate(service_id: str, client_id: str | None) -> None:
         org.close()
     if row is None:
         raise click.ClickException(f"no service {service_id}")
+    if row.issuer == ORG_ISSUER:
+        secret = new_secret()
+        _service_cmd("issue_credential", service_id, {"secret_hash": hash_secret(secret)})
+        click.echo(f"service {service_id}: new secret for client {row.client_id} (shown once):")
+        click.echo(secret)
+        return
+    from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
+
     adapter = load_adapter(_settings())
-    secret = None
+    new = None
     try:
         client = adapter.rotate_secret(row.client_id)
         client_id = client_id or client.client_id
-        secret = client.client_secret
+        new = client.client_secret
     except ManualStepRequired as e:
         click.echo(e.instructions)
     except IdpAdapterError as e:
         raise click.ClickException(str(e)) from None
     _service_cmd("rotate", service_id, {"client_id": client_id or row.client_id})
     click.echo(f"service {service_id}: rotation recorded")
-    if secret is not None:
+    if new is not None:
         click.echo("new client secret (shown once):")
-        click.echo(secret.get_secret_value())
+        click.echo(new.get_secret_value())
 
 
 @services.command("remove")
@@ -986,7 +1072,9 @@ def services_remove(service_id: str) -> None:
     finally:
         org.close()
     click.echo(f"service {service_id} removed: its tokens are refused")
-    if row is not None:
+    from tgzr.orgs.org.service_tokens import ORG_ISSUER
+
+    if row is not None and row.issuer != ORG_ISSUER:
         try:
             load_adapter(_settings()).delete_client(row.client_id)
         except IdpAdapterError as e:

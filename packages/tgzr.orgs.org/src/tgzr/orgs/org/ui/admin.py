@@ -1070,7 +1070,7 @@ async def services() -> None:
 
     @ui.refreshable
     async def service_list() -> None:
-        found = [r for r in await run.io_bound(rows) if r.state == "active"]
+        found = [r for r in (await run.io_bound(rows) or []) if r.state == "active"]  # None: the app is stopping
         if not found:
             ui.label("No services yet.").classes("opacity-70").mark("no-services")
             return
@@ -1085,6 +1085,11 @@ async def services() -> None:
                         q = await fresh_principal()
                         if q is None or not await execute(q, "remove", {}, r.id):
                             return
+                        from tgzr.orgs.org.service_tokens import ORG_ISSUER
+
+                        if r.issuer == ORG_ISSUER:  # an org-issued credential (V3-D55): no IdP client
+                            service_list.refresh()
+                            return
                         try:
                             await run.io_bound(load_adapter(n.settings).delete_client, r.client_id)
                         except IdpAdapterError as e:
@@ -1096,7 +1101,9 @@ async def services() -> None:
     ui.label("New service").classes("text-lg mt-4")
     with ui.row().classes("items-end gap-2"):
         name = ui.input("Name").mark("service-name")
-        client_id = ui.input("IdP client id (manual adapter)").mark("service-client-id")
+        client_id = ui.input("IdP client id (deprecated; empty: the org issues the credential)").mark(
+            "service-client-id"
+        )
         roles = (
             ui.select(sorted(n.roles.snapshot()), multiple=True, label="Roles")
             .classes("min-w-48")
@@ -1109,6 +1116,36 @@ async def services() -> None:
         error.set_text("")
         q = await fresh_principal()
         if q is None:
+            return
+        if not (client_id.value or "").strip():
+            # V3-D55: a credential issued by the org, shown once; nothing in the IdP.
+            from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_client_id, new_secret
+
+            cid, secret = new_client_id(), new_secret()
+            register = {
+                "name": name.value or "",
+                "issuer": ORG_ISSUER,
+                "client_id": cid,
+                "roles": list(roles.value or []),
+            }
+            try:
+                res = await run.io_bound(n.commands.execute, q, "org.Service", "register", register, None)
+                payload = {"secret_hash": hash_secret(secret)}
+                await run.io_bound(n.commands.execute, q, "org.Service", "issue_credential", payload, res.aggregate_id)
+            except (CommandRejected, Forbidden, ValidationError) as e:
+                error.set_text(str(e))
+                return
+            name.value, roles.value = "", []
+            service_list.refresh()
+            with ui.dialog().props("persistent") as dialog, ui.card().classes("gap-2"):
+                ui.label("Service credential").classes("text-lg")
+                ui.label("Copy the secret now: it will not be shown again.").classes("text-warning")
+                ui.input("Client id", value=cid).props("readonly").classes("w-[36rem] font-mono").mark("new-client-id")
+                ui.input("Client secret", value=secret).props("readonly").classes("w-[36rem] font-mono").mark(
+                    "new-secret"
+                )
+                ui.button("Close", on_click=dialog.close).props("flat")
+            dialog.open()
             return
         try:
             client = await run.io_bound(

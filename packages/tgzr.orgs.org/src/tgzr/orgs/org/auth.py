@@ -187,6 +187,9 @@ class Authenticator:
         self.members = members  # None: no org database, nobody is a member
         self.links = links  # LinkBook: linked orgs' principals (cross-org.md)
         self.job_tokens: Any = None  # JobTokens: this org's job tokens (V3-D33), set by the Org
+        self.service_tokens: Any = None  # ServiceTokens (V3-D55), set by the Org
+        # Checks a service token's reactor/host claims (V3-D55), set by the Org: raises AuthError.
+        self.service_claim_check: Callable[[dict[str, Any]], None] | None = None
         self._jwks = JWKSCache(jwks_fetch or self._fetch_jwks)
         self._userinfo_fetch = userinfo_fetch or self._fetch_userinfo
         self._meta: dict | None = None
@@ -282,6 +285,20 @@ class Authenticator:
                 job_id=str(claims["job"]),
                 claims={"job": claims["job"], "cmds": list(claims["cmds"]), "lock": claims.get("lock", "")},
             )
+        from tgzr.orgs.org.service_tokens import ServiceTokenError, is_service_token
+
+        if isinstance(token, str) and self.service_tokens is not None and is_service_token(token):
+            try:
+                claims = self.service_tokens.verify(token)
+            except ServiceTokenError as e:
+                raise AuthError(str(e)) from e
+            rec = self.services.by_id(str(claims["sub"])) if self.services is not None else None
+            if rec is None:
+                raise NotAMember("this service was removed from the org (its tokens are refused at once)")
+            if self.service_claim_check is not None and (claims.get("reactor") or claims.get("host")):
+                self.service_claim_check(claims)
+            base = self.principal_from_claims({"iss": rec.issuer, "sub": rec.subject}, lambda: {})
+            return dataclasses.replace(base, app=str(claims.get("app") or rec.client_id), claims=dict(claims))
         claims = self.verify(token)
         return self.principal_from_claims(claims, lambda: self.profile(token, claims))
 

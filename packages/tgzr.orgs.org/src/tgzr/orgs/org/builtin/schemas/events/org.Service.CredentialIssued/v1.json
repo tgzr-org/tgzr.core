@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "secret_hash": {
+      "title": "Secret Hash",
+      "type": "string"
+    }
+  },
+  "required": [
+    "secret_hash"
+  ],
+  "title": "CredentialIssued",
+  "type": "object",
+  "x-tgzr-event-type": "org.Service.CredentialIssued",
+  "x-tgzr-schema-version": 1
+}

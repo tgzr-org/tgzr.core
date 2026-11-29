@@ -126,6 +126,14 @@ class Org:
             issuer=(settings.public_url or f"tgzr-org:{settings.name}").rstrip("/"),
             ttl_hours=settings.job_token_hours,
         )
+        from tgzr.orgs.org.service_tokens import ServiceTokens
+
+        signing = settings.service_signing_key.get_secret_value() if settings.service_signing_key else None
+        self.service_tokens = ServiceTokens(
+            load_or_create_key(signing, Path(settings.project_dir) / "secrets" / "service_signing_key"),
+            issuer=(settings.public_url or f"tgzr-org:{settings.name}").rstrip("/"),
+            ttl_minutes=settings.service_token_minutes,
+        )
         self.authenticator = Authenticator(
             settings,
             jwks_fetch=jwks_fetch,
@@ -136,6 +144,8 @@ class Org:
             links=self.link_book,
         )
         self.authenticator.job_tokens = self.job_tokens
+        self.authenticator.service_tokens = self.service_tokens
+        self.authenticator.service_claim_check = self._check_supervised
         # Relation-based access (V3-D16/17): the closure index is kept by the
         # entities tree projection; the buses ask decide() (see there).
         from tgzr.orgs.org.builtin.entities import ancestors as entities_ancestors
@@ -284,6 +294,27 @@ class Org:
         if cached is None or cached[0] != pos:
             cached = self._bindings = (pos, self.access_index.bindings(conn, self.declared_bindings))
         return cached[1]
+
+    def _check_supervised(self, claims: dict[str, Any]) -> None:
+        """A supervised reactor's service token (V3-D55): its reactor is still declared and,
+        on a host, the host is still enrolled; otherwise AuthError."""
+        from sqlalchemy import select
+        from tgzr.orgs.org.auth import AuthError
+        from tgzr.orgs.org.builtin.hosts import host_is_enrolled
+        from tgzr.orgs.org.builtin.reactors import org_reactors
+
+        reactor, host = str(claims.get("reactor") or ""), str(claims.get("host") or "")
+        if reactor:
+            with self.read_engine.connect() as conn:
+                row = conn.execute(
+                    select(org_reactors.c.state).where(
+                        org_reactors.c.name == reactor, org_reactors.c.state == "declared"
+                    )
+                ).first()
+            if row is None:
+                raise AuthError(f"reactor {reactor!r} is no longer declared: its tokens are refused")
+        if host and host != "org" and not host_is_enrolled(self, host):
+            raise AuthError(f"host {host!r} was removed: its tokens are refused")
 
     def subjects_of(self, principal: Principal) -> list[str]:
         """The principal's own access subjects (see :func:`principal_subjects`)."""

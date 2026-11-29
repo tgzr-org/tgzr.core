@@ -220,6 +220,18 @@ no release):**
 - **Not built (open, recorded in decisions.md):** the org-side and agent supervisors (how a machine gets
   the service's secret) and the admin notification when a reactor goes offline.
 
+**V3-D55, built 2026-11-29 (unreleased, for 0.329):** services and supervised reactors without IdP clients.
+- Service credentials issued by the org (`services create`, `rotate`; `org.Service.CredentialIssued`), org-signed
+  service tokens (`tgzr.orgs.org.service_tokens`, `POST /services/token`), `ClientCredentials.for_org` for
+  `tgzr-svc-` ids. IdP-client services keep working (`--idp-client`, deprecated).
+- Hosts: `org.Host`, `org:self#reactor_host`, `POST /hosts/enroll`, `GET /hosts/me/reactors`,
+  `POST /reactors/{name}/token`; tokens of supervised reactors re-checked per request.
+- Supervisors: `tgzr.orgs.connect.supervisor`, `tgzr.orgs.org reactors supervise`, `tgzr reactors
+  enroll|supervise|forget`; `FileTokens` / `TGZR_REACTOR_TOKEN_FILE` in the reactor SDK.
+- Admin UI: Services page issues org credentials by default.
+- Checked: service credentials, hosts, the supervisor core (stand-in reactor processes), CLI, admin UI.
+  **Not checked by hand:** a real reactor supervised by `tgzr reactors supervise` and by the org-side supervisor.
+
 **Settings (V3-D49), the core, built 2026-11-28:** `settings.md`'s open points settled (no dict merge,
 client forms from the JSON Schema subset, on-demand reads in DCCs and scripts, levels with who/when).
 - Builtin `settings` (`tgzr.orgs.org.builtin.settings`, reserved namespace): `settings.Value` (Set,

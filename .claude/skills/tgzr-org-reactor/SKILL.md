@@ -1,6 +1,6 @@
 ---
 name: tgzr-org-reactor
-description: Write a tgzr reactor with tgzr.orgs.reactors.sdk, an external process that authenticates to a tgzr org as a service (OAuth client credentials), follows its events over Server-Sent Events and calls module commands and queries through tgzr.orgs.connect.OrgSession, with automatic idempotency keys and dead letters. Use when automating or integrating a tgzr org from outside (glue between modules, organization-specific rules, external systems), when writing reactor rules, or when choosing between a reactor and a module reaction.
+description: Write a tgzr reactor with tgzr.orgs.reactors.sdk, an external process that authenticates to a tgzr org as a service (a credential issued by the org, V3-D55), follows its events over Server-Sent Events and calls module commands and queries through tgzr.orgs.connect.OrgSession, with automatic idempotency keys and dead letters. Use when automating or integrating a tgzr org from outside (glue between modules, organization-specific rules, external systems), when writing reactor rules, or when choosing between a reactor and a module reaction.
 ---
 
 # Writing a tgzr reactor
@@ -123,9 +123,12 @@ def main(argv: list[str] | None = None) -> None:
 
 1. **The org admin registers the reactor as a service:** `tgzr.orgs.org
    services create onboarding --role reactor` (or the admin UI's Services
-   page). Give it a role with only what its rules need (`needs=`). The org gets
-   an identity provider client for it (automatically, or by hand when the
-   provider has no admin API) and shows the client id and secret **once**.
+   page). Give it a role with only what its rules need (`needs=`). The org
+   issues its credential (V3-D55): a client id `tgzr-svc-...` and a secret shown
+   **once**. Nothing is configured in the identity provider; the reactor
+   exchanges the credential at the org's `POST /services/token` for short tokens
+   signed by the org (`ClientCredentials.for_org` does it). Rotate with
+   `services rotate <id>`: the old secret stops working at once.
 2. Put `TGZR_REACTOR_ORG_URL`, `TGZR_REACTOR_CLIENT_ID` and
    `TGZR_REACTOR_CLIENT_SECRET` in a `chmod 600` `.env`, never in code. The
    reactor refuses to start without them, and names what to set.
@@ -153,8 +156,18 @@ Org API tokens (`tgzr_...`, `TGZR_REACTOR_API_TOKEN`) and the generated SDK
 - **Deploy it:** `tgzr.orgs.org reactors export deadline-bridge --format compose|systemd|winsw
   [--org-url URL] [--index URL]` writes a service definition running `uvx --from
   <package>==<version> <script> run`; the client secret goes in the environment file it names.
-- Not built yet: the org-side and the agent's supervisors (`placement: org` / `lan`): how a
-  machine gets the service's secret is still to decide.
+- **Supervised reactors (V3-D55):** no secret ever reaches them. The supervisor writes a short
+  service token to `TGZR_REACTOR_TOKEN_FILE` (the SDK reads it: no client id or secret needed)
+  and refreshes it before it expires; it starts each reactor with `uvx --from
+  <package>==<version> <script> run`, restarts it with a backoff, stops it when its declaration
+  is removed, and restarts it on a new version. Never more than that (use the exports).
+  - `placement: org`: `tgzr.orgs.org reactors supervise [--org-url URL] [--workdir DIR]` next to
+    the org; the org mints the tokens itself.
+  - `placement: lan`: a person with `org:self#reactor_host` (grant it on the Access page) signs in
+    on the machine (`tgzr signin --org URL`) and runs `tgzr reactors enroll --org URL --name
+    render-01`: the host gets its own credential (OS keyring). Then `tgzr reactors supervise --org
+    URL` (a terminal or a system service) runs the reactors declared `lan`. An admin removes a host
+    with `org.Host.remove` (`tgzr.orgs.org` / the API) to cut it off at once.
 
 
 

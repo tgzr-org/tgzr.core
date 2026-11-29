@@ -31,7 +31,7 @@ from .deeplink import DeepLink, DeepLinkError, parse_link
 
 __all__ = ["AGENT_COMMANDS", "DesktopOptions", "UsageError", "main", "parse_options", "split_home", "with_path"]
 
-AGENT_COMMANDS = frozenset({"agent", "signin", "signout", "run", "python", "envs", "approve", "managed-by"})
+AGENT_COMMANDS = frozenset({"agent", "signin", "signout", "run", "python", "envs", "approve", "managed-by", "reactors"})
 
 
 class UsageError(Exception):

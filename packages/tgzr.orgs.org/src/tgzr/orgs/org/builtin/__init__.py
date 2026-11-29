@@ -19,6 +19,7 @@
 Their module contexts get the ``Org`` as ``ctx.module.org``.
 """
 
+from tgzr.orgs.org.builtin import hosts as _hosts  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import members as _members  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import module_changes as _module_changes  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import publisher_policy as _publisher_policy  # noqa: F401  (registers on the module)

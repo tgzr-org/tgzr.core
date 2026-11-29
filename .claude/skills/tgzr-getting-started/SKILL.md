@@ -35,7 +35,7 @@ is a normal Python package, built with hatchling and managed with uv.
 | You want to... | Make a | Runs | Depends on | Declared by |
 |---|---|---|---|---|
 | add data, rules, commands, queries to the org | **org module** | inside the org process | `tgzr.orgs.contract` (its contract); `tgzr.orgs.org` in the `[org]` extra (its server side) | entry point `tgzr.orgs.modules` |
-| automate or integrate from outside the org (glue between modules, external systems) | **reactor** | anywhere, as a service of the org (client credentials) | `tgzr.orgs.reactors.sdk` | a script you run |
+| automate or integrate from outside the org (glue between modules, external systems) | **reactor** | anywhere, as a service of the org (a credential the org issues) | `tgzr.orgs.reactors.sdk` | a script you run |
 | add pages, header items or widgets to the desktop client | **NiceApp** | inside the member's desktop client | nothing at runtime (the client provides it); `tgzr.edge.nice_client` as a dev dependency | entry point `tgzr.edge.nice_client.plugins` |
 
 A feature often needs two of them: a module owns the data and rules, and an

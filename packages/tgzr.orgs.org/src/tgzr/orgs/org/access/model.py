@@ -335,6 +335,8 @@ BUILTIN_MODEL = AuthorizationModel(
                 "admin": _rel(types=_PRINCIPALS),
                 "member": _rel(types=["user", "userset", EVERY_MEMBER], includes=["admin"]),
                 "reactor": _rel(types=["service"]),
+                # V3-D55: may enroll machines that run the reactors declared placement: lan.
+                "reactor_host": _rel(types=_PRINCIPALS),
             },
         ),
         "group": ObjectTypeDef(

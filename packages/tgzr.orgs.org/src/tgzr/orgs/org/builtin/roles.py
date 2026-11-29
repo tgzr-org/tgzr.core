@@ -51,6 +51,8 @@ module = Module(
     version="1.1.0",
     publisher="tgzr.orgs.org",
     description="Org roles, members and module changes (built in)",
+    # V3-D55: enrolling a reactor host is for org admins and people given org:self#reactor_host.
+    permissions={"org:hosts:enroll": {"org": ["admin", "reactor_host"]}},
 )
 
 ROLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")

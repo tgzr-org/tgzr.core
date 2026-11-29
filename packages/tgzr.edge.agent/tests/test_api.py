@@ -339,3 +339,9 @@ def test_cli_run_with_services_binds_the_service_packages(api, fake_org, tmp_pat
     )
     assert cli.main([*home, *args, "--with-services", "--", sys.executable, "-c", code_flag]) == 0
     assert out.read_text() == "1hello from demo"
+
+
+def test_tgzr_reactors_supervise_needs_an_enrolled_host(tmp_path, memory_keyring, capsys):
+    home = ["--home-dir", str(tmp_path / "home")]
+    assert cli.main([*home, "reactors", "supervise", "--org", "https://org.test"]) == 1
+    assert "not enrolled" in capsys.readouterr().err

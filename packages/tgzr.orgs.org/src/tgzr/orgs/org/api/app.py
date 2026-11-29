@@ -10,6 +10,7 @@
 
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -388,6 +389,46 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
 
     Auth = Annotated[Principal, Depends(principal)]
 
+    @app.post("/services/token", tags=["org"], operation_id="service_token")
+    async def service_token(request: Request) -> JSONResponse:
+        """Exchange an org-issued service credential for a service token (V3-D55): the OAuth
+        client-credentials grant, with the client id and secret in HTTP Basic or in the
+        form (or JSON) body. No other authentication."""
+        import base64
+
+        ctype = request.headers.get("content-type", "")
+        form: dict[str, Any] = {}
+        if "json" in ctype:
+            body = await request.json()
+            form = body if isinstance(body, dict) else {}
+        elif ctype.startswith("application/x-www-form-urlencoded") or ctype.startswith("multipart/"):
+            form = dict(await request.form())
+        client_id, secret = str(form.get("client_id") or ""), str(form.get("client_secret") or "")
+        basic = request.headers.get("authorization", "")
+        if basic.lower().startswith("basic "):
+            try:
+                from urllib.parse import unquote
+
+                user, _, pwd = base64.b64decode(basic[6:]).decode().partition(":")
+                client_id, secret = unquote(user), unquote(pwd)
+            except (ValueError, UnicodeDecodeError):
+                pass
+
+        def refuse(error: str, detail: str, status: int) -> JSONResponse:
+            return JSONResponse({"error": error, "error_description": detail}, status_code=status)
+
+        if form.get("grant_type", "client_credentials") != "client_credentials":
+            return refuse("unsupported_grant_type", "only client_credentials", 400)
+        rec = org.service_book.check_credential(client_id, secret) if client_id and secret else None
+        if rec is None:
+            return refuse("invalid_client", "unknown service credential, or a removed service", 401)
+        token, expires = org.service_tokens.issue(rec.id, app=rec.client_id)
+        expires_in = max(0, int((expires - datetime.now(UTC)).total_seconds()))
+        return JSONResponse(
+            {"access_token": token, "token_type": "Bearer", "expires_in": expires_in},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.post("/admin/reactors/{name}/heartbeat", tags=["org"], status_code=204, operation_id="reactor_heartbeat")
     def reactor_heartbeat(name: str, beat: ReactorHeartbeat, p: Auth) -> Response:
         """A declared reactor's heartbeat, every 30 s, by its own service (headless-and-farm.md
@@ -399,8 +440,8 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.get("/.well-known/jwks.json", tags=["org"], operation_id="job_token_keys")
     def job_token_keys() -> dict[str, Any]:
-        """The public key of this org's job tokens (V3-D33). No authentication."""
-        return org.job_tokens.jwks()
+        """The public keys of this org's job tokens (V3-D33) and service tokens (V3-D55). No authentication."""
+        return {"keys": [*org.job_tokens.jwks()["keys"], org.service_tokens.jwk()]}
 
     # -- operational ----------------------------------------------------
 
@@ -648,6 +689,9 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
                 },
             )
 
+    from tgzr.orgs.org.api.hosts import add_hosts_routes
+
+    add_hosts_routes(app, org, Depends(principal))
     add_stream_route(app, org, Depends(principal))
     add_links_routes(app, org, Depends(principal))
 

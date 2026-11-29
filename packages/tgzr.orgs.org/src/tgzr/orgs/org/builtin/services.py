@@ -1,4 +1,4 @@
-"""Built-in ``org`` module: service principals (V3-D12, identity.md).
+"""Built-in ``org`` module: service principals (V3-D12, V3-D55, identity.md).
 
 A service (reactor, integration, automation) is an ``org.Service`` aggregate:
 registered with the IdP client it authenticates with (client credentials),
@@ -7,6 +7,10 @@ are event-sourced like members; they replace V2's org API tokens.
 
 * Every command needs ``org:services:admin``. An admin may only grant roles
   whose permissions they hold themselves.
+* **Credentials issued by the org (V3-D55):** a service registered with the
+  issuer ``tgzr-org`` gets ``CredentialIssued {secret_hash}``; it exchanges the
+  secret at ``POST /services/token`` for org-signed service tokens. Services
+  registered with an IdP client (V3-D12) keep working, deprecated.
 * A token whose ``(iss, sub)`` is an active service's resolves to a
   ``service`` principal (:mod:`tgzr.orgs.org.auth`). A removed service is
   refused at once: authentication reads the services projection.
@@ -19,11 +23,17 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import JSON, Column, Engine, Index, Integer, MetaData, String, Table, insert, select, update
+from sqlalchemy import JSON, Column, Engine, Index, Integer, MetaData, String, Table, delete, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import services as contract
-from tgzr.orgs.contract.builtins.services import RegisterService, RotateService, ServiceRow, SetServiceRoles
+from tgzr.orgs.contract.builtins.services import (
+    IssueCredential,
+    RegisterService,
+    RotateService,
+    ServiceRow,
+    SetServiceRoles,
+)
 from tgzr.orgs.org.auth import PERM_SERVICES_ADMIN, PERM_SERVICES_READ
 from tgzr.orgs.org.builtin.roles import _check_cap, module
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAggregate, Projection, QueryCtx, event
@@ -46,6 +56,15 @@ org_services = Table(
     Column("rotated_at", String(40), nullable=True),
     Column("version", Integer, nullable=False),
     Index("ix_org_services_identity", "issuer", "subject"),
+)
+# V3-D55: the SHA-256 of the secret of a credential issued by the org (a table of its own,
+# so existing orgs get it without a migration).
+org_service_credentials = Table(
+    "org_service_credentials",
+    services_md,
+    Column("service_id", String(64), primary_key=True),
+    Column("secret_hash", String(64), nullable=False),
+    Column("issued_at", String(40), nullable=False),
 )
 
 
@@ -72,6 +91,10 @@ class Service(OrgAggregate):
     class Removed(OrgAggregate.Event):
         TOPIC = "org.Service.Removed"
 
+    class CredentialIssued(OrgAggregate.Event):
+        TOPIC = "org.Service.CredentialIssued"
+        secret_hash: str
+
     @event(Registered)
     def __init__(
         self, name: str, description: str, issuer: str, client_id: str, subject: str, roles: list[str]
@@ -94,6 +117,10 @@ class Service(OrgAggregate):
     @event(Removed)
     def _remove(self) -> None:
         self.removed = True
+
+    @event(CredentialIssued)
+    def _issued(self, secret_hash: str) -> None:
+        pass
 
 
 module.aggregate(Service, read_permission=PERM_SERVICES_READ)
@@ -149,6 +176,18 @@ def rotate(ctx: CommandCtx, svc: Service, payload: RotateService) -> None:
     svc._rotated(client_id=payload.client_id)
 
 
+@module.command(contract.issue_credential, aggregate=Service, permission=PERM_SERVICES_ADMIN)
+def issue_credential(ctx: CommandCtx, svc: Service, payload: IssueCredential) -> None:
+    """A credential issued by the org (V3-D55); the previous one stops working."""
+    from tgzr.orgs.org.service_tokens import ORG_ISSUER
+
+    if svc.removed:
+        raise CommandRejected("service is removed")
+    if svc.issuer != ORG_ISSUER:
+        raise CommandRejected("this service authenticates with an IdP client: rotate its secret at the IdP")
+    svc._issued(secret_hash=payload.secret_hash)
+
+
 @module.command(contract.remove_service, aggregate=Service, permission=PERM_SERVICES_ADMIN)
 def remove(ctx: CommandCtx, svc: Service, payload: NoPayload) -> None:
     """Refuse the service's tokens from now on (the IdP client is deleted by the adapter)."""
@@ -160,7 +199,13 @@ class ServicesProjection(Projection):
     name = SERVICES_PROJECTION
     metadata = services_md
     event_types = frozenset(
-        {Service.Registered.TOPIC, Service.RolesSet.TOPIC, Service.Rotated.TOPIC, Service.Removed.TOPIC}
+        {
+            Service.Registered.TOPIC,
+            Service.RolesSet.TOPIC,
+            Service.Rotated.TOPIC,
+            Service.Removed.TOPIC,
+            Service.CredentialIssued.TOPIC,
+        }
     )
 
     def handle(self, conn, ev) -> None:
@@ -193,6 +238,17 @@ class ServicesProjection(Projection):
                 )
             case "org.Service.Removed":
                 conn.execute(update(t).where(row).values(state="removed", version=v))
+            case "org.Service.CredentialIssued":
+                c = org_service_credentials
+                conn.execute(delete(c).where(c.c.service_id == ev.aggregate_id))
+                conn.execute(
+                    insert(c).values(
+                        service_id=ev.aggregate_id,
+                        secret_hash=ev.data["secret_hash"],
+                        issued_at=ev.occurred_at.isoformat(),
+                    )
+                )
+                conn.execute(update(t).where(row).values(rotated_at=ev.occurred_at.isoformat(), version=v))
 
 
 module.projection(ServicesProjection())
@@ -200,8 +256,11 @@ module.projection(ServicesProjection())
 
 @module.query(contract.list_services, permission=PERM_SERVICES_READ)
 def services_query(ctx: QueryCtx, params: NoParams) -> list[ServiceRow]:
+    from tgzr.orgs.org.service_tokens import ORG_ISSUER
+
     rows = ctx.conn.execute(select(org_services).order_by(org_services.c.name)).mappings().all()
-    return [ServiceRow(**{k: r[k] for k in ServiceRow.model_fields}) for r in rows]
+    fields = [k for k in ServiceRow.model_fields if k != "org_issued"]
+    return [ServiceRow(**{k: r[k] for k in fields}, org_issued=r["issuer"] == ORG_ISSUER) for r in rows]
 
 
 # -- the in-memory registry authentication reads --------------------------------------
@@ -228,6 +287,8 @@ class ServiceBook:
         self._position = -1
         self._by_identity: dict[tuple[str, str], ServiceRecord] = {}
         self._removed: set[tuple[str, str]] = set()
+        self._by_id: dict[str, ServiceRecord] = {}
+        self._secret_hashes: dict[str, str] = {}  # service id -> its org-issued credential's hash
 
     @property
     def position(self) -> int:
@@ -237,6 +298,21 @@ class ServiceBook:
         if self._engine is not None and time.monotonic() - self._checked_at >= self._ttl:
             self.refresh()
         return self._by_identity.get((issuer, subject))
+
+    def by_id(self, service_id: str) -> ServiceRecord | None:
+        """An active service by id (the ``sub`` of a service token, V3-D55)."""
+        if self._engine is not None and time.monotonic() - self._checked_at >= self._ttl:
+            self.refresh()
+        return self._by_id.get(service_id)
+
+    def check_credential(self, client_id: str, secret: str) -> ServiceRecord | None:
+        """The active org-issued service whose credential this is (V3-D55), or None."""
+        from tgzr.orgs.org.service_tokens import ORG_ISSUER, secret_matches
+
+        rec = self.by_identity(ORG_ISSUER, client_id)
+        if rec is None or not secret_matches(secret, self._secret_hashes.get(rec.id)):
+            return None
+        return rec
 
     def is_removed(self, issuer: str, subject: str) -> bool:
         """A removed service's client (and no active one with the same identity)."""
@@ -255,12 +331,15 @@ class ServiceBook:
                 if pos is None or pos <= self._position:
                     return
                 rows = conn.execute(select(org_services)).all()
+                creds = {r.service_id: r.secret_hash for r in conn.execute(select(org_service_credentials))}
             self._by_identity = {
                 (r.issuer, r.subject): ServiceRecord(r.id, r.name, r.issuer, r.subject, r.client_id, tuple(r.roles))
                 for r in rows
                 if r.state == "active"
             }
             self._removed = {(r.issuer, r.subject) for r in rows if r.state == "removed"}
+            self._by_id = {rec.id: rec for rec in self._by_identity.values()}
+            self._secret_hashes = creds
             self._position = int(pos)
         except SQLAlchemyError:
             pass

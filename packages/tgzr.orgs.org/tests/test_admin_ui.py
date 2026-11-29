@@ -286,15 +286,33 @@ async def test_services_need_org_services_admin(env):
     await env.user.should_see(marker="forbidden")
 
 
+async def test_register_with_an_org_issued_credential(env):
+    """V3-D55: without an IdP client id, the org issues the credential and shows the secret once."""
+    from tgzr.orgs.org.service_tokens import ORG_ISSUER
+
+    await env.sign_in()
+    await env.user.open("/adminui/services")
+    await env.user.should_see(marker="no-services")
+    env.user.find(marker="service-name").type("bridge")
+    env.user.find(marker="service-create").click()
+    await env.user.should_see(marker="new-secret", retries=50)
+    cid = env.user.find(marker="new-client-id").elements.pop().value
+    assert cid.startswith("tgzr-svc-")
+    secret = env.user.find(marker="new-secret").elements.pop().value
+    # The credential is a second event: wait for it, not only for the service.
+    await _until(
+        lambda: (env.org.service_book.refresh() or True) and env.org.service_book.check_credential(cid, secret)
+    )
+    assert env.org.service_book.by_identity(ORG_ISSUER, cid) is not None
+
+
 async def test_register_with_the_manual_adapter_then_remove(env):
     await env.sign_in()
     await env.user.should_see(marker="nav-services")
     await env.user.open("/adminui/services")
     await env.user.should_see(marker="no-services")
     env.user.find(marker="service-name").type("reactor")
-    env.user.find(marker="service-create").click()  # no client id: the manual adapter explains what to do
-    await _until(lambda: "client_credentials" in env.user.find(marker="service-error").elements.pop().text)
-    env.user.find(marker="service-client-id").type("reactor-client")
+    env.user.find(marker="service-client-id").type("reactor-client")  # deprecated: an IdP client (V3-D12)
     roles = env.user.find(marker="service-roles").elements.pop()
     roles.value = ["member"]
     env.user.find(marker="service-create").click()

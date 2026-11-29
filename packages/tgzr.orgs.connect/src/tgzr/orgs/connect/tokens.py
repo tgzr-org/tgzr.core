@@ -25,6 +25,7 @@ import base64
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 import httpx
@@ -125,8 +126,12 @@ class ClientCredentials:
         scope: str | None = None,
         http: httpx.Client | None = None,
     ) -> ClientCredentials:
-        """Credentials for ``org_url``: its issuer and audience come from its ``GET /info``."""
+        """Credentials for ``org_url``: a credential issued by the org (client id
+        ``tgzr-svc-...``, V3-D55) is exchanged at its ``POST /services/token``; an
+        IdP client (V3-D12, deprecated) at its issuer, from its ``GET /info``."""
         client = http or httpx.Client(timeout=10)
+        if client_id.startswith("tgzr-svc-"):
+            return cls(client_id, client_secret, token_url=f"{org_url.rstrip('/')}/services/token", http=client)
         r = client.get(f"{org_url.rstrip('/')}/info")
         r.raise_for_status()
         auth: dict[str, Any] = r.json().get("auth") or {}
@@ -211,3 +216,27 @@ class ClientCredentials:
     def __repr__(self) -> str:
         where = self._token_url or self.issuer
         return f"ClientCredentials(client_id={self.client_id!r}, at={where!r}, audience={self.audience!r})"
+
+
+class FileTokens:
+    """A token a supervisor keeps fresh in a file (V3-D55: supervised reactors). Read when it
+    changed; the supervisor rewrites it well before the token expires."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self._token: str | None = None
+        self._mtime: int | None = None
+
+    def access_token(self) -> str:
+        try:
+            mtime = self.path.stat().st_mtime_ns
+            if self._token is None or mtime != self._mtime:
+                self._token, self._mtime = self.path.read_text(encoding="utf-8").strip(), mtime
+        except OSError as e:
+            raise LoginError(f"no token in {self.path}: is the reactor's supervisor running? ({e})") from e
+        if not self._token:
+            raise LoginError(f"{self.path} is empty: is the reactor's supervisor running?")
+        return self._token
+
+    def invalidate(self) -> None:
+        self._token = None

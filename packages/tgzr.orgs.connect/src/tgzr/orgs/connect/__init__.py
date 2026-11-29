@@ -45,7 +45,7 @@ from .signin import (
     token_request,
 )
 from .sse import SseComment, SseEvent, iter_sse
-from .tokens import ClientCredentials, StaticToken, TokenSource
+from .tokens import ClientCredentials, FileTokens, StaticToken, TokenSource
 
 __all__ = [
     "ACCESS_REVOKED_EVENT",
@@ -53,6 +53,7 @@ __all__ = [
     "AccessRevoked",
     "ClientCredentials",
     "EventStream",
+    "FileTokens",
     "KeyringTokenStore",
     "LoginError",
     "MemoryTokenStore",

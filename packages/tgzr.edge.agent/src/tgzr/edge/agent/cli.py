@@ -84,6 +84,17 @@ def parser() -> argparse.ArgumentParser:
             nargs=argparse.REMAINDER,
             help="after --: the command to run" if name == "run" else "arguments for Python",
         )
+    rx = sub.add_parser("reactors", help="run the org's reactors declared placement: lan on this machine (V3-D55)")
+    rs = rx.add_subparsers(dest="reactors_command", required=True)
+    enroll = rs.add_parser("enroll", help="enroll this machine as a reactor host (needs org:self#reactor_host)")
+    enroll.add_argument("--org", required=True, help="the org's URL (you must be signed in: tgzr signin)")
+    enroll.add_argument("--name", required=True, help="the host's name in the org")
+    forget = rs.add_parser("forget", help="forget this machine's host credential")
+    forget.add_argument("--org", required=True)
+    sup = rs.add_parser("supervise", help="run this host's reactors until stopped (a service or a terminal)")
+    sup.add_argument("--org", required=True)
+    sup.add_argument("--workdir", default=None, help="default: <home>/reactors/<org host>")
+    sup.add_argument("--index", default="", help="the package index to install reactors from (default: uv's)")
     envs = sub.add_parser("envs", help="the environment store")
     es = envs.add_subparsers(dest="envs_command", required=True)
     es.add_parser("list", help="the environments, their size and use")
@@ -196,9 +207,79 @@ def _run(client: AgentClient, args: argparse.Namespace) -> int:
     return code
 
 
+HOST_KEYRING = "tgzr.reactor-host"
+
+
+def _host_credential(org: str) -> dict[str, str] | None:
+    import keyring
+
+    raw = keyring.get_password(HOST_KEYRING, org.rstrip("/"))
+    return json.loads(raw) if raw else None
+
+
+def _reactors(args: argparse.Namespace, home: Path) -> int:
+    """``tgzr reactors enroll|forget|supervise`` (V3-D55)."""
+    import keyring
+
+    org = args.org.rstrip("/")
+    if args.reactors_command == "enroll":
+        import httpx
+
+        token = _client(home).token(org)
+        r = httpx.post(f"{org}/hosts/enroll", json={"name": args.name}, headers={"Authorization": f"Bearer {token}"})
+        if r.status_code != 200:
+            print(f"tgzr: the org refused to enroll this host ({r.status_code}): {r.text[:300]}", file=sys.stderr)
+            return 1
+        keyring.set_password(HOST_KEYRING, org, json.dumps(r.json()))
+        print(f"this machine is enrolled as reactor host {args.name!r}; run 'tgzr reactors supervise --org {org}'")
+        return 0
+    if args.reactors_command == "forget":
+        try:
+            keyring.delete_password(HOST_KEYRING, org)
+        except keyring.errors.PasswordDeleteError:
+            pass
+        print("host credential forgotten (an org admin removes the host in the org)")
+        return 0
+    cred = _host_credential(org)
+    if cred is None:
+        print(f"tgzr: this machine is not enrolled for {org}: run 'tgzr reactors enroll' first", file=sys.stderr)
+        return 1
+    import signal
+    import threading
+    import urllib.parse
+
+    import httpx
+    from tgzr.orgs.connect.supervisor import Supervised, Supervisor
+
+    http = httpx.Client(timeout=30, auth=(cred["host_id"], cred["secret"]))
+
+    def list_reactors() -> list[Supervised]:
+        r = http.get(f"{org}/hosts/me/reactors")
+        r.raise_for_status()
+        return [Supervised(x["name"], x["package"], x["version"], x["script"]) for x in r.json()]
+
+    def mint(name: str) -> tuple[str, float]:
+        r = http.post(f"{org}/reactors/{urllib.parse.quote(name)}/token")
+        r.raise_for_status()
+        body = r.json()
+        return body["access_token"], float(body["expires_in"])
+
+    workdir = Path(args.workdir) if args.workdir else home / "reactors" / (urllib.parse.urlparse(org).netloc or "org")
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    print(f"supervising host {cred.get('name', '')!r}'s reactors for {org} (in {workdir}); Ctrl-C stops them")
+    try:
+        Supervisor(org, list_reactors, mint, workdir, index=args.index).run(stop)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     home = home_dir_from(args.home_dir)
+    if args.command == "reactors":
+        return _reactors(args, home)
     if args.command == "approve":
         from .managed import ManagedPolicy, Managing
 

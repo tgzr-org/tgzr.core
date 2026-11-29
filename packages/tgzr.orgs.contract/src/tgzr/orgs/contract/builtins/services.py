@@ -7,10 +7,12 @@ from pydantic import BaseModel, Field, field_validator
 from tgzr.orgs.contract.refs import CommandRef, NoParams, NoPayload, QueryRef
 
 __all__ = [
+    "IssueCredential",
     "RegisterService",
     "RotateService",
     "ServiceRow",
     "SetServiceRoles",
+    "issue_credential",
     "list_services",
     "register_service",
     "remove_service",
@@ -47,6 +49,13 @@ class RotateService(BaseModel):
     client_id: str = Field(min_length=1, max_length=255, description="The client id after rotation (often unchanged)")
 
 
+class IssueCredential(BaseModel):
+    """A credential issued by the org (V3-D55): the SHA-256 of a secret the caller generated
+    and showed once. A new one replaces the previous (rotation)."""
+
+    secret_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class ServiceRow(BaseModel):
     id: str
     name: str
@@ -57,10 +66,12 @@ class ServiceRow(BaseModel):
     roles: list[str]
     state: str
     rotated_at: str | None = None
+    org_issued: bool = False  # its credential was issued by the org (V3-D55), not an IdP client
 
 
 register_service = CommandRef[RegisterService]("org.Service.register", creates=True)
 set_service_roles = CommandRef[SetServiceRoles]("org.Service.set_roles")
 rotate_service = CommandRef[RotateService]("org.Service.rotate")
+issue_credential = CommandRef[IssueCredential]("org.Service.issue_credential")
 remove_service = CommandRef[NoPayload]("org.Service.remove")
 list_services = QueryRef[NoParams, list[ServiceRow]]("org.services")

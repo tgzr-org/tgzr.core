@@ -42,11 +42,11 @@ credentials for services); typed calls come from each module's contract.
 | reaction | Module code run once per matching event (exactly once), dispatching the module's own commands. |
 | dead letter | An event a reaction (or reactor) failed on after its retries, parked for an admin to retry or resolve once the cause is fixed. |
 | page | A UI document (remote_ui JSON, no code) a module serves to clients. |
-| reactor | An external process authenticated as a service of the org (OAuth client credentials): it follows events over SSE and calls commands like any client, with automatic idempotency keys (at-least-once delivery, applied once). |
+| reactor | An external process authenticated as a service of the org (a credential issued by the org): it follows events over SSE and calls commands like any client, with automatic idempotency keys (at-least-once delivery, applied once). |
 | member | A person with an org membership and org **roles**. Roles grant **permissions** (`tasks:write`, `tasks:*`, `*`) org-wide; a member with role `R` is also in `group:R`. |
 | entity | A node of the org's typed tree (`project`, `episode`, `shot`, `task`…), from the built-in `entities` module. Types are data; modules extend a type with their own aggregate (`tasks.Assignment` on `task`, `extends=`). See `tgzr-entities-access`. |
 | relation | Access granted by a tuple `object#relation@subject` (`entity:<id>#viewer@user:<iss>\|<sub>`), inherited down the entity tree. A module's `permissions=` binds each permission to the relations granting it; the closure index answers checks in one query. See `tgzr-entities-access`. |
-| service | A **service principal** (reactor, integration): an identity provider client registered on the org with `tgzr.orgs.org services create`, with roles. It signs in with OAuth **client credentials**; its secret is shown once. There are no org API tokens. |
+| service | A **service principal** (reactor, integration) registered with `tgzr.orgs.org services create`, with roles. The org issues its credential (V3-D55: a client id and a secret shown once, exchanged at `POST /services/token` for short org-signed tokens); no identity provider client is needed. There are no org API tokens. |
 | actor | Who caused an event: `<issuer>\|<subject>` for people, `<issuer>\|<client subject>` for services. |
 | personal data | Event fields declared `PERSONAL_FIELDS`: encrypted and erasable per person. |
 | link | A connection between two orgs on the same OIDC issuer (built-in module `links`): the requesting org acts **as an org** in the target, which grants it relations (`org:link:<id>`) and service connections. People are never linked: they are invited, or join through open membership (V3-D38). Either side unlinks at once. |

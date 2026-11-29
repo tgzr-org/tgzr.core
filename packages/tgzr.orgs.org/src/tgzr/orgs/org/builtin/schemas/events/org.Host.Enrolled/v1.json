@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "enrolled_by": {
+      "title": "Enrolled By",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "secret_hash": {
+      "title": "Secret Hash",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "enrolled_by",
+    "secret_hash"
+  ],
+  "title": "Enrolled",
+  "type": "object",
+  "x-tgzr-event-type": "org.Host.Enrolled",
+  "x-tgzr-schema-version": 1
+}

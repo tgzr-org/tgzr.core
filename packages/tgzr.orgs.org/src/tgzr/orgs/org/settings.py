@@ -143,6 +143,10 @@ class OrgSettings(BaseSettings):
     # generated there when unset) and how long a token lives.
     job_signing_key: SecretStr | None = None
     job_token_hours: float = 72.0
+    # Service tokens (V3-D55): the Ed25519 key (secrets/service_signing_key; generated there
+    # when unset), separate from the job tokens' key, and how long a token lives.
+    service_signing_key: SecretStr | None = None
+    service_token_minutes: float = 15.0
 
     # -- admin UI (D38; extra 'tgzr.orgs.org[admin-ui]') -------------------------
     admin_ui: bool = False  # mount the NiceGUI admin UI at /adminui

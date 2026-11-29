@@ -25,8 +25,8 @@
     },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",
-      "version": "0.302.dev1+g711bce225.d20261124",
-      "digest": "d573b001d2acc966456754836715ad595a875db8dad0932d3528b70326d41ddc"
+      "version": "0.328.dev10+g5b4587d1d.d20261129",
+      "digest": "9a5aa2f76def4e9c553aea03b6f31fd15d31b4c1a086ded1b8662969ef8026fe"
     },
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",
@@ -45,8 +45,8 @@
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",
-      "version": "0.328.dev7+g637f690c0.d20261128",
-      "digest": "a3858926f85e030250a42a70ebdfde233a9f00efd287647dbccfe22c00b03902"
+      "version": "0.328.dev10+g5b4587d1d.d20261129",
+      "digest": "489a2194e179d348c3aeb10e9c273c855488204568b93067aa2eedf181d29626"
     },
     "tgzr-orgs-connections": {
       "distribution": "tgzr.edge.nice_apps.orgs_connections",
@@ -55,8 +55,8 @@
     },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
-      "version": "0.328.dev7+g637f690c0.d20261128",
-      "digest": "0753ce8a61ec85b9c7521636ac60f8841fb91621aef0968fb7423955121630d5"
+      "version": "0.328.dev10+g5b4587d1d.d20261129",
+      "digest": "191590e66d30cac2dd44be437183578b63becf10339c1879b31e4bdfb2ab2e56"
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",

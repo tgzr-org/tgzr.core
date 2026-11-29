@@ -54,6 +54,9 @@ class ReactorSettings(BaseSettings):
     name: str | None = None
     reactor_version: str = ""
     heartbeat_seconds: float = 30.0
+    # Set by a supervisor (V3-D55): the file it keeps a fresh service token in. Then no
+    # client credentials are needed (and none ever reach the reactor).
+    token_file: Path | None = None
     max_attempts: int = 5
     backoff_start: float = 1.0
     backoff_max: float = 60.0
@@ -62,6 +65,10 @@ class ReactorSettings(BaseSettings):
         """Client credentials for the org (``ClientCredentials``), refreshed before expiry.
 
         Raises :class:`MissingCredentials` naming the variables to set."""
+        if self.token_file is not None:
+            from tgzr.orgs.connect import FileTokens
+
+            return FileTokens(self.token_file)
         if os.environ.get("TGZR_REACTOR_API_TOKEN"):
             raise MissingCredentials(
                 "TGZR_REACTOR_API_TOKEN is no longer used: org API tokens were removed (V3-D12). "
