@@ -604,6 +604,13 @@ async def test_access_page_grants_revokes_and_overrides_bindings(env):
     env.user.find(marker="grant-subject").type("group:layout#member")
     env.user.find(marker="grant-submit").click()
     await _until(lambda: "boss" in env.user.find(marker="access-error").elements.pop().text)
+    # The picker fills the subject: every member, members who signed in, services.
+    env.user.find(marker="grant-pick").elements.pop().set_value("org:self#member")
+    await _until(lambda: env.user.find(marker="grant-subject").elements.pop().value == "org:self#member")
+    env.user.find(marker="grant-subject").clear().type("user:https://id.example.net|*")
+    env.user.find(marker="grant-relation").clear().type("member")
+    env.user.find(marker="grant-submit").click()
+    await _until(lambda: "for every member" in env.user.find(marker="access-error").elements.pop().text)
     env.user.find(marker="binding-permission").type("tasks:read")
     env.user.find(marker="binding-json").type('{"entity": ["editor"]}')
     env.user.find(marker="binding-apply").click()

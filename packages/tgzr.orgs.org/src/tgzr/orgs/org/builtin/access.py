@@ -117,6 +117,11 @@ def _validate(ctx: CommandCtx, obj: str, relation: str, subject: str) -> None:
 def grant(ctx: CommandCtx, payload: Grant) -> Tuple:
     """Write ``object#relation@subject`` (idempotent)."""
     _validate(ctx, payload.object, payload.relation, payload.subject)
+    if payload.subject.startswith("user:") and payload.subject.endswith("|*"):
+        # A user whose subject is "*" does not exist: every member is the userset
+        # org:self#member. Refused here only: a stored tuple of this form must still replay
+        # (and be revoked).
+        raise CommandRejected(f"{payload.subject!r} names no one: for every member, the subject is 'org:self#member'")
     t = _load_or_blank(ctx, Tuple, tuple_stream_id(payload.object, payload.relation, payload.subject))
     if not t.present:
         t._write(object=payload.object, relation=payload.relation, subject=payload.subject)

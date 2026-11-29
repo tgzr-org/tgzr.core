@@ -744,6 +744,27 @@ async def entities_page() -> None:
             ui.button("Define", on_click=define).mark("new-type-define")
 
 
+def _subject_choices(n: Any) -> dict[str, str]:
+    """The Access page's picker: subject -> label (every member, members who signed in,
+    active services)."""
+    from sqlalchemy import select
+    from tgzr.orgs.org.builtin.services import org_services
+
+    choices = {"org:self#member": "Every member (org:self#member)"}
+    members = [m for m in n.member_book.records() if m.state == "active" and m.issuer and m.subject]
+    for m in sorted(members, key=lambda m: (m.name or m.email or m.subject or "").lower()):
+        label = m.name or m.email or m.subject
+        if m.name and m.email:
+            label = f"{m.name} ({m.email})"
+        choices[f"user:{m.issuer}|{m.subject}"] = f"Member: {label}"
+    with n.read_engine.connect() as conn:
+        rows = conn.execute(select(org_services).order_by(org_services.c.name)).all()
+    for r in rows:
+        if r.state == "active":
+            choices[f"service:{r.id}"] = f"Service: {r.name}"
+    return choices
+
+
 async def access_page() -> None:
     """Relation tuples and permission bindings (V3-D16): who holds what on an object,
     grant, revoke, override a permission's bindings."""
@@ -809,13 +830,22 @@ async def access_page() -> None:
 
     await holders()
     ui.label("Grant on this object").classes("text-lg mt-4")
+    who = await run.io_bound(_subject_choices, n) or {}  # None: the app is stopping
     with ui.row().classes("items-end gap-2"):
         relation = ui.input("Relation").mark("grant-relation")
         subject = (
-            ui.input("Subject (user:<iss>|<sub>, service:<id>, group:<name>#member)")
+            ui.input("Subject (user:<iss>|<sub>, service:<id>, group:<name>#member, org:self#member)")
             .classes("w-96")
             .mark("grant-subject")
         )
+        # Members (once they signed in: their identity is known), services, every member: fills
+        # the subject, still editable for groups and usersets.
+        ui.select(
+            who,
+            label="Pick who",
+            with_input=True,
+            on_change=lambda e: subject.set_value(e.value or subject.value),
+        ).classes("w-72").mark("grant-pick")
 
         async def do_grant() -> None:
             payload = {"object": state["object"], "relation": relation.value or "", "subject": subject.value or ""}

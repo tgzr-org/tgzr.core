@@ -20,7 +20,7 @@ class EntityLook(BaseModel):
 - "Reset to inherited" (`settings.Value.unset`) gives a field back to the level above.
 - Who may change the values is the key's own permission, `entity_settings_example:edit`: every
   member on the organization's level, and whoever sees an entity (its viewers, through access
-  grants: a project granted to every member, subject `*`, opens it to all). An org admin can also
+  grants: a project granted to every member, subject `org:self#member`, opens it to all). An org admin can also
   give it to a role on the Roles page: role permissions apply to every entity. Reading is
   `settings:read`, as for any key.
 

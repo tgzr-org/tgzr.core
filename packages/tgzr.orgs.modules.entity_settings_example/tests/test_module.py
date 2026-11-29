@@ -23,7 +23,7 @@ def first_party_modules():
 
 class Tree:
     """PX > EP01 > SH010; ana and bo are plain members, ana sees PX (a viewer, as an admin
-    grants a project to people, or to every member with the subject ``*``)."""
+    grants a project to people, or to every member with the subject ``org:self#member``)."""
 
     def __init__(self, org, issuer) -> None:
         self.org = org

@@ -193,3 +193,19 @@ def test_attention_counts_my_open_tasks(org, client, issuer):
     r = client.post("/queries", json={"query": "org.attention", "params": {}}, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["result"]["by_module"]["tasks"] == 1 and r.json()["result"]["count"] >= 1
+
+
+def test_a_user_named_star_is_refused_but_a_stored_one_still_replays_and_revokes(studio):
+    """'user:<issuer>|*' names nobody (every member is the userset org:self#member): refused;
+    one stored before the check still replays and can be revoked (seen on a dev org)."""
+    from tgzr.orgs.org.access import make_tuple
+    from tgzr.orgs.org.modules import CommandRejected
+
+    org, ids = studio
+    star = f"user:{ISSUER}|*"
+    with pytest.raises(CommandRejected, match="the subject is 'org:self#member'"):
+        grant(org, f"entity:{ids['p1']}", "viewer", star)
+    assert make_tuple(f"entity:{ids['p1']}", "viewer", star).subject.value == star  # replay still parses it
+    grant(org, f"entity:{ids['p1']}", "viewer", "org:self#member")
+    org.catch_up()
+    assert codes(org.queries.run(user("zed"), "entities", "search", {"text": "t"})) == ["t1"]

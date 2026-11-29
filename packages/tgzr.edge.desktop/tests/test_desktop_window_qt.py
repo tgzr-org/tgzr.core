@@ -145,6 +145,65 @@ def test_views_only_load_their_own_client_origin(window):
     assert opened == ["tgzr://b.example/x"]
 
 
+def test_copy_buttons_reach_the_clipboard_on_the_client_origin_only(window):
+    """Qt WebEngine asks for the clipboard permission; unanswered, nothing was copied
+    (the entity browser's Copy ID did nothing in the desktop). OrgPage grants it to its own
+    client's origin only. A shown, sized view: navigator.clipboard needs a focused page."""
+    import http.server
+    import socketserver
+
+    from PySide6.QtCore import QUrl
+    from PySide6.QtWebEngineCore import QWebEngineProfile
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+    from tgzr.edge.desktop.window import OrgPage
+
+    page_html = b"<html><body><script>window.copy=t=>navigator.clipboard.writeText(t)</script></body></html>"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(page_html)
+
+        def log_message(self, *args):
+            pass
+
+    server = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = f"http://127.0.0.1:{server.server_address[1]}"
+    _w, _agent, app = window
+    try:
+        for client_origin, text, expected in ((origin, "own-origin", True), ("http://127.0.0.1:1", "other", False)):
+            app.clipboard().setText("before")
+            profile = QWebEngineProfile()  # off the record: no permission remembered from the first case
+            view = QWebEngineView()
+            page = OrgPage(profile, lambda _link: None, view)
+            view.setPage(page)
+            page.client_origin = origin  # the view may only load its client's origin
+            view.resize(300, 200)
+            view.show()
+            loaded = []
+            page.loadFinished.connect(loaded.append)
+            page.load(QUrl(origin + "/"))
+            assert _process(app, lambda loaded=loaded: bool(loaded))
+            page.client_origin = client_origin  # the page asking is (or is not) the client's
+            page.runJavaScript(f"copy({text!r})")
+            if expected:
+                assert _process(app, lambda text=text: app.clipboard().text() == text)
+            else:
+                _process(app, lambda: False, tries=50)
+                assert app.clipboard().text() == "before"
+            view.close()
+            page.deleteLater()  # the page goes before its profile
+            view.deleteLater()
+            _process(app, lambda: False, tries=10)
+            profile.deleteLater()
+            _process(app, lambda: False, tries=5)
+    finally:
+        server.shutdown()
+
+
 def test_client_events_update_badges_and_show_restart(window):
     w, agent, app = window
     view = w.view("https://a.example")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from tgzr.edge.desktop import cli
 from tgzr.edge.desktop.cli import DesktopOptions, UsageError, orgs_to_open, parse_options, split_home, with_path
-from tgzr.edge.desktop.deeplink import DeepLinkError, allowed_navigation, parse_link
+from tgzr.edge.desktop.deeplink import DeepLinkError, allowed_navigation, clipboard_allowed, parse_link
 
 
 def test_agent_subcommands_are_dispatched(monkeypatch):
@@ -120,6 +120,14 @@ def test_navigation_control():
     assert not allowed_navigation("http://127.0.0.1:5", "http://127.0.0.1:6/x")
     assert not allowed_navigation("http://127.0.0.1:5", "https://evil.example/")
     assert not allowed_navigation("", "http://127.0.0.1:5/")
+
+
+def test_only_the_client_origin_gets_the_clipboard():
+    assert clipboard_allowed("http://127.0.0.1:5", "http://127.0.0.1:5/")
+    assert clipboard_allowed("http://127.0.0.1:5", "http://127.0.0.1:5")
+    assert not clipboard_allowed("http://127.0.0.1:5", "http://127.0.0.1:6/")
+    assert not clipboard_allowed("http://127.0.0.1:5", "https://evil.example/")
+    assert not clipboard_allowed("", "http://127.0.0.1:5/")
 
 
 def test_orgs_to_open(tmp_path):

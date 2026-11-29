@@ -22,7 +22,7 @@ import urllib.parse
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-__all__ = ["DeepLink", "DeepLinkError", "allowed_navigation", "origin_of", "parse_link"]
+__all__ = ["DeepLink", "DeepLinkError", "allowed_navigation", "clipboard_allowed", "origin_of", "parse_link"]
 
 SCHEME = "tgzr"
 
@@ -101,3 +101,10 @@ def allowed_navigation(client_origin: str, url: str) -> bool:
     if scheme in ("about", "data", "blob"):
         return True
     return bool(client_origin) and origin_of(url) == client_origin.lower()
+
+
+def clipboard_allowed(client_origin: str, origin: str) -> bool:
+    """A page may use the clipboard (Copy buttons: ``navigator.clipboard``) only on its own
+    client's origin: Qt WebEngine asks for the permission, and an unanswered request never
+    copies anything."""
+    return bool(client_origin) and origin_of(origin) == client_origin.lower().rstrip("/")

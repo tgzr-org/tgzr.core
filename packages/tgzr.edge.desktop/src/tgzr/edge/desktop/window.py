@@ -15,7 +15,13 @@ from typing import Any, cast
 from filelock import FileLock, Timeout
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFontMetrics, QIcon, QKeySequence, QMouseEvent, QShortcut
-from PySide6.QtWebEngineCore import QWebEngineFullScreenRequest, QWebEnginePage, QWebEngineProfile, QWebEngineSettings
+from PySide6.QtWebEngineCore import (
+    QWebEngineFullScreenRequest,
+    QWebEnginePage,
+    QWebEnginePermission,
+    QWebEngineProfile,
+    QWebEngineSettings,
+)
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QApplication,
@@ -45,7 +51,7 @@ from .cli import (
     remember_rail_hidden,
     with_path,
 )
-from .deeplink import DeepLinkError, allowed_navigation, origin_of, parse_link
+from .deeplink import DeepLinkError, allowed_navigation, clipboard_allowed, origin_of, parse_link
 
 __all__ = ["MainWindow", "OrgPage", "app_icon", "hand_over", "run_window"]
 
@@ -116,6 +122,16 @@ class OrgPage(QWebEnginePage):
         super().__init__(profile, parent)
         self.client_origin = ""
         self.open_link = open_link
+        self.permissionRequested.connect(self.permission_requested)
+
+    def permission_requested(self, permission: QWebEnginePermission) -> None:
+        """The clipboard for the page's own client (its Copy buttons); other permissions stay
+        unanswered, which refuses them."""
+        if permission.permissionType() == QWebEnginePermission.PermissionType.ClipboardReadWrite:
+            if clipboard_allowed(self.client_origin, permission.origin().toString()):
+                permission.grant()
+            else:
+                permission.deny()
 
     def acceptNavigationRequest(self, url: QUrl | str, type: QWebEnginePage.NavigationType, isMainFrame: bool) -> bool:  # noqa: N802, A002
         text = url.toString() if isinstance(url, QUrl) else str(url)
@@ -407,6 +423,9 @@ class MainWindow(QMainWindow):
             # then runs without its HTTP and GPU caches ("Unable to create cache").
             folder = (self.opts.home / "desktop" / "profiles" / org_slug(org)).resolve()
             profile.setPersistentStoragePath(str(folder))
+            # Permissions (the clipboard, OrgPage.permission_requested) last the session: each
+            # client start has a new local origin, remembered grants would only pile up.
+            profile.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.StoreInMemory)
             profile.setCachePath(str(folder / "cache"))
             self.profiles[org] = profile
         return self.profiles[org]
