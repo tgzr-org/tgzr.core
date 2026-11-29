@@ -89,6 +89,12 @@ def test_deep_links():
     assert ctx.client_path() == "/_tgzr/context/ent-42?run=blender"
     assert ctx.org_url(["http://localhost:8000", "https://b.example"]) == "http://localhost:8000"
     assert page.org_url([]) == "https://acme.tgzr.net"
+    # An unknown loopback host: a development org on this machine, plain http.
+    assert parse_link("tgzr://127.0.0.1:8082").org_url([]) == "http://127.0.0.1:8082"
+    assert parse_link("tgzr://localhost:8000").org_url([]) == "http://localhost:8000"
+    assert parse_link("tgzr://[::1]:8000").org_url([]) == "http://[::1]:8000"
+    assert parse_link("tgzr://127.0.0.1:8443").org_url(["https://127.0.0.1:8443"]) == "https://127.0.0.1:8443"
+    assert parse_link("tgzr://192.168.1.10:8082").org_url([]) == "https://192.168.1.10:8082"
     assert parse_link("tgzr://acme.tgzr.net").client_path() == "/"
     assert not page.new_window and not ctx.new_window
     assert parse_link("tgzr://acme.tgzr.net?window=new").new_window

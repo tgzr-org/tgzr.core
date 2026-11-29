@@ -10,11 +10,14 @@ instead of the main window's view.
 
 ``<org>`` is the org URL's host (and port), as the rail knows it. Orgs are
 served over https; a known org of the home is matched by host first, so an
-``http://`` development org works too.
+``http://`` development org works too. An unknown loopback host (``localhost``,
+``127.0.0.1``, ``[::1]``) is taken as ``http://``: a development org on this machine,
+where TLS is the reverse proxy's business.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import urllib.parse
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -22,6 +25,17 @@ from dataclasses import dataclass
 __all__ = ["DeepLink", "DeepLinkError", "allowed_navigation", "origin_of", "parse_link"]
 
 SCHEME = "tgzr"
+
+
+def is_loopback(netloc: str) -> bool:
+    """``localhost``, ``127.0.0.1``, ``[::1]`` (with or without a port)."""
+    host = urllib.parse.urlsplit(f"//{netloc}").hostname or ""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class DeepLinkError(ValueError):
@@ -39,11 +53,12 @@ class DeepLink:
     new_window: bool = False  # ?window=new: open in its own window
 
     def org_url(self, known: Iterable[str] = ()) -> str:
-        """The org URL: a known org with this host, else ``https://<host>``."""
+        """The org URL: a known org with this host, else ``https://<host>`` (``http://``
+        for a loopback host: a development org on this machine)."""
         for url in known:
             if urllib.parse.urlsplit(url).netloc.lower() == self.host.lower():
                 return url.rstrip("/")
-        return f"https://{self.host}"
+        return f"{'http' if is_loopback(self.host) else 'https'}://{self.host}"
 
     def client_path(self) -> str:
         """Where the org's client view goes (CLIENT_PROTOCOL.md 3)."""

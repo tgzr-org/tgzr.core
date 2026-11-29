@@ -116,10 +116,28 @@ async def test_open_in_browser_starts_the_client_and_opens_its_link_through_the_
 
 
 async def test_add_an_org(user: User, agent):
+    """The agent learns the whole URL before the desktop gets the tgzr:// link (host only):
+    an http:// org stays http:// (it was taken for https://)."""
+    agent.extra["/clients/http%3A%2F%2F127.0.0.1%3A8082/start"] = lambda body: (
+        200,
+        {"org": "http://127.0.0.1:8082", "state": "running", "launch_url": "http://127.0.0.1:7777/?launch=z"},
+    )
+    await user.open("/apps/orgs_connections")
+    user.find(marker="orgs-add-url").type("http://127.0.0.1:8082/")
+    user.find(marker="orgs-add").click()
+    await until(lambda: ("open", {"target": "tgzr://127.0.0.1:8082"}) in host_ops(agent))
+    assert agent.ops("/clients/http%3A%2F%2F127.0.0.1%3A8082/start") == [{"window": "none", "wait": True}]
+    started = [p for _m, p, _b in agent.calls].index("/clients/http%3A%2F%2F127.0.0.1%3A8082/start")
+    opened = [i for i, (_m, p, b) in enumerate(agent.calls) if p == "/clients/host" and b["op"] == "open"][-1]
+    assert started < opened
+
+
+@pytest.mark.parametrize("agent", [False], indirect=True)
+async def test_add_an_org_outside_the_desktop_starts_it_in_the_browser(user: User, agent):
     await user.open("/apps/orgs_connections")
     user.find(marker="orgs-add-url").type("https://new.test/")
     user.find(marker="orgs-add").click()
-    await until(lambda: ("open", {"target": "tgzr://new.test"}) in host_ops(agent))
+    await until(lambda: agent.ops("/clients/https%3A%2F%2Fnew.test/start") == [{"window": "browser", "wait": True}])
 
 
 async def test_sign_in_and_out(user: User, agent):

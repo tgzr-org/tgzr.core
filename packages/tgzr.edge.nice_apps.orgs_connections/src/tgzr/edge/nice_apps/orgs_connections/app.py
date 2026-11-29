@@ -20,7 +20,9 @@ window** adds ``?window=new`` (a pop-out). **Open in browser** asks the agent to
 start the org's client (``POST /clients/{org}/start``) and opens its one-time
 launch link through the Host service (the system browser, or a new tab); it is
 what **Open** does outside the desktop. **Add** opens a new URL: the org joins
-the home.
+the home. In the desktop the agent starts its client first (as the desktop would):
+a ``tgzr://`` link names only the host, and the desktop keeps the scheme of an org
+the agent knows, so an ``http://`` org is not taken for ``https://``.
 """
 
 from __future__ import annotations
@@ -73,6 +75,8 @@ class Actions:
 
     list: Callable[[], list[dict[str, Any]]] = lambda: _agent().clients()
     open: Callable[[str], dict[str, Any]] = lambda org: _agent().start_client(org, "browser")
+    # A new org in the desktop: its client for the desktop window (window "none").
+    add: Callable[[str], dict[str, Any]] = lambda org: _agent().start_client(org, "none")
     stop: Callable[[str], None] = lambda org: _agent().stop_client(org)
     sign_in: Callable[[str], None] = lambda org: _agent().client.sign_in(org)
     sign_out: Callable[[str], None] = lambda org: _agent().client.sign_out(org)
@@ -230,6 +234,12 @@ async def index() -> None:
             if not value.startswith(("http://", "https://")):
                 message.set_text("Give the org's address, starting with https://")
                 return
+            if in_desktop:
+                # The agent learns the URL first: the tgzr:// link carries only the host.
+                message.set_text(f"Adding {value}...")
+                ok, _ = await call(actions.add, value)
+                if not ok:
+                    return
             await open_org(value)
 
         ui.button("Add and open", icon="add", on_click=add).mark("orgs-add")
