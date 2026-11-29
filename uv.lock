@@ -3350,6 +3350,7 @@ dependencies = [
     { name = "tgzr-libs-telemetry" },
     { name = "tgzr-orgs-connect" },
     { name = "tgzr-orgs-eventstore", extra = ["postgres"] },
+    { name = "tomlkit" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -3379,6 +3380,7 @@ requires-dist = [
     { name = "tgzr-libs-telemetry", editable = "packages/tgzr.libs.telemetry" },
     { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
     { name = "tgzr-orgs-eventstore", extras = ["postgres"], editable = "packages/tgzr.orgs.eventstore" },
+    { name = "tomlkit", specifier = ">=0.13" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 provides-extras = ["admin-ui"]

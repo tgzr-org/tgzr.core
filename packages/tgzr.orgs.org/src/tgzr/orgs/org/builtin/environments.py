@@ -558,7 +558,7 @@ class EnvironmentsService:
 
     @property
     def trusted_indexes(self) -> list[str]:
-        return list(dict.fromkeys(self.settings.trusted_publishers.values()))
+        return self.settings.trusted_indexes()
 
     # -- reading --------------------------------------------------------
 

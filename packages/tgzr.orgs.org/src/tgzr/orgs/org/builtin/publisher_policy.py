@@ -133,5 +133,7 @@ def publisher_policy(ctx: QueryCtx, params: NoParams) -> PublisherPolicyRow:
     row = ctx.conn.execute(select(org_publisher_policy.c.accepted)).first()
     settings = ctx.module.org.settings
     if row is None:
-        return PublisherPolicyRow(org=settings.name, accepted=dict(settings.trusted_publishers), default=True)
+        # The desktops' policy names one index per publisher: each publisher's main one.
+        accepted = {pub: idx[0] for pub in settings.trusted_publishers if (idx := settings.publisher_indexes(pub))}
+        return PublisherPolicyRow(org=settings.name, accepted=accepted, default=True)
     return PublisherPolicyRow(org=settings.name, accepted=dict(row[0]), default=False)

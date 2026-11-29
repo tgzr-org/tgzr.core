@@ -491,6 +491,29 @@ def modules_install(requirement: str, upgrade: bool, index: str | None) -> None:
         click.echo(line)
 
 
+@modules.command("pin")
+def modules_pin() -> None:
+    """Pin each module to its publisher's main index (trusted_publishers): a module locked from
+    another index (one inheriting it, for example) is re-locked from that one, then checked."""
+    from tgzr.orgs.org.installer import InstallError, pin
+
+    try:
+        for line in pin(_settings()).log:
+            click.echo(line)
+    except InstallError as e:
+        raise click.ClickException(str(e)) from e
+
+
+@modules.command("sources", hidden=True)
+def modules_sources() -> None:
+    """JSON: each installed module's distribution, publisher, locked index and allowed indexes."""
+    import json
+
+    from tgzr.orgs.org.modules.loader import module_sources
+
+    click.echo(json.dumps(module_sources(_settings())))
+
+
 @modules.command("uninstall")
 @click.argument("namespace")
 def modules_uninstall(namespace: str) -> None:

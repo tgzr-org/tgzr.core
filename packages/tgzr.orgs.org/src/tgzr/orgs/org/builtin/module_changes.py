@@ -137,7 +137,7 @@ def _install(org: Org, p: RequestModuleChange) -> ModuleChange:
         if ns := _installed_distribution(org, req):
             raise CommandRejected(f"already installed as module {ns!r}: upgrade it instead")
     index = (p.index or "").strip() or None
-    if index and _norm(index) not in {_norm(u) for u in s.trusted_publishers.values()}:
+    if index and _norm(index) not in {_norm(u) for u in s.trusted_indexes()}:
         raise CommandRejected("the index must be one of the trusted publishers' indexes (trusted_publishers)")
     return ModuleChange(op="install", requirement=req, namespace=None, distribution=None, index=index)
 

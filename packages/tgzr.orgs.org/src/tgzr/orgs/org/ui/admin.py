@@ -1459,6 +1459,15 @@ async def publishers_page() -> None:
         "The desktops this org manages build an environment only from these publishers' package indexes, "
         "including a partner org's environment. Linking never implies trusting a partner's publishers."
     ).classes("opacity-70")
+    # Not the same setting: the org server's own modules (V3-D26 vs D9/D10), a common confusion.
+    server = "; ".join(
+        f"{pub}: {', '.join(n.settings.publisher_indexes(pub))}" for pub in n.settings.trusted_publishers
+    )
+    ui.label(
+        "This is the desktops' policy, saved here. Which indexes this org server accepts its own modules from "
+        f"is a separate server setting, TGZR_ORG_TRUSTED_PUBLISHERS (now {server or 'none'}): change it in the "
+        "org's environment, not on this page."
+    ).classes("text-sm opacity-70").mark("publishers-server-setting")
     error = ui.label("").classes("text-negative").mark("publishers-error")
     state: dict[str, Any] = {"rows": None}
 
@@ -1829,7 +1838,9 @@ async def modules() -> None:
                 .mark("install-requirement")
             )
             indexes = {"": "default (the org project's indexes)"} | {
-                url: f"{pub}: {url}" for pub, url in n.settings.trusted_publishers.items()
+                url: f"{pub}: {url}"
+                for pub in n.settings.trusted_publishers
+                for url in n.settings.publisher_indexes(pub)
             }
             index = ui.select(indexes, value="", label="Index").classes("min-w-64").mark("install-index")
 

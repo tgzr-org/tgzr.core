@@ -50,7 +50,10 @@ class UpdateInfo:
 def _index_of(source: str, publisher: str, settings: OrgSettings) -> str | None:
     if source.startswith("registry:"):
         return source.removeprefix("registry:")
-    return None if source.startswith("local:") else settings.trusted_publishers.get(publisher)
+    if source.startswith("local:"):
+        return None
+    indexes = settings.publisher_indexes(publisher)
+    return indexes[0] if indexes else None
 
 
 class UpdateChecker:

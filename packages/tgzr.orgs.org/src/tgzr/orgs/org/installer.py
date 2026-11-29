@@ -8,10 +8,12 @@ or upgrade:
 2. backs up the database;
 3. ``uv add`` (through :class:`UVProject`) resolves the WHOLE set together;
    a conflict fails here, with uv's message, and nothing changes;
-4. ``tgzr.orgs.org modules check`` loads every module in a fresh process (trust
+4. each module is pinned to its publisher's main index (``trusted_publishers``) when it was
+   locked from another one, for example an index inheriting it (:func:`pin`);
+5. ``tgzr.orgs.org modules check`` loads every module in a fresh process (trust
    allowlist, provenance, org API compatibility); on failure the snapshot is
    restored and the environment re-synced;
-5. ``tgzr.orgs.org migrate`` runs migrations and rebuilds the projections the
+6. ``tgzr.orgs.org migrate`` runs migrations and rebuilds the projections the
    module marks as affected; on failure the project files are restored and
    the operator is pointed at the backup.
 
@@ -20,10 +22,14 @@ Downgrades are refused by ``migrate``; restore the backup instead.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
+import tomlkit
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
 from tgzr.libs.package_management import ProjectError, UvCallback, UvNotFound, UVProject, uv_executable
 from tgzr.orgs.org.backup import backup
 from tgzr.orgs.org.settings import OrgSettings
@@ -120,6 +126,13 @@ def install(
         snap.restore()
         raise InstallError(f"dependency resolution failed, nothing was installed:\n{_uv_message(e)}") from e
     report.log.append(f"resolved and installed {requirement}")
+    try:
+        report.log += _pin_publishers(project)
+    except (InstallError, ProjectError) as e:
+        snap.restore()
+        raise InstallError(
+            f"pinning the modules to their publishers' indexes failed, nothing was installed:\n{e}"
+        ) from e
 
     ok, out = _org(project, "modules", "check")
     if not ok:
@@ -136,6 +149,92 @@ def install(
         )
     report.log.append(out)
     return report
+
+
+def pin(settings: OrgSettings, *, on_event: UvCallback | None = None) -> InstallReport:
+    """``modules pin``: pin every module locked from another index than its publisher's main
+    one to that index, re-lock, then check. Nothing changes when it fails."""
+    project = _project(settings, on_event)
+    report = InstallReport()
+    snap = project.snapshot()
+    try:
+        pinned = _pin_publishers(project)
+    except (InstallError, ProjectError) as e:
+        snap.restore()
+        raise InstallError(f"pinning failed, nothing changed:\n{e}") from e
+    if not pinned:
+        report.log.append("every module comes from its publisher's main index")
+        return report
+    report.log += pinned
+    ok, out = _org(project, "modules", "check")
+    if not ok:
+        snap.restore()
+        raise InstallError(f"modules refused after pinning, rolled back:\n{out}")
+    report.log.append(out)
+    return report
+
+
+def _norm(url: str) -> str:
+    return url.rstrip("/")
+
+
+def _index_name(indexes: Any, url: str, publisher: str) -> str:
+    """The name of the project's index at ``url``, adding it (``explicit``: used only by the
+    packages pinned to it) when the project has none."""
+    for ix in indexes:
+        if _norm(str(ix.get("url", ""))) == _norm(url):
+            if not ix.get("name"):
+                ix["name"] = f"publisher-{publisher}"
+            return str(ix["name"])
+    taken = {str(ix.get("name")) for ix in indexes}
+    name, n = f"publisher-{publisher}", 2
+    while name in taken:
+        name, n = f"publisher-{publisher}-{n}", n + 1
+    entry = tomlkit.table()
+    entry["name"], entry["url"], entry["explicit"] = name, url, True
+    indexes.append(entry)
+    return name
+
+
+def _pin_publishers(project: UVProject) -> list[str]:
+    """Pin each module locked from an index its publisher does not allow to the publisher's
+    main index (``[tool.uv.sources]``), then lock and sync. Lines for the report."""
+    ok, out = _org(project, "modules", "sources")
+    if not ok:
+        raise InstallError(f"cannot list the modules' sources:\n{out}")
+    rows = json.loads(next((ln for ln in reversed(out.splitlines()) if ln.strip()), "[]"))
+    wrong = [
+        r
+        for r in rows
+        if r["registry"] and r["indexes"] and _norm(r["registry"]) not in {_norm(u) for u in r["indexes"]}
+    ]
+    if not wrong:
+        return []
+    doc = tomlkit.parse(project.pyproject_path.read_text(encoding="utf-8"))
+    tool = doc.setdefault("tool", tomlkit.table())
+    uv = tool.setdefault("uv", tomlkit.table())
+    if "index" not in uv:
+        uv["index"] = tomlkit.aot()
+    if "sources" not in uv:
+        uv["sources"] = tomlkit.table()
+    indexes, sources = uv["index"], uv["sources"]
+    lines = []
+    for r in wrong:
+        url = r["indexes"][0]
+        name = _index_name(indexes, url, r["publisher"])
+        dist = canonicalize_name(r["dist"])
+        for key in [k for k in list(sources.keys()) if canonicalize_name(k) == dist]:
+            del sources[key]
+        source = tomlkit.inline_table()
+        source["index"] = name
+        sources[dist] = source
+        lines.append(
+            f"pinned {r['dist']} ({r['namespace']}, publisher {r['publisher']}) to {url} (was {r['registry']})"
+        )
+    project.pyproject_path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+    project.lock()
+    project.sync()
+    return lines
 
 
 def uninstall(

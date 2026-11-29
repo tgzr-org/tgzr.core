@@ -121,3 +121,76 @@ def test_the_org_installs_the_org_extra():
     assert with_org_extra("acme.tickets>=1.2") == "acme.tickets[org]>=1.2"
     assert with_org_extra("acme.tickets[extra]>=1") == "acme.tickets[extra,org]>=1"
     assert with_org_extra("../acme-tickets") == "../acme-tickets"  # a local checkout, unchanged
+
+
+def _module_wheel(folder: Path) -> Path:
+    """``pinmod 1.0.0``, a platform module (entry point ``tgzr.orgs.modules``)."""
+    import base64
+    import hashlib
+    import zipfile
+
+    files = {
+        "pinmod/__init__.py": 'from tgzr.orgs.org.modules import Module\nmodule = Module("pinmod", "1.0.0", publisher="platform")\n',
+        "pinmod-1.0.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: pinmod\nVersion: 1.0.0\n",
+        "pinmod-1.0.0.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        "pinmod-1.0.0.dist-info/entry_points.txt": "[tgzr.orgs.modules]\npinmod = pinmod:module\n",
+    }
+    record = "".join(
+        f"{n},sha256={base64.urlsafe_b64encode(hashlib.sha256(d.encode()).digest()).rstrip(b'=').decode()},{len(d)}\n"
+        for n, d in files.items()
+    )
+    wheel = folder / "pinmod-1.0.0-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        for n, d in files.items():
+            z.writestr(n, d)
+        z.writestr("pinmod-1.0.0.dist-info/RECORD", record + "pinmod-1.0.0.dist-info/RECORD,,\n")
+    return wheel
+
+
+def test_a_module_resolved_from_another_index_is_pinned_to_its_publishers(project, tmp_path):
+    """The org trusts 'platform' modules from index A only; the project also has index B, which
+    serves the same package (as a devpi index inheriting another): install pins it to A."""
+    import http.server
+    import socketserver
+    import threading
+
+    root = tmp_path / "indexes"
+    (root / "files").mkdir(parents=True)
+    wheel = _module_wheel(root / "files")
+    for stage in ("a", "b"):
+        page = root / stage / "simple" / "pinmod"
+        page.mkdir(parents=True)
+        (page / "index.html").write_text(f'<a href="/files/{wheel.name}">{wheel.name}</a>\n')
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=str(root), **kw)
+
+        def log_message(self, *a):
+            pass
+
+    server = socketserver.TCPServer(("127.0.0.1", 0), Quiet)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    a, b = (f"http://127.0.0.1:{server.server_address[1]}/{s}/simple" for s in ("a", "b"))
+    try:
+        env = project / ".env"
+        env.write_text(env.read_text() + f'\nTGZR_ORG_TRUSTED_PUBLISHERS={{"platform": "{a}"}}\n')
+        (project / "pyproject.toml").write_text(
+            (project / "pyproject.toml").read_text() + f'\n[[tool.uv.index]]\nname = "studio"\nurl = "{b}"\n'
+        )
+        settings = load_settings(project_dir=project)
+        report = install(settings, "pinmod")
+        text = "\n".join(report.log)
+        assert f"pinned pinmod (pinmod, publisher platform) to {a} (was {b})" in text, text
+        assert "modules ok:" in text and "pinmod 1.0.0" in text
+        lock = (project / "uv.lock").read_text()
+        assert f'source = {{ registry = "{a}" }}' in lock
+        assert installer_pin_report(settings) == ["every module comes from its publisher's main index"]
+    finally:
+        server.shutdown()
+
+
+def installer_pin_report(settings) -> list[str]:
+    from tgzr.orgs.org.installer import pin
+
+    return pin(settings).log

@@ -25,6 +25,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
+from typing import Any
 
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
@@ -130,11 +131,12 @@ def check_provenance(
     if source is None:
         raise ModuleLoadError(f"{module.namespace}: distribution {dist!r} is not pinned in uv.lock")
     if "registry" in source:
-        expected = settings.trusted_publishers.get(module.publisher)
-        if expected is None or _norm_url(source["registry"]) != _norm_url(expected):
+        expected = settings.publisher_indexes(module.publisher)
+        if _norm_url(source["registry"]) not in {_norm_url(u) for u in expected}:
+            allowed = " or ".join(repr(u) for u in expected) or "an index (none configured)"
             raise ModuleLoadError(
                 f"{module.namespace}: publisher {module.publisher!r} modules must come from "
-                f"{expected!r}, but {dist} was resolved from {source['registry']!r}"
+                f"{allowed}, but {dist} was resolved from {source['registry']!r}"
             )
         return f"registry:{source['registry']}"
     if settings.allow_local_modules:
@@ -204,6 +206,30 @@ def discover(settings: OrgSettings, eps: list[EntryPoint] | None = None) -> list
         source = check_provenance(obj, dist, settings, lock_sources)
         loaded.append(LoadedModule(obj, dist, source))
     return loaded
+
+
+def module_sources(settings: OrgSettings, eps: list[EntryPoint] | None = None) -> list[dict[str, Any]]:
+    """Each installed module's distribution, publisher, the index its package was locked from
+    (``registry``, None for a local source) and the indexes its publisher allows: what
+    ``modules pin`` compares (no provenance check here: it is what pinning repairs)."""
+    eps = eps if eps is not None else list(entry_points(group=ENTRY_POINT_GROUP))
+    lock_sources = read_lock_sources(settings.project_dir) or {}
+    rows: list[dict[str, Any]] = []
+    for ep in eps:
+        obj = ep.load()
+        if not isinstance(obj, Module) or ep.dist is None:
+            continue
+        source = lock_sources.get(canonicalize_name(ep.dist.name)) or {}
+        rows.append(
+            {
+                "namespace": obj.namespace,
+                "dist": ep.dist.name,
+                "publisher": obj.publisher,
+                "registry": source.get("registry"),
+                "indexes": settings.publisher_indexes(obj.publisher),
+            }
+        )
+    return rows
 
 
 def build_registry(

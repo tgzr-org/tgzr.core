@@ -206,7 +206,7 @@ class EdgeRequirementsService:
 
     @property
     def indexes(self) -> list[str]:
-        return list(dict.fromkeys(self.settings.trusted_publishers.values()))
+        return self.settings.trusted_indexes()
 
     def get(self, edge: EdgeInfo, *, refresh: bool = False) -> EdgeRequirements:
         key = (str(edge.client), edge.target, edge.roles)

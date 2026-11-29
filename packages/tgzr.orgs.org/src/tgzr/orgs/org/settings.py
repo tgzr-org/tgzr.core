@@ -68,8 +68,10 @@ class OrgSettings(BaseSettings):
     role_permissions: dict[str, list[str]] = Field(default_factory=lambda: {"member": []})
 
     # -- modules (D9, D10) -----------------------------------------------
-    # publisher name -> package index URL that publisher's modules must come from
-    trusted_publishers: dict[str, str] = Field(default_factory=lambda: {"platform": PLATFORM_INDEX})
+    # publisher name -> the package index (or indexes) that publisher's modules must come from.
+    # A list when an index inherits another one (devpi): {"platform": ["<tgzr/beta>", "<studio/beta>"]};
+    # the first is the publisher's main index (where `modules install` pins its modules).
+    trusted_publishers: dict[str, str | list[str]] = Field(default_factory=lambda: {"platform": PLATFORM_INDEX})
     # Allow modules installed from local paths / editable checkouts (development only).
     allow_local_modules: bool = False
     # Org project directory holding pyproject.toml + uv.lock (the org's environment).
@@ -153,6 +155,17 @@ class OrgSettings(BaseSettings):
     admin_oidc_client_id: str | None = None  # default: oidc_client_id
     admin_ui_storage_secret: SecretStr | None = None  # secrets/admin_ui_storage_secret
     admin_ui_storage_dir: str = "data/admin-ui"  # server-side sessions (tokens)
+
+    def publisher_indexes(self, publisher: str) -> list[str]:
+        """The indexes ``publisher``'s modules may come from, its main one first (empty: not trusted)."""
+        value = self.trusted_publishers.get(publisher)
+        if value is None:
+            return []
+        return [value] if isinstance(value, str) else list(value)
+
+    def trusted_indexes(self) -> list[str]:
+        """Every trusted publisher's indexes, each once, in order."""
+        return list(dict.fromkeys(url for pub in self.trusted_publishers for url in self.publisher_indexes(pub)))
 
     def store_config(self) -> StoreConfig:
         return StoreConfig(
