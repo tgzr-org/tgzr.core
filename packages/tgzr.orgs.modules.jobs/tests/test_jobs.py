@@ -12,6 +12,7 @@ import tgzr.orgs.modules.tasks.server
 from fastapi.testclient import TestClient
 from org_conftest import *  # noqa: F403 - the org fixtures (org, issuer...)
 from org_conftest import ISSUER, member_token
+from pydantic import ValidationError
 from tgzr.orgs.modules.jobs import contract as jobs
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import AuthError, Forbidden, system_principal
@@ -249,3 +250,107 @@ def test_a_job_token_dies_with_its_submitters_membership(studio, org):
     org.member_book.refresh()
     with pytest.raises(NotAMember, match="not a member of this org any more"):
         org.authenticator.authenticate(token, allow_job=True)
+
+
+# -- pipelines (V3-D56) -------------------------------------------------------------------------
+
+
+def _events(studio, job: str, event_type: str) -> list:
+    return [
+        e for e in studio.org.store.read(after=0, limit=10_000) if e.stream_id == job and e.event_type == event_type
+    ]
+
+
+def test_outputs_are_reported_as_they_are_produced_then_on_completion(studio):
+    """A job exporting meshes reports each one as it goes: orchestrators start the next jobs
+    before the last mesh is exported; Completed carries what the whole job produced."""
+    job = studio.submit(job_type="blender.export_mesh")
+    with pytest.raises(CommandRejected, match="was not started"):
+        studio.do(studio.ben, "record_output", job, {"attempt": 1, "key": "SH010/mesh"})
+    studio.do(studio.ben, "start", job, {"attempt": 1, "node": "farm-1"})
+    for i in range(3):
+        studio.do(
+            studio.ben, "record_output", job, {"attempt": 1, "key": f"mesh_{i}", "data": {"path": f"/p/m{i}.usd"}}
+        )
+    studio.do(studio.ben, "record_output", job, {"attempt": 1, "key": "mesh_0", "data": {"path": "/p/m0.usd"}})  # no-op
+    with pytest.raises(CommandRejected, match="already recorded"):
+        studio.do(studio.ben, "record_output", job, {"attempt": 1, "key": "mesh_0", "data": {"path": "/elsewhere"}})
+    produced = _events(studio, job, "jobs.Job.OutputProduced")
+    assert [(e.data["attempt"], e.data["key"], e.data["data"]["path"]) for e in produced] == [
+        (1, "mesh_0", "/p/m0.usd"),
+        (1, "mesh_1", "/p/m1.usd"),
+        (1, "mesh_2", "/p/m2.usd"),
+    ]
+    studio.do(studio.ben, "complete", job, {"attempt": 1, "outputs": {"meshes": 3}})
+    assert studio.row(job).outputs == {"meshes": 3}
+    with pytest.raises(CommandRejected, match="is completed"):
+        studio.do(studio.ben, "record_output", job, {"attempt": 1, "key": "late"})
+
+
+def test_a_retried_attempt_reports_its_outputs_again(studio):
+    """Attempt 2 starts with no outputs: the same keys come again (orchestrators deduplicate
+    with after:<job>:<key>); attempt 1 may no longer report."""
+    job = studio.submit()
+    studio.do(studio.ben, "start", job, {"attempt": 1})
+    studio.do(studio.ben, "record_output", job, {"attempt": 1, "key": "frame_1"})
+    studio.do(studio.ben, "fail", job, {"attempt": 1, "reason": "node lost"})
+    studio.do(studio.ben, "start", job, {"attempt": 2})
+    with pytest.raises(CommandRejected, match="stale attempt"):
+        studio.do(studio.ben, "record_output", job, {"attempt": 1, "key": "frame_2"})
+    studio.do(studio.ben, "record_output", job, {"attempt": 2, "key": "frame_1"})
+    assert [(e.data["attempt"], e.data["key"]) for e in _events(studio, job, "jobs.Job.OutputProduced")] == [
+        (1, "frame_1"),
+        (2, "frame_1"),
+    ]
+
+
+def test_outputs_stay_small(studio):
+    job = studio.submit()
+    studio.do(studio.ben, "start", job, {"attempt": 1})
+    with pytest.raises(ValidationError, match="store the data, reference it here"):
+        studio.do(studio.ben, "record_output", job, {"attempt": 1, "key": "big", "data": {"x": "y" * 20_000}})
+
+
+def test_a_job_token_reports_outputs_on_its_own_job_only(studio):
+    job, other = studio.submit(), studio.submit()
+    assert jobs.record_output.name in jobs.FARM_COMMANDS
+    p = studio.org.authenticator.authenticate(_token(studio, job), allow_job=True)
+    studio.do(p, "start", job, {"attempt": 1})
+    studio.do(p, "record_output", job, {"attempt": 1, "key": "mesh"})
+    studio.do(studio.ben, "start", other, {"attempt": 1})
+    with pytest.raises(Forbidden, match="a job token"):
+        studio.do(p, "record_output", other, {"attempt": 1, "key": "mesh"})
+
+
+def test_the_next_job_names_what_caused_it_and_an_orchestrator_submits_once(studio):
+    """An orchestrator's submit is keyed by what triggered it: a redelivered event submits nothing new."""
+    first = studio.submit(job_type="blender.export_mesh")
+    key = f"after:{first}:SH010/mesh"
+    a = studio.org.commands.execute(
+        studio.ben,
+        "jobs.Job",
+        "submit",
+        {
+            "entity_id": studio.px,
+            "job_type": "usd.build_stage",
+            "profile": "python",
+            "lock_hash": LOCK,
+            "caused_by": first,
+        },
+        idempotency_key=key,
+    )
+    b = studio.org.commands.execute(
+        studio.ben,
+        "jobs.Job",
+        "submit",
+        {
+            "entity_id": studio.px,
+            "job_type": "usd.build_stage",
+            "profile": "python",
+            "lock_hash": LOCK,
+            "caused_by": first,
+        },
+        idempotency_key=key,
+    )
+    assert a.aggregate_id == b.aggregate_id and b.replayed
+    assert studio.row(a.aggregate_id).caused_by == first

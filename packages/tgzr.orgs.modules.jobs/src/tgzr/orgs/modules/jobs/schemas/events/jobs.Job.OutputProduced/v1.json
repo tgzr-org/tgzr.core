@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "An output of a running attempt, as it is produced (V3-D56): orchestrators start the\nnext jobs from it without waiting for the whole job.",
+  "properties": {
+    "attempt": {
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "data": {
+      "additionalProperties": true,
+      "title": "Data",
+      "type": "object"
+    },
+    "key": {
+      "title": "Key",
+      "type": "string"
+    }
+  },
+  "required": [
+    "attempt",
+    "key"
+  ],
+  "title": "JobOutputProduced",
+  "type": "object",
+  "x-tgzr-event-type": "jobs.Job.OutputProduced",
+  "x-tgzr-schema-version": 1
+}

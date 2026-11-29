@@ -10,6 +10,13 @@
       "title": "Exit Code",
       "type": "integer"
     },
+    "outputs": {
+      "additionalProperties": true,
+      "default": {},
+      "description": "What the job produced, small JSON (V3-D56)",
+      "title": "Outputs",
+      "type": "object"
+    },
     "outputs_ref": {
       "default": "",
       "title": "Outputs Ref",

@@ -1,6 +1,12 @@
 {
   "additionalProperties": false,
   "properties": {
+    "caused_by": {
+      "default": "",
+      "description": "What led to this job: a job id or an event id (V3-D56)",
+      "title": "Caused By",
+      "type": "string"
+    },
     "entity_id": {
       "title": "Entity Id",
       "type": "string"

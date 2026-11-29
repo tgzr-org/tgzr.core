@@ -46,7 +46,7 @@ token = session.query(jobs.job_token, {"id": result.aggregate_id})  # for the fa
 
 `jobs.token` gives the **submitter only** a JWT signed by the org (`GET
 /.well-known/jwks.json`): it acts as the submitter, for that job's farm commands
-(`record_external_id`, `start`, `heartbeat`, `progress`, `complete`, `fail`), until the job
+(`record_external_id`, `start`, `heartbeat`, `progress`, `record_output`, `complete`, `fail`), until the job
 is finished. The org accepts it on `POST /commands` and `GET /locks/{hash}` only; it runs
 no queries. Hand it to the farm (an environment variable of the farm job), never a
 refresh token. Events from the node carry the submitter as actor and `app = job:<id>`.
@@ -55,8 +55,10 @@ refresh token. Events from the node carry the submitter as actor and `app = job:
 
 1. `tgzr envs ensure --org <org> --lock <hash>` (a pre-task step): the job's environment.
 2. `jobs.Job.start {attempt, node}`; then `progress {attempt, percent, message}` and
-   `heartbeat {attempt}` while it runs; then `complete {attempt, exit_code, outputs_ref}`
-   or `fail {attempt, reason, logs_ref}`.
+   `heartbeat {attempt}` while it runs; `record_output {attempt, key, data}` for each output
+   as it is produced (V3-D56); then `complete {attempt, exit_code, outputs_ref, outputs}` or
+   `fail {attempt, reason, logs_ref}`. Inside the job, `tgzr.orgs.connect.script.current.session`
+   acts with the job's token (`TGZR_JOB_TOKEN`) and `current.job_id` names the job.
 3. Send an idempotency key with each (`<job id>:<attempt>:<seq>`): farm retries apply once.
 
 - **Attempt fencing:** a command of an older attempt is refused, `stale attempt 2 (current
@@ -97,6 +99,23 @@ is fenced out (`job ... is failed`).
 
 `jobs.list {entity_id?, state?, farm?}` and `jobs.get {id}` (the caller's readable jobs);
 in a NiceApp, `@app.on_org_events("jobs.Job")` to redraw on changes.
+
+## Pipelines: orchestrators chain jobs (V3-D56)
+
+A pipeline (export meshes, build a USD stage, render it) is one job per step, each in its
+own environment. An **orchestrator** is a reactor following `jobs.Job` events and submitting
+the next jobs:
+
+- The stream: `Submitted` (`submitted_by`, `caused_by`), `ExternalIdRecorded`, `Started` (each
+  attempt and its node: e.g. tell the owner's team), `Progressed`/`Alive`, `OutputProduced`
+  (`{attempt, key, data}`, as the job goes: fan out per output), then `Completed` (`outputs`),
+  `Failed` or `Cancelled`.
+- Submit the next job with `caused_by=<job id>` and an idempotency key from what triggered
+  it: `after:<job id>:<output key>` (a retried attempt re-emits the same keys), the event id
+  otherwise. Reactors receive events at least once: the key makes a redelivery a no-op.
+- `data` and `outputs` are small JSON (16 KiB per output, 64 KiB per job): references to
+  storage, not the data. The same key with other data in one attempt is refused.
+- Outputs of an attempt that later fails stay facts; decide per job type.
 
 ## Testing
 

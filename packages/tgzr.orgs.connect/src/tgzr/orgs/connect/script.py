@@ -8,6 +8,13 @@
     current.session          # OrgSession acting as the member, tokens from the agent's broker
     current.lock_hash        # the environment the script runs in
     current.service(NamingService)  # with `tgzr run --with-services` (V3-D48)
+    current.job_id           # on a farm node: the job (TGZR_JOB_ID); session then uses its token
+
+On a farm node (``TGZR_JOB_TOKEN``, V3-D33) the session acts with the job's token:
+only the farm commands on its own job, for example reporting an output (V3-D56)::
+
+    session.command(jobs.record_output, jobs.RecordOutput(attempt=1, key="SH010/mesh", data={"path": p}),
+                    aggregate_id=current.job_id)
 
 The agent gives the context through the environment (``TGZR_ORG``,
 ``TGZR_CONTEXT``, ``TGZR_LOCK_HASH``, ``TGZR_PROFILE``, ``TGZR_AGENT_URL``,
@@ -58,8 +65,12 @@ class ScriptContext:
         agent: AgentLink | None = None,
         services: bool = False,
         session: Any = None,
+        job_id: str = "",
+        job_token: str = "",
     ) -> None:
         self.org = org
+        self.job_id = job_id
+        self._job_token = job_token
         self.lock_hash = lock_hash
         self.profile = profile
         self.agent = agent
@@ -80,6 +91,8 @@ class ScriptContext:
             profile=env.get("TGZR_PROFILE", "python"),
             agent=AgentLink.from_env(env),
             services=env.get("TGZR_SERVICES", "") == "1",
+            job_id=env.get("TGZR_JOB_ID", ""),
+            job_token=env.get("TGZR_JOB_TOKEN", ""),
         )
 
     def __repr__(self) -> str:
@@ -97,7 +110,13 @@ class ScriptContext:
     @property
     def session(self) -> Any:
         """``tgzr.orgs.connect.OrgSession`` on the context's org, acting as the member
-        who started the script (tokens from the agent's broker)."""
+        who started the script (tokens from the agent's broker), or on a farm node with
+        the job's token (``TGZR_JOB_TOKEN``: its own job's farm commands only)."""
+        if self._session is None and self._job_token and self.org:
+            from .session import OrgSession
+            from .tokens import StaticToken
+
+            self._session = OrgSession(self.org, StaticToken(self._job_token))
         if self._session is None:
             if not self.started_by_agent:
                 raise RuntimeError("not started by the TGZR agent: no org session (use `tgzr run --context ...`)")

@@ -52,7 +52,7 @@ def check_once(session: Any, *, silent_for: float = 600.0) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="python -m tgzr.orgs.modules.jobs.watchdog", description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(prog="python -m tgzr.orgs.modules.jobs.watchdog", description=(__doc__ or "").split("\n\n")[0])
     p.add_argument("--org", required=True, help="the org's URL")
     p.add_argument("--client-id", required=True, help="the watchdog service's client id")
     p.add_argument("--client-secret-file", required=True, type=Path, help="a file holding its client secret")

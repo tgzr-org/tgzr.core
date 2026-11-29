@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Column, DateTime, Float, Integer, MetaData, String, Table, Text, insert, select, update
+from sqlalchemy import JSON, Column, DateTime, Float, Integer, MetaData, String, Table, Text, insert, select, update
 from tgzr.orgs.eventstore import EventFilter
 from tgzr.orgs.org.modules import (
     CommandCtx,
@@ -52,12 +52,14 @@ from .contract import (
     LostJobsParams,
     ProgressJob,
     RecordExternalId,
+    RecordOutput,
     StartJob,
     SubmitJob,
 )
 
 PROGRESS_EVERY = 30.0  # seconds between two Progressed events of a job
 ALIVE_EVERY = 60.0  # seconds between two Alive events of a job
+MAX_OUTPUTS = 10_000  # outputs one attempt may record (V3-D56)
 
 module = Module(
     namespace="jobs",
@@ -114,6 +116,7 @@ class Job(OrgAggregate):
     Started = contract.JobStarted
     Alive = contract.JobAlive
     Progressed = contract.JobProgressed
+    OutputProduced = contract.JobOutputProduced
     Completed = contract.JobCompleted
     Failed = contract.JobFailed
     Cancelled = contract.JobCancelled
@@ -134,6 +137,7 @@ class Job(OrgAggregate):
         inputs_hash: str,
         title: str,
         submitted_by: str,
+        caused_by: str = "",
     ) -> None:
         self.entity_id = entity_id
         self.submitted_by = submitted_by
@@ -143,6 +147,7 @@ class Job(OrgAggregate):
         self.external_id = None
         self.last_progress_at = 0.0
         self.last_alive_at = 0.0
+        self.outputs: dict[str, dict[str, Any]] = {}  # this attempt's outputs: key -> data
 
     @event(ExternalIdRecorded)
     def _external(self, external_id: str) -> None:
@@ -153,6 +158,11 @@ class Job(OrgAggregate):
         self.attempt = attempt
         self.node = node
         self.state = "running"
+        self.outputs = {}
+
+    @event(OutputProduced)
+    def _output(self, attempt: int, key: str, data: dict[str, Any]) -> None:
+        self.outputs[key] = data
 
     @event(Alive)
     def _alive(self, attempt: int, at: float) -> None:
@@ -163,7 +173,7 @@ class Job(OrgAggregate):
         self.last_progress_at = at
 
     @event(Completed)
-    def _complete(self, attempt: int, exit_code: int, outputs_ref: str) -> None:
+    def _complete(self, attempt: int, exit_code: int, outputs_ref: str, outputs: dict[str, Any]) -> None:
         self.state = "completed"
 
     @event(Failed)
@@ -241,10 +251,26 @@ def progress(ctx: CommandCtx, job: Job, payload: ProgressJob) -> None:
         job._progress(attempt=payload.attempt, percent=payload.percent, message=payload.message, at=now)
 
 
+@module.command(contract.record_output, aggregate=Job, permission="jobs:run", on=job_on)
+def record_output(ctx: CommandCtx, job: Job, payload: RecordOutput) -> None:
+    """An output of the running attempt, as it is produced (V3-D56); the same key with the
+    same data again is a no-op, other data under a key already recorded is refused."""
+    _fence(job, payload.attempt)
+    if payload.key in job.outputs:
+        if job.outputs[payload.key] == payload.data:
+            return
+        raise CommandRejected(f"output {payload.key!r} of attempt {payload.attempt} was already recorded")
+    if len(job.outputs) >= MAX_OUTPUTS:
+        raise CommandRejected(f"attempt {payload.attempt} recorded {MAX_OUTPUTS} outputs already (the limit)")
+    job._output(attempt=payload.attempt, key=payload.key, data=payload.data)
+
+
 @module.command(contract.complete_job, aggregate=Job, permission="jobs:run", on=job_on)
 def complete(ctx: CommandCtx, job: Job, payload: CompleteJob) -> None:
     _fence(job, payload.attempt)
-    job._complete(attempt=payload.attempt, exit_code=payload.exit_code, outputs_ref=payload.outputs_ref)
+    job._complete(
+        attempt=payload.attempt, exit_code=payload.exit_code, outputs_ref=payload.outputs_ref, outputs=payload.outputs
+    )
 
 
 @module.command(contract.fail_job, aggregate=Job, permission="jobs:run", on=job_on)
@@ -287,6 +313,8 @@ jobs_table = Table(
     Column("exit_code", Integer, nullable=True),
     Column("reason", Text, nullable=True),
     Column("outputs_ref", String, nullable=True),
+    Column("outputs", JSON, nullable=True),
+    Column("caused_by", String, nullable=True, index=True),
     Column("logs_ref", String, nullable=True),
     Column("submitted_at", DateTime(timezone=True), nullable=True),
     Column("started_at", DateTime(timezone=True), nullable=True),
@@ -332,6 +360,7 @@ class JobsProjection(Projection):
                         entry=d.get("entry"),
                         inputs_hash=d.get("inputs_hash") or "",
                         submitted_by=d["submitted_by"],
+                        caused_by=d.get("caused_by") or None,
                         state="submitted",
                         attempt=0,
                         submitted_at=at,
@@ -375,6 +404,7 @@ class JobsProjection(Projection):
                         state="completed",
                         exit_code=d.get("exit_code", 0),
                         outputs_ref=d.get("outputs_ref") or None,
+                        outputs=d.get("outputs") or None,
                         ended_at=at,
                         percent=100.0,
                         version=v,

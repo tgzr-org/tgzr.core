@@ -20,8 +20,8 @@
     },
     "tgzr-farm-jobs": {
       "distribution": "tgzr.orgs.modules.jobs",
-      "version": "0.328.dev7+g637f690c0.d20261128",
-      "digest": "ce104cd9ca980038c7f6d489de8e79d6f1e576b90174dad9372ee6d389ed337e"
+      "version": "0.329.dev5+gb4d2080f4.d20261129",
+      "digest": "a851c8fa4e0cbc3f0a8380cd04ff59942c63fb24a5418a487f273ff18d352ded"
     },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",

@@ -16,14 +16,24 @@ commands, fenced by attempt. Imports only pydantic and ``tgzr.orgs.contract``::
 Large data stays out of events: logs and output lists are references
 (``logs_ref``, ``outputs_ref``: a blob or studio storage path). ``params`` and
 messages must not hold personal data: events cannot be erased.
+
+Pipelines (V3-D56) are jobs chained by orchestrators (reactors) following these
+events: a running job reports each output as it is produced (``record_output``:
+``jobs.Job.OutputProduced``, small JSON ``data`` under a ``key``), and what the
+whole job produced on ``Completed`` (``outputs``). An orchestrator submits the
+next job with ``caused_by`` and an idempotency key derived from what triggered it::
+
+    session.command(jobs.submit_job, jobs.SubmitJob(..., caused_by=job_id),
+                    idempotency_key=f"after:{job_id}:{output_key}")
 """
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from tgzr.orgs.contract import CommandRef, DomainEvent, QueryRef
 
 __all__ = [
@@ -39,6 +49,7 @@ __all__ = [
     "JobCompleted",
     "JobExternalIdRecorded",
     "JobFailed",
+    "JobOutputProduced",
     "JobProgressed",
     "JobRow",
     "JobStarted",
@@ -50,6 +61,7 @@ __all__ = [
     "LostJobsParams",
     "ProgressJob",
     "RecordExternalId",
+    "RecordOutput",
     "StartJob",
     "SubmitJob",
     "cancel_job",
@@ -63,12 +75,23 @@ __all__ = [
     "lost_jobs",
     "progress_job",
     "record_external_id",
+    "record_output",
     "start_job",
     "submit_job",
 ]
 
 JobState = Literal["submitted", "running", "completed", "failed", "cancelled"]
 FINISHED: frozenset[str] = frozenset({"completed", "cancelled"})  # a failed job may start again (a farm retry)
+OUTPUT_DATA_BYTES = 16_384  # one output's data, as JSON: references, not the data itself
+OUTPUTS_BYTES = 65_536  # a whole job's outputs on Completed, as JSON
+
+
+def _small_json(value: dict[str, Any], limit: int, what: str) -> dict[str, Any]:
+    size = len(json.dumps(value, separators=(",", ":"), default=str).encode())
+    if size > limit:
+        raise ValueError(f"{what} is {size} bytes as JSON (at most {limit}): store the data, reference it here")
+    return value
+
 
 # -- events (stream: jobs.Job, id = the job id) ------------------------------------------------
 
@@ -85,6 +108,7 @@ class JobSubmitted(DomainEvent):
     inputs_hash: str = ""
     title: str = ""
     submitted_by: str
+    caused_by: str = Field(default="", description="What led to this job: a job id or an event id (V3-D56)")
 
 
 class JobExternalIdRecorded(DomainEvent):
@@ -116,11 +140,23 @@ class JobProgressed(DomainEvent):
     at: float
 
 
+class JobOutputProduced(DomainEvent):
+    """An output of a running attempt, as it is produced (V3-D56): orchestrators start the
+    next jobs from it without waiting for the whole job."""
+
+    TOPIC = "jobs.Job.OutputProduced"
+    attempt: int
+    key: str
+    data: dict[str, Any] = Field(default_factory=dict[str, Any])
+
+
 class JobCompleted(DomainEvent):
     TOPIC = "jobs.Job.Completed"
     attempt: int
     exit_code: int = 0
     outputs_ref: str = ""
+    # A plain default (pydantic copies it): the schema then says the property is optional.
+    outputs: dict[str, Any] = Field(default={}, description="What the job produced, small JSON (V3-D56)")
 
 
 class JobFailed(DomainEvent):
@@ -149,6 +185,9 @@ class SubmitJob(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict[str, Any])
     inputs_hash: str = ""
     title: str = ""
+    caused_by: str = Field(
+        default="", max_length=200, description="What led to this job: a job id or an event id (V3-D56)"
+    )
 
 
 class RecordExternalId(BaseModel):
@@ -170,10 +209,30 @@ class ProgressJob(BaseModel):
     message: str = Field(default="", max_length=500)
 
 
+class RecordOutput(BaseModel):
+    """One output of the running attempt (V3-D56). The same key with the same data again
+    is a no-op; ``data`` holds references (paths, ranges), not the data itself."""
+
+    attempt: int = Field(ge=1)
+    key: str = Field(min_length=1, max_length=200, description="Names the output, e.g. 'SH010/mesh_lod0'")
+    data: dict[str, Any] = Field(default_factory=dict[str, Any])
+
+    @field_validator("data")
+    @classmethod
+    def _small(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return _small_json(v, OUTPUT_DATA_BYTES, "an output's data")
+
+
 class CompleteJob(BaseModel):
     attempt: int = Field(ge=1)
     exit_code: int = 0
     outputs_ref: str = ""
+    outputs: dict[str, Any] = Field(default_factory=dict[str, Any], description="What the job produced (V3-D56)")
+
+    @field_validator("outputs")
+    @classmethod
+    def _small(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return _small_json(v, OUTPUTS_BYTES, "the outputs")
 
 
 class FailJob(BaseModel):
@@ -193,6 +252,7 @@ record_external_id = CommandRef[RecordExternalId]("jobs.Job.record_external_id")
 start_job = CommandRef[StartJob]("jobs.Job.start")
 heartbeat = CommandRef[Heartbeat]("jobs.Job.heartbeat")
 progress_job = CommandRef[ProgressJob]("jobs.Job.progress")
+record_output = CommandRef[RecordOutput]("jobs.Job.record_output")
 complete_job = CommandRef[CompleteJob]("jobs.Job.complete")
 fail_job = CommandRef[FailJob]("jobs.Job.fail")
 cancel_job = CommandRef[CancelJob]("jobs.Job.cancel")
@@ -203,6 +263,7 @@ FARM_COMMANDS: tuple[str, ...] = (
     start_job.name,
     heartbeat.name,
     progress_job.name,
+    record_output.name,
     complete_job.name,
     fail_job.name,
 )
@@ -230,6 +291,8 @@ class JobRow(BaseModel):
     exit_code: int | None
     reason: str | None
     outputs_ref: str | None
+    outputs: dict[str, Any] | None = None  # on Completed (V3-D56)
+    caused_by: str | None = None
     logs_ref: str | None
     submitted_at: datetime | None
     started_at: datetime | None
