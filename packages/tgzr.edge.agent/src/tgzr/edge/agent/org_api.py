@@ -115,6 +115,18 @@ class OrgApi:
         result = body.get("result", body) if isinstance(body, dict) else body
         if not isinstance(result, dict) or "lock_hash" not in result:
             raise OrgRefused(f"{org} gave no lock for this context: {str(result)[:200]}")
+        if not result.get("lock_hash"):
+            # The org could not resolve the spec (uv's message in "error"), or not in time.
+            why = str(result.get("error") or "").strip()
+            profile = result.get("profile") or params.get("profile") or ""
+            raise OrgRefused(
+                f"{org} has no environment for this context ({profile}): "
+                + (
+                    f"its requirements do not resolve:\n{why[:3000]}"
+                    if why
+                    else "it was not resolved in time, try again"
+                )
+            )
         return ContextAnswer.from_json(result)
 
     def lock(self, org: str, lock_hash: str, *, token: str | None = None) -> str:

@@ -90,6 +90,20 @@ def test_offline_without_a_cached_answer_refuses(agent, fake_org):
         agent.prepare_run(fake_org.url, "e", "python", ["python"])
 
 
+def test_a_spec_that_does_not_resolve_says_why(agent, fake_org):
+    """The org answers no lock and uv's message (a DCC's bundled packages pinned to versions
+    the index lacks): the agent said "not a lock hash: 'None'"."""
+    from tgzr.edge.agent.org_api import OrgRefused
+
+    uv = "No solution found when resolving dependencies:\n  Because there is no version of packaging==25.0..."
+    fake_org.contexts["shot"] = {"spec_hash": "s", "lock_hash": None, "error": uv, "profile": "python"}
+    with pytest.raises(OrgRefused, match=r"(?s)do not resolve:.*packaging==25.0"):
+        agent.prepare_run(fake_org.url, "shot", "python", ["python"])
+    fake_org.contexts["shot"] = {"spec_hash": "s", "lock_hash": None, "error": None, "profile": "python"}
+    with pytest.raises(OrgRefused, match="not resolved in time"):
+        agent.prepare_run(fake_org.url, "shot", "python", ["python"])
+
+
 def test_dcc_runs_build_a_target_folder(agent, fake_org, builder, tmp_path):
     fake_org.add_context("shot", H)
     dcc = {"python": str(tmp_path / "dcc" / "python.exe"), "python_version": "3.11", "version": "5.3.0"}
