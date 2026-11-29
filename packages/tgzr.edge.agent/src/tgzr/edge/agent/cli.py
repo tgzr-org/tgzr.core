@@ -89,6 +89,10 @@ def parser() -> argparse.ArgumentParser:
     enroll = rs.add_parser("enroll", help="enroll this machine as a reactor host (needs org:self#reactor_host)")
     enroll.add_argument("--org", required=True, help="the org's URL (you must be signed in: tgzr signin)")
     enroll.add_argument("--name", required=True, help="the host's name in the org")
+    report = rs.add_parser(
+        "report-dccs", help="send this host's DCC installs to the org (V3-D57: it resolves farm DCC environments)"
+    )
+    report.add_argument("--org", required=True)
     forget = rs.add_parser("forget", help="forget this machine's host credential")
     forget.add_argument("--org", required=True)
     sup = rs.add_parser("supervise", help="run this host's reactors until stopped (a service or a terminal)")
@@ -217,8 +221,19 @@ def _host_credential(org: str) -> dict[str, str] | None:
     return json.loads(raw) if raw else None
 
 
+def _report_dccs(http: Any, org: str, home: Path) -> str:
+    """Probe this machine's DCCs and send them (``POST /hosts/me/dccs``); a sentence."""
+    from .dcc import farm_dccs
+
+    dccs = farm_dccs(home)
+    r = http.post(f"{org}/hosts/me/dccs", json={"dccs": dccs})
+    r.raise_for_status()
+    names = ", ".join(f"{d['name']} {d['version']}" for d in dccs) or "none"
+    return f"DCC installs reported to {org}: {names}" + ("" if r.json().get("changed") else " (unchanged)")
+
+
 def _reactors(args: argparse.Namespace, home: Path) -> int:
-    """``tgzr reactors enroll|forget|supervise`` (V3-D55)."""
+    """``tgzr reactors enroll|report-dccs|forget|supervise`` (V3-D55, V3-D57)."""
     import keyring
 
     org = args.org.rstrip("/")
@@ -230,8 +245,14 @@ def _reactors(args: argparse.Namespace, home: Path) -> int:
         if r.status_code != 200:
             print(f"tgzr: the org refused to enroll this host ({r.status_code}): {r.text[:300]}", file=sys.stderr)
             return 1
-        keyring.set_password(HOST_KEYRING, org, json.dumps(r.json()))
+        cred = r.json()
+        keyring.set_password(HOST_KEYRING, org, json.dumps(cred))
         print(f"this machine is enrolled as reactor host {args.name!r}; run 'tgzr reactors supervise --org {org}'")
+        try:  # the farm's DCC catalog (V3-D57); not fatal: 'tgzr reactors report-dccs' again later
+            with httpx.Client(timeout=60, auth=(cred["host_id"], cred["secret"])) as http:
+                print(_report_dccs(http, org, home))
+        except Exception as e:  # noqa: BLE001
+            print(f"tgzr: the DCC installs were not reported ({e}): run 'tgzr reactors report-dccs'", file=sys.stderr)
         return 0
     if args.reactors_command == "forget":
         try:
@@ -251,7 +272,18 @@ def _reactors(args: argparse.Namespace, home: Path) -> int:
     import httpx
     from tgzr.orgs.connect.supervisor import Supervised, Supervisor
 
-    http = httpx.Client(timeout=30, auth=(cred["host_id"], cred["secret"]))
+    http = httpx.Client(timeout=60, auth=(cred["host_id"], cred["secret"]))
+    if args.reactors_command == "report-dccs":
+        try:
+            print(_report_dccs(http, org, home))
+        except httpx.HTTPError as e:
+            print(f"tgzr: the org refused the report: {e}", file=sys.stderr)
+            return 1
+        return 0
+    try:  # a host's DCCs may have changed since it last ran (V3-D57)
+        print(_report_dccs(http, org, home))
+    except Exception as e:  # noqa: BLE001 - the reactors still run
+        print(f"tgzr: the DCC installs were not reported ({e})", file=sys.stderr)
 
     def list_reactors() -> list[Supervised]:
         r = http.get(f"{org}/hosts/me/reactors")

@@ -117,6 +117,16 @@ the next jobs:
   storage, not the data. The same key with other data in one attempt is refused.
 - Outputs of an attempt that later fails stay facts; decide per job type.
 
+**The next job's environment (V3-D57):** an orchestrator has no DCC, so it asks the org for
+a farm lock: `session.query(environments.context, {"entity_id": e, "profile": "dcc:blender",
+"dcc_version": "5.3.0", "farm": True})` (optionally `target` to choose the platform). The org
+resolves it with the Blender 5.3.0 an enrolled host reported (its Python target and bundled
+packages); submit with the answer's `lock_hash`. Hosts report their DCCs when they enroll
+(`tgzr reactors enroll`), when their supervisor starts, and with `tgzr reactors report-dccs`;
+`org.host_dccs` lists the catalog. A DCC's bundled packages resolve even when the index lacks
+their versions (placeholder wheels): a requirement the bundled version does not meet fails
+with uv's reason.
+
 ## Testing
 
 The module's tests (`packages/tgzr.orgs.modules.jobs/tests`) show every rule against an

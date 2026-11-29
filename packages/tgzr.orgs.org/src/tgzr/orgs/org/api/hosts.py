@@ -5,6 +5,7 @@
 | ``POST /hosts/enroll {name}`` | a member with ``org:hosts:enroll`` (admin or ``org:self#reactor_host``) | enroll the calling machine: answers ``{host_id, name, secret}``, the secret **once** |
 | ``GET /hosts/me/reactors`` | the host's credential (HTTP Basic ``host_id:secret``) | the reactors declared ``placement: lan`` it runs |
 | ``POST /reactors/{name}/token`` | the host's credential | a service token for that reactor's service (``reactor``, ``host`` claims; refused once either is removed) |
+| ``POST /hosts/me/dccs {dccs: [...]}`` | the host's credential | the host's DCC installs (V3-D57): the org resolves farm ``dcc:*`` environments with them |
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from tgzr.orgs.contract.builtins.hosts import HOST_NAME_PATTERN
+from tgzr.orgs.contract.builtins.hosts import HOST_NAME_PATTERN, ReportDccs
 
 
 class EnrollRequest(BaseModel):
@@ -76,6 +77,19 @@ def add_hosts_routes(app: FastAPI, org: Any, auth: Any) -> None:
         return [
             {"name": r.name, "package": r.package, "version": r.version, "script": r.script} for r in lan_reactors(org)
         ]
+
+    @app.post("/hosts/me/dccs", tags=["org"], operation_id="report_host_dccs")
+    def report_host_dccs(body: ReportDccs, request: Request) -> Any:
+        """This host's DCC installs, as its agent probed them (V3-D57)."""
+        from tgzr.orgs.org.auth import system_principal
+        from tgzr.orgs.org.builtin.hosts import PERM_HOSTS_REPORT
+
+        host = enrolled_host(org, *_basic(request))
+        if host is None:
+            return _refuse("unknown or removed host")
+        who = system_principal(f"host:{host.name}", (PERM_HOSTS_REPORT,))
+        res = org.commands.execute(who, "org.Host", "report_dccs", body.model_dump(), host.id)
+        return {"host": host.name, "dccs": len(body.dccs), "changed": bool(res.events)}
 
     @app.post("/reactors/{name}/token", tags=["org"], operation_id="reactor_token")
     def reactor_token(name: str, request: Request) -> Any:

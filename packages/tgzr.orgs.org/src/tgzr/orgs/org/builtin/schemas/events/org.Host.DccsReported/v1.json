@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "description": "The host's DCC installs (the whole set, V3-D57).",
+  "properties": {
+    "dccs": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Dccs",
+      "type": "array"
+    },
+    "host": {
+      "title": "Host",
+      "type": "string"
+    }
+  },
+  "required": [
+    "host",
+    "dccs"
+  ],
+  "title": "DccsReported",
+  "type": "object",
+  "x-tgzr-event-type": "org.Host.DccsReported",
+  "x-tgzr-schema-version": 1
+}

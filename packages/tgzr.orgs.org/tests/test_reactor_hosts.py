@@ -162,3 +162,63 @@ def test_a_supervised_reactor_runs_on_an_enrolled_host_end_to_end(org, issuer, l
     finally:
         for running in sup.running.values():
             sup._stop(running)
+
+
+# -- the farm's DCC catalog (V3-D57) -------------------------------------------------------------
+
+BLENDER = {
+    "name": "blender",
+    "version": "5.3.0",
+    "python_version": "3.13",
+    "python_platform": "x86_64-unknown-linux-gnu",
+    "provided": {"packaging": "25.0", "numpy": "2.3.4"},
+}
+
+
+def test_an_enrolled_host_reports_its_dccs_and_the_org_keeps_a_catalog(farm, org):
+    http, ben, _, _ = farm
+    host = _enroll(http, ben).json()
+    creds = (host["host_id"], host["secret"])
+    r = http.post("/hosts/me/dccs", json={"dccs": [BLENDER, BLENDER]}, auth=creds)  # one per version
+    assert r.status_code == 200 and r.json() == {"host": "render-01", "dccs": 1, "changed": True}, r.text
+    assert http.post("/hosts/me/dccs", json={"dccs": [BLENDER]}, auth=creds).json()["changed"] is False
+    org.catch_up()
+    [row] = org.queries.run(A, "org", "host_dccs", {"dcc": "blender"})
+    assert (row.host, row.version, row.python_version, row.provided["packaging"]) == (
+        "render-01",
+        "5.3.0",
+        "3.13",
+        "25.0",
+    )
+    assert http.post("/hosts/me/dccs", json={"dccs": []}, auth=(host["host_id"], "wrong")).status_code == 401
+    org.commands.execute(A, "org.Host", "remove", {}, host["host_id"])
+    org.catch_up()
+    assert org.queries.run(A, "org", "host_dccs", {}) == []  # a removed host's DCCs leave the catalog
+    assert http.post("/hosts/me/dccs", json={"dccs": [BLENDER]}, auth=creds).status_code == 401
+
+
+def test_a_farm_dcc_environment_resolves_from_the_catalog_without_a_dcc(farm, org):
+    """An orchestrator (no DCC, no desktop) asks for a dcc:blender lock for the farm: the org
+    resolves it with the Blender 5.3.0 a host reported, its Python target and bundled packages."""
+    from test_environments import FakeResolver
+    from tgzr.orgs.org.modules import CommandRejected
+
+    http, ben, _, _ = farm
+    resolver = FakeResolver()
+    org.environments.resolver = resolver
+    org.seed_entity_types()
+    px = org.commands.execute(A, "entities.Entity", "create", {"type": "project", "code": "PX"}).aggregate_id
+    spec = {"ops": [{"op": "add", "requirement": "studio-tool"}]}
+    org.commands.execute(A, "environments.Spec", "set", {"entity_id": px, "profile": "dcc:blender", "spec": spec})
+    org.catch_up()
+    host = _enroll(http, ben).json()
+    http.post("/hosts/me/dccs", json={"dccs": [BLENDER]}, auth=(host["host_id"], host["secret"]))
+    params = {"entity_id": px, "profile": "dcc:blender", "dcc_version": "5.3.0", "farm": True}
+    answer = org.queries.run(A, "environments", "context", params)
+    assert answer.lock_hash and answer.target.python_version == "3.13"
+    call = resolver.calls[-1]
+    assert call["provided"] == BLENDER["provided"] and call["target"].python_platform == "x86_64-unknown-linux-gnu"
+    with pytest.raises(CommandRejected, match=r"no enrolled host reported blender 4\.2\.0: the farm has 5\.3\.0"):
+        org.queries.run(A, "environments", "context", {**params, "dcc_version": "4.2.0"})
+    with pytest.raises(Exception, match="dcc_version"):
+        org.queries.run(A, "environments", "context", {"entity_id": px, "profile": "dcc:blender", "farm": True})

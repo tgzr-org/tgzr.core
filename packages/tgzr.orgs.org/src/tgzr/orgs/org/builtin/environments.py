@@ -826,6 +826,29 @@ def _target(t: TargetModel) -> Target:
         raise CommandRejected(str(e)) from None
 
 
+def _farm_dcc(ctx: QueryCtx, params: ContextParams) -> tuple[TargetModel, dict[str, str]]:
+    """The target and bundled packages of ``params``' DCC version, as the enrolled hosts
+    reported it (V3-D57); ``params.target``'s platform, when given, chooses among them."""
+    from tgzr.orgs.org.builtin.hosts import HOST_DCCS_PROJECTION, farm_dcc, fresh, org_host_dccs
+
+    name, version = params.profile.removeprefix("dcc:"), str(params.dcc_version)
+    fresh(_org(ctx), HOST_DCCS_PROJECTION)
+    row = farm_dcc(ctx.conn, name, version, params.target.python_platform if params.target else None)
+    if row is None:
+        known = sorted(
+            {
+                f"{r.version} ({r.python_platform})"
+                for r in ctx.conn.execute(select(org_host_dccs).where(org_host_dccs.c.name == name))
+            }
+        )
+        where = f" on {params.target.python_platform}" if params.target else ""
+        raise CommandRejected(
+            f"no enrolled host reported {name} {version}{where}: "
+            + (f"the farm has {', '.join(known)}" if known else f"no host reported {name} (tgzr host report-dccs)")
+        )
+    return TargetModel(python_version=row.python_version, python_platform=row.python_platform), row.provided
+
+
 @module.query(contract.context, permission=PERM_READ, on=_entity_on)
 def context_query(ctx: QueryCtx, params: ContextParams) -> EnvContextResult:
     """The environment of an entity's context for a profile and target: the
@@ -833,13 +856,17 @@ def context_query(ctx: QueryCtx, params: ContextParams) -> EnvContextResult:
     ``env_resolve_timeout``), and ``explain``: who added, overrode or removed
     each package."""
     svc: EnvironmentsService = _org(ctx).environments
+    target, provided = params.target, params.provided
+    if params.farm:
+        target, provided = _farm_dcc(ctx, params)
+    assert target is not None  # ContextParams: a target, or farm
     answer = svc.context(
         ctx.conn,
         params.entity_id,
         params.profile,
-        _target(params.target),
+        _target(target),
         dcc_version=params.dcc_version,
-        provided=params.provided,
+        provided=provided,
     )
     eff = answer.effective
     res = svc.current(ctx.conn, answer, params.profile)

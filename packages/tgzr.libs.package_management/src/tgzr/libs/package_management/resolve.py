@@ -23,6 +23,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import zipfile
+from base64 import urlsafe_b64encode
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +32,7 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
+from packaging.version import InvalidVersion, Version
 from tgzr.libs.package_management.uv import run, uv_executable
 
 _PY_VERSION = re.compile(r"^3\.\d{1,2}(\.\d{1,3})?$")
@@ -349,6 +352,28 @@ def _uv_version() -> str:
     return res.stdout.strip().removeprefix("uv ").split(" ", 1)[0] if res.returncode == 0 else ""
 
 
+def placeholder_wheel(folder: Path, name: str, version: str) -> Path:
+    """A metadata-only ``name-version-py3-none-any.whl`` (V3-D57): it lets uv resolve a
+    DCC's bundled package at its version without the index carrying it. No dependencies:
+    what the DCC bundles works inside it. Never installed (provided names leave the lock)."""
+    dist = re.sub(r"[-_.]+", "_", canonicalize_name(name))
+    info = f"{dist}-{version}.dist-info"
+    files = {
+        f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+        f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: tgzr-placeholder\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = []
+    for path, content in files.items():
+        digest = urlsafe_b64encode(hashlib.sha256(content.encode()).digest()).rstrip(b"=").decode()
+        record.append(f"{path},sha256={digest},{len(content.encode())}")
+    files[f"{info}/RECORD"] = "\n".join([*record, f"{info}/RECORD,,"]) + "\n"
+    wheel = folder / f"{dist}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        for path, content in files.items():
+            z.writestr(path, content)
+    return wheel
+
+
 def compile_lock(
     requirements: Sequence[Requirement | str],
     target: Target,
@@ -370,6 +395,8 @@ def compile_lock(
     * ``provided`` (name -> version) are distributions the interpreter already
       has (a DCC's bundled packages): pinned with ``--constraint`` at their
       version, then removed from the lock, since they must never be installed.
+      The index need not carry those versions: each one is offered to uv as a
+      placeholder wheel (:func:`placeholder_wheel`, ``--find-links``, V3-D57).
 
     Raises :class:`ResolutionError` with uv's message when the set does not
     resolve (or uv fails or times out), :class:`UvNotFound` without uv.
@@ -420,6 +447,16 @@ def compile_lock(
             if cons:
                 (cwd / "constraints.txt").write_text("\n".join(cons) + "\n", encoding="utf-8")
                 cmd += ["--constraint", "constraints.txt"]
+            if provided:
+                folder = cwd / "provided"
+                folder.mkdir()
+                for name, version in sorted(provided.items()):
+                    try:
+                        Version(version)
+                    except InvalidVersion:
+                        continue  # no wheel can carry it: the pin alone (uv says why if it matters)
+                    placeholder_wheel(folder, name, version)
+                cmd += ["--find-links", str(folder)]
             try:
                 res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
             except subprocess.TimeoutExpired:

@@ -206,11 +206,27 @@ class ContextParams(BaseModel):
     entity_id: str | None = Field(default=None, description="None: the org root")
     profile: str = Field(default="python", pattern=PROFILE_PATTERN)
     dcc_version: str | None = None
-    target: TargetModel
+    target: TargetModel | None = Field(
+        default=None, description="Required, except with farm (its platform then chooses)"
+    )
     provided: dict[str, str] = Field(
         default_factory=dict[str, str], description="The DCC's bundled distributions (name -> version)"
     )
     resolve: bool = Field(default=True, description="False: answer without resolving a missing lock")
+    farm: bool = Field(
+        default=False,
+        description="A dcc: profile for the farm (V3-D57): the target and bundled packages come from the DCC "
+        "installs the enrolled hosts reported (dcc_version required); no DCC on the asking side",
+    )
+
+    @model_validator(mode="after")
+    def _target_or_farm(self) -> ContextParams:
+        if self.farm:
+            if not self.profile.startswith("dcc:") or not self.dcc_version:
+                raise ValueError("farm: a dcc: profile and its dcc_version")
+        elif self.target is None:
+            raise ValueError("target: required (or farm with a dcc: profile)")
+        return self
 
     @model_validator(mode="before")
     @classmethod

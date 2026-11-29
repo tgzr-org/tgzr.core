@@ -21,7 +21,7 @@
     "tgzr-farm-jobs": {
       "distribution": "tgzr.orgs.modules.jobs",
       "version": "0.329.dev5+gb4d2080f4.d20261129",
-      "digest": "a851c8fa4e0cbc3f0a8380cd04ff59942c63fb24a5418a487f273ff18d352ded"
+      "digest": "8adcf6c6922612b03d924fcf349b24c053945c1adfe0750ad1f2cc320dbdc3fc"
     },
     "tgzr-getting-started": {
       "distribution": "tgzr.tools.devops",

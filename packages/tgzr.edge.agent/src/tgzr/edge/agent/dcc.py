@@ -33,7 +33,26 @@ from .store import EnvInfo, Progress
 if TYPE_CHECKING:
     from .agent import Agent
 
-__all__ = ["DccChoice", "DccNotInstalled", "UnknownDcc", "choose_dcc", "context_params", "dcc_name"]
+__all__ = ["DccChoice", "DccNotInstalled", "UnknownDcc", "choose_dcc", "context_params", "dcc_name", "farm_dccs"]
+
+
+def farm_dccs(home: Path, found: Mapping[str, DccDescriptor] | None = None) -> list[dict[str, Any]]:
+    """Every DCC install of this machine, probed (cached), as a host reports them to the org
+    (V3-D57, ``POST /hosts/me/dccs``): name, version, Python target, bundled packages."""
+    found = found if found is not None else descriptors()
+    out: list[dict[str, Any]] = []
+    for name, desc in sorted(found.items()):
+        for _install, probe in probe_all(ProbeCache(home), desc):
+            out.append(
+                {
+                    "name": name,
+                    "version": probe.dcc_version,
+                    "python_version": probe.python_minor,
+                    "python_platform": probe.python_platform,
+                    "provided": dict(probe.provided),
+                }
+            )
+    return out
 
 
 def dcc_name(profile: str, dcc: Any) -> str | None:
