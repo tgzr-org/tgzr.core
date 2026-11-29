@@ -136,3 +136,31 @@ def test_signed_in_is_cached_and_follows_this_brokers_sign_in_and_out(tmp_path, 
     broker.sign_out(fake_org.url)
     loads = store.loads
     assert not broker.signed_in(fake_org.url) and store.loads == loads  # known without a read
+
+
+def test_a_refused_refresh_token_ends_the_session(tmp_path, fake_org):
+    """The IdP refusing the refresh token (expired, revoked): not signed in, the dead
+    tokens removed, instead of an unexpected error behind every call (an agent 500)."""
+    store = MemoryTokenStore()
+    store.save(fake_org.url, _expired())
+    broker = TokenBroker(tmp_path / "locks", store=store)
+    fake_org.refuse_refresh = (400, {"error": "invalid_grant", "error_description": "The refresh token is malformed"})
+    with pytest.raises(NotSignedIn, match=r"expired \(invalid_grant\): sign in again"):
+        broker.access_token(fake_org.url)
+    assert store.load(fake_org.url) is None and not broker.signed_in(fake_org.url)
+    with pytest.raises(NotSignedIn, match="tgzr signin"):
+        broker.access_token(fake_org.url)
+
+
+def test_the_sign_in_service_failing_keeps_the_session(tmp_path, fake_org):
+    from tgzr.edge.agent.org_api import OrgUnreachable
+
+    store = MemoryTokenStore()
+    store.save(fake_org.url, _expired())
+    broker = TokenBroker(tmp_path / "locks", store=store)
+    fake_org.refuse_refresh = (503, {"error": "temporarily_unavailable"})
+    with pytest.raises(OrgUnreachable, match="sign-in service"):
+        broker.access_token(fake_org.url)
+    assert store.load(fake_org.url) is not None
+    fake_org.refuse_refresh = None
+    assert broker.access_token(fake_org.url) == "access-1"

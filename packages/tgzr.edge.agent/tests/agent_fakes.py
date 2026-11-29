@@ -105,6 +105,7 @@ class FakeOrg:
         self.tokens_seen: list[str] = []
         self.refreshes = 0
         self.refresh_delay = refresh_delay
+        self.refuse_refresh: tuple[int, dict[str, Any]] | None = None  # (status, body) the IdP answers
         self._count_lock = threading.Lock()
         org = self
 
@@ -142,7 +143,9 @@ class FakeOrg:
 
             def do_POST(self) -> None:  # noqa: N802
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                if self.path == "/token":
+                if self.path == "/token" and org.refuse_refresh is not None:
+                    self._json(*org.refuse_refresh)
+                elif self.path == "/token":
                     with org._count_lock:
                         org.refreshes += 1
                         n = org.refreshes

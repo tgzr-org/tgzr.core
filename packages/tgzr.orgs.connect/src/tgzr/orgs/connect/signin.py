@@ -46,7 +46,13 @@ __all__ = [
 
 
 class LoginError(Exception):
-    pass
+    """``status``: the token endpoint's HTTP status when it refused (0 otherwise);
+    ``error``: its OAuth error code (``invalid_grant``...), when given."""
+
+    def __init__(self, message: str = "", status: int = 0, error: str = "") -> None:
+        super().__init__(message)
+        self.status = status
+        self.error = error
 
 
 @dataclass
@@ -182,7 +188,11 @@ def discover(issuer: str, http: httpx.Client) -> dict[str, Any]:
 def token_request(meta: dict[str, Any], form: dict[str, str], http: httpx.Client) -> Tokens:
     r = http.post(meta["token_endpoint"], data=form)
     if r.status_code != 200:
-        raise LoginError(f"token endpoint: {r.status_code} {r.text}")
+        try:
+            error = str(r.json().get("error") or "")
+        except Exception:  # noqa: BLE001 - not JSON
+            error = ""
+        raise LoginError(f"token endpoint: {r.status_code} {r.text}", r.status_code, error)
     body = r.json()
     return Tokens(
         access_token=body["access_token"],

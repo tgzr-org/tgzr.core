@@ -30,6 +30,8 @@ import httpx
 from filelock import FileLock
 from tgzr.orgs.connect import KeyringTokenStore, LoginError, OrgConnection, Tokens, TokenStore
 
+from .org_api import OrgUnreachable
+
 __all__ = ["NotSignedIn", "TokenBroker"]
 
 
@@ -119,14 +121,32 @@ class TokenBroker:
             if tokens.expired():
                 if not tokens.refresh_token:
                     raise NotSignedIn(f"the session with {org} expired: sign in again")
-                conn = self.connection(org)
-                tokens = conn._token_request(  # pyright: ignore[reportPrivateUsage] - connect's refresh grant
-                    {"grant_type": "refresh_token", "refresh_token": tokens.refresh_token, "client_id": conn.client_id}
-                )
+                tokens = self._refresh(org, tokens.refresh_token)
                 self.store.save(org, tokens)
                 self.refreshes += 1
             self._memory[org] = tokens
             return tokens.access_token
+
+    def _refresh(self, org: str, refresh_token: str) -> Tokens:
+        """The refresh grant, under the org's lock. The IdP refusing the refresh token
+        (expired, revoked, rotated by another program: a 4xx) ends the session: the dead
+        tokens are removed and the caller is told to sign in again, instead of every call
+        failing on the same token. The IdP out of reach leaves the tokens alone."""
+        try:
+            conn = self.connection(org)
+            return conn._token_request(  # pyright: ignore[reportPrivateUsage] - connect's refresh grant
+                {"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": conn.client_id}
+            )
+        except httpx.TransportError as e:
+            raise OrgUnreachable(f"the sign-in service of {org} cannot be reached: {e}") from e
+        except LoginError as e:
+            if not 400 <= e.status < 500:
+                raise OrgUnreachable(f"the sign-in service of {org} failed: {e}") from e
+            self.store.delete(org)
+            self._memory.pop(org, None)
+            self._remember(org, False)
+            reason = f" ({e.error})" if e.error else ""
+            raise NotSignedIn(f"the session with {org} expired{reason}: sign in again") from e
 
     def invalidate(self, org: str, token: str | None = None) -> None:
         """The org refused ``token`` (default: the cached one): the next call refreshes.

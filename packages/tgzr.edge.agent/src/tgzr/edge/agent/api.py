@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import queue
 import threading
 import time
@@ -50,6 +51,8 @@ from .store import BuildFailed, EnvInfo
 from .ui_envs import ClientStartFailed
 
 __all__ = ["create_app"]
+
+_log = logging.getLogger(__name__)
 
 
 def _error(e: Exception) -> JSONResponse:
@@ -77,7 +80,10 @@ def _error(e: Exception) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=504)
     if isinstance(e, ValueError | KeyError):
         return JSONResponse({"error": str(e)}, status_code=400)
-    raise e
+    # Unexpected: the traceback goes to the agent's log (server.log_to_file), the caller
+    # gets what failed instead of a bare "Internal Server Error" (or a reset connection).
+    _log.error("unexpected error: %s", e, exc_info=e)
+    return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
 
 
 def _principal(request: Request) -> Principal:

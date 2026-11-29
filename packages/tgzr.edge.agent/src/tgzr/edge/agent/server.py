@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import socket
 import subprocess
@@ -19,6 +20,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +102,35 @@ def build_server(home: Path, agent: Agent | None = None, port: int = 0, secret: 
     return uvicorn.Server(config), agent
 
 
+AGENT_LOG_BYTES = 2_000_000
+
+
+def agent_log_file(home: Path) -> Path:
+    return home / "agent" / "logs" / "agent.log"
+
+
+def log_to_file(home: Path) -> logging.Handler:
+    """The agent's own errors (an unexpected exception behind a 500, a failing route)
+    go to ``<home>/agent/logs/agent.log``: a spawned agent's stderr goes nowhere."""
+    path = agent_log_file(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(path, maxBytes=AGENT_LOG_BYTES, backupCount=2, encoding="utf-8")
+    handler.setLevel(logging.WARNING)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+    for name in ("uvicorn.error", "tgzr"):
+        logger = logging.getLogger(name)
+        logger.addHandler(handler)
+        if logger.level == logging.NOTSET or logger.level > logging.WARNING:
+            logger.setLevel(logging.WARNING)
+    return handler
+
+
+def _unlog(handler: logging.Handler) -> None:
+    for name in ("uvicorn.error", "tgzr"):
+        logging.getLogger(name).removeHandler(handler)
+    handler.close()
+
+
 def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = None) -> int:
     """Run the agent until stopped (the ``tgzr agent`` command). ``on_server``
     gets the uvicorn server before it starts (tests stop it with ``should_exit``)."""
@@ -111,6 +142,7 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
         raise AlreadyRunning(f"an agent already runs for {home}") from None
     try:
         server, agent = build_server(home, port=port)
+        log_handler = log_to_file(home)  # after uvicorn's own logging configuration
         agent.stop_server = lambda: setattr(server, "should_exit", True)
         if on_server is not None:
             on_server(server)
@@ -127,7 +159,7 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
                 try:
                     agent.gc()
                 except Exception as e:  # noqa: BLE001 - GC must never stop the agent
-                    print(f"tgzr agent: GC failed: {e}", file=sys.stderr)
+                    logging.getLogger("tgzr.edge.agent").warning("GC failed: %s", e)
 
         threading.Thread(target=announce, daemon=True).start()
         threading.Thread(target=daily_gc, daemon=True).start()
@@ -138,6 +170,7 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
             stop.set()
             agent.clients.shutdown()
             instance_file(home).unlink(missing_ok=True)
+            _unlog(log_handler)
         return 0
     finally:
         lock.release()

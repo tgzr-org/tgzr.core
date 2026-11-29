@@ -165,6 +165,32 @@ def test_shutdown_stops_a_served_agent(tmp_path, memory_keyring):
     assert not (home / "agent" / "instance.json").exists()
 
 
+def test_a_served_agents_unexpected_errors_go_to_its_log(tmp_path, memory_keyring, monkeypatch):
+    """A spawned agent's stderr goes nowhere: the traceback behind a 500 is in agent.log."""
+    from tgzr.edge.agent.clients import ClientManager
+    from tgzr.edge.agent.server import agent_log_file
+
+    def boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError("boom from the start")
+
+    monkeypatch.setattr(ClientManager, "start", boom)
+    home = tmp_path / "home"
+    t = threading.Thread(target=serve, args=(home,), daemon=True)
+    t.start()
+    deadline = time.monotonic() + 15
+    while instance(home) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    inst = instance(home)
+    assert inst is not None
+    client = AgentClient(inst.url, user_secret(create=False) or "")
+    with pytest.raises(AgentError, match="RuntimeError: boom from the start"):
+        client.start_client("https://org.example")
+    client.shutdown()
+    t.join(15)
+    text = agent_log_file(home).read_text()
+    assert "Traceback" in text and "RuntimeError: boom from the start" in text
+
+
 def test_ensure_running_waits_for_a_stopping_agent(tmp_path, monkeypatch):
     """After the desktop's Quit, the old agent holds its lock while its clients stop:
     the agent started meanwhile exits (AlreadyRunning) and is started again."""
