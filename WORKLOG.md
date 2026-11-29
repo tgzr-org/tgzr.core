@@ -115,6 +115,16 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**On `main` since 0.328 (2026-11-29, for 0.329):** the agent's refused refresh token means "sign
+in again" and its unexpected errors are logged in `<home>/agent/logs/agent.log` (600f495); `/info`
+says client API 3.1 (d3b0c69); the client checks for UI updates by itself (b4d2080); and **the
+settings example pair** (39 members): `tgzr.orgs.modules.entity_settings_example` (a settings-only
+module: key `entity_settings_example.look`, a color and a tag list, write permission
+`entity_settings_example:edit` bound to entity viewers and org members) and
+`tgzr.edge.nice_apps.entity_settings_example` (guarded by `modules_available`, shows each field's
+origin, Set here, Reset to inherited, follows `settings.Value` and the context). Checked: both
+packages' tests (SQLite and PostgreSQL), hub data. Not looked at in a real window yet.
+
 **Read `tgzr.pm.claude/handoff-2026-11-28-M8.md` first** (ANDARTECH's C1 to C6 and M8, built while the
 owner was away: not pushed, not released; hand checks and decisions to confirm are listed there).
 

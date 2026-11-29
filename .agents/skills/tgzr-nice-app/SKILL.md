@@ -478,7 +478,11 @@ hash, env, requirements, explain).
 context (the org root's without one), typed: `app.context.settings(acme.project).fps`. Values are
 folded down the entity tree by the org and cached until settings change; follow changes with
 `@app.on_org_events("settings.Value")`. Blocking on a cache miss: call it from `io_bound` in async
-handlers.
+handlers. Keys are declared by org modules, so an app using settings needs its module on the org:
+guard its pages with `app.modules_available([...])` and name it in `org_modules` (hub data). The
+worked example is `tgzr.edge.nice_apps.entity_settings_example` with its module
+`tgzr.orgs.modules.entity_settings_example` (a color and a tag list per entity: where each field
+comes from with `session.settings_explain`, "Set here" and "Reset to inherited").
 
 The **Host service** is what an app asks of the window it runs in. Require it
 at module level; never use pywebview or `app.native` (removed in client API 3):

@@ -458,6 +458,9 @@ module = Module(
   ignored and reported; an incompatible change needs a new key. No personal data, no secrets.
 - Clients: `session.settings(project, entity_id)`, `ctx.settings(project)` in a DCC or a script,
   `app.context.settings(project)` in a NiceApp.
+- Example: `tgzr.orgs.modules.entity_settings_example`, a module with no data of its own (only a
+  key, with its own write permission bound to entity viewers and org members), and its app
+  `tgzr.edge.nice_apps.entity_settings_example`.
 
 ## Desktop apps the module needs (`edge_requirements`)
 

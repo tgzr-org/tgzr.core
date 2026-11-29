@@ -13,6 +13,7 @@ members = [
     "tgzr-edge-home-manager",
     "tgzr-edge-nice-apps-discover",
     "tgzr-edge-nice-apps-entity-browser",
+    "tgzr-edge-nice-apps-entity-settings-example",
     "tgzr-edge-nice-apps-example",
     "tgzr-edge-nice-apps-example-motd",
     "tgzr-edge-nice-apps-example-motd-emoji",
@@ -35,6 +36,7 @@ members = [
     "tgzr-orgs-eventstore",
     "tgzr-orgs-modules-community",
     "tgzr-orgs-modules-directory",
+    "tgzr-orgs-modules-entity-settings-example",
     "tgzr-orgs-modules-jobs",
     "tgzr-orgs-modules-messages",
     "tgzr-orgs-modules-tasks",
@@ -2917,6 +2919,16 @@ dependencies = [
 requires-dist = [{ name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" }]
 
 [[package]]
+name = "tgzr-edge-nice-apps-entity-settings-example"
+source = { editable = "packages/tgzr.edge.nice_apps.entity_settings_example" }
+dependencies = [
+    { name = "tgzr-orgs-modules-entity-settings-example" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tgzr-orgs-modules-entity-settings-example", editable = "packages/tgzr.orgs.modules.entity_settings_example" }]
+
+[[package]]
 name = "tgzr-edge-nice-apps-example"
 source = { editable = "packages/tgzr.edge.nice_apps.example" }
 
@@ -3216,6 +3228,25 @@ provides-extras = ["org"]
 [[package]]
 name = "tgzr-orgs-modules-directory"
 source = { editable = "packages/tgzr.orgs.modules.directory" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-entity-settings-example"
+source = { editable = "packages/tgzr.orgs.modules.entity_settings_example" }
 dependencies = [
     { name = "tgzr-orgs-contract" },
 ]
