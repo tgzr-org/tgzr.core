@@ -41,6 +41,10 @@ __all__ = ["Phase", "UiEnvironment", "UiStatus", "UserPackages"]
 log = logging.getLogger("tgzr.edge.nice_client.ui_env")
 
 EDGE_QUERY = "edge_requirements.edge_requirements"
+# How often the client asks the org whether its UI changed, so the header's "update
+# available" chip shows without opening Manage > Updates (applying stays on request, D63).
+UPDATE_CHECK_INTERVAL = 15 * 60.0
+RETRY_INTERVAL = 60.0
 CLIENT_DISTRIBUTION = "tgzr.edge.nice_client"
 
 
@@ -151,6 +155,33 @@ class UiEnvironment:
         self.error = None
         self._changed()
         return self.status
+
+    def check_quietly(self) -> UiStatus | None:
+        """:meth:`check` for the background: None when the org cannot say now (not signed
+        in, offline...), logged only; the pages show their own errors."""
+        if self.phase is not Phase.IDLE or self.runtime.session is None or not self.runtime.session.signed_in():
+            return None
+        try:
+            return self.check()
+        except Exception as e:  # noqa: BLE001 - tried again at the next interval
+            log.info("update check failed: %s", e)
+            return None
+
+    def watch(self, interval: float = UPDATE_CHECK_INTERVAL, stop: threading.Event | None = None) -> threading.Thread:
+        """Check now, then every ``interval`` seconds, in a daemon thread (the client's
+        startup); every minute at most until a check succeeds (signed in later, the org
+        back). ``stop`` ends it (tests)."""
+        stop = stop or threading.Event()
+
+        def run() -> None:
+            while True:
+                checked = self.check_quietly() is not None
+                if stop.wait(interval if checked else min(interval, RETRY_INTERVAL)):
+                    return
+
+        thread = threading.Thread(target=run, name="tgzr-update-check", daemon=True)
+        thread.start()
+        return thread
 
     def _agent_state(self) -> dict[str, Any]:
         """What the agent says of this org's UI environments: ``pending`` (built, waiting for

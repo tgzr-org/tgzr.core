@@ -200,3 +200,44 @@ def test_after_a_change_of_packages_restart_waits_for_the_new_environment():
     assert env.next_state() == ("ready", "")  # type: ignore[union-attr]
     row["pending"], row["ui_failed"] = None, {"L2": "no version of acme-notes==9"}
     assert env.next_state() == ("failed", "no version of acme-notes==9")  # type: ignore[union-attr]
+
+
+def test_the_client_checks_for_updates_by_itself(monkeypatch):
+    """The header's "update available" chip without a visit to Manage > Updates: checked at
+    startup, retried each minute until a check succeeds, then every interval."""
+    import threading
+    import time
+
+    from tgzr.edge.nice_client.ui_env import UiStatus
+
+    _installer, rt = installer_for(None)
+    env = rt.ui_env
+    assert env is not None
+    session = rt.require_session()
+    signed_in = [False]
+    monkeypatch.setattr(session, "signed_in", lambda: signed_in[0])
+    calls: list[int] = []
+
+    def check() -> UiStatus:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("org down")
+        env.status = UiStatus(running="L1", org_lock="L2")
+        return env.status
+
+    monkeypatch.setattr(env, "check", check)
+    assert env.check_quietly() is None and calls == []  # not signed in: the org is not asked
+    signed_in[0] = True
+    assert env.check_quietly() is None and calls == [1]  # failed: logged, no error raised
+    monkeypatch.setattr("tgzr.edge.nice_client.ui_env.RETRY_INTERVAL", 0.05)
+    stop = threading.Event()
+    thread = env.watch(interval=30, stop=stop)
+    deadline = time.monotonic() + 5
+    while not (env.status and env.status.update_available) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert env.status is not None and env.status.update_available
+    time.sleep(0.2)
+    assert len(calls) == 2  # succeeded: the next check waits for the interval
+    stop.set()
+    thread.join(2)
+    assert not thread.is_alive()

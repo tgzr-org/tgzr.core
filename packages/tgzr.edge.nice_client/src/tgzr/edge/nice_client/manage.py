@@ -122,6 +122,13 @@ def build_app() -> NiceApp:
         """Settings changed somewhere in the org (V3-D49): app.context.settings reads again."""
         app.context.runtime.settings_cache.clear()
 
+    @app.startup
+    def _watch_updates() -> None:
+        """The header's update chip follows the org without a visit to Updates."""
+        runtime = app.context.runtime
+        if runtime.ui_env is not None and runtime.window != "headless":
+            runtime.ui_env.watch()
+
     theme_document = app.document("theme", ThemeDocument)
     settings_document = app.document("settings", ManageSettings)
     context_document = app.document("context", ContextDocument)
