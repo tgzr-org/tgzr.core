@@ -474,7 +474,7 @@ entry="studio.batch:build")` runs a function in Blender without its window, V3-D
 environments, `agent.context(entity, profile)` gives the org's answer (lock
 hash, env, requirements, explain).
 
-**Settings (V3-D49):** `app.context.settings(ref)` gives a module's settings key for the current
+**Settings (V3-D49, client API 3.1: declare `client_api=">=3.1,<4"`):** `app.context.settings(ref)` gives a module's settings key for the current
 context (the org root's without one), typed: `app.context.settings(acme.project).fps`. Values are
 folded down the entity tree by the org and cached until settings change; follow changes with
 `@app.on_org_events("settings.Value")`. Blocking on a cache miss: call it from `io_bound` in async

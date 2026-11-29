@@ -64,7 +64,7 @@ __all__ = [
     "unload_plugins",
 ]
 
-DCC_API = "1.0"  # the DCC integration API this tgzr.dcc.core provides
+DCC_API = "1.1"  # the DCC integration API this tgzr.dcc.core provides; 1.1: services, entries, ctx.settings (0.328)
 
 State = Literal["loaded", "refused", "disabled"]
 

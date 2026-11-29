@@ -67,7 +67,7 @@ from tgzr.dcc.blender import BlenderContext, BlenderPlugin
 
 class StudioTools(BlenderPlugin):
     name = "studio_tools"
-    dcc_api = ">=1,<2"  # the integration API range, checked like client_api
+    dcc_api = ">=1,<2"  # checked like client_api; ">=1.1,<2" for services, entries, settings
 
     def register(self, ctx: BlenderContext) -> None:
         import bpy  # only inside Blender

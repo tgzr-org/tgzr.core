@@ -6,7 +6,7 @@
     "tgzr-dcc-plugin": {
       "distribution": "tgzr.dcc.core",
       "version": "0.328.dev8+g224360d86.d20261128",
-      "digest": "6ac58392b7f12c84feeda6ff7eb9d6d92b7249f51ce968bf2d43765a112ecacd"
+      "digest": "3a4400eb11681e3327ffce41bfd3800c008d7f27d6008a6cee478666a768dd1f"
     },
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",
@@ -31,7 +31,7 @@
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",
       "version": "0.328.dev8+g224360d86.d20261128",
-      "digest": "b12c4e647e30399cb40dc2d9400205dff7d2d906ba7a30875b4ce1ea9bb32fa7"
+      "digest": "eb745afb1f5dccb36ed5dfd0172cb5103d2c155a72e235a1c1c061559855e522"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",

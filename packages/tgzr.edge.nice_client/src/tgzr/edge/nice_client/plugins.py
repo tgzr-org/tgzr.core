@@ -57,7 +57,7 @@ from tgzr.libs.plugins import (
 log = logging.getLogger("tgzr.edge.nice_client.plugins")
 
 ENTRY_POINT_GROUP = "tgzr.edge.nice_client.plugins"
-CLIENT_API_VERSION = "3.0"
+CLIENT_API_VERSION = "3.1"  # 3.1: app.context.settings, ServicePackage, agent.run(background=, entry=) (0.328)
 BUILTIN_APP_NAMES = ("apps", "manage")  # the client's own apps: no plugin may use these names
 
 
