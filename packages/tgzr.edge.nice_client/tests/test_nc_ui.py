@@ -54,6 +54,7 @@ async def test_shell_and_launcher(user: User, started):
     await user.should_see(marker="apps-ctxapp")
     await user.should_see(marker="context-chip")
     await user.should_see("No context", marker="context-chip")
+    assert user.find(marker="context-chip").elements.pop().props["color"] == "accent"  # visible on every theme
 
 
 async def test_context_picker_sets_the_context_and_apps_follow(user: User, started):
@@ -81,12 +82,15 @@ async def test_context_search(user: User, started):
     await user.should_see("Current: PX / T2", marker="context-current")
 
 
+BLENDER = "action-manage.open_in_blender"  # an action on the Context page (V3-D58)
+
+
 async def test_open_in_blender_runs_the_dcc_in_the_current_context(user: User, started):
     rt, ids, _app, _seen, agent = started
     rt.context.set(EntityRef(ids["T2"], "task", "T2", "PX / T2"))
     await user.open("/apps/manage/context")
-    await user.should_see(marker="context-run-blender")
-    user.find(marker="context-run-blender").click()
+    await user.should_see(marker=BLENDER)
+    user.find(marker=BLENDER).click()
     await user.should_see("Starting in PX / T2")
     [run] = agent.ops("/run")
     assert run["entity_id"] == ids["T2"] and run["profile"] == "dcc:blender" and run["dcc"] == "blender"
@@ -94,14 +98,16 @@ async def test_open_in_blender_runs_the_dcc_in_the_current_context(user: User, s
 
 
 async def test_open_in_blender_says_why_it_cannot_start(user: User, started):
+    """Without a context the action is not offered (its item is the context); it appears when
+    one is picked, and the agent's refusal is told."""
     rt, ids, _app, _seen, agent = started
     agent.extra["/run"] = lambda _b: (409, {"error": "T2 needs Blender ~=5.3.0; installed: 5.2.1"})
     await user.open("/apps/manage/context")
-    await user.should_see(marker="context-run-blender")
-    user.find(marker="context-run-blender").click()
-    await user.should_see("Pick a context first")
+    await user.should_see(marker="context-current")
+    await user.should_not_see(marker=BLENDER)
     rt.context.set(EntityRef(ids["T2"], "task", "T2", "PX / T2"))
-    user.find(marker="context-run-blender").click()
+    await user.should_see(marker=BLENDER, retries=60)
+    user.find(marker=BLENDER).click()
     await user.should_see("Open in Blender: T2 needs Blender ~=5.3.0; installed: 5.2.1")
 
 

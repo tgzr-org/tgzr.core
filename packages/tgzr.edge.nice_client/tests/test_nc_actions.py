@@ -1,0 +1,221 @@
+"""Actions (V3-D58, V3/actions.md): contexts declared by host apps, actions from apps and action
+packages, matching, order, results, errors, the per-user switch and Manage's pages."""
+
+from __future__ import annotations
+
+import time
+from importlib.metadata import EntryPoint
+
+import pytest
+from nicegui import ui
+from nicegui.testing import User
+from pydantic import BaseModel
+from tgzr.edge.nice_client.actions import (
+    ActionBar,
+    ActionCtx,
+    ActionMenu,
+    ActionPackage,
+    ActionResult,
+    ActionSlot,
+    action,
+    run_action,
+)
+from tgzr.edge.nice_client.app_manager import NiceAppManager
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.context import EntityRef
+from tgzr.edge.nice_client.plugins import LoadedPlugin, PluginReport
+
+SHOT = EntityRef("e1", "shot", "SH010", "PX / SH010")
+ASSET = EntityRef("e2", "asset", "CHAR", "PX / CHAR")
+
+
+class RenderForm(BaseModel):
+    frames: str = "1-10"
+
+
+def build_host() -> NiceApp:
+    host = NiceApp("host", client_api=">=3.2,<4")
+    host.action_context("bar", kind="toolbar", item=EntityRef, selection="many", title="Bar")
+    host.action_context("menu", kind="menu", item=EntityRef)
+    host.action_context("slot", kind="widget", item=EntityRef)
+    return host
+
+
+def build_package(calls: list) -> ActionPackage:
+    @action("render", title="Render", icon="movie", contexts=["host.*"], item=EntityRef, entity_types=("shot",))
+    async def render(ctx: ActionCtx) -> ActionResult | None:
+        values = await ctx.ask(RenderForm, title="Render")
+        if values is None:
+            return None
+        calls.append((ctx.item.code, values.frames, ctx.context.full_name))
+        return ActionResult.notify(f"rendering {values.frames}")
+
+    @action("publish", title="Publish", contexts="host.bar", group="b", order=200, enabled=lambda c: "not reviewed")
+    def publish(ctx: ActionCtx) -> None:
+        calls.append("publish")
+
+    @action("jobs_only", title="Farm", contexts="host.bar", modules=["jobs>=1"])
+    def farm(ctx: ActionCtx) -> None:
+        pass
+
+    @action("selected", title="Selected", contexts="host.bar", selection="many")
+    def selected(ctx: ActionCtx) -> ActionResult:
+        calls.append([s.code for s in ctx.selection])
+        return ActionResult.refresh_actions()
+
+    @action("badge", title="Badge", contexts="host.slot", widget=True)
+    def badge(ctx: ActionCtx) -> None:
+        ui.label(f"badge for {ctx.item.code}").mark("badge-label")
+
+    return ActionPackage("studio", actions=[render, publish, farm, selected, badge])
+
+
+@pytest.fixture
+def setup():
+    calls: list = []
+    host = build_host()
+    contributor = NiceApp("contrib", client_api=">=3.2,<4")
+
+    @contributor.action("first", title="First", contexts=["host.bar"], group="b", order=200)
+    def first(ctx: ActionCtx) -> ActionResult:
+        return ActionResult.navigate("/apps/host/elsewhere")
+
+    @contributor.action("boom", title="Boom", contexts=["host.bar"], when=lambda c: 1 / 0)
+    def boom(ctx: ActionCtx) -> None:
+        pass
+
+    @contributor.action("crash", title="Crash", contexts=["host.bar"], group="z")
+    def crash(ctx: ActionCtx) -> None:
+        raise RuntimeError("kaput")
+
+    @contributor.action("typo", title="Typo", contexts=["nowhere.*"])
+    def typo(ctx: ActionCtx) -> None:
+        pass
+
+    report = PluginReport(loaded=[LoadedPlugin(a, "test", "test", "0") for a in (host, contributor)])
+    manager = NiceAppManager(report, action_packages=[build_package(calls)])
+    rt = manager.setup(org_url="https://org.test")
+    return manager, rt, calls
+
+
+def test_contexts_and_actions_are_registered(setup):
+    manager, _rt, _ = setup
+    reg = manager.actions
+    assert set(reg.contexts()) >= {"host.bar", "host.menu", "host.slot", "manage.context"}
+    ids = {a.full_id for a in reg.actions()}
+    assert {"studio.render", "contrib.first", "manage.open_in_blender"} <= ids
+    assert reg.targets(reg.get("contrib.typo")) == []  # reported on Manage: no installed context
+    assert reg.targets(reg.get("studio.render")) == ["host.bar", "host.menu", "host.slot"]
+
+
+def test_order_groups_and_static_rules(setup):
+    manager, _rt, _ = setup
+    reg = manager.actions
+    names = [a.full_id for a in reg.candidates(reg.context("host.bar"))]
+    # by group, then higher order first, then id; widget actions stay out of a toolbar
+    assert names.index("contrib.first") < names.index("studio.publish") < names.index("contrib.crash")
+    assert "studio.badge" not in names
+    assert [a.full_id for a in reg.candidates(reg.context("host.slot"))] == ["studio.badge"]
+
+
+async def test_dynamic_rules_item_types_selection_and_modules(setup):
+    manager, rt, _ = setup
+    reg = manager.actions
+    bar = reg.context("host.bar")
+
+    def shown(item, selection=()):
+        return {a.full_id for a in reg.candidates(bar) if reg.applies(a, ActionCtx(None, bar, item, selection))}
+
+    assert "studio.render" in shown(SHOT) and "studio.render" not in shown(ASSET)  # entity_types
+    assert "studio.selected" not in shown(SHOT) and "studio.selected" in shown(SHOT, [SHOT, ASSET])
+    assert "studio.jobs_only" not in shown(SHOT)  # the org's modules are not known yet
+    rt._org_modules = (time.monotonic(), {"jobs": "1.2"})
+    assert "studio.jobs_only" in shown(SHOT)
+    rt._org_modules = (time.monotonic(), {"jobs": "0.9"})
+    assert "studio.jobs_only" not in shown(SHOT)
+    assert (
+        "contrib.boom" not in shown(SHOT) and manager.actions.stats["contrib.boom"].errors >= 1
+    )  # when raised (counted at each evaluation)
+
+
+async def test_run_asks_and_returns_its_result(setup):
+    manager, _rt, calls = setup
+    res = await run_action(
+        manager, "studio.render", context="host.bar", item=SHOT, answers={RenderForm: RenderForm(frames="5-9")}
+    )
+    assert res == ActionResult.notify("rendering 5-9") and calls == [("SH010", "5-9", "host.bar")]
+    assert await run_action(manager, "studio.render", context="host.bar", item=SHOT, answers={RenderForm: None}) is None
+    assert await run_action(manager, "contrib.crash", context="host.bar", item=SHOT) is None
+    stat = manager.actions.stats["contrib.crash"]
+    assert stat.errors == 1 and "kaput" in stat.last_error
+
+
+def _host_page(manager, item=SHOT, selection=()):
+    @ui.page("/")
+    def page() -> None:
+        ActionBar("host.bar", item=item, selection=selection).mark("the-bar")
+        with ui.button("menu").mark("menu-button"):
+            ActionMenu("host.menu", item=item)
+        ActionSlot("host.slot", item=item)
+        ui.label("page still here").mark("alive")
+
+
+async def test_the_bar_renders_greys_out_and_survives_errors(user: User, setup):
+    manager, _rt, calls = setup
+    _host_page(manager)
+    await user.open("/")
+    await user.should_see(marker="alive")  # a raising `when` did not break the page
+    await user.should_see(marker="action-studio.render")
+    await user.should_see(marker="action-contrib.first")
+    publish = user.find(marker="action-studio.publish").elements.pop()
+    assert not publish.enabled  # greyed out with its reason
+    await user.should_see("badge for SH010")  # the widget kind renders itself
+    user.find(marker="action-contrib.crash").click()
+    await user.should_see("Crash failed: kaput")
+    await user.should_see(marker="alive")
+
+
+async def test_switching_an_action_off_hides_it_and_manage_lists_actions(user: User, setup):
+    manager, _rt, _ = setup
+    _host_page(manager)
+
+    @ui.page("/manage-actions")
+    def manage_actions() -> None:
+        manager.get_app("manage").pages["/actions"].handler()
+
+    await user.open("/manage-actions")
+    await user.should_see(marker="actions-row-studio.render")
+    await user.should_see("no installed context", marker="actions-where-contrib.typo")
+    user.find(marker="actions-switch-studio.render").elements.pop().set_value(False)
+    doc = manager.get_app("manage").documents["actions"]
+    assert doc.load().disabled == ["studio.render"]
+    assert "studio.render" not in {a.full_id for a in manager.actions.candidates(manager.actions.context("host.bar"))}
+    await user.open("/")
+    await user.should_see(marker="action-contrib.first")
+    await user.should_not_see(marker="action-studio.render")
+
+
+def test_action_packages_from_entry_points_and_refusals():
+    manager = NiceAppManager(PluginReport())
+    eps = [
+        EntryPoint("good", "nc_action_pkgs:good", "tgzr.edge.actions"),
+        EntryPoint("future", "nc_action_pkgs:future", "tgzr.edge.actions"),
+        EntryPoint("wrong", "nc_action_pkgs:not_a_package", "tgzr.edge.actions"),
+        EntryPoint("missing", "nc_no_such_module:x", "tgzr.edge.actions"),
+    ]
+    manager.actions.load_packages(eps)
+    assert list(manager.actions.packages) == ["good"]
+    refused = manager.actions.refused_packages
+    assert "this client provides 3.2" in refused["future"]
+    assert "not an ActionPackage" in refused["wrong"] and refused["missing"].startswith("import failed")
+
+
+async def test_ask_shows_a_dialog_and_the_result_is_told(user: User, setup):
+    manager, _rt, calls = setup
+    _host_page(manager)
+    await user.open("/")
+    user.find(marker="action-studio.render").click()
+    await user.should_see("Frames", retries=60)  # the RenderForm dialog (PydanticDialog)
+    user.find("OK").click()
+    await user.should_see("rendering 1-10", retries=60)
+    assert calls == [("SH010", "1-10", "host.bar")]

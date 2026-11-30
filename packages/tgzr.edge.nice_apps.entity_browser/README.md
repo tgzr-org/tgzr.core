@@ -21,3 +21,10 @@ The display options are a user document (`settings`), edited from the top bar
 or the Settings page.
 
 Optional: install it from the hub. It is not provided to every member.
+
+## Actions (V3-D58)
+
+Other packages add actions to two contexts of this app (client API 3.2):
+
+- `entity_browser.detail_pane` (a toolbar in the details pane, item: the selected entity's `EntityRef`);
+- `entity_browser.entity_menu` (a menu on right click on an entity in the columns, item: its `EntityRef`).

@@ -30,6 +30,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from tgzr.edge.nice_client._version import __version__
+from tgzr.edge.nice_client.actions import ActionPackage, ActionRegistry
 from tgzr.edge.nice_client.apps import AppContext, NiceApp, WidgetInfo, WidgetNotFound, parse_widget_id
 from tgzr.edge.nice_client.plugins import BUILTIN_APP_NAMES, LoadedPlugin, PluginReport
 from tgzr.edge.nice_client.services import (
@@ -49,6 +50,10 @@ if TYPE_CHECKING:
     from tgzr.edge.nice_client.runtime import ClientRuntime
 
 log = logging.getLogger("tgzr.edge.nice_client.apps")
+
+# The manager of this client process (one per process; the latest set up in tests): the action
+# elements find the actions through it (V3-D58).
+CURRENT: NiceAppManager | None = None
 
 # Called before a page is built, with the page's app; False: do not build it.
 EnterPage = Callable[[NiceApp], Awaitable[bool]]
@@ -83,6 +88,7 @@ class NiceAppManager:
         *,
         services: Mapping[type[Service], Service] | None = None,
         packages: Sequence[ServicePackage] | None = None,
+        action_packages: Sequence[ActionPackage] | None = None,
     ) -> None:
         """``services``: implementations given for contracts instead of any
         provider's (tests: a fake service). ``packages``: the service packages
@@ -101,6 +107,9 @@ class NiceAppManager:
         self.refused_packages: dict[str, str] = {}  # name -> reason
         self._packages_loaded = False
         self.runtime: ClientRuntime | None = None
+        # Actions (V3-D58): the apps' and the action packages' (``tgzr.edge.actions``, or given).
+        self.actions = ActionRegistry(self)
+        self._action_packages_given = None if action_packages is None else list(action_packages)
 
     @property
     def resolution(self) -> Resolution:
@@ -134,6 +143,8 @@ class NiceAppManager:
             from tgzr.edge.nice_client.runtime import ClientRuntime
 
             runtime = ClientRuntime(org_url=org_url)
+        global CURRENT
+        CURRENT = self
         self.runtime = runtime
         runtime.apps = self
         apps_dir = runtime.apps_dir()
@@ -166,6 +177,7 @@ class NiceAppManager:
         if self._packages_loaded:
             return
         self._packages_loaded = True
+        self.actions.load_packages(given=self._action_packages_given)
         if self._packages_given is None:
             found = load_service_packages(runtime="client")
             packages = found.packages

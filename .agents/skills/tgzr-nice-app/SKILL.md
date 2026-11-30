@@ -115,7 +115,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.0`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `3.2`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -360,6 +360,77 @@ versions. `await app.missing_modules(specs)` returns the unmet ones in words
 it raises the session's exceptions where `modules_available` shows them. The
 org's module list is kept 30 s (`MODULES_TTL`). Pages that do not need the
 module stay usable: do not guard the whole app.
+
+## Actions (V3-D58, client API 3.2)
+
+Actions are commands a package adds to **other apps' pages**, in the places those apps offer
+(**action contexts**). Declare `client_api=">=3.2,<4"`.
+
+**Offer a context** (a host app): declare it at module level, place it in a page. Its name
+(`<app>.<name>`) and item type are part of your app's API.
+
+```python no-check
+from tgzr.edge.nice_client.actions import ActionBar, ActionContextMenu, ActionMenu, ActionSlot
+
+detail = app.action_context("detail_pane", kind="toolbar", item=EntityRef, title="Entity details")
+rows = app.action_context("entity_menu", kind="menu", item=EntityRef)
+
+
+@app.page("/")
+def page() -> None:
+    ActionBar(detail, item=lambda: state.current)            # a button per action
+    with ui.item("SH010"):
+        ActionContextMenu(rows, item=ref)                     # right click on the row
+    with ui.button(icon="more_vert"):
+        ActionMenu(rows, item=ref)                            # opened by the button
+```
+
+`kind`: `"toolbar"` (`ActionBar`, markers `action-<id>`), `"menu"` (`ActionMenu` in a button,
+`ActionContextMenu` on right click; markers `action-menu-<id>`) or `"widget"` (`ActionSlot`: each
+action renders its own widget). `item` and `selection` are values or callables read at render time;
+`element.refresh()` renders again. `has_candidates(context)` tells whether any action may apply
+(skip per-row menus otherwise).
+
+**Contribute an action**, from an app (`@app.action`) or an **action package** (no app):
+
+```python no-check
+from tgzr.edge.nice_client.actions import ActionCtx, ActionPackage, ActionResult, action
+
+
+@action("submit_render", title="Submit render", icon="movie", contexts=["entity_browser.*"],
+        item=EntityRef, entity_types=("shot",), modules=["jobs"], group="farm", order=100)
+async def submit_render(ctx: ActionCtx) -> ActionResult | None:
+    values = await ctx.ask(RenderForm, title="Render")   # a PydanticDialog; None: cancelled
+    if values is None:
+        return None
+    job = await run.io_bound(submit, ctx.app.session, ctx.item, values)
+    return ActionResult.notify(f"Render job {job} submitted")
+
+
+package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=3.2,<4")
+# pyproject.toml: [project.entry-points."tgzr.edge.actions"]  studio_farm = "studio_farm.actions:package"
+```
+
+- **The host renders actions** from `title`, `icon`, `tooltip`, `group` (menu sections) and `order`
+  (higher first, ties by id); only a `widget=True` action renders itself (`render(ctx)`).
+- **Matching:** `contexts` (names or globs), `item` (the context's item type), `entity_types`,
+  `selection` (`"none"`, `"one"`, `"many"`, `"any"`), `modules` (org module specs: hidden when the
+  org lacks them), then `when(ctx)`. They run on every render: keep `when` and `enabled` quick, never
+  call the org there. `enabled(ctx)` returning a string greys the action out with that reason.
+- **`ActionCtx`:** `app` (the app context: `session`, `entity`, `agent`, `host`...), `context`,
+  `item`, `selection`, `await ask(Model, title=, values=)`, `with progress(title, total) as p:
+  p.update(done)`.
+- **`ActionResult`:** `navigate(url)`, `refresh_page()`, `refresh_actions()`, `notify(text, type)`
+  (the first three also take `notify=`).
+- **Errors** never break a page: a failing `when`, `enabled` or `render` hides or marks the
+  action; a failing `execute` shows "<title> failed". Each is logged and counted on Manage's
+  **Actions** page, where each user switches actions off (the `manage/actions` user document). A
+  refused action package (client API, not an `ActionPackage`, a taken name) is on the Plugins page.
+- **Tests:** `await run_action(manager, "studio_farm.submit_render", context="entity_browser.detail_pane",
+  item=ref, answers={RenderForm: RenderForm()})` runs it with `ask` answered (None: a cancel);
+  `NiceAppManager(report, action_packages=[package])` binds a package without an entry point.
+- Contexts the client offers: `manage.context` (the Context page), `entity_browser.detail_pane`,
+  `entity_browser.entity_menu`. Not actions: Messages' remote UI actions (V3-D45).
 
 ## Mentions
 

@@ -31,6 +31,7 @@ from typing import Any
 
 from nicegui import ui
 from pydantic import BaseModel, Field
+from tgzr.edge.nice_client.actions import ActionBar, ActionCtx, ActionResult
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import ContextDocument, EntityRef
 from tgzr.edge.nice_client.host import ClientHost, Host
@@ -49,6 +50,14 @@ from tgzr.orgs.contract.builtins import access, entities, environments
 __all__ = ["ManageSettings", "ThemeDocument", "build_app", "entity_object"]
 
 DCC_ACTIONS = (("blender", "Open in Blender"),)  # DCC sessions offered on the Context page (dcc.md)
+
+
+class ActionsDocument(BaseModel):
+    """The ``manage/actions`` user document: the actions this user switched off (V3-D58)."""
+
+    disabled: list[str] = Field(default_factory=list[str])
+
+
 PROFILES = ("python",)  # always listed on the Environments page; others come from the specs
 
 
@@ -133,6 +142,55 @@ def build_app() -> NiceApp:
     settings_document = app.document("settings", ManageSettings)
     context_document = app.document("context", ContextDocument)
     packages_document = app.document("packages", UserPackages)
+    actions_document = app.document("actions", ActionsDocument)
+
+    # -- actions (V3-D58) -----------------------------------------------------------------
+
+    context_actions = app.action_context(
+        "context", kind="toolbar", item=EntityRef, title="Context page", description="Actions on the current context"
+    )
+
+    def disabled_actions() -> set[str]:
+        try:
+            return set(actions_document.load().disabled)
+        except DocumentInvalid:
+            return set()
+
+    @app.setup
+    def _wire_actions() -> None:
+        app.context.manager.actions.disabled_ids = disabled_actions
+
+    @app.on_context_change
+    def _context_actions(_entity: Any) -> None:
+        """The actions on the page follow the context (their item)."""
+        app.context.manager.actions.refresh_elements()
+
+    @actions_document.on_change
+    def _actions_switched(_value: Any) -> None:
+        app.context.manager.actions.refresh_elements()
+
+    for dcc, label in DCC_ACTIONS:
+
+        async def open_in(ctx: ActionCtx, dcc: str = dcc, label: str = label) -> ActionResult:
+            agent = rt().agent
+            if agent is None:
+                return ActionResult.notify("This client was not started by TGZR: no agent to start it", "negative")
+            try:
+                record = await io(lambda: agent.run(ctx.item, f"dcc:{dcc}", [], dcc=dcc))
+            except Exception as e:  # noqa: BLE001 - the agent says why (not installed, no version in range...)
+                return ActionResult.notify(f"{label}: {e}", "negative")
+            note = record.get("note") if isinstance(record, dict) else ""
+            return ActionResult.notify(f"Starting in {ctx.item.label}" + (f" ({note})" if note else ""), "info")
+
+        app.action(
+            f"open_in_{dcc}",
+            title=label,
+            icon="open_in_new",
+            contexts=["manage.context", "entity_browser.*"],
+            item=EntityRef,
+            group="dcc",
+            tooltip=f"Start a {label.removeprefix('Open in ')} session in this entity's environment",
+        )(open_in)
     header_prefs = HeaderPrefs()
     app.theme_document = theme_document  # type: ignore[attr-defined]  # the UI restores the themes from it
     app.packages_document = packages_document  # type: ignore[attr-defined]
@@ -175,7 +233,10 @@ def build_app() -> NiceApp:
     def context_chip() -> None:
         state = rt().context
         chip = (
-            ui.chip("", icon="account_tree", on_click=lambda: ui.navigate.to(app.url("/context")))
+            # The theme's accent: the header is drawn in the chrome color, the default (primary)
+            # nearly vanished on most themes. Outlined: text and icon in the accent, readable on
+            # a light accent too.
+            ui.chip("", icon="account_tree", color="accent", on_click=lambda: ui.navigate.to(app.url("/context")))
             .props("outline dense")
             .mark("context-chip")
         )
@@ -268,29 +329,11 @@ def build_app() -> NiceApp:
             current.set_text(f"Current: {state.entity.label}" if state.entity else "Current: none")
 
         show_current()
-        with ui.row().classes("gap-2"):
+        with ui.row().classes("gap-2 items-center"):
             ui.button("Clear", icon="clear", on_click=lambda: (state.set(None), show_current())).props("flat").mark(
                 "context-clear"
             )
-            for dcc, label in DCC_ACTIONS:
-
-                async def open_in(dcc: str = dcc, label: str = label) -> None:
-                    entity, agent = state.entity, rt().agent
-                    if entity is None:
-                        ui.notify("Pick a context first", type="warning")
-                        return
-                    if agent is None:
-                        ui.notify("This client was not started by TGZR: no agent to start it", type="negative")
-                        return
-                    try:
-                        record = await io(lambda: agent.run(entity, f"dcc:{dcc}", [], dcc=dcc))
-                    except Exception as e:  # noqa: BLE001 - the agent says why (not installed, no version in range...)
-                        ui.notify(f"{label}: {e}", type="negative", multi_line=True)
-                        return
-                    note = record.get("note") if isinstance(record, dict) else ""
-                    ui.notify(f"Starting in {entity.label}" + (f" ({note})" if note else ""))
-
-                ui.button(label, icon="open_in_new", on_click=open_in).props("outline").mark(f"context-run-{dcc}")
+            ActionBar(context_actions, item=lambda: state.entity).mark("context-actions")
         if state.recent:
             ui.label("Recent").classes("text-lg mt-2")
             with ui.row().classes("gap-2 flex-wrap"):
@@ -683,6 +726,83 @@ def build_app() -> NiceApp:
             ],
             ["contract", "provider", "priority"],
             "services",
+        )
+        ui.label("Action packages").classes("text-lg mt-4")
+        registry = manager.actions
+        if registry.packages:
+            _table(
+                [
+                    {"name": p.name, "actions": ", ".join(a.id for a in p.actions), "client_api": p.client_api}
+                    for p in registry.packages.values()
+                ],
+                ["name", "actions", "client_api"],
+                "action-packages",
+            )
+        else:
+            ui.label("none").classes("opacity-60").mark("action-packages-none")
+        if registry.refused_packages:
+            ui.label("Refused action packages").classes("text-lg mt-4")
+            _table(
+                [{"name": n, "reason": r} for n, r in registry.refused_packages.items()],
+                ["name", "reason"],
+                "action-packages-refused",
+            )
+
+    @app.page("/actions", title="Actions")
+    def actions_page() -> None:
+        """Every action, where it shows and its errors, with a switch per action for this user."""
+        registry = app.context.manager.actions
+        ui.label("Actions").classes("text-2xl")
+        ui.label(
+            "Actions are commands other packages add to the apps' pages. Switch off those you do not want: "
+            "it follows you to your other computers."
+        ).classes("opacity-70")
+        off = disabled_actions()
+
+        def switch(full_id: str, on: bool) -> None:
+            current = disabled_actions()
+            current.discard(full_id) if on else current.add(full_id)
+            actions_document.save(ActionsDocument(disabled=sorted(current)))
+            registry.refresh_elements()
+
+        actions = sorted(registry.actions(), key=lambda a: a.full_id)
+        if not actions:
+            ui.label("No action is installed.").classes("opacity-60").mark("actions-empty")
+        with ui.column().classes("w-full gap-1").mark("actions-list"):
+            for a in actions:
+                stat = registry.stat(a)
+                targets = registry.targets(a)
+                with ui.row().classes("items-center gap-3 w-full").mark(f"actions-row-{a.full_id}"):
+                    ui.switch(
+                        value=a.full_id not in off,
+                        on_change=lambda e, full_id=a.full_id: switch(full_id, bool(e.value)),
+                    ).mark(f"actions-switch-{a.full_id}")
+                    ui.icon(a.icon or "bolt")
+                    with ui.column().classes("gap-0"):
+                        ui.label(f"{a.title}").classes("font-medium")
+                        where = (
+                            ", ".join(targets) if targets else "no installed context (" + ", ".join(a.contexts) + ")"
+                        )
+                        ui.label(f"{a.full_id} · {where}").classes("text-xs opacity-70").mark(
+                            f"actions-where-{a.full_id}"
+                        )
+                        if stat.errors:
+                            ui.label(f"{stat.errors} error(s), last: {stat.last_error}").classes(
+                                "text-xs text-negative"
+                            ).mark(f"actions-error-{a.full_id}")
+        ui.label("Action contexts").classes("text-lg mt-4")
+        _table(
+            [
+                {
+                    "context": c.full_name,
+                    "kind": c.kind,
+                    "item": c.item.__name__ if c.item is not None else "",
+                    "title": c.title,
+                }
+                for c in registry.contexts().values()
+            ],
+            ["context", "kind", "item", "title"],
+            "action-contexts",
         )
 
     # -- packages and updates -----------------------------------------------------------

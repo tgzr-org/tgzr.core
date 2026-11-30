@@ -117,6 +117,15 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**On `main` since 0.330 (2026-11-30, for 0.331):** actions (V3-D58, `V3/actions.md`; client API
+3.2): `tgzr.edge.nice_client.actions` (contexts declared by host apps, actions from apps and action
+packages `tgzr.edge.actions`, `ActionBar`/`ActionMenu`/`ActionContextMenu`/`ActionSlot`, `ask`,
+`ActionResult`, Manage's Actions page with a per-user switch); the entity browser offers
+`entity_browser.detail_pane` and `entity_browser.entity_menu`, and its "Use as context" and the
+Context page's "Open in Blender" are actions. The header's context chip uses the theme's accent; the
+desktop's title names the `--dev-repo` folder. Not looked at in a real window yet; hub data for
+actions is a follow-up.
+
 **On `main` since 0.328 (2026-11-29, for 0.329):** the agent's refused refresh token means "sign
 in again" and its unexpected errors are logged in `<home>/agent/logs/agent.log` (600f495); `/info`
 says client API 3.1 (d3b0c69); the client checks for UI updates by itself (b4d2080); and **the

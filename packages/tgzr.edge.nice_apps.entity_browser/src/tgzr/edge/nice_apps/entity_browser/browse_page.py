@@ -14,7 +14,14 @@ from typing import Any
 
 from nicegui import run, ui
 from nicegui.events import KeyEventArguments
-from tgzr.edge.nice_apps.entity_browser.app import app, current_settings, save_settings, state
+from tgzr.edge.nice_apps.entity_browser.app import (
+    app,
+    current_settings,
+    detail_pane,
+    entity_menu,
+    save_settings,
+    state,
+)
 from tgzr.edge.nice_apps.entity_browser.model import (
     Columns,
     SearchPage,
@@ -23,6 +30,7 @@ from tgzr.edge.nice_apps.entity_browser.model import (
     label,
     visible,
 )
+from tgzr.edge.nice_client.actions import ActionBar, ActionContextMenu, has_candidates
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.libs.nice.layout.resize_handle import resize_handle
 from tgzr.orgs.contract.builtins import entities
@@ -267,11 +275,6 @@ async def browse_page() -> None:
         t = types.get(row.type)
         return (t.icon if t is not None and t.icon else None) or "label"
 
-    def use_as_context(path: list[Any]) -> None:
-        ref = EntityRef.from_row(path[-1], code_path(path))
-        app.context.set_entity(ref)
-        ui.notify(f"Context: {ref.label}")
-
     @ui.refreshable
     def options() -> None:
         ui.button(
@@ -306,6 +309,7 @@ async def browse_page() -> None:
 
     @ui.refreshable
     def columns() -> None:
+        menus = has_candidates(entity_menu)  # per-row menus only when an action may apply
         # Columns that stay open keep their width; new ones start at the default.
         del widths[len(cols.columns) :]
         widths.extend([opts.column_width] * (len(cols.columns) - len(widths)))
@@ -343,6 +347,9 @@ async def browse_page() -> None:
                             if is_container(row):
                                 with ui.item_section().props("side"):
                                     ui.icon("chevron_right")
+                            if menus:
+                                ref = EntityRef.from_row(row, code_path([*cols.path[:level], row]))
+                                ActionContextMenu(entity_menu, item=ref)
 
     @ui.refreshable
     def search_tools() -> None:
@@ -467,9 +474,7 @@ async def browse_page() -> None:
                         title = props.get(key, {}).get("title") if isinstance(props.get(key), dict) else None
                         ui.label(title or key).classes("opacity-60")
                         ui.label(str(value)).classes("break-all").mark(f"eb-attr-{key}")
-            ui.button("Use as context", icon="my_location", on_click=lambda: use_as_context(path)).props(
-                "outline"
-            ).classes("mt-2").mark("eb-use-context")
+            ActionBar(detail_pane, item=EntityRef.from_row(row, code_path(path))).classes("mt-2").mark("eb-actions")
 
     def render(scroll: bool = False) -> None:
         """Rebuild the path, the columns and the pane. Rebuilding the columns resets

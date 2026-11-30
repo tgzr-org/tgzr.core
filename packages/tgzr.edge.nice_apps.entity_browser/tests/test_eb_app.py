@@ -72,9 +72,12 @@ async def test_columns_path_and_details(user: User, started):
     await user.should_see("48", marker="eb-attr-frames")
     await user.should_not_see(marker="eb-column-2")  # a task cannot have children: no column
 
-    user.find(marker="eb-use-context").click()
+    use = "action-entity_browser.use_as_context"  # an action in the details pane (V3-D58)
+    await user.should_see(marker=use)
+    user.find(marker=use).click()
     await until(lambda: rt.context.entity is not None and rt.context.entity.id == ids["T1"])
     assert rt.context.entity.path == "PX / T1"
+    await until(lambda: not user.find(marker=use).elements.pop().enabled)  # greyed: already the context
 
     user.find(marker="eb-crumb-root").click()  # back to the roots: nothing selected
     await user.should_not_see(marker="eb-crumb-PX")

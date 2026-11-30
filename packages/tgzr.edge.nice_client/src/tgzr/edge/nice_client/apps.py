@@ -122,6 +122,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
+from tgzr.edge.nice_client.actions import Action, ActionContextInfo, make_action
 from tgzr.edge.nice_client.services import (
     Provision,
     Service,
@@ -369,6 +370,9 @@ class NiceApp:
         self.documents: dict[str, UserDocument[Any]] = {}
         self.provisions: list[Provision] = []
         self.requirements: list[type[Service]] = []
+        # Actions (V3-D58): the contexts this app offers, and the actions it contributes.
+        self.action_contexts: dict[str, ActionContextInfo] = {}
+        self.actions: dict[str, Action] = {}
         self._context: AppContext | None = None
 
     def __repr__(self) -> str:
@@ -541,6 +545,39 @@ class NiceApp:
                 (max_size[0], max_size[1]) if max_size else None,
                 options,
             )
+            return fn
+
+        return register
+
+    # -- actions (V3-D58) -------------------------------------------------
+
+    def action_context(
+        self,
+        name: str,
+        *,
+        kind: str = "toolbar",
+        item: type | None = None,
+        selection: str = "none",
+        title: str = "",
+        description: str = "",
+    ) -> ActionContextInfo:
+        """Declare a place in this app's pages where actions render (``<app>.<name>``): part of
+        the app's public API. Place it with ``ActionBar``, ``ActionMenu`` or ``ActionSlot``
+        (``tgzr.edge.nice_client.actions``); ``kind``: "menu", "toolbar" or "widget"."""
+        if name in self.action_contexts:
+            raise ValueError(f"app {self.name!r}: action context {name!r} is already declared")
+        info = ActionContextInfo(self.name, name, kind, item, selection, title, description)
+        self.action_contexts[name] = info
+        return info
+
+    def action(self, id: str, *, title: str, **meta: Any) -> Callable[[F], F]:
+        """Contribute an action (``<app>.<id>``) to other apps' contexts; the arguments are
+        those of :func:`tgzr.edge.nice_client.actions.action`. Returns the function."""
+        if id in self.actions:
+            raise ValueError(f"app {self.name!r}: action {id!r} is already declared")
+
+        def register(fn: F) -> F:
+            self.actions[id] = make_action(id, fn, title=title, **meta)
             return fn
 
         return register
