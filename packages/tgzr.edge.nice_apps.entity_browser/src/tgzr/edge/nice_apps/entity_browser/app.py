@@ -9,6 +9,7 @@ from tgzr.edge.nice_apps.entity_browser.model import Settings
 from tgzr.edge.nice_client.actions import ActionCtx, ActionResult
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 from tgzr.edge.nice_client.context import EntityRef
+from tgzr.edge.nice_client.runtime import POLL_INTERVAL
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 
 log = logging.getLogger("tgzr.edge.nice_apps.entity_browser")
@@ -38,6 +39,57 @@ entity_menu = app.action_context(
     title="Entity menu",
     description="Right click on an entity in the columns",
 )
+
+
+# -- the context in the header (every page; the user's setting "context_in_header") --------------
+
+
+@app.widget(
+    "context", title="Context", icon="account_tree", description="The current context; opens the browser there."
+)
+def context_chip() -> None:
+    from nicegui import ui
+
+    runtime = app.context.runtime
+    chip = (
+        # The theme's accent: the header is drawn in the chrome color. Outlined: text and icon in
+        # the accent, readable on a light accent too.
+        ui.chip("", icon="account_tree", color="accent", on_click=lambda: ui.navigate.to(app.url("/")))
+        .props("outline dense")
+        .tooltip("The context: opens the Entity Browser there")
+        .mark("context-chip")
+    )
+    seen = {"revision": -1}
+
+    def show() -> None:
+        seen["revision"] = runtime.context.revision
+        entity = runtime.context.entity
+        chip.set_text(entity.label if entity else "No context")
+
+    def tick() -> None:
+        if runtime.context.revision != seen["revision"]:
+            show()
+
+    show()
+    ui.timer(POLL_INTERVAL, tick)
+
+
+@app.header
+def context_in_header(shown: NiceApp, path: str) -> None:
+    from nicegui import ui
+
+    box = ui.element("div").mark("header-context")
+    seen = {"revision": -1}
+
+    def follow() -> None:  # the setting changed here or on another machine
+        if state.revision != seen["revision"]:
+            seen["revision"] = state.revision
+            box.set_visibility(current_settings().context_in_header)
+
+    with box:
+        app.render_widget("widget:entity_browser:context")
+    follow()
+    ui.timer(POLL_INTERVAL, follow)
 
 
 def _already_the_context(ctx: ActionCtx) -> bool | str:

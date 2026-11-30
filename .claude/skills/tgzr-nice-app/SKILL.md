@@ -378,11 +378,11 @@ rows = app.action_context("entity_menu", kind="menu", item=EntityRef)
 
 @app.page("/")
 def page() -> None:
-    ActionBar(detail, item=lambda: state.current)            # a button per action
+    ActionBar(detail, item=lambda: state.current)  # a button per action
     with ui.item("SH010"):
-        ActionContextMenu(rows, item=ref)                     # right click on the row
+        ActionContextMenu(rows, item=ref)  # right click on the row
     with ui.button(icon="more_vert"):
-        ActionMenu(rows, item=ref)                            # opened by the button
+        ActionMenu(rows, item=ref)  # opened by the button
 ```
 
 `kind`: `"toolbar"` (`ActionBar`, markers `action-<id>`), `"menu"` (`ActionMenu` in a button,
@@ -397,10 +397,19 @@ action renders its own widget). `item` and `selection` are values or callables r
 from tgzr.edge.nice_client.actions import ActionCtx, ActionPackage, ActionResult, action
 
 
-@action("submit_render", title="Submit render", icon="movie", contexts=["entity_browser.*"],
-        item=EntityRef, entity_types=("shot",), modules=["jobs"], group="farm", order=100)
+@action(
+    "submit_render",
+    title="Submit render",
+    icon="movie",
+    contexts=["entity_browser.*"],
+    item=EntityRef,
+    entity_types=("shot",),
+    modules=["jobs"],
+    group="farm",
+    order=100,
+)
 async def submit_render(ctx: ActionCtx) -> ActionResult | None:
-    values = await ctx.ask(RenderForm, title="Render")   # a PydanticDialog; None: cancelled
+    values = await ctx.ask(RenderForm, title="Render")  # a PydanticDialog; None: cancelled
     if values is None:
         return None
     job = await run.io_bound(submit, ctx.app.session, ctx.item, values)
@@ -511,9 +520,10 @@ package names or API words in the title, tagline or provides.
 
 ## The context, the Host service and the agent (client API 3)
 
-The shell's header has a **context picker**: the user picks an entity of the
-org (a project, a shot, a task... only those they can view), kept in the
-`manage/context` user document. Apps read it and follow it:
+The user picks a **context**: an entity of the org (a project, a shot, a task... only those
+they can view), on Manage's Context page or with the entity browser ("Use as context"), kept in
+the `manage/context` user document. The entity browser shows it in the header
+(`widget:entity_browser:context`, its setting "context in header"). Apps read it and follow it:
 
 ```python
 from tgzr.orgs.contract.builtins.entities import EntityRef  # also re-exported by tgzr.edge.nice_client.context

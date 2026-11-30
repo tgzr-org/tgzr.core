@@ -20,7 +20,7 @@ to start your own app.
 | `settings = app.document("settings", Settings)` | `app.py` | a **user document**: a pydantic model kept for the user in `apps/example/documents/settings.json` and synced by the org to their other machines. `settings.load()` (the defaults until saved), `.save(value)`, `.delete()` (Revert to default), `.exists()`, and `@settings.on_change` when another machine changed it |
 | `@app.header` | `note_counter` | a note counter in the header on every page, whichever app is shown (it gets the shown app and the page path), highlighted on the example's own pages, kept current by a binding |
 | `@app.header_menu` | `menu` | "New note" (a dialog) and "About" in the header's ⋮ menu |
-| `@app.right_panel` | `latest_panel` | its tab in the right drawer: the latest notes, and the count as a badge on the tab (the handler gets its `ui.tab`) |
+| `@app.right_panel` | `latest_panel` | its tab in the right drawer: the latest notes, a "New note" button (the header menu's dialog), and the count as a badge on the tab (the handler gets its `ui.tab`) |
 | `@app.widget("clock", title=..., icon=..., size=(2, 1))`, `("note_count", ...)`, `("latest_notes", ..., options=LatestNotesOptions)` | | for any app, with metadata a home screen uses to list, size and configure them: `app.render_widget("widget:example:latest_notes", limit=5)` (validated by `LatestNotesOptions`); the clock fits its text to the space it is given (a CSS size container and `cqw`/`cqh` font units) |
 
 Handlers read the client through `app.context`: `home` (the `HomeManager`),

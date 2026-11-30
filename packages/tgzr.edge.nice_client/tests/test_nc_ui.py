@@ -52,9 +52,7 @@ async def test_shell_and_launcher(user: User, started):
     await user.open("/")
     await user.should_see(marker="apps-hello")
     await user.should_see(marker="apps-ctxapp")
-    await user.should_see(marker="context-chip")
-    await user.should_see("No context", marker="context-chip")
-    assert user.find(marker="context-chip").elements.pop().props["color"] == "accent"  # visible on every theme
+    await user.should_not_see(marker="context-chip")  # the entity browser's now (not installed here)
 
 
 async def test_context_picker_sets_the_context_and_apps_follow(user: User, started):
@@ -69,7 +67,6 @@ async def test_context_picker_sets_the_context_and_apps_follow(user: User, start
     await until(lambda: seen and seen[-1].code == "T1")
     await user.open("/apps/ctxapp")
     await user.should_see("T1", marker="ctxapp-entity")
-    await user.should_see("PX / T1", marker="context-chip")
 
 
 async def test_context_search(user: User, started):
@@ -280,3 +277,14 @@ async def test_packages_page_offers_restart_once_the_new_environment_is_ready(us
     row["pending"] = "L2"
     await user.should_see(marker="packages-restart", retries=30)  # the page follows the agent
     await user.should_see("Ready: restart to use them.")
+
+
+async def test_the_attention_page_explains_the_badge(user: User, started):
+    """Manage > Attention: the badge's number and each module's part (org.attention)."""
+    await user.open("/apps/manage/attention")
+    await user.should_see(marker="attention-total", retries=60)
+    assert user.find(marker="attention-total").elements.pop().text == "0"
+    await user.should_see(marker="attention-row-tasks")  # the tasks module counts open tasks assigned to you
+    assert user.find(marker="attention-count-tasks").elements.pop().text == "0"
+    user.find(marker="attention-refresh").click()
+    await user.should_see(marker="attention-row-tasks", retries=60)

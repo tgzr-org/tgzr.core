@@ -171,6 +171,7 @@ async def test_search_results_by_pages(user: User, started, default_settings):
 async def test_top_bar_options_are_the_saved_settings(user: User, started):
     await user.open(URL)
     await user.should_see(marker="eb-details")
+    await user.should_not_see(marker="eb-opt-label")  # the label is chosen on the Settings page only
     user.find(marker="eb-opt-details").click()
     await user.should_not_see(marker="eb-details")
     await until(lambda: settings.exists() and not current_settings().show_details)
@@ -179,6 +180,21 @@ async def test_top_bar_options_are_the_saved_settings(user: User, started):
     user.find(marker="eb-settings-revert").click()
     await user.should_see("The default settings.", marker="eb-settings-state")
     assert current_settings() == Settings()
+
+
+async def test_the_context_shows_in_the_header_unless_switched_off(user: User, started, default_settings):
+    """The context chip (moved from Manage): on every page, in the accent, opens the browser."""
+    rt, ids = started
+    await user.open("/apps/manage/attention")  # another app's page: the header still shows it
+    await user.should_see(marker="context-chip")
+    chip = user.find(marker="context-chip").elements.pop()
+    assert chip.text == "No context" and chip.props["color"] == "accent"
+    rt.context.set(EntityRef(ids["T1"], "task", "T1", "PX / T1"))
+    await until(lambda: user.find(marker="context-chip").elements.pop().text == "PX / T1")
+    save_settings(context_in_header=False)
+    await user.should_not_see(marker="context-chip", retries=60)
+    save_settings(context_in_header=True)
+    await user.should_see(marker="context-chip", retries=60)
 
 
 def width(user: User, marker: str) -> str:

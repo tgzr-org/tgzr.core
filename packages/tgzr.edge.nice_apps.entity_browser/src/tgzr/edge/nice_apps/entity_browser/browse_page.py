@@ -35,7 +35,6 @@ from tgzr.edge.nice_client.context import EntityRef
 from tgzr.libs.nice.layout.resize_handle import resize_handle
 from tgzr.orgs.contract.builtins import entities
 
-LABELS = {"name": "Name", "code": "Code", "both": "Code and name"}
 MIN_WIDTH = 120
 
 # The details pane looks like the drawers (the theme's class ``tgzr-drawer``), with a
@@ -283,9 +282,6 @@ async def browse_page() -> None:
         ).props("flat dense round" + ("" if opts.show_archived else " color=grey")).tooltip(
             "Hide archived entities" if opts.show_archived else "Show archived entities"
         ).mark("eb-opt-archived")
-        ui.select(LABELS, value=opts.label, on_change=lambda e: set_option(label=e.value)).props(
-            "dense options-dense"
-        ).classes("w-36").mark("eb-opt-label")
         ui.button(
             icon="vertical_split",
             on_click=lambda: set_option(show_details=not opts.show_details),

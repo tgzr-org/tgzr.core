@@ -46,6 +46,7 @@ from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 from tgzr.libs.nice.tools.themes import ThemeEditor, ThemeSwitcher
 from tgzr.orgs.contract.builtins import access, entities, environments
+from tgzr.orgs.contract.builtins import org as org_contract
 
 __all__ = ["ManageSettings", "ThemeDocument", "build_app", "entity_object"]
 
@@ -71,7 +72,6 @@ class ManageSettings(BaseModel):
     """The user's settings of the client, on the Settings page."""
 
     theme_selector_in_header: bool = Field(default=True, description="Show the theme selector in the header")
-    context_in_header: bool = Field(default=True, description="Show the context picker in the header")
 
 
 class HeaderPrefs:
@@ -79,7 +79,6 @@ class HeaderPrefs:
 
     def __init__(self) -> None:
         self.theme_selector = True
-        self.context = True
         self.revision = 0
 
 
@@ -207,7 +206,6 @@ def build_app() -> NiceApp:
     def settings_changed(_value: Any = None) -> None:
         value = current_settings()[0]
         header_prefs.theme_selector = value.theme_selector_in_header
-        header_prefs.context = value.context_in_header
         header_prefs.revision += 1
 
     settings_document.on_change(settings_changed)
@@ -223,35 +221,9 @@ def build_app() -> NiceApp:
 
     @app.header
     def header(shown: NiceApp, path: str) -> None:
-        update_tag()
-        with ui.element("div").bind_visibility_from(header_prefs, "context").mark("header-context"):
-            context_chip()
+        update_tag()  # the context is the entity browser's (widget:entity_browser:context)
         with ui.element("div").bind_visibility_from(header_prefs, "theme_selector").mark("header-theme-selector"):
             app.render_widget("widget:manage:theme_selector")
-
-    @app.widget("context", title="Context", icon="account_tree", description="The current context; opens the picker.")
-    def context_chip() -> None:
-        state = rt().context
-        chip = (
-            # The theme's accent: the header is drawn in the chrome color, the default (primary)
-            # nearly vanished on most themes. Outlined: text and icon in the accent, readable on
-            # a light accent too.
-            ui.chip("", icon="account_tree", color="accent", on_click=lambda: ui.navigate.to(app.url("/context")))
-            .props("outline dense")
-            .mark("context-chip")
-        )
-        seen = {"revision": -1}
-
-        def show() -> None:
-            seen["revision"] = state.revision
-            chip.set_text(state.entity.label if state.entity else "No context")
-
-        def tick() -> None:
-            if state.revision != seen["revision"]:
-                show()
-
-        show()
-        ui.timer(POLL_INTERVAL, tick)
 
     @app.widget("theme_selector", title="Theme", icon="palette", description="Pick the theme and the mode.")
     def theme_selector() -> None:
@@ -411,6 +383,49 @@ def build_app() -> NiceApp:
         await open_level(None)
 
     # -- modules ------------------------------------------------------------------------
+
+    @app.page("/attention", title="Attention")
+    async def attention_page() -> None:
+        """What the number on this org's badge (the rail, Orgs Connections) counts: each
+        installed module's part (``org.attention``)."""
+        session = rt().require_session()
+        ui.label("Attention").classes("text-2xl")
+        ui.label(
+            "The number on this org's badge, in the TGZR window's rail and in Orgs Connections: "
+            "what each installed module counts for you."
+        ).classes("opacity-70")
+        body = ui.column().classes("w-full gap-2").mark("attention-body")
+
+        async def show() -> None:
+            ok, answer = await rt().fetch(session.query, org_contract.attention, {})
+            if not ok:
+                return
+            ok, modules = await rt().fetch(session.modules)
+            descriptions = {m["namespace"]: m.get("description", "") for m in (modules or [])} if ok else {}
+            apps = {a.name: a for a in app.context.manager.with_main_page()}
+            body.clear()
+            with body:
+                ui.label(f"{answer.count}").classes("text-5xl font-medium").mark("attention-total")
+                if not answer.by_module:
+                    ui.label("No installed module counts anything for you.").classes("opacity-60").mark(
+                        "attention-none"
+                    )
+                for ns, count in sorted(answer.by_module.items(), key=lambda kv: (-kv[1], kv[0])):
+                    with ui.row().classes("items-center gap-3").mark(f"attention-row-{ns}"):
+                        ui.badge(str(count), color="accent" if count else "grey").mark(f"attention-count-{ns}")
+                        with ui.column().classes("gap-0"):
+                            ui.label(ns).classes("font-medium")
+                            if descriptions.get(ns):
+                                ui.label(descriptions[ns]).classes("text-sm opacity-70")
+                        if ns in apps:
+                            ui.link(f"Open {apps[ns].title}", apps[ns].url("/")).mark(f"attention-open-{ns}")
+                ui.label(
+                    "Modules not listed count nothing. The badge is asked again shortly after something happens "
+                    "in the org; while this client runs, an app may also set it itself."
+                ).classes("text-sm opacity-60 mt-2")
+
+        ui.button("Refresh", icon="refresh", on_click=show).props("flat").mark("attention-refresh")
+        await show()
 
     @app.page("/modules", title="Modules")
     async def modules_page() -> None:

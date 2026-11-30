@@ -24,6 +24,7 @@ class Settings(BaseModel):
     show_details: bool = Field(default=True, description="Show the details pane")
     search_limit: int = Field(default=50, ge=1, le=500, description="Search results per page")
     search_under_selected: bool = Field(default=False, description="Search only under the selected entity")
+    context_in_header: bool = Field(default=True, description="Show the context in the header, on every page")
 
 
 def label(row: Any, mode: LabelMode) -> str:

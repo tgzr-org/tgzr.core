@@ -82,6 +82,17 @@ async def test_main_page(user: User, manager):
     assert state.ready_at is not None and state.connections >= 1
 
 
+async def test_new_note_from_the_right_panel(user: User, manager):
+    await user.open("/apps/example")
+    user.find(marker="example-panel-new").click()
+    await user.should_see(marker="example-dialog-text")  # the handler is async: the dialog opens a tick later
+    user.find(marker="example-dialog-text").type("from the drawer")
+    user.find(marker="example-dialog-add").click()
+    await user.should_see("1", marker="example-tab-badge")
+    await user.open("/apps/example/notes/0")
+    await user.should_see("from the drawer", marker="example-note-text")
+
+
 async def test_notes_pages(user: User, manager):
     await user.open("/apps/example/notes")
     await user.should_see(marker="example-no-notes")

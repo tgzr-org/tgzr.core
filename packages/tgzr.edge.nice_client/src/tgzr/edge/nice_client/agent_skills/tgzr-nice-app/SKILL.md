@@ -520,9 +520,10 @@ package names or API words in the title, tagline or provides.
 
 ## The context, the Host service and the agent (client API 3)
 
-The shell's header has a **context picker**: the user picks an entity of the
-org (a project, a shot, a task... only those they can view), kept in the
-`manage/context` user document. Apps read it and follow it:
+The user picks a **context**: an entity of the org (a project, a shot, a task... only those
+they can view), on Manage's Context page or with the entity browser ("Use as context"), kept in
+the `manage/context` user document. The entity browser shows it in the header
+(`widget:entity_browser:context`, its setting "context in header"). Apps read it and follow it:
 
 ```python
 from tgzr.orgs.contract.builtins.entities import EntityRef  # also re-exported by tgzr.edge.nice_client.context

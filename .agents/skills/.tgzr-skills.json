@@ -31,7 +31,7 @@
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",
       "version": "0.331.dev1+g29493b7d9.d20261130",
-      "digest": "3fb4f3f2f52455933812266811784eb3e4336c37d6f96ef7751372149a175518"
+      "digest": "0b6f5d3d3d0f14d06084382b325929b27b7f5d839a7dfdacdba9c75bc1c0aaec"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",

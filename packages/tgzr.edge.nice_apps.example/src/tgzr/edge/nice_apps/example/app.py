@@ -16,7 +16,8 @@
 ``app.document(...)``  the app's settings: kept for the user, synced by the org to their other machines
 ``@app.header``        a note counter on every page (highlighted on the app's own), kept up to date by a binding
 ``@app.header_menu``   "New note" (a dialog) and "About"
-``@app.right_panel``   its tab in the right drawer: the latest notes, the count as a badge on the tab
+``@app.right_panel``   its tab in the right drawer: the latest notes, a "New note" button (the menu's dialog),
+                       the count as a badge on the tab
 ``@app.widget(...)``   ``widget:example:clock``, ``widget:example:note_count``,
                        ``widget:example:latest_notes`` for other apps
 =====================  ==========================================================
@@ -157,7 +158,9 @@ def latest_panel(tab: ui.tab, shown: NiceApp, path: str) -> None:
     """The example's tab in the right drawer, on every page: a badge with the count on the tab."""
     with tab:
         ui.badge(outline=True).mark("example-tab-badge").bind_text_from(state.notes, "count", str)
-    ui.label("Latest notes").classes("text-lg")
+    with ui.row().classes("items-center justify-between w-full"):
+        ui.label("Latest notes").classes("text-lg")
+        ui.button("New note", icon="add", on_click=new_note_dialog).props("flat dense").mark("example-panel-new")
     latest_notes(LatestNotesOptions(limit=current_settings().panel_notes))
     ui.link("All notes", app.url("/notes"))
 
