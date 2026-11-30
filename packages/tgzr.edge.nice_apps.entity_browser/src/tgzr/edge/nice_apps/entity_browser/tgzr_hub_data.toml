@@ -17,3 +17,19 @@ Pick one to make it your current context for your other apps.
 # What its pages need from your organization (V3-D40): the hub marks whether you have it.
 [permissions]
 "entities:read" = "See the entities you have access to"
+
+[actions."entity_browser.use_as_context"]
+title = "Use as context"
+contexts = ["entity_browser.*"]
+
+[action_contexts."entity_browser.detail_pane"]
+title = "Entity details"
+kind = "toolbar"
+item = "EntityRef"
+selection = "none"
+
+[action_contexts."entity_browser.entity_menu"]
+title = "Entity menu"
+kind = "menu"
+item = "EntityRef"
+selection = "none"

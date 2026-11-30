@@ -64,6 +64,8 @@ __all__ = [
     "Catalog",
     "CatalogEntry",
     "HubData",
+    "HubAction",
+    "HubActionContext",
     "HubServices",
     "HubDataError",
     "HubLinks",
@@ -111,7 +113,7 @@ MAX_PROJECTS = 500  # per index read through its simple root
 # The catalog's reader: bump it whenever reading a wheel changes (a new hub data field, a new kind).
 # An entry read by an older reader is read again (another org's older hub may have read it first:
 # the cache is shared by every client of the home, and a release is otherwise read once).
-READER_VERSION = 2  # 2: services
+READER_VERSION = 3  # 2: services; 3: actions, action contexts, extensions (V3-D59)
 
 
 class Kind(enum.StrEnum):
@@ -119,6 +121,7 @@ class Kind(enum.StrEnum):
     LOOK_AND_FEEL = "look_and_feel"
     ORG_MODULE = "org_module"
     REACTOR = "reactor"  # V3-D42
+    EXTENSION = "extension"  # V3-D59: actions or services without an app
     SKILL = "skill"
 
 
@@ -129,11 +132,13 @@ KIND_GROUPS: dict[str, Kind] = {
     "tgzr.orgs.modules": Kind.ORG_MODULE,
     "tgzr.orgs.reactors": Kind.REACTOR,  # V3-D42: a reactor's entry function
     "tgzr.agent_skills": Kind.SKILL,
+    "tgzr.edge.actions": Kind.EXTENSION,  # V3-D58: an action package
+    "tgzr.edge.services": Kind.EXTENSION,  # V3-D48: a service package
 }
 # What the hub lists (V3-D42: org modules and reactors are advertised, not installed) ...
-PRODUCT_KINDS = frozenset({Kind.APP, Kind.LOOK_AND_FEEL, Kind.ORG_MODULE, Kind.REACTOR})
-# ... and what it installs on the desktop.
-INSTALLABLE_KINDS = frozenset({Kind.APP, Kind.LOOK_AND_FEEL})
+PRODUCT_KINDS = frozenset({Kind.APP, Kind.LOOK_AND_FEEL, Kind.ORG_MODULE, Kind.REACTOR, Kind.EXTENSION})
+# ... and what it installs on the desktop (an extension only when listed: V3-D59).
+INSTALLABLE_KINDS = frozenset({Kind.APP, Kind.LOOK_AND_FEEL, Kind.EXTENSION})
 
 # A ``project_urls`` label, lowercased without punctuation -> a HubLinks field.
 LINK_LABELS: dict[str, str] = {
@@ -220,6 +225,45 @@ class HubServices(BaseModel):
         return value
 
 
+ACTION_ID = re.compile(r"^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$")  # <app or package>.<name>
+CONTEXT_PATTERN = re.compile(r"^[a-z0-9_*?\[\]-]+(\.[a-z0-9_*?\[\]-]+)?$")  # a name or a glob
+
+
+class HubAction(BaseModel):
+    """An action a package adds to other apps (V3-D58), as ``hub-data sync`` writes it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    contexts: list[str] = Field(default_factory=list, description="Context names or globs: 'entity_browser.*'")
+
+    @field_validator("contexts")
+    @classmethod
+    def _patterns(cls, value: list[str]) -> list[str]:
+        bad = [c for c in value if not CONTEXT_PATTERN.match(c)]
+        if bad:
+            raise ValueError(f"not action context names or globs: {bad}")
+        return value
+
+
+class HubActionContext(BaseModel):
+    """A place an app offers to other packages' actions (V3-D58)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = ""
+    kind: str = "toolbar"
+    item: str = ""  # the item's type, e.g. 'EntityRef' ('' for none)
+    selection: str = "none"
+
+
+def _check_action_ids(value: dict, what: str) -> dict:
+    bad = [k for k in value if not ACTION_ID.match(k)]
+    if bad:
+        raise ValueError(f"not {what} (<app or package>.<name>): {bad}")
+    return value
+
+
 class HubData(BaseModel):
     """The publisher's ``tgzr_hub_data.toml``: every field is optional."""
 
@@ -245,11 +289,27 @@ class HubData(BaseModel):
     services: HubServices = Field(
         default_factory=HubServices, description="Written by `tgzr.tools.devops hub-data sync` from the code"
     )
+    actions: dict[str, HubAction] = Field(
+        default_factory=dict, description="Written by `tgzr.tools.devops hub-data sync` from the code"
+    )
+    action_contexts: dict[str, HubActionContext] = Field(
+        default_factory=dict, description="Written by `tgzr.tools.devops hub-data sync` from the code"
+    )
     permissions: dict[str, str] = Field(
         default_factory=dict,
         description="Permissions its pages need, and why in plain words: 'tasks:write' = 'Assign tasks'",
     )
     links: HubLinks = Field(default_factory=HubLinks)
+
+    @field_validator("actions")
+    @classmethod
+    def _action_ids(cls, value: dict) -> dict:
+        return _check_action_ids(value, "action ids")
+
+    @field_validator("action_contexts")
+    @classmethod
+    def _context_names(cls, value: dict) -> dict:
+        return _check_action_ids(value, "action context names")
 
     @field_validator("topics")
     @classmethod
@@ -487,6 +547,8 @@ class CatalogEntry(BaseModel):
     extras: list[str] = Field(default_factory=list)  # Provides-Extra (an org module's [org])
     services_provided: dict[str, str] = Field(default_factory=dict)  # contract -> title (D65)
     services_required: dict[str, str] = Field(default_factory=dict)
+    actions: dict[str, HubAction] = Field(default_factory=dict)  # full id -> title, contexts (V3-D58)
+    action_contexts: dict[str, HubActionContext] = Field(default_factory=dict)  # full name -> ...
     title: str
     tagline: str = ""
     description: str = ""
@@ -517,8 +579,11 @@ class CatalogEntry(BaseModel):
 
     @property
     def installable(self) -> bool:
-        """Installed on the desktop from the hub (an app, a look); not an org module or a reactor."""
-        return any(k in INSTALLABLE_KINDS for k in self.kinds)
+        """Installed on the desktop from the hub (an app, a look, a listed extension); not an org
+        module or a reactor. An extension without hub data is a library's side part (V3-D59)."""
+        if Kind.APP in self.kinds or Kind.LOOK_AND_FEEL in self.kinds:
+            return True
+        return Kind.EXTENSION in self.kinds and self.has_hub_data
 
     @property
     def initials(self) -> str:
@@ -600,6 +665,8 @@ def build_entry(
     distribution = info.name
     readme = info.first("description")
     kinds = list(dict.fromkeys(kind for group, kind in KIND_GROUPS.items() if info.entry_points.get(group)))
+    if Kind.ORG_MODULE in kinds or Kind.REACTOR in kinds:  # its services are for DCCs or scripts (V3-D59)
+        kinds = [k for k in kinds if k is not Kind.EXTENSION]
 
     def prefixed(rel):
         return posixpath.join(assets_prefix, rel) if rel in info.assets else None
@@ -618,6 +685,8 @@ def build_entry(
         extras=sorted({e.strip() for e in info.metadata.get("provides-extra", []) if e.strip()}),
         services_provided=dict(hub.services.provides),
         services_required=dict(hub.services.requires),
+        actions=dict(hub.actions),
+        action_contexts=dict(hub.action_contexts),
         # No title given: the package name as published ("tgzr.dcc.core"), not its last word
         # ("Core", "Utils" tell users nothing).
         title=hub.title or _readme_title(readme, distribution) or distribution,

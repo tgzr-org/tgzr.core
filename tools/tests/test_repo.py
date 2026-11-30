@@ -68,24 +68,34 @@ def test_every_package_the_hub_lists_has_hub_data():
     assert not problems, "\n".join(problems)
 
 
-def test_the_apps_hub_data_lists_their_services():
-    """Each app's hub data lists the services its code provides and requires (V3-D43:
-    written by `tgzr.tools.devops hub-data sync`, never by hand)."""
+def test_the_hub_data_matches_the_code():
+    """Each app's or extension's hub data lists the services, actions and action contexts its
+    code declares (V3-D43, V3-D59: written by `tgzr.tools.devops hub-data sync`, never by hand)."""
     import tomllib
 
-    from tgzr.libs.package_management.catalog import parse_hub_data
-    from tgzr.tools.devops.hub_data import code_services
+    from tgzr.libs.package_management.catalog import CatalogEntry, parse_hub_data
+    from tgzr.tools.devops.hub_data import CODE_GROUPS, code_differences, code_facts
 
     problems = []
     for pyproject in sorted((ROOT / "packages").glob("*/pyproject.toml")):
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-        if "tgzr.edge.nice_client.plugins" not in data["project"].get("entry-points", {}):
+        if not set(CODE_GROUPS) & set(data["project"].get("entry-points", {})):
             continue
         name = data["project"]["name"]
-        code = code_services(name)
-        [hub_file] = (pyproject.parent / "src").rglob("tgzr_hub_data.toml")
-        hub = parse_hub_data(hub_file.read_text(encoding="utf-8")).services
-        for side, declared in (("provides", hub.provides), ("requires", hub.requires)):
-            if set(declared) != set(code[side]):
-                problems.append(f"{name}: services {side} {sorted(declared)} != code {sorted(code[side])}")
+        hub_files = list((pyproject.parent / "src").rglob("tgzr_hub_data.toml"))
+        if not hub_files:
+            continue  # not on the hub (a library's service package)
+        hub = parse_hub_data(hub_files[0].read_text(encoding="utf-8"))
+        entry = CatalogEntry(
+            name=name,
+            distribution=name,
+            version="0",
+            key=name,
+            title=name,
+            services_provided=hub.services.provides,
+            services_required=hub.services.requires,
+            actions=hub.actions,
+            action_contexts=hub.action_contexts,
+        )
+        problems += [f"{name}: {p}" for p in code_differences(code_facts(name), entry)]
     assert not problems, "\n".join(problems) + "\nrun: uv run tgzr.tools.devops hub-data sync --project-dir <package>"

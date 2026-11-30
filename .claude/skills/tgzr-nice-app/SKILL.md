@@ -57,7 +57,8 @@ app) unless an app calls `app.context.shell.set_launcher_app(name)` in
 `@setup` or `@startup`. Setting another launcher than the one already set
 raises `LauncherConflict` (in `@setup`, that refuses your app): only do it in
 an app meant to be an org's home page. The client's own pages (overview,
-modules, notifications, plugins, updates) are the builtin `manage` app's,
+context, attention, modules, environments, plugins, actions, packages,
+updates, settings) are the builtin `manage` app's,
 under `/apps/manage/...`; `apps` and `manage` are reserved names.
 
 ## Packaging
@@ -205,9 +206,9 @@ def open_count(options: OpenCountOptions) -> None:
   `cqh` is 0). It follows every resize with no server round trip. A widget is
   not told its span or pixel size (the example's `clock` does this).
   `app.widget_info(id)` and `app.context.manager.all_widgets()` give the metadata.
-  The client's own: `widget:manage:notifications` (the bell),
-  `widget:manage:update_tag` and `widget:manage:theme_selector` (the
-  palette button), which Manage shows in the header.
+  The client's own: `widget:manage:update_tag` (a chip while an update
+  waits) and `widget:manage:theme_selector` (the palette button), which
+  Manage shows in the header.
 - Mark elements you test with `.mark("tickets-...")`.
 - Theming: never call `ui.dark_mode`, `ui.colors`, a `ThemeManager` or a
   branding's `apply()` in your pages: the client does it. Style with the
@@ -494,7 +495,10 @@ command from `tgzr.orgs.modules.messages.contract`.
 
 The hub (D70) lists every package with an app, branding or theme entry point on the
 org's package indexes, and advertises org modules and reactors (V3-D42: badged,
-filtered by type, not installed from it). Put a `tgzr_hub_data.toml` next to your package's
+filtered by type, not installed from it). An action package or a service package
+without an app (`tgzr.edge.actions`, `tgzr.edge.services`) is an **extension**
+(V3-D59): listed and installed like an app, but only when it ships hub data (a
+package holding an org module or a reactor is never an extension). Put a `tgzr_hub_data.toml` next to your package's
 `__init__.py` (shipped in the wheel) for its store page: `title`, `tagline`,
 `publisher`, `icon` and `screenshots` (files next to it, e.g. in
 `hub_assets/`), `topics`, `provides` (what it adds, in plain words for users),
@@ -505,7 +509,12 @@ package metadata (README, pyproject `description`, authors, `project_urls`).
 `app.require`, imported in your project's environment); reword their titles
 for users there, and run it again after changing services: `hub-data check`
 fails when they no longer match the code. The hub shows both sides, linked to
-the apps that use or provide the same contract.
+the apps that use or provide the same contract. The same command writes the
+**actions** (`[actions."<provider>.<id>"]`: title, contexts) of your apps and
+action packages, and the **action contexts** your apps offer
+(`[action_contexts."<app>.<name>"]`: title, kind, item, selection), service
+packages' services included; the hub shows "Adds: ..." with the apps offering
+those places, and on a host app the packages adding actions to it.
 Declare what your pages need from the org, for the hub to show (information
 only, nothing is blocked): `org_modules = ["tasks>=1.0"]` (the specs your pages
 check; the hub warns when the user's org lacks one) and a `[permissions]` table,

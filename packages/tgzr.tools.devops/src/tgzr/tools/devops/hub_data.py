@@ -5,10 +5,12 @@
   from ``pyproject.toml``.
 * :func:`check_wheel` reads a built wheel exactly as the hub does and gives
   the store page's fields, where each one comes from, and the problems.
-* :func:`sync_hub_data` writes the apps' client services (D65) into the hub
-  data from the code (V3-D43): it imports the apps in the project's own
-  environment (``uv run``), which the hub never does. :func:`check_project`
-  fails when the hub data no longer matches the code.
+* :func:`sync_hub_data` writes what the code declares into the hub data
+  (V3-D43, V3-D59): the client services (D65) of the apps and service
+  packages, the actions of the apps and action packages, the action contexts
+  the apps offer. It imports them in the project's own environment
+  (``uv run``), which the hub never does. :func:`check_project` fails when the
+  hub data no longer matches the code.
 """
 
 from __future__ import annotations
@@ -36,79 +38,117 @@ __all__ = [
     "HubReport",
     "build_wheel",
     "check_wheel",
-    "code_services",
+    "code_differences",
+    "code_facts",
     "init_hub_data",
     "package_dir",
-    "project_services",
+    "project_facts",
     "sync_hub_data",
 ]
 
-# Run in the project's environment (``uv run``) or in this process: the apps' services as
-# {"provides": {contract: title}, "requires": {...}}. Self-contained: the project's environment
-# has the client and the apps, not tgzr.tools.devops.
-_SERVICES_SCRIPT = """
-def services(distribution):
+# The entry point groups whose code the hub data describes (apps, action and service packages).
+CODE_GROUPS = ("tgzr.edge.nice_client.plugins", "tgzr.edge.actions", "tgzr.edge.services")
+
+# Run in the project's environment (``uv run``) or in this process: what the code declares, as
+# {"provides": {contract: title}, "requires": {...}, "actions": {full id: {"title", "contexts"}},
+# "action_contexts": {full name: {"title", "kind", "item", "selection"}}}. Self-contained: the
+# project's environment has the client and the apps, not tgzr.tools.devops.
+_CODE_SCRIPT = """
+def facts(distribution):
     from importlib import metadata
 
     def title(contract):
         doc = (contract.__doc__ or "").strip().splitlines()
         return (doc[0].strip().rstrip(".") if doc and doc[0].strip() else contract.__qualname__)
 
-    out = {"provides": {}, "requires": {}}
+    def cid(c):
+        return c.__module__ + "." + c.__qualname__
+
+    def action(a, provider):
+        return provider + "." + a.id, {"title": a.title, "contexts": list(a.contexts)}
+
+    out = {"provides": {}, "requires": {}, "actions": {}, "action_contexts": {}}
     for ep in metadata.distribution(distribution).entry_points:
-        if ep.group != "tgzr.edge.nice_client.plugins":
+        if ep.group == "tgzr.edge.nice_client.plugins":
+            app = ep.load()().get_app()
+            provisions, requires = app.provisions, app.requirements
+            for a in getattr(app, "actions", {}).values():
+                key, value = action(a, app.name)
+                out["actions"][key] = value
+            for c in getattr(app, "action_contexts", {}).values():
+                out["action_contexts"][c.full_name] = {
+                    "title": c.title,
+                    "kind": c.kind,
+                    "item": c.item.__name__ if c.item is not None else "",
+                    "selection": c.selection,
+                }
+        elif ep.group == "tgzr.edge.actions":
+            package = ep.load()
+            for a in package.actions:
+                key, value = action(a, package.name)
+                out["actions"][key] = value
             continue
-        app = ep.load()().get_app()
-        for provision in app.provisions:
-            c = provision.contract
-            out["provides"][c.__module__ + "." + c.__qualname__] = title(c)
-        for c in app.requirements:
-            out["requires"][c.__module__ + "." + c.__qualname__] = title(c)
+        elif ep.group == "tgzr.edge.services":
+            package = ep.load()
+            provisions, requires = package.provisions(), package.requires
+        else:
+            continue
+        for provision in provisions:
+            out["provides"][cid(provision.contract)] = title(provision.contract)
+        for c in requires:
+            out["requires"][cid(c)] = title(c)
     return out
 """
 
+EMPTY_FACTS: dict[str, dict] = {"provides": {}, "requires": {}, "actions": {}, "action_contexts": {}}
 
-def code_services(distribution: str) -> dict[str, dict[str, str]]:
-    """The services the apps of ``distribution`` provide and require, imported in this process."""
+
+def code_facts(distribution: str) -> dict[str, dict]:
+    """What the apps, action packages and service packages of ``distribution`` declare (services,
+    actions, action contexts), imported in this process."""
     namespace: dict[str, object] = {}
-    exec(_SERVICES_SCRIPT, namespace)  # noqa: S102 - our own code, shared with project_services
-    return namespace["services"](distribution)  # type: ignore[operator]
+    exec(_CODE_SCRIPT, namespace)  # noqa: S102 - our own code, shared with project_facts
+    return namespace["facts"](distribution)  # type: ignore[operator]
 
 
 def _project_name(project: Path) -> str:
     return str(_pyproject(project).get("project", {}).get("name", ""))
 
 
-def _has_apps(project: Path) -> bool:
-    return "tgzr.edge.nice_client.plugins" in _pyproject(project).get("project", {}).get("entry-points", {})
+def _has_code(project: Path) -> bool:
+    eps = _pyproject(project).get("project", {}).get("entry-points", {})
+    return any(group in eps for group in CODE_GROUPS)
 
 
-def project_services(project: Path) -> dict[str, dict[str, str]]:
-    """:func:`code_services` in the project's own environment (``uv run``): the apps import there."""
+def project_facts(project: Path) -> dict[str, dict]:
+    """:func:`code_facts` in the project's own environment (``uv run``): the apps import there."""
     name = _project_name(project)
-    script = _SERVICES_SCRIPT + f"\nimport json\nprint(json.dumps(services({name!r})))\n"
+    script = _CODE_SCRIPT + f"\nimport json\nprint(json.dumps(facts({name!r})))\n"
     res = subprocess.run(  # noqa: S603
         [uv_executable(), "run", "--project", str(project), "python", "-c", script],
         capture_output=True,
         text=True,
     )
     if res.returncode != 0:
-        raise HubDataError(f"cannot import the apps of {name} in its environment:\n{res.stderr.strip()[-2000:]}")
+        raise HubDataError(
+            f"cannot import the apps and packages of {name} in its environment:\n{res.stderr.strip()[-2000:]}"
+        )
     return json.loads(res.stdout.strip().splitlines()[-1])
 
 
-def sync_hub_data(project: Path, folder: Path | None = None) -> tuple[Path, dict[str, dict[str, str]]]:
-    """Write the apps' services into the package's tgzr_hub_data.toml (``[services]``), keeping
-    the titles already there (the publisher may reword them); remove the services no app
-    declares any more. Returns the file and the services."""
+def sync_hub_data(project: Path, folder: Path | None = None) -> tuple[Path, dict[str, dict]]:
+    """Write what the code declares into the package's tgzr_hub_data.toml: ``[services]``,
+    ``[actions]`` and ``[action_contexts]``, keeping the titles already there (the publisher may
+    reword them); remove what the code no longer declares. Returns the file and the facts."""
     import tomlkit
 
     folder = folder if folder is not None else package_dir(project)
     path = folder / HUB_DATA_FILE
     if not path.is_file():
         raise HubDataError(f"{path} does not exist: run 'tgzr.tools.devops hub-data init' first")
-    found = project_services(project) if _has_apps(project) else {"provides": {}, "requires": {}}
+    found = {**EMPTY_FACTS, **(project_facts(project) if _has_code(project) else {})}
     doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+
     old: dict = dict(doc.get("services", {}))  # type: ignore[arg-type]
     services = tomlkit.table()
     for side in ("provides", "requires"):
@@ -118,12 +158,39 @@ def sync_hub_data(project: Path, folder: Path | None = None) -> tuple[Path, dict
             for contract in sorted(found[side]):
                 table[contract] = str(before.get(contract) or found[side][contract])
             services[side] = table
-    if "services" in doc:
-        del doc["services"]
-    if services:
-        doc["services"] = services
+    _replace(doc, "services", services)
+
+    old = dict(doc.get("actions", {}))  # type: ignore[arg-type]
+    actions = tomlkit.table(is_super_table=True)
+    for key in sorted(found["actions"]):
+        a = found["actions"][key]
+        table = tomlkit.table()
+        table["title"] = str(dict(old.get(key, {})).get("title") or a["title"])
+        table["contexts"] = list(a["contexts"])
+        actions[key] = table
+    _replace(doc, "actions", actions)
+
+    old = dict(doc.get("action_contexts", {}))  # type: ignore[arg-type]
+    contexts = tomlkit.table(is_super_table=True)
+    for key in sorted(found["action_contexts"]):
+        c = found["action_contexts"][key]
+        table = tomlkit.table()
+        title = str(dict(old.get(key, {})).get("title") or c["title"])
+        if title:
+            table["title"] = title
+        table["kind"], table["item"], table["selection"] = c["kind"], c["item"], c["selection"]
+        contexts[key] = table
+    _replace(doc, "action_contexts", contexts)
+
     path.write_text(tomlkit.dumps(doc), encoding="utf-8")
     return path, found
+
+
+def _replace(doc, key: str, table) -> None:
+    if key in doc:
+        del doc[key]
+    if table:
+        doc[key] = table
 
 
 class HubDataError(Exception):
@@ -259,6 +326,10 @@ class HubReport:
         for side, services in (("provides", e.services_provided), ("needs", e.services_required)):
             for contract, title in services.items():
                 out.append(f"  {side:12} service {title} ({contract})")
+        for key, a in e.actions.items():
+            out.append(f"  action       {a.title} ({key}) in {', '.join(a.contexts)}")
+        for key, c in e.action_contexts.items():
+            out.append(f"  offers       {c.title or key} ({key}, {c.kind}) to other packages' actions")
         if e.namespace:
             out.append(f"  namespace    {e.namespace}")
         if not e.installable and e.is_product:
@@ -284,7 +355,10 @@ def check_wheel(wheel: Path) -> HubReport:
     if info.hub_data_error:
         report.problems.extend(info.hub_data_error.split("; "))
     if not entry.is_product:
-        report.problems.append("no app or branding entry point: the hub does not list this package")
+        report.problems.append(
+            "no app or branding entry point, or hub data missing for an org module, a reactor or an extension: "
+            "the hub does not list this package"
+        )
     if hub is None:
         report.notes.append(
             f"no {HUB_DATA_FILE} in the wheel: every field is a fallback (tgzr.tools.devops hub-data init writes one)"
@@ -300,24 +374,44 @@ def check_wheel(wheel: Path) -> HubReport:
 def check_project(project: Path) -> HubReport:
     with tempfile.TemporaryDirectory() as tmp:
         report = check_wheel(build_wheel(project, Path(tmp)))
-    if _has_apps(project):
+    if _has_code(project):
         try:
-            code = project_services(project)
+            code = project_facts(project)
         except HubDataError as e:
-            report.notes.append(f"services not compared with the code: {e}")
+            report.notes.append(f"services and actions not compared with the code: {e}")
         else:
-            report.problems.extend(services_differences(code, report.entry))
+            report.problems.extend(code_differences(code, report.entry))
     return report
 
 
-def services_differences(code: dict[str, dict[str, str]], entry: CatalogEntry) -> list[str]:
-    """What the hub data says about services and the code does not (V3-D43)."""
+def code_differences(code: dict[str, dict], entry: CatalogEntry) -> list[str]:
+    """What the hub data says about services, actions and action contexts and the code does not
+    (V3-D43, V3-D59). Titles are the publisher's: only ids, an action's contexts and a context's
+    kind, item and selection are compared."""
+    code = {**EMPTY_FACTS, **code}
+    sync = ": run 'tgzr.tools.devops hub-data sync'"
     out = []
     for side, declared in (("provides", entry.services_provided), ("requires", entry.services_required)):
         missing, extra = set(code[side]) - set(declared), set(declared) - set(code[side])
         if missing or extra:
             out.append(
                 f"the hub data's services {side} do not match the code (missing: {sorted(missing)}, "
-                f"not in the code: {sorted(extra)}): run 'tgzr.tools.devops hub-data sync'"
+                f"not in the code: {sorted(extra)})" + sync
+            )
+    for what, declared, same in (
+        ("actions", entry.actions, lambda c, d: list(c["contexts"]) == d.contexts),
+        (
+            "action contexts",
+            entry.action_contexts,
+            lambda c, d: (c["kind"], c["item"], c["selection"]) == (d.kind, d.item, d.selection),
+        ),
+    ):
+        found = code[what.replace(" ", "_")]
+        missing, extra = set(found) - set(declared), set(declared) - set(found)
+        changed = sorted(k for k in set(found) & set(declared) if not same(found[k], declared[k]))
+        if missing or extra or changed:
+            out.append(
+                f"the hub data's {what} do not match the code (missing: {sorted(missing)}, "
+                f"not in the code: {sorted(extra)}, changed: {changed})" + sync
             )
     return out

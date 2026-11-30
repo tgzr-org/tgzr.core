@@ -117,7 +117,9 @@ class IndexSource(HubSource):
                 groups = {ep.group for ep in dist.entry_points}
                 if any(KIND_GROUPS.get(g) in INSTALLABLE_KINDS for g in groups):
                     try:
-                        found.append(self.catalog.installed_entry(dist))
+                        entry = self.catalog.installed_entry(dist)
+                        if entry.installable:  # a library's service package is not an extension (V3-D59)
+                            found.append(entry)
                     except Exception as e:  # noqa: BLE001 - one bad distribution never hides the others
                         log.info("cannot read %s: %s", dist.metadata.get("Name"), e)
             self._installed = sorted(found, key=lambda e: e.title.lower())

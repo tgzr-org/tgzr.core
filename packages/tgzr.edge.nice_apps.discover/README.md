@@ -24,7 +24,11 @@ The stories:
 
 - **intro** (Discover TGZR): a five minute introduction for everyone;
 - **artists**, **managers** (production managers), **devs** (developers and TDs), **it** and
-  **indie** (small teams and communities): one user journey each, three to four minutes.
+  **indie** (small teams and communities): one user journey each, three to four minutes;
+- **deepdive** (TGZR Tech Deep Dive): every concept in nine chapters, from installing TGZR down to
+  the event store: how it is used, how it is built, how developers use it. Diagrams explain their
+  boxes on hover; the speaker notes (N) carry the details. Its chapters are modules (`ch1` ...
+  `ch9`) and `dkit.py` has its slide parts (chapter dividers, concept columns, code boxes, diagrams).
 
 ## Standalone
 

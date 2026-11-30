@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from ..deck import Story
 from .artists.story import STORY as ARTISTS
+from .deepdive.story import STORY as DEEPDIVE
 from .devs.story import STORY as DEVS
 from .indie.story import STORY as INDIE
 from .intro.story import STORY as INTRO
@@ -17,7 +18,7 @@ from .managers.story import STORY as MANAGERS
 
 __all__ = ["STORIES", "get_story"]
 
-STORIES: list[Story] = [INTRO, ARTISTS, MANAGERS, DEVS, IT, INDIE]
+STORIES: list[Story] = [INTRO, ARTISTS, MANAGERS, DEVS, IT, INDIE, DEEPDIVE]
 
 
 def get_story(story_id: str) -> Story | None:

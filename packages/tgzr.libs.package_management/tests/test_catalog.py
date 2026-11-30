@@ -377,6 +377,31 @@ def test_org_modules_and_reactors_are_products_not_installable():
         parse_hub_data('namespace = "Not-A-Namespace"\n')
 
 
+def test_extensions_are_listed_and_installable_only_with_hub_data():
+    """V3-D59: an action or service package; a library holding one as a side part is not listed."""
+    eps = '[tgzr.edge.actions]\nfarm = "acme.actions:package"\n[tgzr.edge.services]\nnaming = "acme.s:package"\n'
+    side_part = build_entry(read_wheel(wheel(entry_points=eps)), key="s", assets_prefix="s")
+    assert side_part.kinds == [Kind.EXTENSION] and not side_part.is_product and not side_part.installable
+    hub = (
+        'title = "Farm"\n[actions."farm.submit"]\ntitle = "Submit render"\ncontexts = ["entity_browser.*"]\n'
+        '[action_contexts."farm.queue"]\nkind = "menu"\nitem = "EntityRef"\n'
+    )
+    listed = build_entry(read_wheel(wheel(entry_points=eps, hub=hub)), key="l", assets_prefix="l")
+    assert listed.is_product and listed.installable
+    assert listed.actions["farm.submit"].contexts == ["entity_browser.*"]
+    assert listed.action_contexts["farm.queue"].kind == "menu"
+    module = build_entry(  # tgzr.dcc.core: an org module with a service package for DCC sessions
+        read_wheel(wheel(entry_points=eps + '[tgzr.orgs.modules]\ndcc = "acme.m:module"\n', hub=hub)),
+        key="m",
+        assets_prefix="m",
+    )
+    assert module.kinds == [Kind.ORG_MODULE] and module.is_product and not module.installable
+    with pytest.raises(HubDataError, match="action ids"):
+        parse_hub_data('[actions."NoDot"]\ntitle = "x"\n')
+    with pytest.raises(HubDataError, match="action context names or globs"):
+        parse_hub_data('[actions."a.b"]\ntitle = "x"\ncontexts = ["a b"]\n')
+
+
 def test_extras_are_read():
     data = wheel(name="acme.tickets")
     import io

@@ -14,3 +14,6 @@ Install it on your organization (`tgzr.dcc.core[org]`) to let members open shots
 tasks in their DCC from TGZR: each session starts in the environment of the entity being worked
 on, with TGZR's integration for that DCC and your studio's plugins.
 """
+
+[services.provides]
+"tgzr.dcc.core.services.DccUI" = "Talking to the artist in the DCC's own UI"

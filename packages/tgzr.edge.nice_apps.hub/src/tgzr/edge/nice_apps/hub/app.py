@@ -12,6 +12,7 @@ call, nothing changes on failure), then the user restarts.
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import re
 import webbrowser
@@ -49,12 +50,14 @@ KIND_LABELS = {
     Kind.LOOK_AND_FEEL: "Look and feel",
     Kind.ORG_MODULE: "Org module",  # V3-D42: advertised, not installed from the hub
     Kind.REACTOR: "Reactor",
+    Kind.EXTENSION: "Extension",  # V3-D59: actions or services for other apps
 }
 KIND_FILTER_LABELS = {
     Kind.APP: "Apps",
     Kind.LOOK_AND_FEEL: "Look and feel",
     Kind.ORG_MODULE: "Org modules",
     Kind.REACTOR: "Reactors",
+    Kind.EXTENSION: "Extensions",
 }
 ORG_SIDE_ICONS = {Kind.ORG_MODULE: "dns", Kind.REACTOR: "bolt"}
 LINKS = (  # HubLinks field, label, icon
@@ -156,6 +159,8 @@ def app_icon(entry: CatalogEntry, size: int = 64) -> None:
             ui.icon(side).style(f"font-size:{size * 0.5:.0f}px")
         elif Kind.LOOK_AND_FEEL in entry.kinds and Kind.APP not in entry.kinds:
             ui.icon("palette").style(f"font-size:{size * 0.5:.0f}px")
+        elif entry.kinds == [Kind.EXTENSION]:
+            ui.icon("extension").style(f"font-size:{size * 0.5:.0f}px")
         else:
             ui.label(entry.initials).style(f"font-size:{size * 0.38:.0f}px")
 
@@ -740,12 +745,12 @@ def org_side_panel(entry: CatalogEntry, facts: OrgFacts | None) -> None:
                 ).props("flat no-caps").mark("hub-reactor-docs")
 
 
-def _app_links(entries: list[CatalogEntry], label: str, marker: str) -> None:
+def _app_links(entries: list[CatalogEntry], label: str, marker: str, link: str = "hub-service-link") -> None:
     with ui.row().classes("items-center gap-1 flex-wrap text-sm").mark(marker):
         ui.label(label).classes("opacity-70")
         for other in entries:
             ui.button(other.title, on_click=lambda o=other: _open(o)).props("flat dense no-caps").mark(
-                f"hub-service-link-{other.name}"
+                f"{link}-{other.name}"
             )
 
 
@@ -783,6 +788,47 @@ def services_section(entry: CatalogEntry, entries: list[CatalogEntry]) -> None:
                     ui.label("No app in the hub provides it").classes("text-sm text-warning").mark(
                         f"hub-service-unprovided-{contract}"
                     )
+
+
+def _matches(pattern: str, name: str) -> bool:
+    return fnmatch.fnmatchcase(name, pattern)
+
+
+def actions_section(entry: CatalogEntry, entries: list[CatalogEntry]) -> None:
+    """The actions (V3-D58) the package adds to other apps, with the apps offering the places
+    they go; and the places this app offers, with the packages adding actions there (V3-D59)."""
+    if not entry.actions and not entry.action_contexts:
+        return
+    others = [e for e in entries if e.name != entry.name]
+    with ui.column().classes("gap-2").mark("hub-actions"):
+        ui.label("Actions").classes("text-xl font-medium")
+        for key, action in entry.actions.items():
+            with ui.column().classes("gap-0").mark(f"hub-action-{key}"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("bolt", color="positive")
+                    ui.label(f"Adds: {action.title}")
+                hosts = [
+                    e
+                    for e in [entry, *others]
+                    if any(_matches(p, c) for p in action.contexts for c in e.action_contexts)
+                ]
+                builtin = any(_matches(p, "manage.context") for p in action.contexts)
+                if hosts:
+                    _app_links(hosts, "In", f"hub-action-hosts-{key}", "hub-action-link")
+                if builtin:
+                    ui.label("In TGZR's Context page").classes("text-sm opacity-70").mark(f"hub-action-builtin-{key}")
+                if not hosts and not builtin:
+                    ui.label("For apps not in the hub: " + ", ".join(action.contexts)).classes(
+                        "text-sm text-warning"
+                    ).mark(f"hub-action-nohost-{key}")
+        for name, context in entry.action_contexts.items():
+            with ui.column().classes("gap-0").mark(f"hub-action-context-{name}"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("dashboard_customize")
+                    ui.label(f"Offers a place for actions: {context.title or name}")
+                fillers = [e for e in others if any(_matches(p, name) for a in e.actions.values() for p in a.contexts)]
+                if fillers:
+                    _app_links(fillers, "Actions from", f"hub-action-fillers-{name}", "hub-action-link")
 
 
 def _find(name: str) -> CatalogEntry | None:
@@ -854,6 +900,7 @@ async def app_page(name: str) -> None:
                             ui.label(line)
             needs_section(entry, facts)
             services_section(entry, src.entries())
+            actions_section(entry, src.entries())
             links = [
                 (label, icon, getattr(entry.links, field))
                 for field, label, icon in LINKS
@@ -911,6 +958,14 @@ def _default_provides(entry: CatalogEntry) -> list[str]:
         out.append("A module for your organization")
     if Kind.REACTOR in entry.kinds:
         out.append("A reactor: a service working beside your organization")
+    if Kind.EXTENSION in entry.kinds and Kind.APP not in entry.kinds:
+        if entry.actions:
+            n = len(entry.actions)
+            out.append("An action in other apps" if n == 1 else f"{n} actions in other apps")
+        if entry.services_provided:
+            out.append("Services other apps use")
+        if not entry.actions and not entry.services_provided:
+            out.append("An extension for other apps")
     return out
 
 

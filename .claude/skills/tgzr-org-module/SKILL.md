@@ -253,9 +253,10 @@ def open_tickets(
   callable `(ctx, payload, aggregate_id | None) -> str`; the default is
   `"org:self"`. For a command on an existing aggregate the callable gets the
   loaded aggregate; for a creating command, and for a query (called as
-  `(None, params, None)`), it gets `None`. Today the org checks the
-  permission org-wide and names the object in the error; checking relations
-  on the object comes later.
+  `(None, params, None)`), it gets `None`. The org checks the permission on
+  that object through the relations its bindings name, inherited down the
+  entity tree (the closure index; see the tgzr-entities-access skill), and
+  names the object in a refusal.
 - `projections=("tickets.view",)` on a query names the projections that
   `min_position` waits for (default: all of the module's).
 - The payload and params models are pydantic models; their validation is the API's.
