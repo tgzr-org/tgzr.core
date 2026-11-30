@@ -340,6 +340,18 @@ def test_reload_mode_shows_in_the_titles(window):
     assert _process(app, lambda: "agent 0.306" in w.manage.title.text() and RELOAD_NOTE in w.manage.title.text())
 
 
+def test_dev_repo_shows_in_the_titles(window):
+    w, agent, app = window
+    w.opts.dev_repo = "/home/me/DEV/tgzr.core"
+    w.on_event("host", {"id": "r", "org": "https://a.example", "op": "set_title", "args": {"title": "SH010"}})
+    assert w.windowTitle() == "TGZR — SH010 (dev repo tgzr.core)"
+    w.opts.reload = True
+    w.on_event("host", {"id": "r", "org": "https://a.example", "op": "set_title", "args": {}})
+    assert w.windowTitle() == "TGZR (dev repo tgzr.core, reload mode)"
+    w.pop_out("https://b.example")
+    assert w.popouts[-1].windowTitle() == "TGZR — Beta (dev repo tgzr.core, reload mode)"
+
+
 def test_the_manage_title_shows_the_agent_version(window):
     w, agent, app = window
     w.show_manage()

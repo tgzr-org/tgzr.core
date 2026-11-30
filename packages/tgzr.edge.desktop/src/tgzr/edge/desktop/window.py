@@ -362,9 +362,15 @@ class MainWindow(QMainWindow):
             self.show_manage(tab=0)
 
     def title_for(self, text: str = "") -> str:
-        """A window title: ``TGZR — <text>``, marked while the clients run in reload mode."""
+        """A window title: ``TGZR — <text>``, marked while the clients run a repository's code
+        (``--dev-repo``: its folder's name) or in reload mode."""
         title = f"TGZR — {text}" if text else "TGZR"
-        return f"{title} (reload mode)" if self.opts.reload else title
+        modes = []
+        if self.opts.dev_repo:
+            modes.append(f"dev repo {Path(self.opts.dev_repo).name}")
+        if self.opts.reload:
+            modes.append("reload mode")
+        return f"{title} ({', '.join(modes)})" if modes else title
 
     # -- rail -----------------------------------------------------------------------
 
