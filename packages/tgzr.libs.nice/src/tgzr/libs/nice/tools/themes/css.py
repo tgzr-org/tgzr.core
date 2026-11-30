@@ -69,6 +69,8 @@ def _palette_css(mode: str, palette: Palette, theme: Theme) -> str:
     chrome = []
     if palette.chrome:
         chrome.append(f"background: {palette.chrome} !important;")
+        if len(palette.chrome) == 9 and blur > 0:  # #rrggbbaa: a translucent chrome is blurred like surfaces
+            chrome.append(f"-webkit-backdrop-filter: blur({blur}px); backdrop-filter: blur({blur}px);")
     if palette.chrome_text:
         chrome.append(f"color: {palette.chrome_text} !important;")
     if chrome:

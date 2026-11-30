@@ -62,7 +62,10 @@ class Palette(BaseModel):
     page_text: Annotated[Color | None, UI(hint="text on the page itself; empty: text")] = None
     chrome: Annotated[
         Color | None,
-        UI(hint="header, footer and drawer background; empty: unchanged (primary header and footer, surface drawer)"),
+        UI(
+            hint="header, footer and drawer background; empty: unchanged (primary header and footer, surface "
+            "drawer); with an alpha (#rrggbbaa) it is translucent and blurred (surface blur)"
+        ),
     ] = None
     chrome_text: Annotated[Color | None, UI(hint="text in header, footer and drawer; empty: unchanged")] = None
     surface: Annotated[Color, UI(hint="cards, menus, dialogs, tables: where content is read")] = "#ffffff"
@@ -149,8 +152,8 @@ class Backgrounds(BaseModel):
             ge=0,
             le=24,
             description=(
-                "blur in px of what shows through translucent surfaces (0: off); only used when surface "
-                "opacity is below 1"
+                "blur in px of what shows through translucent surfaces (0: off; only used when surface "
+                "opacity is below 1) and through a translucent chrome color"
             ),
         ),
     ] = 8
@@ -195,46 +198,50 @@ def _theme(
 
 
 BUILTIN_THEMES: tuple[Theme, ...] = (
+    # TGZR: classy and near-colorless; graphite and warm paper, a muted champagne (dark) or bronze (light)
+    # accent, muted status colors. Glossy: translucent, blurred header, drawers and surfaces; sharp-ish
+    # corners; no patterns.
     Theme(
         name="TGZR",
         light=Palette(
-            primary="#37474f",
-            secondary="#78909c",
-            accent="#00897b",
-            positive="#1fbf45",
-            negative="#c4122f",
-            info="#00838f",
-            warning="#9e8500",
-            page="#eef5ee",
-            surface="#f7fbf7",
-            text="#212121",
-            chrome="#dcdcde",
-            chrome_text="#212121",
+            primary="#3c4249",
+            secondary="#77746c",
+            accent="#6c5c42",
+            positive="#3d7650",
+            negative="#a43d38",
+            info="#3d6880",
+            warning="#8c6a22",
+            page="#efeeea",
+            surface="#faf9f6",
+            text="#1e2023",
+            chrome="#d8d5cee0",
+            chrome_text="#1e2023",
         ),
         dark=Palette(
-            primary="#444444",
-            secondary="#b0bec5",
-            accent="#4c4cb5",
-            positive="#57ba70",
-            negative="#ff2e4c",
-            info="#6dc7d1",
-            warning="#ff8400",
-            page="#121212",
-            surface="#212121",
-            text="#eeeeee",
-            chrome_text="#eeeeee",
+            primary="#7a828b",
+            secondary="#7d7a72",
+            accent="#958870",
+            positive="#86ad90",
+            negative="#cf7a72",
+            info="#86a6b9",
+            warning="#cdae72",
+            page="#0e0f11",
+            surface="#1a1c20",
+            text="#e7e5e0",
+            chrome="#25282de0",
+            chrome_text="#e7e5e0",
         ),
         typography=Typography(font="Lato", heading_font="Lato", tracking="wide", size=14, google_fonts=False),
-        shape=Shape(radius=3, gap=0.25, padding=2),
-        backgrounds=Backgrounds(surface_opacity=0.7, surface_blur=7),
+        shape=Shape(radius=2, gap=0.25, padding=2),
+        backgrounds=Backgrounds(surface_opacity=0.72, surface_blur=14),
     ),
     _theme(
         "Ocean",
-        {"primary": "#0b6e99", "secondary": "#00a3a3", "accent": "#5c6bc0", "page": "#f4f8fb", "text": "#0f2530"},
+        {"primary": "#0b6e99", "secondary": "#00a3a3", "accent": "#e5e8f5", "page": "#f4f8fb", "text": "#0f2530"},
         {
             "primary": "#4fb3e0",
             "secondary": "#33c4c4",
-            "accent": "#8c9eff",
+            "accent": "#ebeeff",  # near white, same hue: visible on the header (the primary)
             "page": "#0b1620",
             "surface": "#13222f",
             "text": "#e3eef5",
@@ -282,7 +289,7 @@ BUILTIN_THEMES: tuple[Theme, ...] = (
         {
             "primary": "#37474f",
             "secondary": "#78909c",
-            "accent": "#00897b",
+            "accent": "#e1f4f2",  # near white, same hue: visible on the header
             "page": "#f5f5f5",
             "surface": "#ffffff",
             "text": "#212121",
@@ -290,7 +297,7 @@ BUILTIN_THEMES: tuple[Theme, ...] = (
         {
             "primary": "#90a4ae",
             "secondary": "#b0bec5",
-            "accent": "#4db6ac",
+            "accent": "#f0f9f9",
             "page": "#151515",
             "surface": "#202020",
             "text": "#eeeeee",

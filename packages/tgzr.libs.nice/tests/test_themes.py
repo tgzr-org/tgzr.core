@@ -602,3 +602,14 @@ async def test_editor_pattern_field(simulate):
         click(user, button_in(editor, "Save"))
         assert manager.themes["Starry"].backgrounds.page.pattern.startswith("<svg")
         assert "mask-image" in editor.handle.style.props["css"]
+
+
+def test_a_translucent_chrome_is_blurred_like_surfaces():
+    """A chrome color with an alpha (#rrggbbaa) gets the surface blur: a glossy header and drawers."""
+    glossy = Theme(name="g", dark=Palette(chrome="#15171acc", text="#eeeeee"), backgrounds=Backgrounds(surface_blur=12))
+    css = theme_css(glossy)
+    assert re.search(r"background: #15171acc !important; -webkit-backdrop-filter: blur\(12px\)", css)
+    opaque = Theme(name="o", dark=Palette(chrome="#15171a", text="#eeeeee"), backgrounds=Backgrounds(surface_blur=12))
+    assert "#15171a !important; -webkit" not in theme_css(opaque)
+    off = Theme(name="f", dark=Palette(chrome="#15171acc"), backgrounds=Backgrounds(surface_blur=0))
+    assert "#15171acc !important; -webkit" not in theme_css(off)
