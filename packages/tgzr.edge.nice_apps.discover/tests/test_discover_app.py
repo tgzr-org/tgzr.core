@@ -140,6 +140,13 @@ async def test_an_unknown_story_says_so(user: User, manager):
     await user.should_see(marker="unknown-story")
 
 
+async def test_the_stories_button_goes_back_to_the_stories(user: User, manager):
+    await user.open("/apps/discover/intro?slide=3")
+    await user.should_see(marker="deck-stage")
+    user.find(marker="deck-stories").click()
+    await user.should_see(marker="stories")
+
+
 async def test_presenting_black_screen_and_notes(user: User, manager):
     await user.open("/apps/discover/intro")
     await user.should_see(marker="deck-stage")

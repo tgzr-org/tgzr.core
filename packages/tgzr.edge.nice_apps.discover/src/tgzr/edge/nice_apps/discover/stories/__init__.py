@@ -15,10 +15,11 @@ from .indie.story import STORY as INDIE
 from .intro.story import STORY as INTRO
 from .it.story import STORY as IT
 from .managers.story import STORY as MANAGERS
+from .overview.story import STORY as OVERVIEW
 
 __all__ = ["STORIES", "get_story"]
 
-STORIES: list[Story] = [INTRO, ARTISTS, MANAGERS, DEVS, IT, INDIE, DEEPDIVE]
+STORIES: list[Story] = [INTRO, ARTISTS, MANAGERS, DEVS, IT, INDIE, OVERVIEW, DEEPDIVE]
 
 
 def get_story(story_id: str) -> Story | None:

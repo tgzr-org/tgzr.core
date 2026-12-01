@@ -16,6 +16,8 @@ story's page shows it slide by slide on a 16:9 stage scaled to the screen.
 | B or `.` | black screen (again to come back) |
 | N | speaker notes and outline, beside the slide |
 
+The button with the grid icon, at the top right, goes back to the stories.
+
 Presentation remotes send PageDown / PageUp: they work. The slide number is in the URL
 (`?slide=N`), so a reload comes back to it. In the TGZR desktop, presenting makes the window
 fullscreen and hides the org rail.
@@ -25,6 +27,11 @@ The stories:
 - **intro** (Discover TGZR): a five minute introduction for everyone;
 - **artists**, **managers** (production managers), **devs** (developers and TDs), **it** and
   **indie** (small teams and communities): one user journey each, three to four minutes;
+- **overview** (TGZR Tech Overview): how TGZR works on one schema that grows slide after slide
+  (Alice's and Bob's workstations, the cloud), framed chapter by chapter: the org, TGZR, what
+  members share, automation. Hover or click a part of the schema for its connections and what it
+  is; a step can open a part for presenting with a remote. Its world (parts and links) is
+  `overview/world.py`, the schema `overview/schema.py`;
 - **deepdive** (TGZR Tech Deep Dive): every concept in nine chapters, from installing TGZR down to
   the event store: how it is used, how it is built, how developers use it. Diagrams explain their
   boxes on hover; the speaker notes (N) carry the details. Its chapters are modules (`ch1` ...

@@ -307,6 +307,9 @@ class Deck:
                 ui.element("div").classes("deck-black").on("click", self.toggle_blank).mark("deck-black")
                 with ui.row().classes("deck-overlay deck-controls no-wrap"):
                     self.counter = ui.label("").classes("deck-counter").mark("deck-counter")
+                    ui.button(icon="apps", on_click=lambda: ui.navigate.to(self.host.url("/"))).props(
+                        "flat round dense"
+                    ).classes("deck-hide-presenting").tooltip("All the stories").mark("deck-stories")
                     ui.button(icon="speaker_notes", on_click=self.toggle_notes).props("flat round dense").classes(
                         "deck-hide-presenting"
                     ).tooltip("Notes and outline (N)").mark("deck-notes-button")

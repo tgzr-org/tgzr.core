@@ -87,3 +87,28 @@ def test_the_standalone_deck_does_not_import_the_client():
         "assert 'tgzr.edge.nice_client' not in sys.modules, sorted(m for m in sys.modules if 'nice_client' in m)"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_the_overview_world_checks_its_links():
+    from tgzr.edge.nice_apps.discover.stories.overview.schema import Link, Part, World
+
+    parts = {p.id: p for p in (Part("a", "A", 0, 0, 10, 10), Part("b", "B", 20, 0, 10, 10))}
+    world = World(parts, [Link("a", "b", "uses")])
+    assert world.link("b", "a").label == "uses"
+    with pytest.raises(ValueError, match="no link between 'a' and 'a'"):
+        world.link("a", "a")
+    with pytest.raises(ValueError, match="no part 'c'"):
+        World(parts, [Link("a", "c")])
+    with pytest.raises(ValueError, match="two links between b and a"):
+        World(parts, [Link("a", "b"), Link("b", "a")])
+
+
+def test_the_overview_camera_centers_what_it_frames():
+    from tgzr.edge.nice_apps.discover.stories.overview.schema import VIEW, camera_transform
+
+    vx, vy, vw, vh = VIEW
+    # The view's own rectangle needs no zoom and no move.
+    assert camera_transform(VIEW) == "translate(0.0000%, 0.0000%) scale(1.00000)"
+    # Half the view's size: twice as big, its corner at the view's corner.
+    t = camera_transform((vx, vy, vw / 2, vh / 2))
+    assert t.endswith("scale(2.00000)") and t.startswith(f"translate({-vx / 1920 * 100:.4f}%, {-vy / 1080 * 100:.4f}%)")
