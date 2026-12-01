@@ -119,6 +119,17 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**On `main` since 0.332 (2026-12-01, for the next release): Discover's TGZR Tech Overview story**
+(84a0ca8, `stories/overview/`). One schema (Alice's and Bob's workstations, the Cloud with TGZRid,
+the org, the package indexes, reactors and Kitsu as an example) that grows and zooms chapter by
+chapter: the org, TGZR, what members share (entities, settings, environments), automation. Parts are
+pictograms with a caption; hover or click one for only its connections, their labels and what it is;
+a step can open a part (remote). Wording rules from the owner: no rail of orgs ("TGZR connects to
+several orgs"), no lock hash outside the lock slide ("the right environment"), "cascading" (or
+"inherited" when explaining resolution) instead of "the closest level wins", no other OIDC
+providers. The deck also gets a button back to the stories. Checked: Discover tests, lint, types;
+the owner checks the story by hand.
+
 **Released in 0.332 (2026-12-01): launchers (V3-D60, ANDARTECH's item 11).** A
 binary-started agent knew no DCC: descriptors were read from the agent's own environment. Now:
 `DccDescriptor` is `DccLauncher` (base `Launcher`), entry point group `tgzr.launchers` (was
