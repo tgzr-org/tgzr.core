@@ -123,7 +123,10 @@ a farm lock: `session.query(environments.context, {"entity_id": e, "profile": "d
 resolves it with the Blender 5.3.0 an enrolled host reported (its Python target and bundled
 packages); submit with the answer's `lock_hash`. Hosts report their DCCs when they enroll
 (`tgzr reactors enroll`), when their supervisor starts, and with `tgzr reactors report-dccs`;
-`org.host_dccs` lists the catalog. A DCC's bundled packages resolve even when the index lacks
+`org.host_dccs` lists the catalog. A host finds its DCCs with the org root's `launchers`
+environment (V3-D60: `POST /hosts/me/launchers` gives its lock, the agent builds it and runs
+the launcher probe); a job running on the node chooses its DCC install from that catalog
+(the job token runs no queries), so run `report-dccs` again after installing a DCC. A DCC's bundled packages resolve even when the index lacks
 their versions (placeholder wheels): a requirement the bundled version does not meet fails
 with uv's reason.
 

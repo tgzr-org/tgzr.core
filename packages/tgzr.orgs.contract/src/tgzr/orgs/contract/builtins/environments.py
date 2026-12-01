@@ -1,7 +1,7 @@
 """The ``environments`` builtin's contract (V3-D18, V3-D19; requirements-and-environments.md).
 
 Every entity may carry one environment spec per **profile** (``python``,
-``dcc:<name>``, ``farm:<name>``); ``entity_id=None`` is the org root
+``launchers``, ``dcc:<name>``, ``farm:<name>``); ``entity_id=None`` is the org root
 (``org:self``), whose spec every entity inherits. The effective spec of an
 ``(entity, profile)`` folds module contributions, the org root spec, each
 ancestor's spec and the entity's own. The org resolves an effective spec for a
@@ -48,7 +48,8 @@ __all__ = [
 ]
 
 # python | dcc:<name> | farm:<name>
-PROFILE_PATTERN = r"^(python|dcc:[a-z0-9][a-z0-9_.-]{0,39}|farm:[a-z0-9][a-z0-9_.-]{0,39})$"
+# launchers (V3-D60): the packages whose launchers find, probe and start DCCs and tools
+PROFILE_PATTERN = r"^(python|launchers|dcc:[a-z0-9][a-z0-9_.-]{0,39}|farm:[a-z0-9][a-z0-9_.-]{0,39})$"
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 

@@ -1,7 +1,7 @@
 [project]
 name = "tgzr.dcc.blender"
 dynamic = ["version"]
-description = "The Blender integration of tgzr: descriptor, the TGZR add-on and menu, BlenderPlugin, the example plugin"
+description = "The Blender integration of tgzr: launcher, the TGZR add-on and menu, BlenderPlugin, the example plugin"
 readme = "README.md"
 requires-python = ">=3.12"  # runs inside Blender 5.3 (Python 3.13, V3-D34)
 license-files = ["LICENSE"]
@@ -12,8 +12,8 @@ dependencies = ["tgzr.dcc.core"]
 # tgzr.dcc.blender[example] in its spec and TGZR_DCC_PLUGINS=example in its env.
 example = ["tgzr.orgs.modules.tasks", "tgzr.orgs.modules.jobs"]
 
-[project.entry-points."tgzr.dcc.descriptors"]
-blender = "tgzr.dcc.blender.descriptor:BlenderDescriptor"
+[project.entry-points."tgzr.launchers"]
+blender = "tgzr.dcc.blender.launcher:BlenderLauncher"
 
 [project.entry-points."tgzr.dcc.blender.plugins"]
 example = "tgzr.dcc.blender.example:ExamplePlugin"

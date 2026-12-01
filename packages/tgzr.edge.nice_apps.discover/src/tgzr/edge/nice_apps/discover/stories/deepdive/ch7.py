@@ -485,23 +485,25 @@ def launching(s: SlideContext) -> None:
 def dccs(s: SlideContext) -> None:
     concept(
         s,
-        "DCCs: descriptors, probes and bundled packages",
+        "DCCs: launchers, probes and bundled packages",
         subtitle="A DCC's embedded Python is never changed; one context per process",
         used=[
+            "The org adds `tgzr.dcc.blender` to `launchers`",
             "Open in Blender from a shot: its plugins, its versions",
             "Two Blender versions side by side, each its folder",
             "A file from another shot offers to relaunch",
             "Switch context... in the TGZR menu",
         ],
         built=[
-            "`DccDescriptor`: find installs, probe, launch",
+            "`DccLauncher`: find installs, probe, launch recipe",
+            "Probed in the `launchers` env: the agent reads JSON",
             "Probe: versions, platform, **bundled** packages",
             "Bundled: `==` constraints, removed from the lock",
             "Placeholder wheels: no index needed (V3-D57)",
             "Interpreters cannot unload: one lock hash each",
         ],
         dev=[
-            "Entry point group `tgzr.dcc.descriptors`",
+            "Entry point group `tgzr.launchers`",
             "`launch_argv(..., background=)`, `probe_argv`",
             "Package `tgzr.dcc.<name>`: `CONTEXT_CLASS`",
             "`PLUGIN_BASE`, `install(runtime)`, `refresh`",
@@ -783,16 +785,20 @@ context can change.
 """,
     ),
     Slide(
-        title="DCCs: descriptors, probes and bundled packages",
+        title="DCCs: launchers, probes and bundled packages",
         render=dccs,
         steps=3,
         notes="""
-**A DCC integration** is a descriptor, an integration package and a plugin base class; nothing changes in the
-org or the agent to add one.
+**A DCC integration** is a launcher, an integration package and a plugin base class; nothing changes in the
+org, the agent or the desktop executable to add one.
 
-- The **descriptor** (`DccDescriptor` subclass in the `tgzr.dcc.descriptors` entry point group; Blender's is
-  `tgzr.dcc.blender.descriptor:BlenderDescriptor`) finds installs, gives the probe command and the launch
-  command (honouring `background=`).
+- The **launcher** (`DccLauncher` subclass in the `tgzr.launchers` entry point group; Blender's is
+  `tgzr.dcc.blender.launcher:BlenderLauncher`) finds installs, gives the probe command and the launch
+  command (honouring `background=`), turned into a **launch recipe** (data).
+- **The org makes a DCC available (V3-D60)** by adding its package to the `launchers` environment profile,
+  usually at the org root (a show may pin another version). The agent builds that environment like any other,
+  runs `python -m tgzr.dcc.core.probe` in it and reads only the JSON catalog it writes (installs, probes,
+  recipes): it never imports a launcher, and every command it runs comes from code the org resolved.
 - The **integration package** `tgzr.dcc.<name>` defines `CONTEXT_CLASS`, `PLUGIN_BASE`, `install(runtime)`,
   `refresh(runtime)`, `uninstall(runtime)` (the menu and the save and load hooks), and for entry points
   `is_background()`, `schedule(fn)` and `exit(runtime, code)`. It also provides the default `WorkFiles` and
@@ -803,7 +809,8 @@ over them: they are `==` constraints during resolution and are removed from the 
 passes them to uv as placeholder wheels (`name-version-py3-none-any.whl`, metadata only), so a `dcc:blender` lock
 resolves even on an index that lacks Blender's exact versions.
 
-**Farm hosts (V3-D57).** Enrolled hosts report their probes to the org (`tgzr reactors report-dccs`), so the
+**Farm hosts (V3-D57).** Enrolled hosts probe with the org root's `launchers` environment and report the
+result to the org (`tgzr reactors report-dccs`), so the
 org can resolve a `dcc:blender` lock for the farm without any DCC on the asking side (chapter 6). A node whose
 DCC does not match the lock's `# target:` header refuses the job.
 """,

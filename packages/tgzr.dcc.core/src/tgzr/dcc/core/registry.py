@@ -1,7 +1,8 @@
-"""Finding descriptors and installs, caching probes, choosing the install for a
-version range, and placing the bootstrap (dcc.md "Choosing the install", "Launching").
+"""Loading launchers, caching probes, choosing the install for a version range,
+and placing the bootstrap (dcc.md "Launchers", "Choosing the install", "Launching").
 
-Used by the agent (``tgzr.edge.agent``) when it runs a ``dcc:<name>`` profile.
+``launchers()`` runs in the ``launchers`` environment (the probe, V3-D60); the agent
+uses the rest with the probe's catalog.
 """
 
 from __future__ import annotations
@@ -18,22 +19,21 @@ from pathlib import Path
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from .descriptor import DccDescriptor, DccInstall, DccProbe
+from .launcher import DccInstall, DccLauncher, DccProbe, Launcher
 
 __all__ = [
-    "DESCRIPTORS_GROUP",
+    "LAUNCHERS_GROUP",
     "ChosenInstall",
     "DccNotInstalled",
     "ProbeCache",
     "UnknownDcc",
     "choose_install",
-    "descriptor",
-    "descriptors",
+    "launchers",
     "place_bootstrap",
     "probe_all",
 ]
 
-DESCRIPTORS_GROUP = "tgzr.dcc.descriptors"
+LAUNCHERS_GROUP = "tgzr.launchers"
 
 
 class UnknownDcc(LookupError):
@@ -44,23 +44,23 @@ class DccNotInstalled(LookupError):
     """No install of the DCC matches the entity's version range."""
 
 
-def descriptors() -> dict[str, DccDescriptor]:
-    """Every installed descriptor, by name (``tgzr.dcc.descriptors`` entry points)."""
-    found: dict[str, DccDescriptor] = {}
-    for ep in entry_points(group=DESCRIPTORS_GROUP):
-        obj = ep.load()
-        inst = obj() if isinstance(obj, type) else obj
-        if isinstance(inst, DccDescriptor):
+def launchers() -> tuple[dict[str, Launcher], list[str]]:
+    """The launchers of this environment, by name (``tgzr.launchers`` entry points),
+    and the errors of those that failed to load (they never hide the others)."""
+    found: dict[str, Launcher] = {}
+    errors: list[str] = []
+    for ep in entry_points(group=LAUNCHERS_GROUP):
+        try:
+            obj = ep.load()
+            inst = obj() if isinstance(obj, type) else obj
+        except Exception as e:  # noqa: BLE001 - reported in the catalog
+            errors.append(f"{ep.name} ({ep.value}): {type(e).__name__}: {e}")
+            continue
+        if isinstance(inst, Launcher):
             found[inst.name or ep.name] = inst
-    return found
-
-
-def descriptor(name: str) -> DccDescriptor:
-    found = descriptors()
-    if name not in found:
-        known = ", ".join(sorted(found)) or "none"
-        raise UnknownDcc(f"no tgzr integration for {name!r} is installed (known DCCs: {known})")
-    return found[name]
+        else:
+            errors.append(f"{ep.name} ({ep.value}): not a Launcher")
+    return found, errors
 
 
 class ProbeCache:
@@ -76,7 +76,7 @@ class ProbeCache:
         key = hashlib.sha256(f"{exe.resolve()}|{mtime}".encode()).hexdigest()[:24]
         return self.root / install.name / f"{key}.json"
 
-    def probe(self, desc: DccDescriptor, install: DccInstall) -> DccProbe:
+    def probe(self, desc: DccLauncher, install: DccInstall) -> DccProbe:
         path = self.path(install)
         if path.is_file():
             try:
@@ -167,7 +167,7 @@ def place_bootstrap(env_folder: Path) -> Path:
     return dest
 
 
-def probe_all(cache: ProbeCache, desc: DccDescriptor) -> list[tuple[DccInstall, DccProbe]]:
+def probe_all(cache: ProbeCache, desc: DccLauncher) -> list[tuple[DccInstall, DccProbe]]:
     """Probe every install (cached); installs that fail the probe are left out."""
     out: list[tuple[DccInstall, DccProbe]] = []
     for install in desc.find_installs():

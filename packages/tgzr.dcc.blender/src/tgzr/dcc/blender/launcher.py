@@ -1,5 +1,5 @@
-"""Finding, probing and launching Blender (dcc.md "Blender"). No ``bpy`` here:
-the agent imports this module in its own Python."""
+"""Finding, probing and launching Blender (dcc.md "Blender", V3-D60). No ``bpy`` here:
+the launcher probe imports this module in the ``launchers`` environment."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import re
 import sys
 from pathlib import Path
 
-from tgzr.dcc.core.descriptor import DccDescriptor, DccInstall
+from tgzr.dcc.core.launcher import DccInstall, DccLauncher
 
-__all__ = ["BlenderDescriptor"]
+__all__ = ["BlenderLauncher"]
 
 _VERSION_IN_NAME = re.compile(r"(\d+\.\d+(?:\.\d+)?)")
 
@@ -57,7 +57,7 @@ def _version_from_path(exe: Path) -> str | None:
     return None
 
 
-class BlenderDescriptor(DccDescriptor):
+class BlenderLauncher(DccLauncher):
     name = "blender"
     title = "Blender"
     version_expr = "__import__('bpy').app.version_string.split()[0]"

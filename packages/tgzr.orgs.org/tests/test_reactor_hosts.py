@@ -222,3 +222,26 @@ def test_a_farm_dcc_environment_resolves_from_the_catalog_without_a_dcc(farm, or
         org.queries.run(A, "environments", "context", {**params, "dcc_version": "4.2.0"})
     with pytest.raises(Exception, match="dcc_version"):
         org.queries.run(A, "environments", "context", {"entity_id": px, "profile": "dcc:blender", "farm": True})
+
+
+def test_a_host_gets_the_org_root_launchers_lock_for_its_target(farm, org):
+    """V3-D60: the farm host's agent probes its DCCs with the org root's `launchers`
+    environment, resolved for the host's own Python."""
+    from test_environments import FakeResolver
+
+    http, ben, _, _ = farm
+    resolver = FakeResolver()
+    org.environments.resolver = resolver
+    spec = {"ops": [{"op": "add", "requirement": "tgzr.dcc.blender"}]}
+    org.commands.execute(A, "environments.Spec", "set", {"entity_id": None, "profile": "launchers", "spec": spec})
+    org.catch_up()
+    host = _enroll(http, ben).json()
+    creds = (host["host_id"], host["secret"])
+    target = {"python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"}
+    r = http.post("/hosts/me/launchers", json=target, auth=creds)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["lock_hash"] and body["error"] is None
+    assert "tgzr-dcc-blender==1.0" in body["lock_text"] and body["lock_text"].startswith("# target: 3.12 x86_64")
+    assert resolver.calls[-1]["requirements"] == ["tgzr-dcc-blender"]
+    assert http.post("/hosts/me/launchers", json=target, auth=(host["host_id"], "wrong")).status_code == 401

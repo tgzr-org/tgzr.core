@@ -157,7 +157,9 @@ class FakeOrg:
                     org.tokens_seen.append(self.headers.get("Authorization", ""))
                     envelope = json.loads(body)
                     org.queries.append(envelope)
-                    answer = org.contexts.get(envelope["params"]["entity_id"])
+                    params = envelope["params"]
+                    answer = org.contexts.get(f"{params['entity_id']}|{params.get('profile')}")
+                    answer = answer or org.contexts.get(params["entity_id"])
                     if answer is None:
                         self._json(404, {"detail": "unknown entity"})
                     else:
@@ -173,9 +175,12 @@ class FakeOrg:
         self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self._thread.start()
 
-    def add_context(self, entity_id: str, lock_hash: str, lock_text: str = "", **extra: Any) -> None:
+    def add_context(
+        self, entity_id: str, lock_hash: str, lock_text: str = "", *, profile: str | None = None, **extra: Any
+    ) -> None:
+        """``profile``: only for that profile (else every profile of the entity)."""
         self.locks[lock_hash] = lock_text or f"# lock {lock_hash}\niniconfig==2.0.0 --hash=sha256:00\n"
-        self.contexts[entity_id] = {
+        self.contexts[f"{entity_id}|{profile}" if profile else entity_id] = {
             "spec_hash": "spec-" + lock_hash,
             "lock_hash": lock_hash,
             "lock_url": f"{self.url}/locks/{lock_hash}",

@@ -89,16 +89,16 @@ def test_unknown_runs_and_bad_entries_are_refused(agent, fake_org):
 
 
 def test_a_dcc_entry_is_passed_to_the_dcc_with_background(agent, fake_org, tmp_path):
-    from dcc_fakes import FakeDescriptor
+    from dcc_fakes import FakeLauncher, use_launchers
 
     exe = tmp_path / "fakedcc-5.3" / "fakedcc.exe"
     exe.parent.mkdir()
     exe.write_text("")
-    desc = FakeDescriptor({exe: "5.3.0"})
-    agent.dcc_descriptors = {"fakedcc": desc}
+    desc = FakeLauncher({exe: "5.3.0"})
+    use_launchers(agent, {"fakedcc": desc})
     fake_org.add_context("sh010", H, interpreter="~=5.3.0")
     plan = agent.prepare_run(fake_org.url, "sh010", "dcc:fakedcc", [], background=True, entry="studio.batch:run")
-    assert desc.background is True
+    assert "--background" in plan.argv  # the recipe's background command
     assert plan.env["TGZR_DCC_ENTRY"] == "studio.batch:run"
     assert plan.env["TGZR_RUN_RESULT"].endswith("result.json") and plan.env["TGZR_RUN_STATUS"].endswith("status.json")
     agent.attach(plan.record.id, exit_code=0)
@@ -203,12 +203,12 @@ def test_tgzr_envs_ensure_builds_a_lock_hash(agent, fake_org, builder, monkeypat
 def test_a_farm_node_fetches_the_lock_with_the_job_token(agent, fake_org, builder, tmp_path):
     """No member signed in on a farm node: the job's token (V3-D33) fetches its lock, and a
     DCC install is chosen from the lock's header, without asking the org for a context."""
-    from dcc_fakes import FakeDescriptor
+    from dcc_fakes import FakeLauncher, use_launchers
 
     exe = tmp_path / "fakedcc-5.3" / "fakedcc.exe"
     exe.parent.mkdir()
     exe.write_text("")
-    agent.dcc_descriptors = {"fakedcc": FakeDescriptor({exe: "5.3.0"})}
+    use_launchers(agent, {"fakedcc": FakeLauncher({exe: "5.3.0"})})
     probe_python = f"{sys.version_info.major}.{sys.version_info.minor}"
     from tgzr.edge.agent.agent import host_target
 

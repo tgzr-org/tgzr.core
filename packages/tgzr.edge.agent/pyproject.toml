@@ -11,7 +11,7 @@ dependencies = [
     "keyring>=25",
     "starlette>=0.40",
     "uvicorn>=0.30",
-    "tgzr.dcc.core",  # DCC descriptors, probe cache, bootstrap (dcc.md)
+    "tgzr.dcc.core",  # the launcher catalog, choosing an install, the bootstrap (dcc.md, V3-D60)
     "tgzr.edge.home_manager",
     "tgzr.libs.localserver",
     "tgzr.libs.package_management",  # uv_executable

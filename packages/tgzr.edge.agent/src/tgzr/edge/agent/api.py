@@ -7,6 +7,7 @@
 | ``GET /environments`` | hash, kind, size, last used, pinned, in use |
 | ``POST /environments/gc`` | ``{budget_gb?, dry_run?}``: remove unused environments |
 | ``POST /environments/{hash}/pin`` / ``DELETE`` | pin, unpin |
+| ``POST /launchers`` | ``{org, entity_id | lock_hash (+ lock_text), refresh?}``: the launcher catalog (V3-D60) |
 | ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?, background?, entry?, lock_hash?}`` (V3-D52; ``lock_hash``: a farm job's environment) |
 | ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid (or the exit code) of a ``detach: false`` run |
 | ``GET /processes/{id}?wait=<s>`` | one run's record (also ended, after an agent restart): ``ended_at``, ``exit_code``, ``output``, ``result``; ``wait`` long-polls for the end |
@@ -44,7 +45,7 @@ from tgzr.libs.localserver import Principal
 from .agent import Agent, Offline
 from .broker import NotSignedIn
 from .clients import NoDesktop
-from .dcc import DccNotInstalled, UnknownDcc
+from .dcc import DccNotInstalled, LauncherProbeFailed, UnknownDcc, catalog_for_lock, launcher_catalog
 from .org_api import OrgRefused, OrgUnreachable
 from .policy import PolicyRefused
 from .store import BuildFailed, EnvInfo
@@ -74,6 +75,8 @@ def _error(e: Exception) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=409)
     if isinstance(e, DccNotInstalled | UnknownDcc):
         return JSONResponse({"error": str(e)}, status_code=409)
+    if isinstance(e, LauncherProbeFailed):
+        return JSONResponse({"error": str(e)}, status_code=422)
     if isinstance(e, PermissionError):
         return JSONResponse({"error": str(e)}, status_code=403)
     if isinstance(e, TimeoutError):
@@ -307,6 +310,28 @@ def create_app(agent: Agent) -> Starlette:
 
     async def environments(request: Request) -> Response:
         return JSONResponse({"environments": await run_in_threadpool(agent.environments)})
+
+    async def launchers(request: Request) -> Response:
+        """The launcher catalog of a context's ``launchers`` profile, or of a lock (V3-D60)."""
+        data = await _body(request)
+        org = str(data.get("org") or "")
+        refresh = bool(data.get("refresh"))
+        try:
+            if not org:
+                raise ValueError("org is required")
+            if data.get("lock_hash"):
+                lock_hash, lock_text = str(data["lock_hash"]), data.get("lock_text")
+                catalog = await run_in_threadpool(
+                    lambda: catalog_for_lock(agent, org, lock_hash, lock_text, refresh=refresh)
+                )
+            elif data.get("entity_id"):
+                entity_id = str(data["entity_id"])
+                catalog = await run_in_threadpool(lambda: launcher_catalog(agent, org, entity_id, refresh=refresh))
+            else:
+                raise ValueError("give entity_id or lock_hash")
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+        return JSONResponse(catalog.model_dump(mode="json"))
 
     async def gc(request: Request) -> Response:
         data = await _body(request)
@@ -585,6 +610,7 @@ def create_app(agent: Agent) -> Starlette:
         Route("/environments", environments),
         Route("/environments/gc", gc, methods=["POST"]),
         Route("/environments/{lock_hash}/pin", pin, methods=["POST", "DELETE"]),
+        Route("/launchers", launchers, methods=["POST"]),
         Route("/run", run, methods=["POST"]),
         Route("/processes", processes),
         Route("/processes/{id}", attach, methods=["POST"]),

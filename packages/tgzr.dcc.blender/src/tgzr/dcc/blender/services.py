@@ -2,7 +2,7 @@
 
 The integration module declares them in ``PROVIDES`` at ``DEFAULT`` priority;
 a studio replaces one at ``PROD``. ``bpy`` is imported when a method runs, so
-the agent can import ``tgzr.dcc.blender`` (its descriptor) without Blender.
+the launcher probe can import ``tgzr.dcc.blender`` (its launcher) without Blender.
 
 * :class:`BlenderWorkFiles`: ``bpy.data.filepath``, ``is_dirty``,
   ``read_homefile``, ``open_mainfile`` (the add-on's ``load_post`` applies the

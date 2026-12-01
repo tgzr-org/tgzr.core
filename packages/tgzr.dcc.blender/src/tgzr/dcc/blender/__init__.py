@@ -4,8 +4,9 @@ The bootstrap imports this module inside Blender (``tgzr.dcc.core.runtime.start`
 ``install`` registers the built-in TGZR add-on (top-bar **TGZR** menu, the
 ``tgzr_context`` scene property written on save and checked on load), then the
 plugins of ``tgzr.dcc.blender.plugins`` are loaded, with the default
-``WorkFiles`` and ``DccUI`` services (``PROVIDES``, V3-D53). The agent only uses
-:mod:`.descriptor`; nothing imports ``bpy`` until ``install`` runs.
+``WorkFiles`` and ``DccUI`` services (``PROVIDES``, V3-D53). Outside Blender, only
+:mod:`.launcher` is used, by the launcher probe in the ``launchers`` environment
+(V3-D60); nothing imports ``bpy`` until ``install`` runs.
 """
 
 from __future__ import annotations

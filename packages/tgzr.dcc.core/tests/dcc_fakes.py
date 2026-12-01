@@ -9,12 +9,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from tgzr.dcc.core.descriptor import DccDescriptor, DccInstall
+from tgzr.dcc.core.catalog import build_catalog
+from tgzr.dcc.core.launcher import DccInstall, DccLauncher
 from tgzr.dcc.core.plugins import DccPlugin
+from tgzr.dcc.core.registry import ProbeCache
 from tgzr.dcc.core.runtime import DccContext
 
 
-class FakeDescriptor(DccDescriptor):
+class FakeLauncher(DccLauncher):
     """Installs are marker files (their mtime keys the probe cache); the probe
     and the launch run this Python. ``versions`` maps a marker file to the
     version its probe reports."""
@@ -40,8 +42,13 @@ class FakeDescriptor(DccDescriptor):
     def launch_argv(
         self, install: DccInstall, bootstrap: Path, files: list[Path], *, background: bool = False
     ) -> list[str]:
-        self.background = background
-        return [sys.executable, str(bootstrap), *[str(f) for f in files]]
+        return [sys.executable, *(["--background"] if background else []), str(bootstrap), *[str(f) for f in files]]
+
+
+def use_launchers(agent: Any, launchers: dict[str, DccLauncher]) -> None:
+    """The agent's launcher catalog from these launchers, probed in this process
+    (instead of a ``launchers`` environment built from the org's lock)."""
+    agent.launcher_catalog_override = lambda _org, _entity: build_catalog(launchers, ProbeCache(agent.home))
 
 
 class GoodPlugin(DccPlugin):

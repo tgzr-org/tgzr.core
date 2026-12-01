@@ -1,6 +1,6 @@
 ---
 name: tgzr-dcc-plugin
-description: Write a tgzr DCC plugin, a studio tool that runs inside a DCC (Blender 5.3 first; Maya, Houdini, Nuke later) in the environment of the entity being worked on, calling the org through module contracts. Use when creating or changing a Blender plugin for tgzr (BlenderPlugin, the tgzr.dcc.blender.plugins entry point, the TGZR menu, ctx.register_class, ctx.menu, ctx.session), enabling a plugin for some shots with environment specs, understanding how the agent launches a DCC (probe, provided packages, --target package folder, bootstrap), the one-context-per-process rule and the relaunch offer, testing a plugin inside Blender in background mode, or adding a new DCC integration (descriptor, integration package, plugin base class).
+description: Write a tgzr DCC plugin, a studio tool that runs inside a DCC (Blender 5.3 first; Maya, Houdini, Nuke later) in the environment of the entity being worked on, calling the org through module contracts. Use when creating or changing a Blender plugin for tgzr (BlenderPlugin, the tgzr.dcc.blender.plugins entry point, the TGZR menu, ctx.register_class, ctx.menu, ctx.session), enabling a plugin for some shots with environment specs, understanding how the agent launches a DCC (probe, provided packages, --target package folder, bootstrap), the one-context-per-process rule and the relaunch offer, testing a plugin inside Blender in background mode, making DCCs available with launchers (the `launchers` environment profile, tgzr.launchers entry points, DccLauncher, launch recipes), or adding a new DCC integration (launcher, integration package, plugin base class).
 ---
 
 # Writing a DCC plugin for tgzr
@@ -11,30 +11,42 @@ the entity being worked on (a shot, an asset...), without touching what the DCC 
 
 Packages:
 
-- `tgzr.dcc.core`: the contract (descriptor, probe, bootstrap, `DccPlugin`,
+- `tgzr.dcc.core`: the contract (launchers, probe, bootstrap, `DccPlugin`,
   `DccContext`, one context per process). Ships this skill.
-- `tgzr.dcc.blender`: the Blender integration (`BlenderDescriptor`, the TGZR add-on,
+- `tgzr.dcc.blender`: the Blender integration (`BlenderLauncher`, the TGZR add-on,
   `BlenderPlugin`, `BlenderContext`) and a reference plugin, `tgzr.dcc.blender.example`.
 
 ## How a DCC session starts
+
+**First, the org makes Blender available (V3-D60):** an admin adds `tgzr.dcc.blender`
+to the **`launchers`** environment profile, usually at the org root (a show may pin
+another version). Nothing is added by default, and the agent never uses launchers from
+its own environment: without that spec, no DCC can be opened.
 
 The artist picks a context in the TGZR desktop and clicks **Open in Blender** (Context
 page, or the deep link `tgzr://<org>/context/<id>?run=blender`). The client asks the
 local agent: `app.context.agent.run(entity, "dcc:blender", [file...], dcc="blender")`.
 The agent then:
 
-1. **finds Blender**: standard install folders per OS, Steam, the Windows Store, and the
-   executables or folders listed in `TGZR_DCC_BLENDER_PATHS`;
-2. **probes** each install once (`blender -b --factory-startup --python-expr ...`):
-   Blender and Python versions, platform, and the distributions Blender bundles (the
-   **provided** set). Probes are cached in `<home>/dcc/blender/`, per executable and
-   modification time;
-3. asks the org for `environments.context` with that target and provided set, and picks
+1. **builds the context's `launchers` environment** (a venv with the computer's Python,
+   from the org's lock) and runs `python -m tgzr.dcc.core.probe` in it. The launchers of
+   that environment (`tgzr.launchers` entry points, here `BlenderLauncher`):
+   - **find Blender**: standard install folders per OS, Steam, the Windows Store, and the
+     executables or folders listed in `TGZR_DCC_BLENDER_PATHS`;
+   - **probe** each install once (`blender -b --factory-startup --python-expr ...`):
+     Blender and Python versions, platform, and the distributions Blender bundles (the
+     **provided** set), cached in `<home>/dcc/blender/` per executable and modification time;
+   - write a **catalog** (JSON): the installs, their probes and their **launch recipes**.
+
+   The agent reads only that catalog (cached in `<home>/launchers/`, per lock hash, while
+   the executables keep their modification times; `tgzr launchers --org ... --context ...
+   [--refresh]` shows it). Every command it runs comes from code the org resolved;
+2. asks the org for `environments.context` with that target and provided set, and picks
    the **highest Blender in the spec's version range** (`interpreter`, for example
    `~=5.3.0`); none fits: "SH010 needs Blender ~=5.3.0; installed: 5.2.1, 5.4.0";
-4. builds (once per lock hash) a **`--target` package folder** with Blender's own Python.
+3. builds (once per lock hash) a **`--target` package folder** with Blender's own Python.
    Provided packages are constrained at their bundled versions and never installed;
-5. starts `blender [file] --python <env>/tgzr_bootstrap.py` with the context variables
+4. fills the install's launch recipe: `blender [file] --python <env>/tgzr_bootstrap.py`, with the context variables
    (`TGZR_ORG`, `TGZR_CONTEXT`, `TGZR_LOCK_HASH`, `TGZR_AGENT_URL`,
    `TGZR_AGENT_SECRET`, `traceparent`), `TGZR_DCC_SITE` and the spec's `env`. Nothing
    goes on `PYTHONPATH`.
@@ -294,12 +306,16 @@ Do not keep state that assumes the context can change inside a process.
 
 ## Adding another DCC
 
-One descriptor, one integration package, one plugin base class and one check (like `tgzr.tools.devops ci blender`); nothing
-changes in the org or the agent:
+One launcher, one integration package, one plugin base class and one check (like `tgzr.tools.devops ci blender`); nothing
+changes in the org, the agent or the desktop executable:
 
-- a `DccDescriptor` subclass (`find_installs`, `probe_argv`, `launch_argv` honouring
-  `background=`, optionally `launch_env` and `version_expr`) in the
-  `tgzr.dcc.descriptors` entry point group;
+- a `DccLauncher` subclass (`find_installs`, `probe_argv`, `launch_argv` honouring
+  `background=`, optionally `launch_env` and `version_expr`) in the `tgzr.launchers`
+  entry point group. The launcher probe turns `launch_argv` / `launch_env` into a
+  `LaunchRecipe` (data: `{bootstrap}`, `{site}`, `{file}`, `{files}`); override
+  `launch_recipe` for a command they cannot express, and set `has_background = False`
+  for a DCC without a background mode. Orgs add the package to their `launchers`
+  environment profile;
 - a package `tgzr.dcc.<name>` whose module defines `CONTEXT_CLASS`, `PLUGIN_BASE` and
   `install(runtime)` / `refresh(runtime)` / `uninstall(runtime)` (the menu, the save and
   load hooks writing and checking the context), `is_background()` / `schedule(fn)` /

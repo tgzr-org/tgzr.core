@@ -59,7 +59,7 @@ class ActionsDocument(BaseModel):
     disabled: list[str] = Field(default_factory=list[str])
 
 
-PROFILES = ("python",)  # always listed on the Environments page; others come from the specs
+PROFILES = ("python", "launchers")  # always listed on the Environments page; others come from the specs
 
 
 class ThemeDocument(BaseModel):

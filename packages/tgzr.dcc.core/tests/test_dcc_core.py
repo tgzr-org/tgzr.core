@@ -12,10 +12,10 @@ from importlib.metadata import EntryPoint
 from pathlib import Path
 
 import pytest
-from dcc_fakes import FakeAgent, FakeDescriptor, GoodPlugin
+from dcc_fakes import FakeAgent, FakeLauncher, GoodPlugin
 from tgzr.dcc.core import ContextStamp, DccContext, EntityRef, decide_open
 from tgzr.dcc.core.bootstrap import BootstrapError, check_lock_header, interpreter_target
-from tgzr.dcc.core.descriptor import DccInstall, DccProbe, ProbeFailed, parse_probe_output
+from tgzr.dcc.core.launcher import DccInstall, DccProbe, ProbeFailed, parse_probe_output
 from tgzr.dcc.core.plugins import load_plugins, unload_plugins
 from tgzr.dcc.core.registry import DccNotInstalled, ProbeCache, choose_install, place_bootstrap
 from tgzr.dcc.core.runtime import AgentLink
@@ -28,7 +28,7 @@ def fake_dcc(tmp_path):
     exe = tmp_path / "fakedcc-5.3" / "fakedcc.exe"
     exe.parent.mkdir()
     exe.write_text("")
-    return FakeDescriptor({exe: "5.3.0"}), exe
+    return FakeLauncher({exe: "5.3.0"}), exe
 
 
 def test_probe_reads_the_interpreter_and_its_distributions(fake_dcc):
@@ -62,6 +62,66 @@ def test_probes_are_cached_per_executable_and_mtime(fake_dcc, tmp_path):
     os.utime(exe, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))  # the DCC was updated
     cache.probe(desc, install)
     assert desc.probes == 2
+
+
+# -- the launcher catalog (V3-D60) ----------------------------------------------------------
+
+
+class BrokenFinder(FakeLauncher):
+    name = "broken"
+
+    def find_installs(self):
+        raise OSError("disk gone")
+
+
+def test_the_catalog_lists_installs_probes_and_launch_recipes(fake_dcc, tmp_path):
+    from tgzr.dcc.core.catalog import LauncherCatalog, build_catalog
+    from tgzr.dcc.core.launcher import fill_recipe
+
+    desc, exe = fake_dcc
+    catalog = build_catalog({"fakedcc": desc, "broken": BrokenFinder({})}, ProbeCache(tmp_path / "home"), errors=["x"])
+    assert catalog.errors == ["x"]
+    assert catalog.launchers["broken"].installs == [] and "disk gone" in catalog.launchers["broken"].errors[0]
+    entry = catalog.launchers["fakedcc"]
+    assert (entry.title, entry.kind, entry.paths_env_var) == ("FakeDCC", "dcc", "TGZR_DCC_FAKEDCC_PATHS")
+    [(install, probe)] = entry.probed()
+    assert install.executable == exe and install.name == "fakedcc" and probe.dcc_version == "5.3.0"
+    recipe = entry.recipe(exe)
+    assert recipe.argv == [sys.executable, "{bootstrap}", "{files}"]
+    assert recipe.background_argv == [sys.executable, "--background", "{bootstrap}", "{files}"]
+    a, b = tmp_path / "a", tmp_path / "b"
+    argv, env = fill_recipe(recipe, bootstrap=tmp_path / "boot.py", site=tmp_path / "site", files=[a, b])
+    assert argv == [sys.executable, str(tmp_path / "boot.py"), str(a), str(b)]
+    assert env == {"TGZR_DCC_SITE": str(tmp_path / "site"), "TGZR_DCC_NAME": "fakedcc"}
+    # JSON both ways (the agent reads what the probe wrote), fresh until the DCC changes
+    again = LauncherCatalog.model_validate_json(catalog.model_dump_json())
+    assert again == catalog and again.fresh()
+    st = exe.stat()
+    os.utime(exe, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    assert not again.fresh()
+
+
+def test_a_recipe_the_sentinels_cannot_express_is_refused(tmp_path):
+    from tgzr.dcc.core.launcher import DccInstall as Install
+
+    class SecondFileOnly(FakeLauncher):
+        def launch_argv(self, install, bootstrap, files, *, background=False):
+            return [sys.executable, str(files[-1])]
+
+    with pytest.raises(ValueError, match="override launch_recipe"):
+        SecondFileOnly({}).launch_recipe(Install(name="fakedcc", executable=tmp_path / "x"))
+
+
+def test_the_probe_program_writes_the_catalog(fake_dcc, tmp_path, monkeypatch, capsys):
+    from tgzr.dcc.core import probe as probe_mod
+
+    desc, exe = fake_dcc
+    monkeypatch.setattr(probe_mod, "launchers", lambda: ({"fakedcc": desc}, ["other (x:y): ImportError: nope"]))
+    out = tmp_path / "out" / "catalog.json"
+    assert probe_mod.main(["--home", str(tmp_path / "home"), "--out", str(out)]) == 0
+    data = json.loads(out.read_text())
+    assert data["format"] == 1 and data["launchers"]["fakedcc"]["installs"][0]["executable"] == str(exe)
+    assert "ImportError: nope" in capsys.readouterr().err
 
 
 # -- choosing the install -------------------------------------------------------------------

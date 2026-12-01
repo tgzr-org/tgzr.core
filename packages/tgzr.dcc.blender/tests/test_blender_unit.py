@@ -1,4 +1,4 @@
-"""tgzr.dcc.blender without Blender: the descriptor, the integration's entry
+"""tgzr.dcc.blender without Blender: the launcher, the integration's entry
 points and the example plugin's org calls."""
 
 from __future__ import annotations
@@ -11,10 +11,11 @@ from typing import Any
 import pytest
 import tgzr.dcc.blender as integration
 from tgzr.dcc.blender import BlenderContext, BlenderPlugin
-from tgzr.dcc.blender.descriptor import BlenderDescriptor
 from tgzr.dcc.blender.example import ExamplePlugin, context_tasks, mark_done, submit_render
+from tgzr.dcc.blender.launcher import BlenderLauncher
 from tgzr.dcc.core import DccInstall, EntityRef
-from tgzr.dcc.core.registry import descriptors
+from tgzr.dcc.core.launcher import fill_recipe
+from tgzr.dcc.core.registry import launchers
 
 EXE = "blender.exe" if sys.platform == "win32" else "blender"
 
@@ -31,14 +32,14 @@ def test_installs_come_from_the_standard_folders_and_the_env_var(tmp_path, monke
     portable = _exe(tmp_path / "tools" / "blender-5.2.1-windows-x64")
     loose = _exe(tmp_path / "custom")
     monkeypatch.setenv("TGZR_DCC_BLENDER_PATHS", f"{portable.parent}{';' if sys.platform == 'win32' else ':'}{loose}")
-    desc = BlenderDescriptor(patterns=[str(tmp_path / "Blender Foundation" / "Blender*" / EXE), str(std)])
+    desc = BlenderLauncher(patterns=[str(tmp_path / "Blender Foundation" / "Blender*" / EXE), str(std)])
     installs = desc.find_installs()
     assert [(i.executable, i.version) for i in installs] == [(portable, "5.2.1"), (loose, None), (std, "5.3")]
     assert all(i.name == "blender" for i in installs)
 
 
 def test_probe_and_launch_commands(tmp_path):
-    desc = BlenderDescriptor(patterns=[])
+    desc = BlenderLauncher(patterns=[])
     exe = _exe(tmp_path / "b")
     install = DccInstall(name="blender", executable=exe)
     assert desc.probe_argv(install, "print(1)") == [str(exe), "-b", "--factory-startup", "--python-expr", "print(1)"]
@@ -58,8 +59,25 @@ def test_probe_and_launch_commands(tmp_path):
     assert "bpy" in desc.version_expr
 
 
+def test_the_launch_recipe_is_data_the_agent_fills(tmp_path):
+    desc = BlenderLauncher(patterns=[])
+    exe = _exe(tmp_path / "b")
+    recipe = desc.launch_recipe(DccInstall(name="blender", executable=exe))
+    assert recipe.argv == [str(exe), "{file}", "--python", "{bootstrap}"]
+    assert recipe.background_argv == [str(exe), "-b", "{file}", "--python", "{bootstrap}"]
+    assert recipe.env == {"TGZR_DCC_SITE": "{site}", "TGZR_DCC_NAME": "blender"}
+    boot, site, blend = tmp_path / "boot.py", tmp_path / "site", tmp_path / "a.blend"
+    assert fill_recipe(recipe, bootstrap=boot, site=site, files=[]) == (
+        [str(exe), "--python", str(boot)],
+        {"TGZR_DCC_SITE": str(site), "TGZR_DCC_NAME": "blender"},
+    )
+    argv, _env = fill_recipe(recipe, bootstrap=boot, site=site, files=[blend], background=True)
+    assert argv == desc.launch_argv(DccInstall(name="blender", executable=exe), boot, [blend], background=True)
+
+
 def test_the_integration_is_declared():
-    assert isinstance(descriptors()["blender"], BlenderDescriptor)
+    found, errors = launchers()
+    assert isinstance(found["blender"], BlenderLauncher) and not errors
     eps = {ep.name: ep.value for ep in entry_points(group="tgzr.dcc.blender.plugins")}
     assert eps["example"] == "tgzr.dcc.blender.example:ExamplePlugin"
     assert integration.CONTEXT_CLASS is BlenderContext and integration.PLUGIN_BASE is BlenderPlugin

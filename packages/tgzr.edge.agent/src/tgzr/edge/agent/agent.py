@@ -296,8 +296,9 @@ class Agent:
         self._processes: dict[str, ProcessRecord] = {}
         self._lock = threading.Lock()
         self.clients = ClientManager(self)  # managed org clients (desktop.md, M5)
-        # DCC descriptors by name; None: the tgzr.dcc.descriptors entry points (dcc.md)
-        self.dcc_descriptors: Mapping[str, Any] | None = None
+        # Tests only: the launcher catalog without a launchers environment, (org, entity_id) -> catalog.
+        # Otherwise it comes from the context's `launchers` profile (V3-D60, dcc.py).
+        self.launcher_catalog_override: Callable[[str, str | None], Any] | None = None
 
     # -- contexts -------------------------------------------------------------
 
@@ -503,10 +504,10 @@ class Agent:
         name = dcc_name(profile, dcc)
         if name and lock_hash and job_token:
             lock_text = self.org_api.lock(org, lock_hash, token=job_token)
-            choice = choose_dcc_for_lock(self, name, lock_text, what=f"job {lock_hash[:12]}", progress=progress)
+            choice = choose_dcc_for_lock(self, org, name, lock_text, what=f"job {lock_hash[:12]}", progress=progress)
             dcc = choice.mapping
         elif name:
-            # dcc.md "Launching": probe the chosen install, ask the org with its target and provided set
+            # dcc.md "Launching": the launchers' catalog, then the org with the install's target and provided set
             choice = choose_dcc(self, org, entity_id, profile, name, progress=progress)
             dcc = choice.mapping
         elif not argv and entry is None:
@@ -548,13 +549,13 @@ class Agent:
             if command[0] in ("python", "python3", "python.exe"):
                 command[0] = str(info.python)
         elif info.kind == "target" and choice is not None:
-            # dcc.md: the DCC's executable with the bootstrap, copied next to the environment
+            # dcc.md: the install's launch recipe, with the bootstrap copied next to the environment
             command, launch_env = choice.launch(info, [Path(a) for a in argv], background=background)
             child_env.update(launch_env)
             if entry is not None:
                 child_env["TGZR_DCC_ENTRY"] = entry
         elif info.kind == "target":
-            # A bare embedded interpreter given by path (no descriptor): PYTHONPATH.
+            # A bare embedded interpreter given by path (no launcher): PYTHONPATH.
             child_env["PYTHONPATH"] = os.pathsep.join(
                 p for p in (str(info.env_path), child_env.get("PYTHONPATH", "")) if p
             )

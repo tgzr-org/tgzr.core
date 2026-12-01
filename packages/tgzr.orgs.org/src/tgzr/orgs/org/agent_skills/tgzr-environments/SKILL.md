@@ -16,6 +16,7 @@ Three pieces (V3-D18 to V3-D22):
 | Profile | Used by | Built as |
 |---|---|---|
 | `python` | `tgzr run`, REPL, headless tools | venv (uv-managed CPython) |
+| `launchers` | the agent's launcher probe (V3-D60): packages whose `tgzr.launchers` entry points find, probe and start DCCs, e.g. `tgzr.dcc.blender`; usually set at the org root, pinnable per show. Nothing by default: without it no DCC opens | venv (the computer's Python) |
 | `dcc:<name>` (`dcc:blender`) | DCC sessions | `--target` folder for the DCC's interpreter |
 | `farm:<name>` | farm jobs | venv or `--target` |
 

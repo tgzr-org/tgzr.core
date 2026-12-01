@@ -95,6 +95,10 @@ class AgentClient:
                     raise AgentError(str(data.get("error")), 0, data)
         raise AgentError("the agent closed the progress stream without a result")
 
+    def launchers(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """``POST /launchers``: the launcher catalog of a context or a lock (V3-D60)."""
+        return self._json("POST", "/launchers", dict(body))
+
     def run(self, body: Mapping[str, Any]) -> dict[str, Any]:
         return self._json("POST", "/run", dict(body))
 

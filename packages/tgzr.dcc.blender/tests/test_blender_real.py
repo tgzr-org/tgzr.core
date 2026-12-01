@@ -22,7 +22,8 @@ from pathlib import Path
 import pytest
 from agent_fakes import FakeOrg
 from dcc_fakes import FakeAgent
-from tgzr.dcc.blender.descriptor import BlenderDescriptor
+from tgzr.dcc.blender.launcher import BlenderLauncher
+from tgzr.dcc.core.catalog import build_catalog
 from tgzr.dcc.core.registry import ProbeCache
 from tgzr.edge.agent import Agent, TokenBroker, UvBuilder
 from tgzr.libs.package_management.resolve import Target, compile_lock
@@ -57,7 +58,7 @@ def blender() -> Path:
 
 @pytest.fixture(scope="module")
 def probe(blender, tmp_path_factory):
-    desc = BlenderDescriptor(patterns=[])
+    desc = BlenderLauncher(patterns=[])
     os.environ[desc.paths_env_var] = str(blender)
     try:
         [install] = desc.find_installs()
@@ -240,7 +241,10 @@ def test_two_shots_in_blender(blender, probe, wheels, tmp_path, monkeypatch):
         agent.publisher_policy.approve("https://pypi.org/simple", "pypi")  # the locks' index, as 'tgzr approve'
         monkeypatch.setenv("TGZR_DCC_BLENDER_PATHS", str(blender))
         monkeypatch.setenv("UV_FIND_LINKS", str(wheels))  # the org's index serving this repository's wheels
-        agent.dcc_descriptors = {"blender": BlenderDescriptor(patterns=[])}
+        # this Blender only (the launchers environment would find the standard installs too)
+        agent.launcher_catalog_override = lambda _org, _entity: build_catalog(
+            {"blender": BlenderLauncher(patterns=[])}, ProbeCache(home)
+        )
 
         plan_a = agent.prepare_run(org.url, "sh010", "dcc:blender", [])
         plan_b = agent.prepare_run(org.url, "sh020", "dcc:blender", [])
@@ -383,3 +387,34 @@ def test_bootstrap_refuses_another_interpreter(blender, tmp_path):
     )
     assert proc.returncode == 1
     assert "built for Python 3.11" in proc.stdout + proc.stderr
+
+
+@pytest.mark.slow
+@pytest.mark.network
+def test_the_launchers_environment_finds_blender(blender, wheels, tmp_path, monkeypatch):
+    """V3-D60: the agent builds the org's `launchers` lock (tgzr.dcc.blender from this
+    repository's wheels) for this computer, runs the launcher probe in it and reads the catalog."""
+    from tgzr.edge.agent.agent import host_target
+    from tgzr.edge.agent.dcc import catalog_for_lock, farm_dccs
+
+    host = host_target()
+    pins = [f"{w.name.split('-')[0].replace('_', '.')}=={w.name.split('-')[1]}" for w in wheels.glob("*.whl")]
+    lock = compile_lock(
+        ["tgzr.dcc.blender"],
+        Target(host["python_version"], host["python_platform"]),
+        indexes=["https://pypi.org/simple"],
+        find_links=[str(wheels)],
+        constraints=pins,
+        spec_hash="spec-launchers",
+    )
+    home = tmp_path / "home"
+    agent = Agent(home, broker=TokenBroker(home / "agent" / "locks", store=MemoryTokenStore()), builder=UvBuilder())
+    agent.publisher_policy.approve("https://pypi.org/simple", "pypi")
+    monkeypatch.setenv("TGZR_DCC_BLENDER_PATHS", str(blender))
+    monkeypatch.setenv("UV_FIND_LINKS", str(wheels))
+    catalog = catalog_for_lock(agent, "https://org.test", lock.lock_hash, lock.text)
+    entry = catalog.launchers["blender"]
+    ours = [i for i in entry.installs if Path(i.executable) == blender]
+    assert ours and ours[0].probe is not None and ours[0].probe.dcc_version.startswith("5.3")
+    assert ours[0].launch.argv[-2:] == ["--python", "{bootstrap}"]
+    assert any(d["version"].startswith("5.3") for d in farm_dccs(catalog))

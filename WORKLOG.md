@@ -118,6 +118,20 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**On `main` since 0.331 (2026-12-01, for 0.332): launchers (V3-D60, ANDARTECH's item 11).** A
+binary-started agent knew no DCC: descriptors were read from the agent's own environment. Now:
+`DccDescriptor` is `DccLauncher` (base `Launcher`), entry point group `tgzr.launchers` (was
+`tgzr.dcc.descriptors`, no alias); a new environment profile `launchers` holds the launcher packages;
+the agent builds it, runs `python -m tgzr.dcc.core.probe` there and reads only the catalog it writes
+(installs, probes, launch recipes as data), cached in `<home>/launchers/` per lock hash. No default and
+no fallback: **an org must add `tgzr.dcc.blender` to its `launchers` profile** (usually at the org root)
+or no DCC opens, dev workspaces included. New: `tgzr launchers --org --context [--refresh]`, agent
+`POST /launchers`, org `POST /hosts/me/launchers` (host credential: the org root's launchers lock for
+`tgzr reactors report-dccs`); a farm job chooses its DCC from the node's latest catalog. Manage's
+Environments page always lists `launchers`. Checked: the affected suites; the real-Blender tests
+(`-m blender`, incl. the new `test_the_launchers_environment_finds_blender`) not run yet. Dev orgs
+(DevOrgV304...) need a `launchers` spec with `tgzr.dcc.blender` after upgrading.
+
 **On `main` since 0.328 (2026-11-29, for 0.329):** the agent's refused refresh token means "sign
 in again" and its unexpected errors are logged in `<home>/agent/logs/agent.log` (600f495); `/info`
 says client API 3.1 (d3b0c69); the client checks for UI updates by itself (b4d2080); and **the

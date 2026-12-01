@@ -99,6 +99,11 @@ def parser() -> argparse.ArgumentParser:
     sup.add_argument("--org", required=True)
     sup.add_argument("--workdir", default=None, help="default: <home>/reactors/<org host>")
     sup.add_argument("--index", default="", help="the package index to install reactors from (default: uv's)")
+    lc = sub.add_parser("launchers", help="what the launchers of a context find on this computer (V3-D60)")
+    lc.add_argument("--org", required=True, help="the org's URL")
+    lc.add_argument("--context", required=True, help="the entity id (its `launchers` environment profile)")
+    lc.add_argument("--refresh", action="store_true", help="probe again (a DCC installed or removed since)")
+    lc.add_argument("--json", action="store_true", help="the catalog as JSON")
     envs = sub.add_parser("envs", help="the environment store")
     es = envs.add_subparsers(dest="envs_command", required=True)
     es.add_parser("list", help="the environments, their size and use")
@@ -221,11 +226,47 @@ def _host_credential(org: str) -> dict[str, str] | None:
     return json.loads(raw) if raw else None
 
 
+def _launchers(client: AgentClient, args: argparse.Namespace) -> int:
+    body = {"org": args.org, "entity_id": args.context, "refresh": bool(args.refresh)}
+    catalog = client.launchers(body)
+    if args.json:
+        print(json.dumps(catalog, indent=1))
+        return 0
+    for error in catalog.get("errors") or []:
+        print(f"! {error}")
+    launchers = catalog.get("launchers") or {}
+    if not launchers:
+        print("no launcher in this context's `launchers` environment (add e.g. tgzr.dcc.blender to it)")
+    for name, entry in sorted(launchers.items()):
+        print(f"{entry.get('title') or name} ({name}, {entry.get('kind')})")
+        for i in entry.get("installs") or []:
+            probe = i.get("probe") or {}
+            what = f"{probe.get('dcc_version')}, Python {probe.get('python_version')}" if probe else ""
+            print(f"  {i['executable']}" + (f"  [{what}]" if what else ""))
+        if not entry.get("installs"):
+            print(f"  not found (install it, or list its executable in {entry.get('paths_env_var')})")
+        for error in entry.get("errors") or []:
+            print(f"  ! {error}")
+    return 0
+
+
 def _report_dccs(http: Any, org: str, home: Path) -> str:
-    """Probe this machine's DCCs and send them (``POST /hosts/me/dccs``); a sentence."""
+    """Probe this machine's DCCs with the org's `launchers` environment and send them
+    (``POST /hosts/me/dccs``); a sentence."""
+    from tgzr.dcc.core.catalog import LauncherCatalog
+
+    from .agent import host_target
     from .dcc import farm_dccs
 
-    dccs = farm_dccs(home)
+    r = http.post(f"{org}/hosts/me/launchers", json=host_target())
+    r.raise_for_status()
+    lock = r.json()
+    if not lock.get("lock_hash"):
+        raise RuntimeError(f"the org could not resolve its `launchers` environment: {lock.get('error')}")
+    catalog = LauncherCatalog.model_validate(
+        _client(home).launchers({"org": org, "lock_hash": lock["lock_hash"], "lock_text": lock.get("lock_text")})
+    )
+    dccs = farm_dccs(catalog)
     r = http.post(f"{org}/hosts/me/dccs", json={"dccs": dccs})
     r.raise_for_status()
     names = ", ".join(f"{d['name']} {d['version']}" for d in dccs) or "none"
@@ -357,6 +398,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"signed out of {args.org}")
         elif args.command in ("run", "python"):
             return _run(client, args)
+        elif args.command == "launchers":
+            return _launchers(client, args)
         elif args.envs_command == "list":
             rows = client.environments()
             if not rows:
