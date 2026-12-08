@@ -42,7 +42,15 @@ def build_host() -> NiceApp:
 
 
 def build_package(calls: list) -> ActionPackage:
-    @action("render", title="Render", icon="movie", contexts=["host.*"], item=EntityRef, entity_types=("shot",))
+    @action(
+        "render",
+        title="Render",
+        icon="movie",
+        tooltip="Submit a render",
+        contexts=["host.*"],
+        item=EntityRef,
+        entity_types=("shot",),
+    )
     async def render(ctx: ActionCtx) -> ActionResult | None:
         values = await ctx.ask(RenderForm, title="Render")
         if values is None:
@@ -103,7 +111,7 @@ def test_contexts_and_actions_are_registered(setup):
     reg = manager.actions
     assert set(reg.contexts()) >= {"host.bar", "host.menu", "host.slot", "manage.context"}
     ids = {a.full_id for a in reg.actions()}
-    assert {"studio.render", "contrib.first", "manage.open_in_blender"} <= ids
+    assert {"studio.render", "contrib.first"} <= ids and "manage.open_in_blender" not in ids  # Native Apps' now
     assert reg.targets(reg.get("contrib.typo")) == []  # reported on Manage: no installed context
     assert reg.targets(reg.get("studio.render")) == ["host.bar", "host.menu", "host.slot"]
 
@@ -173,6 +181,18 @@ async def test_the_bar_renders_greys_out_and_survives_errors(user: User, setup):
     user.find(marker="action-contrib.crash").click()
     await user.should_see("Crash failed: kaput")
     await user.should_see(marker="alive")
+
+
+async def test_a_menu_item_s_tooltip_is_on_its_icon_only(user: User, setup):
+    """Over the whole item, a tooltip covers the items below it."""
+    manager, _rt, _ = setup
+    _host_page(manager)
+    await user.open("/")
+    await user.should_see(marker="action-menu-studio.render")
+    [item] = user.find(marker="action-menu-studio.render").elements
+    [icon] = [e for e in item.descendants() if isinstance(e, ui.icon)]
+    tips = {e.props.get("target"): e.text for e in item.descendants() if isinstance(e, ui.tooltip)}
+    assert tips == {f"#{icon.html_id}": "Submit a render"}
 
 
 async def test_switching_an_action_off_hides_it_and_manage_lists_actions(user: User, setup):

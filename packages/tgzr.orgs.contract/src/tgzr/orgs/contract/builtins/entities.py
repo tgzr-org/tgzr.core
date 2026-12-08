@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, Field
 from tgzr.orgs.contract.events import DomainEvent
@@ -301,5 +301,5 @@ class EntityRef:
 
 
 def _field(row: Any, name: str) -> str:
-    value = row.get(name) if isinstance(row, Mapping) else getattr(row, name, None)
+    value: Any = cast("Mapping[str, Any]", row).get(name) if isinstance(row, Mapping) else getattr(row, name, None)
     return "" if value is None else str(value)

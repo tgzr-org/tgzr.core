@@ -1,0 +1,42 @@
+[project]
+name = "tgzr.edge.native_apps.blender"
+dynamic = ["version"]
+description = "Blender for Native Apps (V3-D61): the native app plugin running Blender with its packages, and its Open in Blender action"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "tgzr.libs.native_apps",
+    "tgzr.edge.nice_apps.native_apps",  # actions_for (imported by the client only)
+]
+
+[project.entry-points."tgzr.native_apps"]
+blender = "tgzr.edge.native_apps.blender:Blender"
+
+[project.entry-points."tgzr.edge.actions"]
+native_app_blender = "tgzr.edge.native_apps.blender.actions:package"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/native_apps/blender/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

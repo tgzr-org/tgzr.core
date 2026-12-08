@@ -27,6 +27,7 @@ import hashlib
 import json
 import random
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping
@@ -299,12 +300,13 @@ class OrgSession:
                     attempt += 1
                     continue
                 if not safe_to_retry:
-                    e.add_note(
+                    _add_note(
+                        e,
                         f"{method} {url} was not retried: a command is retried only with an idempotency_key "
-                        "(it may have run; retry it yourself with a key if it must not run twice)"
+                        "(it may have run; retry it yourself with a key if it must not run twice)",
                     )
                 else:
-                    e.add_note(f"{method} {url} failed after {attempt + 1} attempts; is the org reachable?")
+                    _add_note(e, f"{method} {url} failed after {attempt + 1} attempts; is the org reachable?")
                 raise
             if response.status_code == 401 and not reauthenticated:
                 # The token expired or was rotated: one fresh token, one retry.
@@ -710,3 +712,14 @@ class EventStream(Iterator[StoredEvent]):
             return None  # already delivered (a server resending after a reconnect)
         self.position = position
         return event
+
+
+def _add_note(error: BaseException, note: str) -> None:
+    """``error.add_note(note)``; on Python 3.10 (an app's embedded Python), which has no notes,
+    the note is kept in ``__notes__`` and appended to the message, so it is still shown."""
+    if sys.version_info >= (3, 11):
+        error.add_note(note)
+        return
+    error.__notes__ = [*getattr(error, "__notes__", []), note]  # type: ignore[attr-defined]
+    if error.args and isinstance(error.args[0], str):
+        error.args = (f"{error.args[0]}\n{note}", *error.args[1:])

@@ -17,7 +17,7 @@ Options resolve as flag > env > default. Environment variables use the
 In a tgzr.core checkout (V3-D46: GitHub Actions only builds the release artifacts)::
 
     tgzr.tools.devops ci all [--slow] [--blender] [--audit] [--keep-going]
-    tgzr.tools.devops ci <check>       # workspace, lint, types, skills, schemas, contracts, docs, test, audit, blender
+    tgzr.tools.devops ci <check>       # workspace, lint, types, skills, schemas, contracts, docs, py310, test, audit, blender
     tgzr.tools.devops image build --version 0.327 [--latest] [--push]   # a released tgzr.orgs.org
     tgzr.tools.devops image build --local                               # the checkout's code
     tgzr.tools.devops image smoke [--image NAME]
@@ -333,6 +333,13 @@ class CiDocs(CiOptions):
         self._run(["docs"])
 
 
+class CiPy310(CiOptions):
+    """The packages running inside native apps: their tests on Python 3.10 (V3-D61)."""
+
+    def cli_cmd(self) -> None:
+        self._run(["py310"])
+
+
 class CiAudit(CiOptions):
     """pip-audit on the locked set."""
 
@@ -358,6 +365,7 @@ class Ci(BaseModel):
     schemas: CliSubCommand[CiSchemas]
     contracts: CliSubCommand[CiContracts]
     docs: CliSubCommand[CiDocs]
+    py310: CliSubCommand[CiPy310]
     test: CliSubCommand[CiTest]
     audit: CliSubCommand[CiAudit]
     blender: CliSubCommand[CiBlender]

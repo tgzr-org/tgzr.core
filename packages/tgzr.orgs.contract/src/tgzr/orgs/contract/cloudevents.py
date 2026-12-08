@@ -35,7 +35,7 @@ is percent-encoded in ``source``, so any id survives the trip.
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, unquote
 
@@ -69,7 +69,7 @@ def to_cloudevent(ev: StoredEvent, org_url: str) -> dict[str, Any]:
     ``org_url`` is the org's public URL, such as ``"https://acme.tgzr.net"``.
     """
     org = _org(org_url)
-    occurred = ev.occurred_at if ev.occurred_at.tzinfo else ev.occurred_at.replace(tzinfo=UTC)
+    occurred = ev.occurred_at if ev.occurred_at.tzinfo else ev.occurred_at.replace(tzinfo=timezone.utc)
     ce: dict[str, Any] = {
         "specversion": CLOUDEVENTS_SPECVERSION,
         "id": ev.event_id,
@@ -124,7 +124,9 @@ def from_cloudevent(ce: dict[str, Any]) -> StoredEvent:
     match = _DATASCHEMA_VERSION.search(dataschema)
     if match is None:
         raise ValueError(f"CloudEvent dataschema {dataschema!r} does not end with '/v<schema_version>'")
-    time = datetime.fromisoformat(str(_required(ce, "time")))
+    raw_time = str(_required(ce, "time"))
+    # Python 3.10 (an app's embedded Python) reads no "Z" suffix
+    time = datetime.fromisoformat(raw_time[:-1] + "+00:00" if raw_time.endswith("Z") else raw_time)
     return StoredEvent(
         position=int(_required(ce, "tgzrposition")),
         event_id=str(_required(ce, "id")),

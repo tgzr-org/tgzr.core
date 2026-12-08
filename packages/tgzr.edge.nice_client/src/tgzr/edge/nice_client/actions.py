@@ -696,12 +696,13 @@ class _MenuItems(_ActionElement):
                 state = registry.state(a, ctx)
                 with ui.menu_item(on_click=self._click(registry, a, ctx)).mark(f"action-menu-{a.full_id}") as m:
                     with ui.item_section().props("avatar"):
-                        ui.icon(a.icon or "bolt")
+                        icon = ui.icon(a.icon or "bolt")
                     with ui.item_section():
                         ui.item_label(a.title)
+                    # On the icon only: over the whole item it covers the items below it.
                     tip = state if isinstance(state, str) else a.tooltip
                     if tip:
-                        m.tooltip(tip)
+                        icon.tooltip(tip)
                 if state is not True:
                     m.props("disable")
 

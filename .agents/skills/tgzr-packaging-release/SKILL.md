@@ -210,10 +210,10 @@ Push the tag only after the upload succeeded, as for your own packages.
 release artifacts. In the repository:
 
 ```sh
-uv run tgzr.tools.devops ci all                    # workspace, lint, types, skills, schemas, contracts, docs, test
+uv run tgzr.tools.devops ci all                    # workspace, lint, types, skills, schemas, contracts, docs, py310, test
 uv run tgzr.tools.devops ci all --slow --blender --audit --keep-going
 uv run tgzr.tools.devops ci test --slow            # one check: workspace, lint, types, skills, schemas,
-                                                   # contracts, docs, test, audit, blender
+                                                   # contracts, docs, py310, test, audit, blender
 ```
 
 `ci test` requires PostgreSQL (a local `pgserver`, or `--pg-url`; `--no-require-pg`

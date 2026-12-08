@@ -306,6 +306,8 @@ class HubReport:
     def lines(self) -> list[str]:
         e = self.entry
         out = [f"{e.distribution} {e.version}"]
+        if e.deprecated:
+            out.append(f"  DEPRECATED   {e.deprecated}")
         rows = [
             ("title", e.title),
             ("tagline", e.tagline),

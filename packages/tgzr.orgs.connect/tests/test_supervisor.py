@@ -104,7 +104,8 @@ def test_file_tokens_follow_the_file(tmp_path):
 
 
 def test_a_supervised_reactor_reads_its_token_file(tmp_path, monkeypatch):
-    from tgzr.orgs.reactors.sdk.settings import ReactorSettings
+    settings_module = pytest.importorskip("tgzr.orgs.reactors.sdk.settings")  # Python 3.12+: absent on 3.10
+    ReactorSettings = settings_module.ReactorSettings
 
     monkeypatch.delenv("TGZR_REACTOR_CLIENT_ID", raising=False)
     settings = ReactorSettings(org_url="https://org.test", token_file=tmp_path / "token", _env_file=None)

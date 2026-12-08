@@ -702,3 +702,21 @@ async def test_extensions_are_listed_installed_and_show_their_actions(user: User
     await user.should_see("Offers a place for actions: Details", marker="hub-action-context-browser.detail")
     user.find(marker="hub-action-link-acme-farm").click()
     await user.should_see("Farm actions", marker="hub-app-title")
+
+
+async def test_a_deprecated_package_is_marked_and_never_featured(user: User, env):
+    old = entry(
+        "acme-old",
+        "Old Tool",
+        tagline="The old way",
+        screenshots=["old.png"],  # would be featured
+        deprecated="Replaced by Notes: install Notes instead",
+    )
+    src, _ = env
+    src._entries += [old]
+    await user.open("/apps/hub")
+    await user.should_see(marker="card-acme-old")
+    await user.should_see(marker="badge-acme-old-deprecated")
+    await user.should_not_see(marker="featured-acme-old")
+    await user.open("/apps/hub/app/acme-old")
+    await user.should_see("Deprecated: Replaced by Notes: install Notes instead", marker="hub-app-deprecated")

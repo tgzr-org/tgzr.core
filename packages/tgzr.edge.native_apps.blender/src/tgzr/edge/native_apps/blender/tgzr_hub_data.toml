@@ -1,0 +1,22 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Blender for Native Apps"
+tagline = "Open Blender in the context of a project, a shot or a task"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["production"]
+provides = [
+    "Blender in Native Apps: the versions it supports and the installs found on this computer",
+    "An Open in Blender action on every entity",
+    "The packages the settings ask for, installed for the Python of the Blender version",
+]
+description = """
+Run Blender from TGZR in the context of the entity you work on. Blender installed in the
+usual places is found on its own; a portable Blender is set once in Native Apps.
+
+The settings of each entity choose the Blender version and the Python packages to add; the
+packages' startup code runs when Blender starts.
+"""
+
+[actions."native_app_blender.open_blender"]
+title = "Open in Blender"
+contexts = ["*"]

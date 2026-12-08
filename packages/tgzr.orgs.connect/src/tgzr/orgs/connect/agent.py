@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import urllib.parse
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 __all__ = ["AgentLink", "AgentTokens"]
 
@@ -47,7 +47,7 @@ class AgentLink:
         except ValueError:
             payload = {"error": r.text.strip()}
         if r.status_code >= 400:
-            message = payload.get("error") if isinstance(payload, dict) else None
+            message: Any = cast("dict[str, Any]", payload).get("error") if isinstance(payload, dict) else None
             raise RuntimeError(str(message or r.status_code))
         return payload
 

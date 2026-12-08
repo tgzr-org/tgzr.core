@@ -19,7 +19,7 @@ app = NiceApp(
     title="Entity Browser",
     description="Browse the org's entities in columns, search them, and see their details.",
     icon="view_column",
-    client_api=">=3.2,<4",  # 3: the context (Use as context), OrgSession; 3.2: action contexts
+    client_api=">=3.2,<4",  # 3: the context (Make current), OrgSession; 3.2: action contexts
     # The columns need the width: the left drawer starts hidden (its toggle stays).
     layout=ShellLayout(left_drawer=Panel(open=False)),
 )
@@ -98,10 +98,12 @@ def _already_the_context(ctx: ActionCtx) -> bool | str:
 
 
 @app.action(
-    "use_as_context",
-    title="Use as context",
+    "use_as_context",  # the id predates the title: users' switches and markers keep it
+    title="Make current",
     icon="my_location",
-    contexts=["entity_browser.*"],
+    # Its own contexts, and where other apps show an entity: a native app environment's users, a run's
+    # entity, a message's entity.
+    contexts=["entity_browser.*", "native_apps.environment_user", "processes.entity", "messages.entity"],
     item=EntityRef,
     order=1000,  # first: this app's own
     enabled=_already_the_context,
@@ -112,6 +114,21 @@ def use_as_context(ctx: ActionCtx) -> ActionResult:
     assert ctx.app is not None
     ctx.app.set_entity(ctx.item)
     return ActionResult.notify(f"Context: {ctx.item.label}")
+
+
+@app.action(
+    "show_in_browser",
+    title="Show in Entity Browser",
+    icon="view_column",
+    # Where other apps show an entity: the users of a native app environment, a run's entity, a
+    # message's entity.
+    contexts=["native_apps.environment_user", "processes.entity", "messages.entity"],
+    item=EntityRef,
+    tooltip="Open the Entity Browser on this entity (the context does not change)",
+)
+def show_in_browser(ctx: ActionCtx) -> ActionResult:
+    """The Browse page, open on the entity; the client's context stays as it is."""
+    return ActionResult.navigate(app.url(f"/?entity={ctx.item.id}"))
 
 
 # The display options: the top bar and the Settings page edit the same document,

@@ -1,0 +1,28 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Processes"
+tagline = "See the apps and scripts started for this organization, read their output, stop them"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["productivity"]
+provides = [
+    "A list of the apps and scripts started for this organization on this computer, each icon telling whether it runs, ended or failed",
+    "The output of each one, followed while it runs",
+    "Stop a run, and the processes it started",
+]
+description = """
+Everything TGZR started on this computer for this organization: the apps opened from Native
+Apps, scripts and batch runs. Read what each one printed, and stop one that hangs (its unsaved
+work is lost).
+"""
+
+[action_contexts."processes.entity"]
+title = "Run's entity"
+kind = "menu"
+item = "EntityRef"
+selection = "none"
+
+[action_contexts."processes.process"]
+title = "Process"
+kind = "toolbar"
+item = "Run"
+selection = "none"

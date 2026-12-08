@@ -12,6 +12,7 @@ from typing import Any
 from nicegui import run
 from tgzr.edge.nice_apps.messages.model import Settings
 from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.host import Host
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.orgs.modules.messages import contract
@@ -23,7 +24,15 @@ app = NiceApp(
     title="Messages",
     description="Your messages: inbox, outbox, an unread count and a mini inbox.",
     icon="mail",
-    client_api=">=3,<4",  # 3: org events (V3-D45), mentions
+    client_api=">=3.2,<4",  # 3: org events (V3-D45), mentions; 3.2: action contexts
+)
+# Where other packages' actions show (V3-D58): part of this app's API.
+entity_context = app.action_context(
+    "entity",
+    kind="menu",
+    item=EntityRef,
+    title="Message's entity",
+    description="The entity a message is about (a dropdown in the message's view)",
 )
 settings = app.document("settings", Settings)
 host = app.require(Host)

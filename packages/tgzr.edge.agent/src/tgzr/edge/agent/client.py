@@ -117,6 +117,23 @@ class AgentClient:
     def processes(self) -> list[dict[str, Any]]:
         return self._json("GET", "/processes")["processes"]
 
+    # -- generic runs (V3-D61) ----------------------------------------------------------
+
+    def spawn(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        """``POST /spawn``: ``{org, entity_id, argv, env_ops?, cwd?, label?, background?, entry?}``."""
+        return self._json("POST", "/spawn", dict(body))
+
+    def runs(self, org: str) -> list[dict[str, Any]]:
+        """One org's runs, alive and ended, newest first."""
+        return self._json("GET", "/processes?" + urllib.parse.urlencode({"org": org, "history": "1"}))["processes"]
+
+    def terminate(self, run_id: str) -> dict[str, Any]:
+        return self._json("POST", f"/processes/{run_id}/terminate")
+
+    def output(self, run_id: str, start: int = 0) -> dict[str, Any]:
+        """``{text, next, size, alive}``: the run's output from byte ``start``."""
+        return self._json("GET", f"/processes/{run_id}/output?from={int(start)}")
+
     def sign_in(self, org: str) -> None:
         self._json("POST", "/signin", {"org": org})
 

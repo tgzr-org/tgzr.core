@@ -11,6 +11,10 @@
 | ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?, background?, entry?, lock_hash?}`` (V3-D52; ``lock_hash``: a farm job's environment) |
 | ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid (or the exit code) of a ``detach: false`` run |
 | ``GET /processes/{id}?wait=<s>`` | one run's record (also ended, after an agent restart): ``ended_at``, ``exit_code``, ``output``, ``result``; ``wait`` long-polls for the end |
+| ``POST /spawn`` | ``{org, entity_id, argv, env_ops?, cwd?, label?, background?, entry?}``: a generic run, decided by the caller (Native Apps, V3-D61); ``TGZR_RUN_RESULT`` in its environment |
+| ``GET /processes?org=<url>&history=1`` | one org's runs, alive and ended, newest first (an org client: always its own org) |
+| ``POST /processes/{id}/terminate`` | end a run and its process group (killed after a grace delay) |
+| ``GET /processes/{id}/output?from=<offset>`` | a run's output from a byte offset: ``text``, ``next``, ``size``, ``alive`` |
 | ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out (also org clients) |
 | ``POST /clients/overlay``, ``POST /clients/restart`` | ``{org, packages}`` / ``{org}``: the user's packages overlay; restart (an org client: its own org only) |
 | ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``); ``GET`` rows add ``signed_in`` |
@@ -118,6 +122,17 @@ async def _body(request: Request) -> dict[str, Any]:
     except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _whole_utf8(data: bytes, nxt: int) -> tuple[bytes, int]:
+    """``data`` without a UTF-8 character cut at its end (read again from ``nxt``)."""
+    for cut in range(min(3, len(data)) + 1):
+        try:
+            (data[: len(data) - cut] if cut else data).decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        return (data[: len(data) - cut] if cut else data), nxt - cut
+    return data, nxt  # not UTF-8 at all: decoded with replacements
 
 
 def _env_payload(info: EnvInfo) -> dict[str, Any]:
@@ -376,7 +391,69 @@ def create_app(agent: Agent) -> Starlette:
             return _error(e)
 
     async def processes(request: Request) -> Response:
-        return JSONResponse({"processes": [p.to_json() for p in agent.processes()]})
+        principal = _principal(request)
+        org = request.query_params.get("org") or None
+        if principal.kind == "process" and principal.attrs.get("client") == "1":
+            org = principal.attrs.get("org") or ""  # an org client sees its own org's runs only
+        if request.query_params.get("history") or org is not None:
+            records = await run_in_threadpool(lambda: agent.runs(org))
+        else:
+            records = agent.processes()
+        return JSONResponse({"processes": [p.to_json() for p in records]})
+
+    def _run_of(request: Request) -> Any:
+        """The run of the path, when the caller may act on it (the command line, or the
+        org client of the run's org); a JSONResponse otherwise."""
+        try:
+            record = agent.process(request.path_params["id"])
+        except KeyError:
+            return JSONResponse({"error": f"no such run: {request.path_params['id']}"}, status_code=404)
+        if denied := _user_or_client(request, own_org=record.org):
+            return denied
+        return record
+
+    async def spawn(request: Request) -> Response:
+        data = await _body(request)
+        try:
+            org = str(data["org"])
+            if denied := _user_or_client(request, own_org=org):
+                return denied
+            record = await run_in_threadpool(
+                lambda: agent.spawn_command(
+                    org,
+                    str(data.get("entity_id") or ""),
+                    [str(a) for a in data.get("argv") or []],
+                    env_ops=list(data.get("env_ops") or []),
+                    cwd=str(data["cwd"]) if data.get("cwd") else None,
+                    label={str(k): str(v) for k, v in (data.get("label") or {}).items()},
+                    background=bool(data.get("background")),
+                    entry=str(data["entry"]) if data.get("entry") else None,
+                )
+            )
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+        return JSONResponse(record.to_json())
+
+    async def terminate(request: Request) -> Response:
+        record = await run_in_threadpool(_run_of, request)
+        if isinstance(record, Response):
+            return record
+        record = await run_in_threadpool(agent.terminate, record.id)
+        return JSONResponse(record.to_json())
+
+    async def output(request: Request) -> Response:
+        record = await run_in_threadpool(_run_of, request)
+        if isinstance(record, Response):
+            return record
+        try:
+            start = int(request.query_params.get("from") or 0)
+        except ValueError:
+            return JSONResponse({"error": "from: a byte offset expected"}, status_code=400)
+        data, nxt, size = await run_in_threadpool(agent.output, record.id, start)
+        data, nxt = _whole_utf8(data, nxt)
+        return JSONResponse(
+            {"text": data.decode("utf-8", errors="replace"), "next": nxt, "size": size, "alive": record.alive()}
+        )
 
     async def attach(request: Request) -> Response:
         if denied := _user_only(request):
@@ -613,6 +690,9 @@ def create_app(agent: Agent) -> Starlette:
         Route("/launchers", launchers, methods=["POST"]),
         Route("/run", run, methods=["POST"]),
         Route("/processes", processes),
+        Route("/spawn", spawn, methods=["POST"]),
+        Route("/processes/{id}/terminate", terminate, methods=["POST"]),
+        Route("/processes/{id}/output", output, methods=["GET"]),
         Route("/processes/{id}", attach, methods=["POST"]),
         Route("/processes/{id}", process, methods=["GET"]),
         Route("/signin", signin, methods=["POST"]),

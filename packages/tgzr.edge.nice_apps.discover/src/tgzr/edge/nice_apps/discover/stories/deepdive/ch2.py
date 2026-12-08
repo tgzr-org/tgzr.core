@@ -604,7 +604,7 @@ def context(s: SlideContext) -> None:
         subtitle="The entity the member works on, shared by every app",
         used=[
             "Pick a project, a shot, a task: only those you may view",
-            "Manage > Context, or the Entity Browser's **Use as context**",
+            "Manage > Context, or the Entity Browser's **Make current**",
             "A context chip in the header opens the Entity Browser",
             "Kept for the member: the `manage/context` user document",
             "A link: `tgzr://<host>/context/<id>?run=blender`",
@@ -630,7 +630,7 @@ CONTEXT_NOTES = """
 **How it is used.** The member picks a **context**: an entity of the org's tree (a project, an
 episode, a shot, a task), among those they may view. They pick it on Manage's Context page (browse
 the levels, or search), or in the **Entity Browser** (`tgzr.edge.nice_apps.entity_browser`, from
-the hub: the org's entities in columns, the selected one's details, **Use as context**). The
+the hub: the org's entities in columns, the selected one's details, **Make current**). The
 Entity Browser can show the context as a chip in the header. A `tgzr://<host>/context/<entity
 id>` link sets it from outside, `?run=blender` also starts Blender in it.
 

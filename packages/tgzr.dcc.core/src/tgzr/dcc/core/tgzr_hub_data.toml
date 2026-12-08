@@ -5,6 +5,9 @@ tagline = "Open your organization's work in Blender and other DCCs, in the right
 publisher = "TGZR"
 namespace = "dcc"
 topics = ["production"]
+deprecated = """Replaced by Native Apps: install the Native Apps org module \
+(tgzr.orgs.modules.native_apps), then members install the Blender plugin from the hub. \
+DCC sessions stays available while organizations move."""
 provides = [
     "Each DCC session gets the integration it needs, in the environment of the entity worked on",
     "The ground for your studio's DCC tools (Blender first)",

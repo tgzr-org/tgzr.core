@@ -232,16 +232,19 @@ def resolve(
     *,
     indexes: Sequence[str] = (),
     find_links: Sequence[str] = (),
+    editables: Sequence[str | Path] = (),
 ) -> dict[str, str]:
     """Pinned versions (canonical name -> version) of the whole set for the
-    target, transitive dependencies included. ``indexes``: the first is uv's
+    target, transitive dependencies included. ``editables``: local project
+    folders resolved with the set (``-e <folder>``): their dependencies are
+    pinned, they are not (they install from their folder). ``indexes``: the first is uv's
     ``--default-index``, the others ``--index``; uv searches the ``--index``
     ones first, in order, and the default last, and keeps a package on the
     first index that has it (first-index strategy). So an org index listed
     after ``tgzr/beta`` wins for a package both have: installs pass the
     indexes the same way (:func:`index_args`). ``find_links`` alone (no index)
     is for local wheel folders."""
-    if not requirements:
+    if not requirements and not editables:
         return {}
     if not indexes and not find_links:
         raise ResolutionError("no package index to resolve against")
@@ -263,7 +266,8 @@ def resolve(
     for fl in find_links:
         cmd += ["--find-links", fl]
     with tempfile.TemporaryDirectory(prefix="tgzr-resolve-") as cwd:
-        res = run(cmd, cwd=Path(cwd), input="\n".join(str(r) for r in requirements) + "\n")
+        lines = [f"-e {Path(e).resolve()}" for e in editables] + [str(r) for r in requirements]
+        res = run(cmd, cwd=Path(cwd), input="\n".join(lines) + "\n")
     if res.returncode != 0:
         raise ResolutionError(res.stderr.strip() or res.stdout.strip() or f"uv exited with {res.returncode}")
     pins: dict[str, str] = {}

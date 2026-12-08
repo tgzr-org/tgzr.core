@@ -113,7 +113,7 @@ MAX_PROJECTS = 500  # per index read through its simple root
 # The catalog's reader: bump it whenever reading a wheel changes (a new hub data field, a new kind).
 # An entry read by an older reader is read again (another org's older hub may have read it first:
 # the cache is shared by every client of the home, and a release is otherwise read once).
-READER_VERSION = 3  # 2: services; 3: actions, action contexts, extensions (V3-D59)
+READER_VERSION = 4  # 2: services; 3: actions, action contexts, extensions (V3-D59); 4: deprecated
 
 
 class Kind(enum.StrEnum):
@@ -300,6 +300,18 @@ class HubData(BaseModel):
         description="Permissions its pages need, and why in plain words: 'tasks:write' = 'Assign tasks'",
     )
     links: HubLinks = Field(default_factory=HubLinks)
+    deprecated: str | None = Field(
+        default=None,
+        description="Set when it should no longer be installed: why, and what to use instead "
+        "('Replaced by Native Apps: install the native_apps module')",
+    )
+
+    @field_validator("deprecated")
+    @classmethod
+    def _deprecation_says_why(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("deprecated: say why, and what to use instead (or leave it out)")
+        return value.strip() if value is not None else None
 
     @field_validator("actions")
     @classmethod
@@ -567,6 +579,7 @@ class CatalogEntry(BaseModel):
     reader: int = 0  # the READER_VERSION that read it (0: before readers were counted)
     problem: str = ""  # why the hub data (or the wheel) could not be fully used
     seen_at: float = 0.0  # when this catalog first read this release
+    deprecated: str = ""  # why it should no longer be installed, and what instead ("": it is not)
 
     @property
     def is_product(self) -> bool:
@@ -707,6 +720,7 @@ def build_entry(
         reader=READER_VERSION,
         problem=info.hub_data_error,
         seen_at=seen_at,
+        deprecated=hub.deprecated or "",
     )
 
 

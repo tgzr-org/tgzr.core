@@ -29,3 +29,9 @@ Installed for every member with the organization's *Messages* module.
 
 [services.requires]
 "tgzr.edge.nice_client.host.Host" = "The desktop: notifications, file pickers and links"
+
+[action_contexts."messages.entity"]
+title = "Message's entity"
+kind = "menu"
+item = "EntityRef"
+selection = "none"

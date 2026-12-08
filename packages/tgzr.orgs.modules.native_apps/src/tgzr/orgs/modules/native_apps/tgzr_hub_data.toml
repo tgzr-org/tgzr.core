@@ -1,0 +1,11 @@
+# What the hub shows for this org module (D70, V3-D42); see `tgzr.tools.devops hub-data check`.
+title = "Native Apps"
+tagline = "Run native apps such as Blender from the desktop, configured per project and shot"
+publisher = "TGZR"
+namespace = "native_apps"
+topics = ["production"]
+provides = [
+    "A settings key, native_apps.settings: per app the version, Python packages and environment variables",
+    "The values add up down the entity tree: a shot adds packages to its project's",
+    "The Native Apps app for every member",
+]

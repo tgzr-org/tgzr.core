@@ -23,8 +23,10 @@ to the **`launchers`** environment profile, usually at the org root (a show may 
 another version). Nothing is added by default, and the agent never uses launchers from
 its own environment: without that spec, no DCC can be opened.
 
-The artist picks a context in the TGZR desktop and clicks **Open in Blender** (Context
-page, or the deep link `tgzr://<org>/context/<id>?run=blender`). The client asks the
+A DCC session starts from the deep link `tgzr://<org>/context/<id>?run=blender` (or
+`tgzr run --profile dcc:blender`). The client's **Open in Blender** action of this
+system was removed (V3-D61): the one users see now is Native Apps', a separate
+system. The client asks the
 local agent: `app.context.agent.run(entity, "dcc:blender", [file...], dcc="blender")`.
 The agent then:
 

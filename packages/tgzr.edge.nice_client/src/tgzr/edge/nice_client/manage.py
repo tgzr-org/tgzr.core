@@ -31,7 +31,7 @@ from typing import Any
 
 from nicegui import ui
 from pydantic import BaseModel, Field
-from tgzr.edge.nice_client.actions import ActionBar, ActionCtx, ActionResult
+from tgzr.edge.nice_client.actions import ActionBar
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import ContextDocument, EntityRef
 from tgzr.edge.nice_client.host import ClientHost, Host
@@ -49,8 +49,6 @@ from tgzr.orgs.contract.builtins import access, entities, environments
 from tgzr.orgs.contract.builtins import org as org_contract
 
 __all__ = ["ManageSettings", "ThemeDocument", "build_app", "entity_object"]
-
-DCC_ACTIONS = (("blender", "Open in Blender"),)  # DCC sessions offered on the Context page (dcc.md)
 
 
 class ActionsDocument(BaseModel):
@@ -168,28 +166,6 @@ def build_app() -> NiceApp:
     def _actions_switched(_value: Any) -> None:
         app.context.manager.actions.refresh_elements()
 
-    for dcc, label in DCC_ACTIONS:
-
-        async def open_in(ctx: ActionCtx, dcc: str = dcc, label: str = label) -> ActionResult:
-            agent = rt().agent
-            if agent is None:
-                return ActionResult.notify("This client was not started by TGZR: no agent to start it", "negative")
-            try:
-                record = await io(lambda: agent.run(ctx.item, f"dcc:{dcc}", [], dcc=dcc))
-            except Exception as e:  # noqa: BLE001 - the agent says why (not installed, no version in range...)
-                return ActionResult.notify(f"{label}: {e}", "negative")
-            note = record.get("note") if isinstance(record, dict) else ""
-            return ActionResult.notify(f"Starting in {ctx.item.label}" + (f" ({note})" if note else ""), "info")
-
-        app.action(
-            f"open_in_{dcc}",
-            title=label,
-            icon="open_in_new",
-            contexts=["manage.context", "entity_browser.*"],
-            item=EntityRef,
-            group="dcc",
-            tooltip=f"Start a {label.removeprefix('Open in ')} session in this entity's environment",
-        )(open_in)
     header_prefs = HeaderPrefs()
     app.theme_document = theme_document  # type: ignore[attr-defined]  # the UI restores the themes from it
     app.packages_document = packages_document  # type: ignore[attr-defined]

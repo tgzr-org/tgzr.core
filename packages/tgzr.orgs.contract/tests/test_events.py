@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -103,7 +103,7 @@ def _stored(**overrides: Any) -> StoredEvent:
         "stream_version": 3,
         "event_type": Assigned.TOPIC,
         "schema_version": 1,
-        "occurred_at": datetime(2026, 11, 23, 12, 0, tzinfo=UTC),
+        "occurred_at": datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc),
         "actor": "https://idp|alice",
         "module": "contracttest",
         "data": {"assignee": "bob"},

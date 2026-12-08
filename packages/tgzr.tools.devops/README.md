@@ -119,7 +119,7 @@ other check runs on your machine (V3-D46), from the repository:
 uv run tgzr.tools.devops ci all                      # every check but audit and blender, with a summary
 uv run tgzr.tools.devops ci all --slow --blender --audit --keep-going
 uv run tgzr.tools.devops ci <check>                  # workspace, lint, types, skills, schemas,
-                                                     # contracts, docs, test (--slow), audit, blender
+                                                     # contracts, docs, py310, test (--slow), audit, blender
 uv run tgzr.tools.devops image build --version X.Y.Z [--latest] [--push]
 uv run tgzr.tools.devops image build --local         # the checkout's code: tgzr.orgs.org:dev
 uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]

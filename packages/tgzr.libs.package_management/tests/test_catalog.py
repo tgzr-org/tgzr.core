@@ -76,6 +76,14 @@ def test_hub_data_is_strict():
         parse_hub_data("title = ")
 
 
+def test_a_deprecated_package_says_why():
+    e = build_entry(read_wheel(wheel(hub='deprecated = "Replaced by Native Apps"\n')), key="k")
+    assert e.deprecated == "Replaced by Native Apps"
+    assert build_entry(read_wheel(wheel(hub='title = "Notes"\n')), key="k").deprecated == ""
+    with pytest.raises(ValueError, match="say why, and what to use instead"):
+        parse_hub_data('deprecated = "  "')
+
+
 def test_hub_data_org_modules_and_permissions():
     hub = parse_hub_data(
         'org_modules = ["tasks>=1.0,<2", "directory"]\n[permissions]\n"tasks:write" = "Assign tasks"\n'

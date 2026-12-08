@@ -120,6 +120,38 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**Built 2026-12-07, not committed, not released: Native Apps (V3-D61, a prototype beside the DCC
+system).** Prompted by ANDARTECH's agent and DCC request (`../andartech-request-agent-dcc.md`); the
+owner chose a redesign over fixing the DCC system. Design: `tgzr.pm.claude/V3/native-apps.md`.
+- New packages: `tgzr.orgs.modules.native_apps` (settings key `native_apps.settings`, the app for
+  every member), `tgzr.libs.native_apps` (plugin contract, config, environments, `NativeApps`; the
+  `tgzr-native-apps` skill), `tgzr.edge.nice_apps.native_apps` (the NiceApp),
+  `tgzr.edge.native_apps.blender` (with its `startup.py`), `tgzr.edge.nice_apps.processes`.
+- Changed: `tgzr.orgs.contract.cascading` (cascading settings types); the settings fold cascades
+  them, and `settings.Value.set` stores only the fields given (`exclude_unset`, also inside
+  entries); the agent's generic runs (`POST /spawn`, `/processes/{id}/terminate`,
+  `/processes/{id}/output`, `GET /processes?org=&history=1`), every agent-spawned run now starts
+  in its own process group.
+- Nothing of the DCC system changed (`tgzr.dcc.*`, launchers, `/run`).
+- After review (same day): no runtime package and no `context()` (code inside an app uses the
+  run's variables and `tgzr.orgs.connect.script.current`); **editable packages** per computer
+  (Native Apps > <app>, `-e` installs in the `--target` environment, `site.addsitedir` in the
+  startup); `tgzr.orgs.contract`, `tgzr.orgs.connect`, `tgzr.libs.services` require Python
+  >= 3.10 (ruff/pyright targets, `tgzr.tools.devops ci py310`); `resolve(editables=)` in
+  `tgzr.libs.package_management`. Open: editable packages on farm nodes (trust: node, org or
+  both), decided with the farm runner.
+- 2026-12-08: **entries** (batch work): `NativeApps.run/open(..., entry="package.module:function")`
+  and `NativeAppsService`; `NativeApp.runs_entries` (Blender: `startup.py` calls it after the
+  hooks; background: exits with its code, the window: once it is up); `/spawn` records `entry`
+  and gives every run `TGZR_RUN_RESULT`; Processes shows the entry and its result. Blender's
+  `--python-exit-code 1` now comes before `--python` (it applies to later scripts). Checked with
+  Blender 5.3 in the background; the window case not by hand.
+- Checked: the new packages' tests, the agent's fast suite, the settings tests, a real Blender
+  5.3 (snap) background run with a startup hook (`TGZR_TEST_BLENDER`). Not checked: Windows
+  (taskkill, Blender paths), the desktop by hand, the farm (not built).
+- Open: Blender 5.0-5.2 not in the plugin's versions (their Python unchecked); the client's
+  settings editor for cascading fields; deep links and relaunch through Native Apps; the farm runner.
+
 **Released in 0.333 (2026-12-01): Discover's TGZR Tech Overview story**
 (84a0ca8, `stories/overview/`). One schema (Alice's and Bob's workstations, the Cloud with TGZRid,
 the org, the package indexes, reactors and Kitsu as an example) that grows and zooms chapter by

@@ -4,7 +4,7 @@ A NiceApp (client API 3) to browse the org's entities in columns, like a file
 browser's column view: the root entities, then the children of the one you
 click, and so on. A top bar has the display options, the selected entity's path
 and a search field; a right pane shows the selected entity's details, with
-"Use as context" to make it the client's current context. The page opens on
+"Make current" to make it the client's current context. The page opens on
 the client's current context. Drag a column's right edge to resize it (new
 columns start at the default width, a setting); click the selected entity
 again to show or hide the details pane, styled like a drawer (`tgzr-drawer`).
@@ -28,3 +28,9 @@ Other packages add actions to two contexts of this app (client API 3.2):
 
 - `entity_browser.detail_pane` (a toolbar in the details pane, item: the selected entity's `EntityRef`);
 - `entity_browser.entity_menu` (a menu on right click on an entity in the columns, item: its `EntityRef`).
+
+Its own actions, in its two contexts and in the entity menus of Native Apps' Environments page
+(`native_apps.environment_user`) and of a run's title in Processes (`processes.entity`):
+**Make current** (the entity becomes the client's context; greyed out when it already is), and,
+in those other apps only, **Show in Entity Browser**: it opens the Browse page on
+the entity, `/apps/entity_browser/?entity=<id>`, without changing the client's context.

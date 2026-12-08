@@ -58,6 +58,8 @@ screenshots = ["hub_assets/main.png"]            # 4 MB max each
 topics = ["productivity"]                        # see TOPICS below; default: other
 provides = ["A notes page", "A 'Latest notes' widget"]
 description = "Markdown shown under About."      # or description_file = "HUB.md"
+# deprecated = "Replaced by Notes 2: install it instead"   # set when it should no longer be
+#                                                # installed: why, and what instead
                                                  # default: the README, or its part between
                                                  # <!-- hub:start --> and <!-- hub:end -->
 [links]                                          # default: project_urls with known labels
@@ -68,6 +70,10 @@ report_problem = "https://acme.example/issues"
 community = "https://forum.acme.example"
 changelog = "https://acme.example/changes"
 ```
+
+A **deprecated** package shows a "Deprecated" badge (its text in a tooltip) on its card, the
+text on its page, and is never featured. A hub up to 0.333 does not know the field and reports
+a hub data problem for the package: it then shows without its hub data.
 
 Topics: `communication`, `planning`, `review`, `assets`, `production`, `rendering`,
 `productivity`, `customization`, `developer`, `examples`, `other`.

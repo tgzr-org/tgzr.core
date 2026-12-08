@@ -85,6 +85,37 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _own_group() -> dict[str, Any]:
+    """Popen arguments starting a run in its own process group (V3-D61): terminating it
+    then ends the processes it started too, and never the agent."""
+    if sys.platform == "win32":  # pragma: no cover
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def _terminate_tree(pid: int, *, group: bool, force: bool) -> None:
+    """Ask the run ``pid`` (and, with ``group``, every process of its group) to end;
+    ``force`` kills them."""
+    if sys.platform == "win32":  # pragma: no cover
+        argv = ["taskkill", "/PID", str(pid)] + (["/T"] if group else []) + (["/F"] if force else [])
+        subprocess.run(argv, capture_output=True, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
+        return
+    import signal
+
+    sig = signal.SIGKILL if force else signal.SIGTERM
+    try:
+        if group:
+            os.killpg(pid, sig)
+        else:
+            os.kill(pid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+TERMINATE_GRACE = 5.0  # seconds a terminated run has to end before it is killed
+OUTPUT_CHUNK = 256 * 1024  # the most output bytes one read returns
+
+
 def host_target() -> dict[str, str]:
     """This computer's target: ``python_platform`` as uv names it, and ``python_version``
     (this interpreter's; for python and farm profiles the spec's interpreter wins, and a DCC's
@@ -141,6 +172,10 @@ class ProcessRecord:
     run_dir: Path | None = None
     ended_at: str | None = None
     exit_code: int | None = None
+    # What the run is, for people (V3-D61): {"app": "Blender", "version": "5.3", "files": "..."}
+    label: dict[str, str] = field(default_factory=dict[str, str])
+    group: bool = False  # started in its own process group: terminating it ends the whole tree
+    terminated: bool = False  # ended by a terminate request
 
     def alive(self) -> bool:
         if self.ended_at is not None:
@@ -205,6 +240,9 @@ class ProcessRecord:
             "exit_code": self.exit_code,
             "output": str(self.output_path) if self.output_path is not None else None,
             "result": str(self.result_path) if self.result_path is not None else None,
+            "label": dict(self.label),
+            "group": self.group,
+            "terminated": self.terminated,
         }
 
     def save(self) -> None:
@@ -235,6 +273,9 @@ class ProcessRecord:
             run_dir=run_dir,
             ended_at=data.get("ended_at"),
             exit_code=data.get("exit_code"),
+            label={str(k): str(v) for k, v in (data.get("label") or {}).items()},
+            group=bool(data.get("group")),
+            terminated=bool(data.get("terminated")),
         )
         record.refresh_end()
         return record
@@ -249,7 +290,7 @@ class RunPlan:
     argv: list[str]
     env: dict[str, str]
     cwd: str | None
-    env_info: EnvInfo
+    env_info: EnvInfo | None  # None: a generic run (V3-D61)
     note: str = ""
 
     def to_json(self) -> dict[str, Any]:
@@ -620,12 +661,14 @@ class Agent:
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT if log is not None else None,
+                **_own_group(),
             )
         finally:
             if log is not None:
                 log.close()
         record.popen = popen
         record.pid = popen.pid
+        record.group = True
         record.save()
         threading.Thread(target=self._wait_end, args=(record,), daemon=True, name=f"run-{record.id}").start()
         return record
@@ -664,6 +707,129 @@ class Agent:
         if record.refresh_end():
             record.save()
         return record
+
+    # -- generic runs (V3-D61) ----------------------------------------------------------
+
+    def spawn_command(
+        self,
+        org: str,
+        entity_id: str,
+        argv: Sequence[str],
+        *,
+        env_ops: Sequence[Mapping[str, Any]] = (),
+        cwd: str | None = None,
+        label: Mapping[str, str] | None = None,
+        background: bool = False,
+        entry: str | None = None,
+    ) -> ProcessRecord:
+        """``POST /spawn``: run ``argv`` as given, in an entity's context, without an
+        environment of the org (Native Apps decided everything, V3-D61). The run gets the
+        agent's environment without its Python variables, then ``env_ops``
+        (``tgzr.orgs.contract.cascading.EnvVarOps``), then the context variables, a
+        process secret (tokens for ``org`` only) and ``TGZR_RUN_RESULT`` (where the run may
+        write its result, ``result.json``); its output goes to ``output.log``. ``entry``
+        (``package.module:function``) is recorded only: the caller made the command run it."""
+        from tgzr.orgs.contract.cascading import EnvVarOps
+
+        command = [str(a) for a in argv]
+        if not command:
+            raise ValueError("nothing to run: argv is empty")
+        if entry is not None and not ENTRY_RE.match(entry):
+            raise ValueError(f"entry {entry!r}: expected 'package.module:function'")
+        ops = EnvVarOps.model_validate(list(env_ops))
+        base = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV")}
+        child_env = ops.apply(base)
+        run_id = secrets.token_hex(8)
+        record = ProcessRecord(
+            id=run_id,
+            org=org.rstrip("/"),
+            entity_id=entity_id,
+            profile="",
+            lock_hash="",
+            argv=command,
+            background=background,
+            entry=entry,
+            run_dir=self.runs_dir / run_id,
+            label={str(k): str(v) for k, v in (label or {}).items()},
+        )
+        record.run_dir.mkdir(parents=True, exist_ok=True)  # type: ignore[union-attr]
+        record.secret = self.secrets.add(Principal("process", name=record.id, attrs={"org": record.org}))
+        child_env.update(
+            {
+                "TGZR_ORG": record.org,
+                "TGZR_CONTEXT": entity_id,
+                "TGZR_AGENT_URL": self.url,
+                "TGZR_AGENT_SECRET": record.secret,
+                "TGZR_RUN_ID": record.id,
+                "TGZR_RUN_RESULT": str(record.result_path),
+                "traceparent": traceparent(),
+            }
+        )
+        record.save()
+        with self._lock:
+            self._processes[record.id] = record
+        try:
+            return self.spawn(RunPlan(record=record, argv=command, env=child_env, cwd=cwd, env_info=None))
+        except OSError as e:
+            with self._lock:
+                self._processes.pop(record.id, None)
+            self.secrets.revoke(record.secret)
+            record.end(-1)
+            record.save()
+            raise ValueError(f"cannot start {command[0]}: {e}") from e
+
+    def runs(self, org: str | None = None, *, limit: int = 100) -> list[ProcessRecord]:
+        """The runs, alive and ended (their folders), newest first; only ``org``'s when given."""
+        self.processes()  # records the end of runs that ended
+        out: list[ProcessRecord] = []
+        if self.runs_dir.is_dir():
+            for folder in self.runs_dir.iterdir():
+                if not RUN_ID_RE.match(folder.name):
+                    continue
+                try:
+                    record = self.process(folder.name)
+                except KeyError:
+                    continue
+                if org is None or record.org == org.rstrip("/"):
+                    out.append(record)
+        out.sort(key=lambda r: r.started_at, reverse=True)
+        return out[:limit]
+
+    def terminate(self, record_id: str, *, grace: float = TERMINATE_GRACE) -> ProcessRecord:
+        """End a run: ask it (and its process group) to stop, then kill what is left after
+        ``grace`` seconds. A run that already ended is returned as is."""
+        record = self.process(record_id)
+        if record.pid is None or not record.alive():
+            return record
+        _terminate_tree(record.pid, group=record.group, force=False)
+        deadline = time.monotonic() + grace
+        while record.alive() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if record.alive():
+            _terminate_tree(record.pid, group=record.group, force=True)
+            if record.popen is not None:
+                try:
+                    record.popen.wait(5)
+                except subprocess.TimeoutExpired:
+                    pass
+        record.terminated = True
+        if not record.refresh_end() and record.ended_at is None and not record.alive():
+            record.ended_at = _now()
+        record.save()
+        return record
+
+    def output(self, record_id: str, start: int = 0, size: int = OUTPUT_CHUNK) -> tuple[bytes, int, int]:
+        """A run's output from byte ``start``: (bytes, next offset, total size)."""
+        record = self.process(record_id)
+        path = record.output_path
+        if path is None or not path.is_file():
+            return b"", start, 0
+        total = path.stat().st_size
+        start = max(0, min(start, total))
+        with open(path, "rb") as f:
+            f.seek(start)
+            data = f.read(max(0, min(size, OUTPUT_CHUNK)))
+        return data, start + len(data), total
 
     def wait_all(self, timeout: float = 10) -> None:
         deadline = time.monotonic() + timeout

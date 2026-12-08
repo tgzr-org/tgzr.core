@@ -23,7 +23,7 @@ import os
 import sys
 import traceback
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +52,7 @@ def write_status(path: str | os.PathLike[str] | None, exit_code: int) -> None:
         return
     try:
         Path(path).write_text(
-            json.dumps({"exit_code": exit_code, "ended_at": datetime.now(UTC).isoformat(timespec="seconds")}),
+            json.dumps({"exit_code": exit_code, "ended_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}),
             encoding="utf-8",
         )
     except OSError as e:

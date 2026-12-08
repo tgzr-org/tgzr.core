@@ -87,6 +87,16 @@ async def test_columns_path_and_details(user: User, started):
     assert "tgzr-drawer" in pane.classes  # styled by the theme like the drawers
 
 
+async def test_the_page_opens_on_the_entity_it_is_given(user: User, started):
+    """``?entity=<id>`` (the Show in Entity Browser action): that entity, not the context."""
+    rt, ids = started
+    rt.context.set(EntityRef(ids["T1"], "task", "T1", "PX / T1"))
+    await user.open(f"{URL}/?entity={ids['T2']}")
+    await user.should_see(marker="eb-crumb-T2")
+    await user.should_see("PX / T2", marker="eb-fact-path")
+    assert rt.context.entity is not None and rt.context.entity.id == ids["T1"]
+
+
 @pytest.fixture
 def default_settings():
     """The test changes the saved settings: back to the defaults after it."""

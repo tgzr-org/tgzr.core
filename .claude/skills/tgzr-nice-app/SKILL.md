@@ -502,7 +502,8 @@ package holding an org module or a reactor is never an extension). Put a `tgzr_h
 `__init__.py` (shipped in the wheel) for its store page: `title`, `tagline`,
 `publisher`, `icon` and `screenshots` (files next to it, e.g. in
 `hub_assets/`), `topics`, `provides` (what it adds, in plain words for users),
-`description` and `[links]`. Every field is optional and falls back to the
+`description`, `[links]`, and `deprecated` when it should no longer be installed (why, and
+what to use instead: a "Deprecated" badge, never featured). Every field is optional and falls back to the
 package metadata (README, pyproject `description`, authors, `project_urls`).
 **Services** (V3-D43): `uv run tgzr.tools.devops hub-data sync` writes the
 `[services]` your apps provide and require (from `app.provide` /
@@ -530,7 +531,7 @@ package names or API words in the title, tagline or provides.
 ## The context, the Host service and the agent (client API 3)
 
 The user picks a **context**: an entity of the org (a project, a shot, a task... only those
-they can view), on Manage's Context page or with the entity browser ("Use as context"), kept in
+they can view), on Manage's Context page or with the entity browser's action ("Make current"), kept in
 the `manage/context` user document. The entity browser shows it in the header
 (`widget:entity_browser:context`, its setting "context in header"). Apps read it and follow it:
 

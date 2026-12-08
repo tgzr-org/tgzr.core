@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 import pytest
 from tgzr.orgs.contract import StoredEvent, from_cloudevent, is_own_event, to_cloudevent
@@ -22,7 +22,7 @@ def _event(**changes: object) -> StoredEvent:
         stream_version=5,
         event_type="tasks.Task.Assigned",
         schema_version=2,
-        occurred_at=datetime(2026, 11, 23, 10, 30, 1, 123456, tzinfo=UTC),
+        occurred_at=datetime(2026, 11, 23, 10, 30, 1, 123456, tzinfo=timezone.utc),
         actor="user:alice",
         app="manage",
         module="tasks",
@@ -68,6 +68,11 @@ def test_round_trip_is_lossless_through_json():
     assert back == ev
     assert back.traceparent == TRACEPARENT
     assert back.correlation_id == "corr-1"
+
+
+def test_a_utc_time_written_with_z_is_read_on_every_python():
+    ce = to_cloudevent(_event(), ORG) | {"time": "2026-11-23T10:30:01.123456Z"}
+    assert from_cloudevent(ce).occurred_at == _event().occurred_at
 
 
 def test_round_trip_with_empty_optionals_and_odd_stream_ids():

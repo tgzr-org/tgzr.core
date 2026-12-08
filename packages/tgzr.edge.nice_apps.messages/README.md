@@ -7,8 +7,9 @@ A NiceApp (client API 3) for the org's [messages module](../tgzr.orgs.modules.me
   (drag the bar between them). A search box (sender, subject, body), an advanced search (a
   form of `MessageFilter`: from, subject, body, tags, category, entity), *Unread only*,
   *Archived*, *By category*. Opening a message marks it read; Reply, Mark read / unread,
-  Category (your own folders), Archive. A message's entity (and an entity mentioned in its
-  body) becomes your context in one click.
+  Category (your own folders), Archive. A message's entity is a dropdown (its type's icon and
+  path) with the actions of the `messages.entity` context (the Entity Browser's Make current and
+  Show in Entity Browser); an entity mentioned in its body becomes your context in one click.
 - **Outbox** (`/outbox`): what you sent, read-only, with, per recipient, when it was delivered
   and first read.
 - **Settings** (`/settings`, a user document): an icon and a color per category, and whether

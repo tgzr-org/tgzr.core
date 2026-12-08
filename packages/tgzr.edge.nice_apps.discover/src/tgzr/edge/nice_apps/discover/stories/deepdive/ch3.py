@@ -264,7 +264,7 @@ def indexes(s: SlideContext) -> None:
         dev=[
             "`Catalog(folder).refresh(index_url, http)` returns a report",
             "`catalog.entries(indexes)`: products, by title",
-            "`READER_VERSION = 3`: older entries are read again",
+            "`READER_VERSION = 4`: older entries are read again",
             "The cache is shared by every org client of the home",
         ],
     )
@@ -288,8 +288,8 @@ index's sha256, and wheels bigger than 50 MB (`MAX_WHEEL_BYTES`) are recorded wi
 One failing project never stops the others; an index error keeps the cached projects and records the
 error, which the pages show as "Some sources could not be reached".
 
-**The reader version** (V3-D43): `READER_VERSION` is 3 (2 added services; 3 added actions, action
-contexts and extensions, V3-D59). An entry read by an older reader counts as missing, so a newer hub
+**The reader version** (V3-D43): `READER_VERSION` is 4 (2 added services; 3 added actions, action
+contexts and extensions, V3-D59; 4 added `deprecated`). An entry read by an older reader counts as missing, so a newer hub
 reads it again even though another org's older hub filled the shared cache first.
 """
 
@@ -668,7 +668,7 @@ SYNCED = """
 "tgzr.edge.nice_client.installer.PackageInstaller" = "Installing apps"
 
 [actions."entity_browser.use_as_context"]
-title = "Use as context"
+title = "Make current"
 contexts = ["entity_browser.*"]
 """
 

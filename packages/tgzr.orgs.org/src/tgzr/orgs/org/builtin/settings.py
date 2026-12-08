@@ -36,6 +36,7 @@ from tgzr.orgs.contract.builtins.settings import (
     SetSettings,
     UnsetSettings,
 )
+from tgzr.orgs.contract.cascading import cascade_field
 from tgzr.orgs.org.auth import AUTHENTICATED, Forbidden
 from tgzr.orgs.org.builtin.entities import ancestors as entities_ancestors
 from tgzr.orgs.org.builtin.entities import tree as entities_tree
@@ -178,7 +179,9 @@ def validate_values(model: type[BaseModel], values: Mapping[str, Any]) -> dict[s
     except ValidationError as e:
         problems = [f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors() if err["loc"]]
         raise CommandRejected("invalid value: " + "; ".join(problems)) from None
-    dumped = built.model_dump(mode="json")
+    # only what was given, also inside entries: a cascading map's entry keeps unset fields
+    # unset, so they are inherited (V3-D61)
+    dumped = built.model_dump(mode="json", exclude_unset=True)
     return {k: dumped[k] for k in values}
 
 
@@ -286,7 +289,10 @@ def fold(
     model: type[BaseModel], levels: Sequence[tuple[str, Mapping[str, Any]]]
 ) -> tuple[BaseModel, dict[str, str], list[tuple[str, str, str]]]:
     """``levels``: (level, raw values) from the most general. Returns the effective model,
-    the level of each field set somewhere, and the (level, field, reason) skipped."""
+    the level of each field set somewhere (the last one, for a cascading field), and the
+    (level, field, reason) skipped. A field of a cascading type (V3-D61,
+    ``tgzr.orgs.contract.cascading``) combines each level's value with the inherited one;
+    any other field replaces it."""
     values: dict[str, Any] = {}
     sources: dict[str, str] = {}
     ignored: list[tuple[str, str, str]] = []
@@ -296,6 +302,7 @@ def fold(
             if name not in fields:
                 ignored.append((level, name, "not in the model any more"))
                 continue
+            value = cascade_field(fields[name].annotation, values.get(name), value)  # V3-D61
             try:
                 model.model_validate({**values, name: value})
             except ValidationError as e:

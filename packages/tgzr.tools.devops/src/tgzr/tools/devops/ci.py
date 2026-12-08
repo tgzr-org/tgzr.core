@@ -3,7 +3,7 @@
 GitHub Actions only builds the release artifacts (the executables, the org image); every
 other check is a step here, run from a tgzr.core checkout::
 
-    tgzr.tools.devops ci all                 # workspace, lint, types, skills, schemas, contracts, docs, test
+    tgzr.tools.devops ci all                 # workspace, lint, types, skills, schemas, contracts, docs, py310, test
     tgzr.tools.devops ci all --slow --blender --audit
     tgzr.tools.devops ci test --slow         # one check
 
@@ -34,6 +34,7 @@ __all__ = [
     "BLENDER_VERSION",
     "CHECKS",
     "DEFAULT_CHECKS",
+    "PY310_PACKAGES",
     "Check",
     "CiError",
     "Runner",
@@ -64,8 +65,12 @@ BLENDER_IMPORTS = (
     " tgzr.libs.services"
 )
 
-CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "test", "audit", "blender")
-DEFAULT_CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "test")
+# The packages that also run on native apps' embedded Python (V3-D61): Python 3.10 at most.
+# ruff and pyright check their syntax with that target; only running them catches a newer API.
+PY310_PACKAGES = ("tgzr.libs.services", "tgzr.orgs.contract", "tgzr.orgs.connect")
+
+CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "py310", "test", "audit", "blender")
+DEFAULT_CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "py310", "test")
 
 
 class CiError(Exception):
@@ -152,6 +157,11 @@ def build_checks(
             [["uv", "run", "--no-project", "python", "tools/check_links.py"]],
         ),
         Check(
+            "py310",
+            "the packages running inside native apps: their tests on Python 3.10 (V3-D61)",
+            [py310_command()],
+        ),
+        Check(
             "test",
             f"pytest -m {marker!r} over every package, PostgreSQL variants included"
             + (" (required)" if require_pg else ""),
@@ -190,6 +200,17 @@ def build_checks(
         blender_check(repo, blender),
     ]
     return {c.name: c for c in checks}
+
+
+def py310_command() -> list[str]:
+    """pytest over :data:`PY310_PACKAGES` on Python 3.10, outside the workspace (whose
+    environment is 3.12): the packages installed editable, without the root's pytest options."""
+    cmd = ["uv", "run", "--no-project", "--isolated", "--python", "3.10"]
+    for name in PY310_PACKAGES:
+        cmd += ["--with-editable", f"packages/{name}"]
+    cmd += ["--with", "pytest", "--with", "pytest-asyncio", "pytest", "-q", "-o", "addopts=", "-p", "no:cacheprovider"]
+    cmd += ["--import-mode=importlib", *(f"packages/{name}/tests" for name in PY310_PACKAGES)]
+    return cmd
 
 
 def _say(text: str) -> None:

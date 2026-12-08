@@ -13,7 +13,7 @@ Servers build one with :meth:`Problem.of`; clients raise :class:`ProblemError`.
 
 from __future__ import annotations
 
-from enum import StrEnum
+import sys
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -25,6 +25,16 @@ __all__ = [
     "ProblemCode",
     "ProblemError",
 ]
+
+if sys.version_info >= (3, 11):
+    from enum import StrEnum
+else:  # Python 3.10 (an app's embedded Python): str() is the value, as StrEnum's
+    from enum import Enum
+
+    class StrEnum(str, Enum):
+        def __str__(self) -> str:
+            return str(self.value)
+
 
 PROBLEM_BASE = "https://tgzr.net/problems/"
 PROBLEM_MEDIA_TYPE = "application/problem+json"

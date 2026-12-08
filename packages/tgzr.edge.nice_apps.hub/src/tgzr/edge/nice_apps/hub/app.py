@@ -169,11 +169,15 @@ def kind_badge(entry: CatalogEntry) -> None:
     """Every card says what it is: App, Look and feel, Org module, Reactor (the type filter's
     kinds); a package of several kinds shows each."""
     kinds = [k for k in entry.kinds if k in KIND_LABELS]
-    if not kinds:
+    if not kinds and not entry.deprecated:
         return
     with ui.row().classes("gap-1").mark(f"badge-{entry.name}"):
         for k in kinds:
             ui.badge(KIND_LABELS[k]).props("outline").classes("text-xs").mark(f"badge-{entry.name}-{k.value}")
+        if entry.deprecated:  # its publisher says it should no longer be installed
+            ui.badge("Deprecated", color="warning").classes("text-xs").tooltip(entry.deprecated).mark(
+                f"badge-{entry.name}-deprecated"
+            )
 
 
 def type_filter(entries: list[CatalogEntry], redraw: Callable[[], None]) -> list[CatalogEntry]:
@@ -491,6 +495,7 @@ async def discover() -> None:
             entries = type_filter(entries, draw)
             featured = [e for name in FEATURED if (e := next((x for x in entries if x.name == name), None))]
             featured += [e for e in entries if e.screenshots and e not in featured]
+            featured = [e for e in featured if not e.deprecated]  # never put forward
             if featured:
                 ui.label("Featured").classes("text-xl font-medium")
                 with (
@@ -862,6 +867,10 @@ async def app_page(name: str) -> None:
                     ui.label(entry.title).classes("text-3xl font-bold").mark("hub-app-title")
                     if entry.tagline:
                         ui.label(entry.tagline).classes("text-lg opacity-80").mark("hub-app-tagline")
+                    if entry.deprecated:
+                        with ui.row().classes("items-center gap-2 no-wrap text-warning").mark("hub-app-deprecated"):
+                            ui.icon("warning")
+                            ui.label(f"Deprecated: {entry.deprecated}")
                     with ui.row().classes("items-center gap-2 text-sm opacity-60"):
                         if entry.publisher:
                             ui.label(entry.publisher).classes("cursor-pointer hover:underline").on(

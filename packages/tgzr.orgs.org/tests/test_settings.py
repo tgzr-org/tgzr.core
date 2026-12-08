@@ -8,8 +8,9 @@ import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.tasks.server
 from org_conftest import ISSUER, member_token
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from tgzr.orgs.contract import SettingsKeyRef
+from tgzr.orgs.contract.cascading import CascadingMap, EnvVarOps, RequirementOps
 from tgzr.orgs.org.auth import Forbidden, system_principal
 from tgzr.orgs.org.modules import CommandRejected, Module, ModuleDefinitionError
 from tgzr.orgs.org.modules.api import SettingsKey
@@ -33,6 +34,21 @@ class TrackerSettings(BaseModel):
 
 tracker_key = SettingsKeyRef[TrackerSettings]("acme.tracker")
 
+
+class ToolSettings(BaseModel):
+    version: str | None = None
+    requirements: RequirementOps = Field(default_factory=RequirementOps)
+
+
+class ToolsSettings(BaseModel):
+    """Cascading types (V3-D61): their values add up down the tree."""
+
+    env: EnvVarOps = Field(default_factory=EnvVarOps)
+    tools: CascadingMap[ToolSettings] = Field(default_factory=CascadingMap[ToolSettings])
+
+
+tools_key = SettingsKeyRef[ToolsSettings]("acme.tools")
+
 acme = Module(
     namespace="acme",
     version="1.0.0",
@@ -41,6 +57,7 @@ acme = Module(
     settings=[
         SettingsKey(shot_key, title="Shot"),
         SettingsKey(tracker_key, title="Tracker", write="acme:configure"),
+        SettingsKey(tools_key, title="Tools"),
     ],
 )
 
@@ -128,6 +145,39 @@ def test_a_partial_set_keeps_the_other_fields_and_dicts_are_replaced(tree):
     e = tree.effective(A, tree.sh010)
     assert (e.values["fps"], e.values["color_space"]) == (30, "sRGB")
     assert e.values["storage_roots"] == {"linux": "/fast"}  # replaced, not merged (settings.md)
+
+
+def test_cascading_fields_add_up_down_the_tree(tree):
+    tree.set(A, None, {"env": [{"op": "set", "name": "STUDIO", "value": "acme"}]}, key="acme.tools")
+    tree.set(
+        A,
+        tree.px,
+        {"tools": {"blender": {"version": "5.3", "requirements": [{"op": "add", "requirement": "numpy>=1.26"}]}}},
+        key="acme.tools",
+    )
+    tree.set(
+        A,
+        tree.ep01,
+        {
+            "env": [{"op": "prepend_path", "name": "PATH", "value": "/opt/acme"}],
+            "tools": {
+                "blender": {"requirements": [{"op": "add", "requirement": "acme-tools"}]},
+                "krita": {"version": "5.2"},
+            },
+        },
+        key="acme.tools",
+    )
+    e = tree.effective(A, tree.sh010, key="acme.tools")
+    values = ToolsSettings.model_validate(e.values)
+    assert [op.name for op in values.env.root] == ["STUDIO", "PATH"]
+    blender = values.tools.root["blender"]
+    assert blender.version == "5.3"  # not a cascading field: inherited, not reset by EP01
+    assert blender.requirements.apply() == ["acme-tools", "numpy>=1.26"]
+    assert values.tools.root["krita"].version == "5.2"
+    assert e.sources["tools"].level == tree.ep01  # the last level adding to it
+    # EP03 inherits only the org's and the project's
+    other = ToolsSettings.model_validate(tree.effective(A, tree.sh030, key="acme.tools").values)
+    assert other.tools.root["blender"].requirements.apply() == ["numpy>=1.26"] and len(other.env.root) == 1
 
 
 def test_unknown_keys_fields_and_invalid_values_are_refused(tree):

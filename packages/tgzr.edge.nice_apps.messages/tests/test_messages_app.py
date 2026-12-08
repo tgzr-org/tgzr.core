@@ -305,3 +305,20 @@ async def test_a_categorys_unread_count_in_the_header(user: User, started, defau
     await user.should_see(marker=f"messages-row-{third}", retries=60)
     await user.should_not_see(marker=f"messages-row-{other}", retries=60)
     await user.should_see(marker="messages-filter", retries=60)  # "Searching: in work", with Clear
+
+
+async def test_the_message_s_entity_is_a_dropdown_with_its_actions(user: User, started):
+    """The entity a message is about: its type's icon and path, the messages.entity actions in
+    its menu."""
+    from tgzr.edge.nice_client.actions import ActionMenu
+
+    _rt, side, bob = started
+    mid = side.send(bob, [f"member:{side.alice}"], "Notes", entity_id=side.entities["T1"])
+    did = side.delivery(mid, side.alice)
+    await until(lambda: state.counts.total == 1, timeout=10)
+    await user.open(f"{URL}/?selected={did}")
+    await user.should_see(marker="messages-entity", retries=60)
+    [button] = user.find(marker="messages-entity").elements
+    await until(lambda: button.text == "PX / T1", timeout=10)  # the id until the org answered
+    assert button.props.get("color") != "warning" and button.props["icon"]
+    assert any(isinstance(e, ActionMenu) for e in button.descendants())

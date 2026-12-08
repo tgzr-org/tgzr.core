@@ -3,7 +3,7 @@ name = "tgzr.orgs.contract"
 dynamic = ["version"]
 description = "The light contract of tgzr orgs: event base, stored events, envelopes and problem types. Importable without the org server (V3-D10)"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.10"  # runs inside native apps too: their embedded Python (V3-D61)
 license-files = ["LICENSE"]
 dependencies = [
     "pydantic>=2.7",

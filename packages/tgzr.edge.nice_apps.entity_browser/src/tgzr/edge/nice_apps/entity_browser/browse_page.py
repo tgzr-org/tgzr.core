@@ -59,7 +59,9 @@ CSS = """
 
 
 @app.page("/", title="Browse")
-async def browse_page() -> None:
+async def browse_page(entity: str | None = None) -> None:
+    """``?entity=<id>``: open on that entity (the Show in Entity Browser action); else on the
+    client's context."""
     rt = app.context.runtime
     session = rt.require_session()
     # Handlers run in the slot of the element clicked, which a render deletes:
@@ -258,11 +260,12 @@ async def browse_page() -> None:
             asyncio.ensure_future(apply(before))
 
     async def open_context() -> bool:
-        entity = app.context.entity
-        if entity is None:
+        """Open on ``?entity=``, else on the client's context."""
+        entity_id = entity or (app.context.entity.id if app.context.entity is not None else None)
+        if entity_id is None:
             return False
         try:
-            chain = await run.io_bound(session.q, entities.path, {"id": entity.id})
+            chain = await run.io_bound(session.q, entities.path, {"id": entity_id})
         except Exception:  # noqa: BLE001 - gone, or no longer readable: the roots (the next call says if the org is down)
             return False
         # Not scrolled yet: the page is not in the browser (a timer scrolls it once it is).

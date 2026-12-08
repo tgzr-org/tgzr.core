@@ -11,6 +11,8 @@ members = [
     "tgzr-edge-bootstrap",
     "tgzr-edge-desktop",
     "tgzr-edge-home-manager",
+    "tgzr-edge-native-apps-blender",
+    "tgzr-edge-native-apps-blender-example",
     "tgzr-edge-nice-apps-discover",
     "tgzr-edge-nice-apps-entity-browser",
     "tgzr-edge-nice-apps-entity-settings-example",
@@ -21,11 +23,14 @@ members = [
     "tgzr-edge-nice-apps-home-screen",
     "tgzr-edge-nice-apps-hub",
     "tgzr-edge-nice-apps-messages",
+    "tgzr-edge-nice-apps-native-apps",
     "tgzr-edge-nice-apps-orgs-connections",
+    "tgzr-edge-nice-apps-processes",
     "tgzr-edge-nice-brandings-example",
     "tgzr-edge-nice-client",
     "tgzr-farm-deadline",
     "tgzr-libs-localserver",
+    "tgzr-libs-native-apps",
     "tgzr-libs-nice",
     "tgzr-libs-package-management",
     "tgzr-libs-plugins",
@@ -39,6 +44,7 @@ members = [
     "tgzr-orgs-modules-entity-settings-example",
     "tgzr-orgs-modules-jobs",
     "tgzr-orgs-modules-messages",
+    "tgzr-orgs-modules-native-apps",
     "tgzr-orgs-modules-tasks",
     "tgzr-orgs-org",
     "tgzr-orgs-reactors-example",
@@ -2890,6 +2896,24 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tgzr-edge-native-apps-blender"
+source = { editable = "packages/tgzr.edge.native_apps.blender" }
+dependencies = [
+    { name = "tgzr-edge-nice-apps-native-apps" },
+    { name = "tgzr-libs-native-apps" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-edge-nice-apps-native-apps", editable = "packages/tgzr.edge.nice_apps.native_apps" },
+    { name = "tgzr-libs-native-apps", editable = "packages/tgzr.libs.native_apps" },
+]
+
+[[package]]
+name = "tgzr-edge-native-apps-blender-example"
+source = { editable = "packages/tgzr.edge.native_apps.blender_example" }
+
+[[package]]
 name = "tgzr-edge-nice-apps-discover"
 source = { editable = "packages/tgzr.edge.nice_apps.discover" }
 dependencies = [
@@ -2995,8 +3019,26 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tgzr-edge-nice-apps-native-apps"
+source = { editable = "packages/tgzr.edge.nice_apps.native_apps" }
+dependencies = [
+    { name = "tgzr-libs-native-apps" },
+    { name = "tgzr-orgs-modules-native-apps" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-libs-native-apps", editable = "packages/tgzr.libs.native_apps" },
+    { name = "tgzr-orgs-modules-native-apps", editable = "packages/tgzr.orgs.modules.native_apps" },
+]
+
+[[package]]
 name = "tgzr-edge-nice-apps-orgs-connections"
 source = { editable = "packages/tgzr.edge.nice_apps.orgs_connections" }
+
+[[package]]
+name = "tgzr-edge-nice-apps-processes"
+source = { editable = "packages/tgzr.edge.nice_apps.processes" }
 
 [[package]]
 name = "tgzr-edge-nice-brandings-example"
@@ -3066,6 +3108,28 @@ requires-dist = [
     { name = "keyring", specifier = ">=25" },
     { name = "uvicorn", specifier = ">=0.30" },
     { name = "watchfiles", specifier = ">=0.21" },
+]
+
+[[package]]
+name = "tgzr-libs-native-apps"
+source = { editable = "packages/tgzr.libs.native_apps" }
+dependencies = [
+    { name = "filelock" },
+    { name = "packaging" },
+    { name = "pydantic" },
+    { name = "tgzr-libs-package-management" },
+    { name = "tgzr-orgs-contract" },
+    { name = "tgzr-orgs-modules-native-apps" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "filelock", specifier = ">=3.12" },
+    { name = "packaging", specifier = ">=24" },
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tgzr-libs-package-management", editable = "packages/tgzr.libs.package_management" },
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-modules-native-apps", editable = "packages/tgzr.orgs.modules.native_apps" },
 ]
 
 [[package]]
@@ -3289,6 +3353,25 @@ provides-extras = ["org", "watchdog"]
 [[package]]
 name = "tgzr-orgs-modules-messages"
 source = { editable = "packages/tgzr.orgs.modules.messages" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-native-apps"
+source = { editable = "packages/tgzr.orgs.modules.native_apps" }
 dependencies = [
     { name = "tgzr-orgs-contract" },
 ]

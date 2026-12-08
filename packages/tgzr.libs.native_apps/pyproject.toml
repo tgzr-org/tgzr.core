@@ -1,0 +1,44 @@
+[project]
+name = "tgzr.libs.native_apps"
+dynamic = ["version"]
+description = "Native Apps' plugin contract and runtime, without UI: native app plugins, their per-org configuration, environments built from requirements, runs through the agent (V3-D61)"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "filelock>=3.12",
+    "packaging>=24",
+    "pydantic>=2.7",
+    "tgzr.libs.package_management",  # uv: resolving and installing environments
+    "tgzr.orgs.contract",  # the cascading operations
+    "tgzr.orgs.modules.native_apps",  # the settings key (contract only)
+]
+
+# Agent skills for native app plugin developers, synced by `tgzr.tools.devops skills sync`.
+[project.entry-points."tgzr.agent_skills"]
+native_apps = "tgzr.libs.native_apps.agent_skills"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/libs/native_apps/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

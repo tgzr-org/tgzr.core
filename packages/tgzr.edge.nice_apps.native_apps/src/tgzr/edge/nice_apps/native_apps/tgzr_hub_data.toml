@@ -1,0 +1,32 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Native Apps"
+tagline = "Run apps such as Blender in the context of a project, a shot or a task"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["production"]
+org_modules = ["native_apps"]  # the org module that declares its settings
+provides = [
+    "A page listing the native app plugins you installed and where their apps are on this computer",
+    "Run an app in the context you picked, with the version, packages and variables its settings ask for",
+    "A page showing the Python environments built for the apps, what asked for each package, and an update button",
+]
+description = """
+Install a plugin for each app you use (Blender, Krita...) from the hub, tell Native Apps where
+the app is on this computer, and run it in the context of a project, a shot or a task. The
+settings of each entity choose the version and add Python packages and environment variables;
+they add up from the project to the shot.
+
+When something is missing, the run says what to install or configure.
+"""
+
+[services.provides]
+"tgzr.edge.nice_apps.native_apps.services.NativeAppsService" = "Run a native app, or open a file with its app, in the context of an entity"
+
+[services.requires]
+"tgzr.edge.nice_client.host.Host" = "The folder picker, to add editable packages"
+
+[action_contexts."native_apps.environment_user"]
+title = "Environment user"
+kind = "menu"
+item = "EntityRef"
+selection = "none"
