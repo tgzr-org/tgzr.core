@@ -17,7 +17,7 @@ computer, what the context's settings ask for, and the Python environments built
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -83,12 +83,21 @@ class ClientNativeApps(NativeAppsService):
         *,
         background: bool = False,
         entry: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         core = self._core()
-        return await io(lambda: core.run(app, _entity_id(entity), list(files), background=background, entry=entry))
+        return await io(
+            lambda: core.run(app, _entity_id(entity), list(files), background=background, entry=entry, env=env)
+        )
 
     async def open(
-        self, path: str, entity: EntityRef | str, *, background: bool = False, entry: str | None = None
+        self,
+        path: str,
+        entity: EntityRef | str,
+        *,
+        background: bool = False,
+        entry: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> dict[str, Any] | None:
         core = self._core()
         entity_id = _entity_id(entity)
@@ -101,7 +110,7 @@ class ClientNativeApps(NativeAppsService):
             if chosen is None:
                 return None
             name = chosen
-        return await io(lambda: core.run(name, entity_id, [path], background=background, entry=entry))
+        return await io(lambda: core.run(name, entity_id, [path], background=background, entry=entry, env=env))
 
 
 app.provide(NativeAppsService, ClientNativeApps, priority=ServicePriority.DEFAULT)

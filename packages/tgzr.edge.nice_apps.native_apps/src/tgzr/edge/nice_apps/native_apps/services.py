@@ -20,12 +20,17 @@ its code; wait for the end with the agent, then read the file the function wrote
     record = await native.get().run("blender", entity, [path], background=True, entry="studio.batch:build")
     done = await run.io_bound(app.context.agent.process, record["id"], wait=60)
     # done["exit_code"], done["result"]: a path on this computer
+
+``env={"NAME": "value"}`` gives the run variables of its own (a request for the app's
+code), set over the settings' variables; ``TGZR_*`` names are refused::
+
+    await native.get().open(path, entity, env={"STUDIO_REQUEST": json.dumps(request)})
 """
 
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel
@@ -63,12 +68,19 @@ class NativeAppsService(Service):
         *,
         background: bool = False,
         entry: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         """Start ``app`` in ``entity``'s context; the agent's run record."""
 
     @abstractmethod
     async def open(
-        self, path: str, entity: EntityRef | str, *, background: bool = False, entry: str | None = None
+        self,
+        path: str,
+        entity: EntityRef | str,
+        *,
+        background: bool = False,
+        entry: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> dict[str, Any] | None:
         """Open ``path`` with its app. Several apps and no setting: the user chooses in a
         dialog (None: cancelled); without a window, ``AmbiguousApp`` is raised."""

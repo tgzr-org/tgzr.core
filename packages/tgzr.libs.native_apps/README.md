@@ -45,6 +45,7 @@ apps = NativeApps(org_url, home / "orgs" / slug / "apps" / "native_apps", sessio
 apps.run("blender", shot_id, ["/proj/sh010.blend"])  # the agent's run record
 apps.open("/proj/sh010.blend", shot_id)  # the app for the extension
 apps.run("blender", shot_id, ["/proj/sh010.blend"], background=True, entry="studio.batch:build")  # batch work
+apps.open("/proj/sh010.blend", shot_id, env={"STUDIO_REQUEST": "..."})  # variables for this run only (not TGZR_*)
 ```
 
 One way to decide each thing:

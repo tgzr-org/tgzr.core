@@ -190,6 +190,16 @@ await native.get().open("/proj/sh010.blend", app.context.entity)  # None: the us
 Without the client: `NativeApps(org_url, folder, session=session, runner=agent_client)` from
 `tgzr.libs.native_apps` (`plan()` decides without starting; `run()`, `open()`).
 
+### Variables for one run: `env=`
+
+`run(..., env={"NAME": "value"})` (and `open`) sets variables for this run only, after the
+settings' operations (the caller wins); `TGZR_*` names are refused. Use it for a request the
+app's code reads at startup:
+
+```python
+await native.get().open(path, entity, env={"STUDIO_REQUEST": json.dumps(request)})
+```
+
 ### Batch work: an entry
 
 `run(..., entry="package.module:function")` (and `open`) calls a function of the run's

@@ -65,6 +65,30 @@ def test_a_basic_app_runs_its_configured_executable_with_the_settings_env(tmp_pa
     assert env == {"TGZR_NATIVE_APP": "viewer", "STUDIO": "acme", "LOOK": "aces"}
 
 
+def test_the_caller_s_variables_are_set_last_for_this_run_only(tmp_path):
+    exe = tmp_path / "viewer"
+    exe.write_text("")
+    levels = {
+        "SH010": [("PX", "PX", {"apps": {"viewer": {"env": [{"op": "set", "name": "STUDIO_REQUEST", "value": "x"}]}}})]
+    }
+    runner = FakeRunner()
+    apps = _apps(tmp_path, levels, runner=runner)
+    apps.config.set_executable("viewer", None, str(exe))
+    apps.open("/x/a.png", "SH010", env={"STUDIO_REQUEST": '{"task": "layout"}', "EMPTY": ""})
+    names = [op["name"] for op in runner.bodies[0]["env_ops"]]
+    env = {op["name"]: op["value"] for op in runner.bodies[0]["env_ops"]}
+    assert env["STUDIO_REQUEST"] == '{"task": "layout"}' and env["EMPTY"] == ""  # over the settings'
+    assert names.index("STUDIO_REQUEST") > names.index("TGZR_NATIVE_APP")
+    apps.run("viewer", "SH010")
+    assert {op["name"]: op["value"] for op in runner.bodies[1]["env_ops"]}["STUDIO_REQUEST"] == "x"
+    with pytest.raises(ValueError, match="env: TGZR_CONTEXT cannot be set by the caller"):
+        apps.run("viewer", "SH010", env={"TGZR_CONTEXT": "SH020"})
+    with pytest.raises(ValueError, match="env: 'A=B' is not an environment variable name"):
+        apps.run("viewer", "SH010", env={"A=B": "1"})
+    with pytest.raises(ValueError, match="env: N's value must be a string, not int"):
+        apps.run("viewer", "SH010", env={"N": 1})  # type: ignore[dict-item]
+
+
 def test_a_missing_executable_and_an_unknown_app_say_what_to_do(tmp_path):
     apps = _apps(tmp_path)
     apps.config.set_executable("viewer", None, str(tmp_path / "gone"))
@@ -249,8 +273,9 @@ def _import_value(site: Path, module: str) -> str:
         "import site, sys; s = sys.argv[1]; sys.path.insert(0, s); site.addsitedir(s); "
         f"import {module}; print({module}.VALUE)"
     )
+    # -B: no .pyc, which an edit of the same size in the same second would leave stale
     return subprocess.run(
-        [sys.executable, "-I", "-c", code, str(site)], capture_output=True, text=True, check=True
+        [sys.executable, "-I", "-B", "-c", code, str(site)], capture_output=True, text=True, check=True
     ).stdout.strip()
 
 

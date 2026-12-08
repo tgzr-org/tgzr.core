@@ -118,6 +118,11 @@ async def test_the_service_opens_a_file_and_refuses_ambiguity_without_a_window(s
     assert impl.apps_for("/x/a.png") == ["viewer"]
     record = await impl.open("/x/a.png", SH010)
     assert record["argv"] == [str(exe), "/x/a.png"]
+    await impl.run("viewer", SH010, ["/x/b.png"], env={"STUDIO_REQUEST": '{"shot": "SH010"}'})
+    env = {op["name"]: op.get("value") for op in runner.bodies[-1]["env_ops"]}
+    assert env["STUDIO_REQUEST"] == '{"shot": "SH010"}'
+    await impl.open("/x/c.png", SH010, env={"STUDIO_REQUEST": "open"})
+    assert {op["name"]: op.get("value") for op in runner.bodies[-1]["env_ops"]}["STUDIO_REQUEST"] == "open"
     native_app.context.runtime.window = "headless"
     try:
         with pytest.raises(AmbiguousApp):

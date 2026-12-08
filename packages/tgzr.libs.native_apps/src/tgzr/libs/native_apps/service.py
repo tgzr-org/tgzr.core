@@ -13,6 +13,8 @@ One way to decide each thing:
   the same name. Runs with them say so (``TGZR_NATIVE_APP_EDITABLE``, the run's label);
 - **the app opening a file**: the only installed plugin handling its extension; with several,
   the settings' ``extensions``, else the caller asks the user (:class:`AmbiguousApp`);
+- **the caller's variables** (``env={"NAME": "value"}``): set last, over the settings'; never
+  ``TGZR_*`` (Native Apps and the agent set those);
 - **an entry** (``entry="package.module:function"``): the caller gives it; the app's startup
   code calls it (plugins with ``runs_entries``), from the run's environment. In the background
   the app exits with its code; the function may write its result to ``TGZR_RUN_RESULT``.
@@ -219,10 +221,13 @@ class NativeApps:
         *,
         background: bool = False,
         entry: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> RunPlan:
-        """Decide everything for a run (the environment is built here when missing)."""
+        """Decide everything for a run (the environment is built here when missing). ``env``:
+        the caller's variables, set after the settings' operations."""
         if not entity_id:
             raise ValueError("a native app runs in an entity's context: give the entity")
+        caller = _caller_env(env)
         if entry is not None and not _ENTRY_RE.match(entry):
             raise ValueError(f"entry {entry!r}: expected 'package.module:function'")
         app = self.app(app_name)
@@ -254,9 +259,9 @@ class NativeApps:
             *([("set", EDITABLE_VAR, _editable_value(editables))] if editables else []),
             *([("set", ENTRY_VAR, entry)] if entry is not None else []),
         )
-        env = EnvVarOps.cascade(own, spec.env, settings.env, app_settings.env)
+        ops = EnvVarOps.cascade(own, spec.env, settings.env, app_settings.env, caller)
         editable = {e.name: str(e.folder) for e in editables}
-        return RunPlan(app, entity_id, version, exe, tuple(files), background, environment, spec, env, editable, entry)
+        return RunPlan(app, entity_id, version, exe, tuple(files), background, environment, spec, ops, editable, entry)
 
     def run(
         self,
@@ -266,12 +271,14 @@ class NativeApps:
         *,
         background: bool = False,
         entry: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         """Start ``app_name`` in ``entity_id``'s context; the agent's run record. ``entry``
         (``package.module:function``, from the run's environment) is called once the app
         started; in the background the app then exits with its code (the record's
-        ``result``: the file the function may write its result to)."""
-        plan = self.plan(app_name, entity_id, files, background=background, entry=entry)
+        ``result``: the file the function may write its result to). ``env``: variables for
+        this run only, set over the settings' (never ``TGZR_*``)."""
+        plan = self.plan(app_name, entity_id, files, background=background, entry=entry, env=env)
         if self.runner is None:
             raise NativeAppError("no TGZR agent to start the app (this process was not started by the agent)")
         return self.runner.spawn(plan.body(self.org))
@@ -284,10 +291,11 @@ class NativeApps:
         app: str | None = None,
         background: bool = False,
         entry: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
         """Open a file with its app (``app``: the user's choice after :class:`AmbiguousApp`)."""
         name = app or self.app_for(path, entity_id).name
-        return self.run(name, entity_id, [str(path)], background=background, entry=entry)
+        return self.run(name, entity_id, [str(path)], background=background, entry=entry, env=env)
 
     # -- environments -----------------------------------------------------------------------
 
@@ -390,3 +398,19 @@ def _extension(path: str | Path) -> str:
 def native_apps_folder(apps_dir: Path) -> Path:
     """Native Apps' folder among an org's app folders (``orgs/<org>/apps``)."""
     return apps_dir / "native_apps"
+
+
+def _caller_env(env: Mapping[str, str] | None) -> EnvVarOps:
+    """The caller's variables as ``set`` operations; ``TGZR_*`` names are refused."""
+    ops: list[tuple[str, str, str]] = []
+    for name, value in (env or {}).items():
+        if not isinstance(name, str) or not name or "=" in name or "\0" in name:
+            raise ValueError(f"env: {name!r} is not an environment variable name")
+        if name.upper().startswith("TGZR_"):
+            raise ValueError(
+                f"env: {name} cannot be set by the caller (TGZR_ variables are set by Native Apps and the agent)"
+            )
+        if not isinstance(value, str):
+            raise ValueError(f"env: {name}'s value must be a string, not {type(value).__name__}")
+        ops.append(("set", name, value))
+    return EnvVarOps.of(*ops)
