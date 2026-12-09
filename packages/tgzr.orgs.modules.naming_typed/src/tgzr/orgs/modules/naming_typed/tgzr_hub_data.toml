@@ -1,0 +1,11 @@
+# What the hub shows for this org module (D70, V3-D42); see `tgzr.tools.devops hub-data check`.
+title = "Typed naming"
+tagline = "An example naming scheme: each entity's folder is its type and code"
+publisher = "TGZR"
+namespace = "naming_typed"
+topics = ["assets"]
+provides = [
+    "The typed scheme for Naming: shot_SH010, asset_bob",
+    "Siblings of different types may share a code",
+    "Its client package installed on every member's desktop",
+]

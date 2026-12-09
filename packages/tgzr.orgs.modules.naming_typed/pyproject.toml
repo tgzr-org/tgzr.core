@@ -1,0 +1,40 @@
+[project]
+name = "tgzr.orgs.modules.naming_typed"
+dynamic = ["version"]
+description = "tgzr.orgs.org module: the example naming scheme typed (V3-D64), <type>_<code> folders, and its client package"
+readme = "README.md"
+requires-python = ">=3.10"  # the contract runs inside native apps too (V3-D61); [org] needs 3.12
+license-files = ["LICENSE"]
+# The base install is light (V3-D10): the org installs [org].
+dependencies = ["tgzr.orgs.modules.naming"]
+
+[project.optional-dependencies]
+org = ["tgzr.orgs.modules.naming[org]"]
+
+[project.entry-points."tgzr.orgs.modules"]
+naming_typed = "tgzr.orgs.modules.naming_typed.server:module"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/orgs/modules/naming_typed/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

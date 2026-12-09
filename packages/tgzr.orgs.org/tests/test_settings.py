@@ -49,6 +49,25 @@ class ToolsSettings(BaseModel):
 
 tools_key = SettingsKeyRef[ToolsSettings]("acme.tools")
 
+
+class LayoutSettings(BaseModel):
+    scheme: str = "plain"
+    options: dict[str, str] = {}
+
+
+layout_key = SettingsKeyRef[LayoutSettings]("acme.layout")
+checked: list[tuple[str, dict]] = []
+
+
+def check_layout(ctx, values) -> None:
+    """Options go with the scheme set at the same level; "nope" is not installed."""
+    checked.append((ctx.namespace, dict(values)))
+    if "options" in values and "scheme" not in values:
+        raise CommandRejected("set the scheme with its options")
+    if values.get("scheme") == "nope":
+        raise CommandRejected("no scheme 'nope' is installed")
+
+
 acme = Module(
     namespace="acme",
     version="1.0.0",
@@ -58,6 +77,7 @@ acme = Module(
         SettingsKey(shot_key, title="Shot"),
         SettingsKey(tracker_key, title="Tracker", write="acme:configure"),
         SettingsKey(tools_key, title="Tools"),
+        SettingsKey(layout_key, title="Layout", levels="top_level", check=check_layout),
     ],
 )
 
@@ -252,3 +272,29 @@ def test_keys_are_checked_when_the_module_is_defined():
         )
     with pytest.raises(ModuleDefinitionError, match="must be in the module's namespace"):
         Module(namespace="bad", version="1.0", publisher="p", settings=[SettingsKey(shot_key, title="x")])
+
+
+def test_a_top_level_only_key_and_its_check(tree):
+    tree.set(A, None, {"scheme": "fancy"}, key="acme.layout")  # the org root
+    tree.set(A, tree.px, {"scheme": "fancy", "options": {"sep": "-"}}, key="acme.layout")  # a project
+    with pytest.raises(CommandRejected, match="top-level entity only"):
+        tree.set(A, tree.ep03, {"scheme": "fancy"}, key="acme.layout")
+    with pytest.raises(CommandRejected, match="is installed"):
+        tree.set(A, tree.px, {"scheme": "nope"}, key="acme.layout")
+    with pytest.raises(CommandRejected, match="with its options"):
+        tree.unset(A, tree.px, ["scheme"], key="acme.layout")  # what would remain is checked
+    assert checked[-1] == ("acme", {"options": {"sep": "-"}})  # the declaring module's context
+    tree.unset(A, tree.px, ["scheme", "options"], key="acme.layout")  # nothing left: no check
+    assert tree.effective(A, tree.sh030, key="acme.layout").values["scheme"] == "fancy"
+    keys = {k.name: k for k in tree.org.queries.run(A, "settings", "keys", {})}
+    assert keys["acme.layout"].levels == "top_level" and keys["acme.shot"].levels == "all"
+
+
+def test_levels_must_be_known():
+    with pytest.raises(ModuleDefinitionError, match="levels must be one of"):
+        Module(
+            namespace="bad",
+            version="1.0",
+            publisher="p",
+            settings=[SettingsKey(SettingsKeyRef[LayoutSettings]("bad.layout"), title="x", levels="shots")],
+        )

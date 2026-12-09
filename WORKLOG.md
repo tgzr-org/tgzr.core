@@ -17,6 +17,15 @@ Working status for whoever continues (human or agent). The binding plan is
   Linux (`/home/dee/DEV/_TGZR_`), with local orgs in `../ORGS/DevOrgV3` (port 8080) and `DevOrgV31` (8081).
 - Releases: by hand (see "Releases"), versions `0.3xx` (V3-D39).
 
+## TODO
+
+- (owner, 2026-12-09) Ensure a user cannot create an entity unless they can at least read all
+  its siblings. Probably already true through relations: creating needs `entities:write`
+  (editor) on the parent, and editor implies viewer, inherited by the children. Gaps to check:
+  an org-wide role granting `entities:write` without viewer on the parent's children, and
+  **move** (and rename), which checks `entities:write` on the entity only, not on the new
+  parent.
+
 ## Status
 
 | Milestone | Status |
@@ -122,7 +131,42 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
-**Built 2026-12-09, not committed: org secrets (V3-D62) and storages (V3-D63).** Read
+**Built 2026-12-09, not committed: naming (V3-D64).** Read
+`tgzr.pm.claude/handoff-2026-12-09-naming.md` first. Design: `V3/naming.md`.
+- `tgzr.orgs.org`: module API 2.2, `SettingsKey(levels="top_level", check=...)`: values on the
+  org root and top-level entities only (its direct children, whatever their type). The Entities page hides such a key below top-level entities;
+  `settings.keys` gives `levels`.
+- New packages (56 members): `tgzr.orgs.modules.naming` (the `naming.scheme` key, the
+  `naming.schemes` extension point and query, `default`), `tgzr.libs.naming` (schemes, `Naming`,
+  `NamingService`, `testing`, skill `tgzr-naming`, Python 3.10+), the example
+  `tgzr.orgs.modules.naming_typed` + `tgzr.edge.naming.typed`.
+- `tgzr.dcc.blender.naming` (entities as nested collections); `tgzr.dcc.blender` depends on
+  `tgzr.libs.naming`.
+- Checked: ci workspace, lint, types, skills, schemas, contracts, docs, py310; the touched
+  packages' tests on SQLite and PostgreSQL; `ci blender` with Blender 5.3.1 (snap). Not checked:
+  the desktop by hand, Windows.
+- Hand checks as actions (V3-D58): the Storage app's browser item menu is the action context
+  `storage.item_menu` (an `ActionMenu`, item `StorageItemRef`); its own commands (Open, Details,
+  Show on this computer, Copy the local path, Delete) are actions there. The entity browser adds
+  Show in Entity Browser (`entity_of(..., allow_partial_match=True)`); the Storage app adds Browse
+  Files to the entity browser's details. Client API unchanged (3.2).
+- Storage browser, actions everywhere: the folder's toolbar is `storage.folder_toolbar`; Browse
+  Files dialog rows have `storage.path_toolbar` (Show in Storage). Paths that do not exist yet
+  open anyway (Create Folder, on this computer; missing breadcrumb parts in warning color);
+  `?item=<file>` shows a missing file with `storage.missing_item_toolbar` (Create empty file) and
+  `storage.missing_item_menu`. The folder's ⋮ (`storage.folder_menu`): New folder, New file,
+  Delete. Every creation in the browser is on this computer only. "Show on this computer" is
+  now Reveal in File Manager. Browse Files with exactly one storage set on this computer
+  opens its browser directly.
+- `tgzr.edge.nice_client`: action toolbars (`ActionBar`) show the tooltip on the icon only, as
+  menus do; an action without an icon gets `bolt`. No API change.
+- Add to Home Screen (V3-D65), client API 3.3: widgets offered for items (`item=`,
+  `offered_in=`, `options_for=`, `widget_offers`); the home screen's generic action adds one to
+  the current screen. Storage folder tile (folder menu) and Entity tile (row menu, details). App
+  shortcuts get an icon color. Show Storage Paths is now Browse Files ("Select storage for
+  <entity>").
+
+**Committed 2026-12-09 (b4bd9be): org secrets (V3-D62) and storages (V3-D63).** Read
 `tgzr.pm.claude/handoff-2026-12-09-storage.md` first (what was built, checked, decided while
 building, and how to check it by hand). Design: `V3/secrets.md`, `V3/storage.md`.
 - `tgzr.orgs.org`: the `secrets` built-in (Admin > Secrets, a key per value, grants per secret);

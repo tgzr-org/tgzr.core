@@ -46,6 +46,7 @@ __all__ = [
     "Platform",
     "StorageCreated",
     "StorageDeleted",
+    "StorageItemRef",
     "StorageRow",
     "StorageType",
     "StorageUpdated",
@@ -211,6 +212,21 @@ class StorageRow(BaseModel):
     type: str
     config: dict[str, Any]
     description: str = ""
+
+
+@dataclass(frozen=True)
+class StorageItemRef:
+    """A file or folder of a storage, as the Storage app's browser shows it: the item of its
+    ``storage.item_menu`` action context (V3-D58), where the app's own commands and other apps'
+    actions show. ``path`` is the storage path (POSIX, relative to the storage's root), which
+    naming reads (V3-D64); ``local`` the path on this computer when the item is there;
+    ``in_storage`` whether it is in the storage."""
+
+    storage: str
+    path: str
+    is_dir: bool
+    local: str | None = None
+    in_storage: bool = False
 
 
 class TypeRow(BaseModel):

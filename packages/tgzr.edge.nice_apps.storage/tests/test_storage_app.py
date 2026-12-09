@@ -10,7 +10,9 @@ from typing import Any
 
 import pytest
 from nicegui import ui
+from nicegui.element_filter import ElementFilter
 from nicegui.testing import User
+from nicegui.testing.user_interaction import UserInteraction
 from tgzr.edge.nice_apps.storage import app as storage_app
 from tgzr.edge.nice_apps.storage import core
 from tgzr.edge.nice_client.app_manager import NiceAppManager
@@ -23,6 +25,48 @@ from tgzr.orgs.contract.builtins import access
 from tgzr.orgs.contract.builtins.secrets import SecretRow
 from tgzr.orgs.modules.storage import contract
 from tgzr.orgs.modules.storage.contract import TypeRow, current_platform
+
+
+def _menu_items(user: User, path: str) -> list[Any]:
+    """The Storage app's action items in the menu of the row of ``path``."""
+    with user.client:
+        items = ElementFilter(kind=ui.menu_item, local_scope=False).within(marker=f"st-entry-{path}")
+        return [e for e in items if any(m.startswith("action-menu-storage.") for m in e._markers)]
+
+
+def item_actions(user: User, path: str) -> list[str]:
+    """The ids of the Storage app's actions in an item's menu, in their order."""
+    out = []
+    for e in _menu_items(user, path):
+        out += [m.removeprefix("action-menu-storage.") for m in e._markers if m.startswith("action-menu-storage.")]
+    return out
+
+
+def folder_actions(user: User) -> list[str]:
+    """The ids of the Storage app's actions in the shown folder's menu, in their order."""
+    with user.client:
+        items = ElementFilter(kind=ui.menu_item, local_scope=False).within(marker="st-folder-menu")
+        markers = [m for e in items for m in e._markers]
+    return [m.removeprefix("action-menu-storage.") for m in markers if m.startswith("action-menu-storage.")]
+
+
+def click_folder_action(user: User, action_id: str) -> None:
+    with user.client:
+        found = [
+            e
+            for e in ElementFilter(kind=ui.menu_item, local_scope=False).within(marker="st-folder-menu")
+            if f"action-menu-storage.{action_id}" in e._markers
+        ]
+    assert len(found) == 1, (action_id, folder_actions(user))
+    UserInteraction(user, set(found), None).click()
+
+
+def item_action(user: User, path: str, action_id: str) -> None:
+    """Click one of an item's menu actions (each row has its own menu: same markers)."""
+    found = [e for e in _menu_items(user, path) if f"action-menu-storage.{action_id}" in e._markers]
+    assert len(found) == 1, (path, action_id, item_actions(user, path))
+    UserInteraction(user, set(found), None).click()
+
 
 EP = EntryPoint("storage", "tgzr.edge.nice_apps.storage:StoragePlugin", ENTRY_POINT_GROUP)
 ORG = "https://org.test"
@@ -155,6 +199,9 @@ async def test_browse_shows_where_items_are_and_acts_on_them(user: User, member,
     user.find(marker="st-open-shots/sh010").click()
     await user.should_see(marker="st-where-storage-shots/sh010/comp.exr")  # pull it
     await user.should_see(marker="st-where-local-shots/sh010/new.exr")  # push it
+    # the item menu: this app's actions (V3-D58), those that apply to the item
+    assert item_actions(user, "shots/sh010/new.exr") == ["details", "reveal_in_file_manager", "copy_local_path"]
+    assert item_actions(user, "shots/sh010/comp.exr") == ["details", "copy_local_path", "delete"]
     user.find(marker="st-pull-shots/sh010/comp.exr").click()  # the item's menu
     await user.should_see("1 file(s) copied to this computer")
     await user.should_see(marker="st-where-in_sync-shots/sh010/comp.exr")
@@ -163,26 +210,33 @@ async def test_browse_shows_where_items_are_and_acts_on_them(user: User, member,
     await user.should_see("1 file(s) copied to projects")
     await user.should_see(marker="st-where-in_sync-shots/sh010/new.exr")
     assert (nas / "shots" / "sh010" / "new.exr").read_bytes() == b"new"
-    user.find(marker="st-show-here-shots/sh010/new.exr").click()  # the file manager (Host.reveal)
+    item_action(user, "shots/sh010/new.exr", "reveal_in_file_manager")  # the file manager (Host.reveal)
     await asyncio.sleep(0.2)
     assert revealed == [local / "shots" / "sh010" / "new.exr"]
-    user.find(marker="st-copy-path-shots/sh010/new.exr").click()  # where it is on this computer
+    item_action(user, "shots/sh010/new.exr", "copy_local_path")  # where it is on this computer
     await user.should_see(f"Copied {local / 'shots' / 'sh010' / 'new.exr'}")
-    user.find(marker="st-new-folder").click()  # the folder's toolbar
+    assert folder_actions(user) == ["new_folder", "new_file", "delete"]  # the folder's menu
+    click_folder_action(user, "new_folder")
     await user.should_see(marker="st-new-entry-name")  # its dialog opens in an async handler
     user.find(marker="st-new-entry-name").type("plates")
     user.find(marker="st-new-entry-create").click()
     await user.should_see(marker="st-open-shots/sh010/plates")
-    assert (nas / "shots" / "sh010" / "plates").is_dir()
-    user.find(marker="st-del-shots/sh010/plates").click()
+    assert (local / "shots" / "sh010" / "plates").is_dir()  # on this computer only
+    assert not (nas / "shots" / "sh010" / "plates").exists()
+    # not in the storage: nothing to delete there
+    assert item_actions(user, "shots/sh010/plates") == ["open_folder", "reveal_in_file_manager", "copy_local_path"]
+    (nas / "shots" / "sh010" / "old.exr").write_bytes(b"old")  # added elsewhere
+    user.find(marker="action-storage.refresh").click()
+    await user.should_see(marker="st-where-storage-shots/sh010/old.exr")
+    item_action(user, "shots/sh010/old.exr", "delete")
     await user.should_see(marker="st-del-confirm")
     user.find(marker="st-del-confirm").click()
-    await user.should_not_see(marker="st-open-shots/sh010/plates")
-    assert not (nas / "shots" / "sh010" / "plates").exists()
+    await user.should_not_see(marker="st-entry-shots/sh010/old.exr")
+    assert not (nas / "shots" / "sh010" / "old.exr").exists()
     (nas / "shots" / "sh010" / "late.exr").write_bytes(b"late")  # added elsewhere
-    user.find(marker="st-refresh").click()
+    user.find(marker="action-storage.refresh").click()
     await user.should_see(marker="st-where-storage-shots/sh010/late.exr")
-    user.find(marker="st-details-shots/sh010/new.exr").click()  # who pushed it, by name
+    item_action(user, "shots/sh010/new.exr", "details")  # who pushed it, by name
     await user.should_see(marker="st-details-dialog")
     await user.should_see("by Ben")
     await user.should_see("the same on both sides")
@@ -210,12 +264,54 @@ async def test_the_url_opens_a_folder(user: User, member, tmp_path, nas):
     storages.config.set_local_root("projects", str(tmp_path / "local"))
     await user.open("/apps/storage/browse/projects?path=shots/sh010")  # a reload or a link
     await user.should_see(marker="st-entry-shots/sh010/comp.exr")
-    await user.should_see(marker="st-delete-here")  # not the root: the folder can be deleted
+    await user.should_see(marker="st-folder-menu")
+    assert "delete" in folder_actions(user)  # not the root: the folder can be deleted
     user.find(marker="st-crumb-root").click()
     await user.should_see(marker="st-entry-shots")
-    await user.should_not_see(marker="st-delete-here")
+    assert "delete" not in folder_actions(user)
     await user.open("/apps/storage/browse/projects?path=../etc")
     await user.should_see(marker="st-browse-error")
+
+
+async def test_a_folder_that_does_not_exist_yet(user: User, member, tmp_path, nas):
+    _manager, storages, _org = member
+    local = tmp_path / "local"
+    storages.config.set_local_root("projects", str(local))
+    await user.open("/apps/storage/browse/projects?path=shots/sh020/anim")  # Show in Storage, a folder
+    await user.should_see(marker="st-missing-folder")
+    await user.should_see(marker="st-crumb-missing-shots/sh020")  # warning color, "Does not exist yet"
+    await user.should_see(marker="st-crumb-missing-shots/sh020/anim")
+    await user.should_not_see(marker="st-crumb-missing-shots")  # in the storage
+    await user.should_not_see(marker="action-storage.pull")  # nothing to copy
+    await user.should_see(marker="st-folder-menu")
+    assert folder_actions(user) == []  # New folder, New file: once it exists
+    user.find(marker="action-storage.create_folder").click()  # on this computer
+    await user.should_see(marker="st-empty")
+    assert (local / "shots" / "sh020" / "anim").is_dir()
+    assert not (nas / "shots" / "sh020").exists()
+    await user.should_not_see(marker="action-storage.create_folder")
+    await user.should_see(marker="action-storage.push")
+
+
+async def test_a_file_that_does_not_exist_yet(user: User, member, tmp_path, nas):
+    _manager, storages, _org = member
+    local = tmp_path / "local"
+    storages.config.set_local_root("projects", str(local))
+    # Show in Storage, a file: its folder (missing too), showing the file
+    await user.open("/apps/storage/browse/projects?path=shots/sh030&item=sh030-layout.blend")
+    await user.should_see(marker="st-missing-folder")
+    path = "shots/sh030/sh030-layout.blend"
+    await user.should_see(marker=f"st-where-missing-{path}")
+    await user.should_not_see(marker=f"st-pull-{path}")  # its own toolbar and menu, not an item's
+    await user.should_see(marker=f"st-menu-{path}")
+    user.find(marker="action-storage.create_empty_file").click()
+    await user.should_see(marker=f"st-where-local-{path}")  # now a file on this computer only
+    assert (local / "shots" / "sh030" / "sh030-layout.blend").read_bytes() == b""
+    await user.should_not_see(marker=f"st-where-missing-{path}")
+    # an existing file asked for: listed as usual
+    await user.open("/apps/storage/browse/projects?path=shots/sh010&item=comp.exr")
+    await user.should_see(marker="st-where-storage-shots/sh010/comp.exr")
+    await user.should_not_see(marker="st-where-missing-shots/sh010/comp.exr")
 
 
 async def test_browse_says_what_is_missing(user: User, member):
@@ -295,3 +391,13 @@ async def test_an_admin_defines_an_s3_storage_with_a_secret(user: User, admin):
         "role_arn": "arn:aws:iam::123456789012:role/tgzr",
         "duration": 3600,
     }
+
+
+def test_the_folder_tile_is_offered_in_the_folder_menu_only():
+    from tgzr.orgs.modules.storage.contract import StorageItemRef
+
+    info = storage_app.widgets["folder"]
+    folder = StorageItemRef("projects", "shots/sh010", True)
+    assert info.offered("storage.folder_menu", folder)  # Add to Home Screen (the home screen's action)
+    assert not info.offered("storage.item_menu", folder)  # not in an item's menu, even a folder's
+    assert info.options_of(folder) == {"storage": "projects", "path": "shots/sh010", "color": ""}

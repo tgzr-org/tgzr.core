@@ -664,13 +664,14 @@ class ActionBar(ui.row, _ActionElement):
         with self:
             for a, ctx in matches:
                 state = registry.state(a, ctx)
-                b = ui.button(a.title, icon=a.icon or None, on_click=self._click(registry, a, ctx)).props(
-                    "outline dense"
-                )
+                with ui.button(on_click=self._click(registry, a, ctx)).props("outline dense") as b:
+                    icon = ui.icon(a.icon or "bolt").classes("on-left")  # "bolt": as in menus
+                    ui.label(a.title)
                 b.mark(f"action-{a.full_id}")
+                # On the icon only, as in menus: over the whole button it hides what is below.
                 tip = state if isinstance(state, str) else a.tooltip
                 if tip:
-                    b.tooltip(tip)
+                    icon.tooltip(tip)
                 if state is not True:
                     b.disable()
 

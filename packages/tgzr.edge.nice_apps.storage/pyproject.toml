@@ -9,7 +9,9 @@ license-files = ["LICENSE"]
 # them, and the org's resolution of plugins never involves the client (D48, D51).
 dependencies = [
     "tgzr.libs.storage",  # the backends, this computer's configuration, StorageService
+    "tgzr.libs.naming",  # Browse Files: an entity's folder (V3-D64)
     "tgzr.orgs.modules.storage",  # the contract only
+    "tgzr.libs.nice",  # the folder tile's color option (ColorField)
 ]
 
 [project.entry-points."tgzr.edge.nice_client.plugins"]

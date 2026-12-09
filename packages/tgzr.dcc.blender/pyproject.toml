@@ -5,7 +5,7 @@ description = "The Blender integration of tgzr: launcher, the TGZR add-on and me
 readme = "README.md"
 requires-python = ">=3.12"  # runs inside Blender 5.3 (Python 3.13, V3-D34)
 license-files = ["LICENSE"]
-dependencies = ["tgzr.dcc.core"]
+dependencies = ["tgzr.dcc.core", "tgzr.libs.naming"]  # naming: entities as collections (V3-D64)
 
 [project.optional-dependencies]
 # The example plugin's contracts; an org enables the example with

@@ -7,19 +7,23 @@ loaded too, for its widgets and as an app to open.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from importlib.metadata import EntryPoint, entry_points
 
 import pytest
 from nicegui import ui
 from nicegui.testing import User
+from pydantic import BaseModel
 from tgzr.edge.nice_apps.home_screen import app as home_app
 from tgzr.edge.nice_apps.home_screen import model
 from tgzr.edge.nice_apps.home_screen.app import home_screens, state
 from tgzr.edge.nice_apps.home_screen.home_page import pages
 from tgzr.edge.nice_apps.home_screen.model import DOCK, HomeScreens
+from tgzr.edge.nice_client.actions import ActionCtx, run_action
 from tgzr.edge.nice_client.app_manager import NiceAppManager
-from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP, load_plugins
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP, LoadedPlugin, load_plugins
 
 EP = EntryPoint("home_screen", "tgzr.edge.nice_apps.home_screen:HomeScreenPlugin", ENTRY_POINT_GROUP)
 EXAMPLE = EntryPoint("example", "tgzr.edge.nice_apps.example:ExamplePlugin", ENTRY_POINT_GROUP)
@@ -331,3 +335,60 @@ async def test_the_context_widget(user: User):
     await user.should_see("No context", marker="home-context-label")
     rt.context.set(EntityRef("e1", "shot", "SH010", "PX / SH010"))
     await user.should_see("shot: PX / SH010", marker="home-context-label")
+
+
+# -- Add to Home Screen (client API 3.3) -----------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class Shot:
+    code: str
+
+
+class ShotTile(BaseModel):
+    code: str = ""
+
+
+def _offering_app() -> NiceApp:
+    """An app offering a 2x1 shot tile in its shot menu (not in its other menu)."""
+    offering = NiceApp("offering", client_api=">=3.3,<4")
+    offering.action_context("shot_menu", kind="menu", item=Shot)
+    offering.action_context("other_menu", kind="menu", item=Shot)
+
+    @offering.widget(
+        "shot",
+        title="Shot",
+        size=(2, 1),
+        max_size=(4, 4),
+        options=ShotTile,
+        item=Shot,
+        offered_in=["offering.shot_menu"],
+        options_for=lambda shot: ShotTile(code=shot.code),
+    )
+    def shot_tile(options: ShotTile) -> None:
+        ui.label(options.code).mark(f"shot-tile-{options.code}")
+
+    return offering
+
+
+async def test_add_to_home_screen_adds_an_offered_widget_to_the_current_screen(user: User):
+    state.last_screen = None
+    state.local_path = None
+    report = load_plugins([EP])
+    report = dataclasses.replace(report, loaded=[*report.loaded, LoadedPlugin(_offering_app(), "test", "test", "0")])
+    manager = NiceAppManager(report)
+    manager.setup(org_url="https://org.test")
+    assert manager.report.refused == []
+    registry = manager.actions
+    action = registry.get("home_screen.add_to_home_screen")
+    shot = Shot("SH010")
+    for context, offered in (("offering.shot_menu", True), ("offering.other_menu", False)):
+        ctx = ActionCtx(None, registry.context(context), shot)
+        assert registry.applies(action, ctx) is offered
+    home_screens.save(HomeScreens(screens=[model.Screen(id="s1"), model.Screen(id="s2", title="Two")]))
+    state.last_screen = "s2"  # the screen this machine shows
+    result = await run_action(manager, "home_screen.add_to_home_screen", context="offering.shot_menu", item=shot)
+    assert result is not None and result.message == "Shot added to screen 'Two'"
+    [p] = saved().screen("s2").placements
+    assert (p.widget, p.options, p.col_span, p.row_span) == ("widget:offering:shot", {"code": "SH010"}, 2, 1)
+    assert saved().screen("s1").placements == []

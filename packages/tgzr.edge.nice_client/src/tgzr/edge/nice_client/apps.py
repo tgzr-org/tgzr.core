@@ -114,9 +114,10 @@ shown, without changing the user's panel states.
 
 from __future__ import annotations
 
+import fnmatch
 import inspect
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -200,6 +201,25 @@ class WidgetInfo:
     min_size: Size = (1, 1)
     max_size: Size | None = None  # None: no maximum
     options: type[BaseModel] | None = None  # every field has a default
+    # Offered for an item (client API 3.3): in the action contexts ``offered_in`` (patterns, as an
+    # action's ``contexts``) whose item is an ``item``, with ``options_for(item)`` as its options.
+    # A host (the home screen's Add to Home Screen) finds it with ``manager.widget_offers``.
+    item: type | None = None
+    offered_in: tuple[str, ...] = ()
+    options_for: Callable[[Any], BaseModel] | None = None
+
+    def offered(self, context: str, item: Any) -> bool:
+        """Whether this widget is offered in action context ``context`` (its full name) for ``item``."""
+        return (
+            self.item is not None
+            and isinstance(item, self.item)
+            and any(fnmatch.fnmatchcase(context, p) for p in self.offered_in)
+        )
+
+    def options_of(self, item: Any) -> dict[str, Any]:
+        """The options for ``item`` (JSON), as a placement stores them."""
+        assert self.options_for is not None
+        return self.options_for(item).model_dump(mode="json")
 
     def render(self, widget_id: str, **kwargs: Any) -> Any:
         """Build the widget here: ``fn(Options(**kwargs))`` with an options
@@ -510,7 +530,13 @@ class NiceApp:
         min_size: Size = (1, 1),
         max_size: Size | None = None,
         options: type[BaseModel] | None = None,
+        item: type | None = None,
+        offered_in: Sequence[str] = (),
+        options_for: Callable[[Any], BaseModel] | None = None,
     ) -> Callable[[F], F]:
+        """Declare a widget. ``item``, ``offered_in`` and ``options_for`` (client API 3.3) offer
+        it for items of type ``item`` in those action contexts: a host such as the home screen
+        adds it with ``options_for(item)``. All three go together, with an ``options`` model."""
         if not name or ":" in name:
             raise ValueError(f"app {self.name!r}: invalid widget name {name!r}")
         if name in self.widgets:
@@ -532,6 +558,14 @@ class NiceApp:
                     f"app {self.name!r}: widget {name!r}: every option needs a default ({options.__name__}: {required})"
                 )
 
+        offered = (item is not None, bool(offered_in), options_for is not None)
+        if any(offered) and not all(offered):
+            raise ValueError(f"app {self.name!r}: widget {name!r}: give item, offered_in and options_for together")
+        if all(offered) and options is None:
+            raise ValueError(f"app {self.name!r}: widget {name!r}: an offered widget needs an options model")
+        if isinstance(offered_in, str):
+            offered_in = (offered_in,)
+
         def register(fn: F) -> F:
             _no_async("widget", fn)
             self.widgets[name] = WidgetInfo(
@@ -544,6 +578,9 @@ class NiceApp:
                 (min_size[0], min_size[1]),
                 (max_size[0], max_size[1]) if max_size else None,
                 options,
+                item,
+                tuple(offered_in),
+                options_for,
             )
             return fn
 
@@ -655,3 +692,8 @@ class NiceApp:
     def widget_info(self, widget_id: str) -> WidgetInfo:
         """Another app's (or this app's) widget metadata; raises :class:`WidgetNotFound`."""
         return self.context.manager.widget_info(widget_id)
+
+    def widget_offers(self, context: str, item: Any) -> list[tuple[str, WidgetInfo]]:
+        """The widgets (ids and metadata) offered in action context ``context`` for ``item``
+        (client API 3.3)."""
+        return self.context.manager.widget_offers(context, item)

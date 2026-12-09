@@ -19,7 +19,7 @@ app = NiceApp(
     title="Home",
     description="Your home screen: a dock and screens of app widgets.",
     icon="home",
-    client_api=">=3,<4",  # 3: the context widget reads app.context.entity
+    client_api=">=3.3,<4",  # 3: the context widget reads app.context.entity; 3.3: Add to Home Screen
     # The header hidden (its toggle icon shows it), no left drawer toggle: the home is all widgets.
     layout=ShellLayout(left_drawer=Panel(open=False, toggle=False)),
 )

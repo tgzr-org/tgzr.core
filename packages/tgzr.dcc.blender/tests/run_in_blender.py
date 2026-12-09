@@ -70,6 +70,30 @@ def default_services(rt) -> dict[str, object]:
     return seen
 
 
+def scene_naming() -> dict[str, object]:
+    """Entities as collections (V3-D64), named by the default scheme over a fake tree."""
+    from tgzr.dcc.blender.naming import NameTaken, collection_for, entity_of
+    from tgzr.libs.naming import DefaultScheme, SceneSpec
+    from tgzr.libs.naming.testing import FakeTree
+
+    tree = FakeTree()
+    px = tree.add("project", "PX")
+    bob = tree.add("asset", "bob", tree.add("group", "chars", px))
+    naming = tree.naming({"default": DefaultScheme})
+    seen: dict[str, object] = {}
+    coll = collection_for(naming, bob.id, SceneSpec(instance="2"))
+    seen["names"] = [coll.name, [c.name for c in bpy.context.scene.collection.children]]
+    seen["again"] = collection_for(naming, bob.id, SceneSpec(instance="2")) == coll
+    found, spec = entity_of(naming, px.id, coll)
+    seen["back"] = [found.id == bob.id, spec.instance]
+    bpy.data.collections.new("bob")  # elsewhere in the file: not under chars
+    try:
+        collection_for(naming, bob.id)
+    except NameTaken as e:
+        seen["taken"] = str(e)
+    return seen
+
+
 def main() -> None:
     from tgzr.dcc.core import runtime
 
@@ -96,6 +120,7 @@ def main() -> None:
 
     # the default DCC services (V3-D53), before the test plugins replace WorkFiles
     out["services"] = default_services(rt)
+    out["naming"] = scene_naming()
 
     # a test plugin and a refused one, from a folder the test prepared
     sys.path.append(os.environ["TGZR_TEST_PLUGINS"])

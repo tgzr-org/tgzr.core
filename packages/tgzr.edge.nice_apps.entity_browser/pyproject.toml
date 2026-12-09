@@ -7,7 +7,11 @@ requires-python = ">=3.12"
 license-files = ["LICENSE"]
 # No dependency on tgzr.edge.nice_client or nicegui: the client venv provides them (D48, D51).
 # It needs client API 3 (see app.py). tgzr.libs.nice: the settings form.
-dependencies = ["tgzr.libs.nice"]
+dependencies = [
+    "tgzr.libs.nice",
+    "tgzr.libs.naming",  # Show in Entity Browser on a storage item: the entity of its path (V3-D64)
+    "tgzr.orgs.modules.storage",  # the contract only: StorageItemRef, the storage browser's item
+]
 
 [project.entry-points."tgzr.edge.nice_client.plugins"]
 entity_browser = "tgzr.edge.nice_apps.entity_browser:EntityBrowserPlugin"

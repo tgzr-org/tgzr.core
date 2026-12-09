@@ -11,6 +11,7 @@ members = [
     "tgzr-edge-bootstrap",
     "tgzr-edge-desktop",
     "tgzr-edge-home-manager",
+    "tgzr-edge-naming-typed",
     "tgzr-edge-native-apps-blender",
     "tgzr-edge-native-apps-blender-example",
     "tgzr-edge-nice-apps-discover",
@@ -33,6 +34,7 @@ members = [
     "tgzr-edge-storage-s3",
     "tgzr-farm-deadline",
     "tgzr-libs-localserver",
+    "tgzr-libs-naming",
     "tgzr-libs-native-apps",
     "tgzr-libs-nice",
     "tgzr-libs-package-management",
@@ -48,6 +50,8 @@ members = [
     "tgzr-orgs-modules-entity-settings-example",
     "tgzr-orgs-modules-jobs",
     "tgzr-orgs-modules-messages",
+    "tgzr-orgs-modules-naming",
+    "tgzr-orgs-modules-naming-typed",
     "tgzr-orgs-modules-native-apps",
     "tgzr-orgs-modules-storage",
     "tgzr-orgs-modules-storage-ftp",
@@ -3382,6 +3386,7 @@ name = "tgzr-dcc-blender"
 source = { editable = "packages/tgzr.dcc.blender" }
 dependencies = [
     { name = "tgzr-dcc-core" },
+    { name = "tgzr-libs-naming" },
 ]
 
 [package.optional-dependencies]
@@ -3393,6 +3398,7 @@ example = [
 [package.metadata]
 requires-dist = [
     { name = "tgzr-dcc-core", editable = "packages/tgzr.dcc.core" },
+    { name = "tgzr-libs-naming", editable = "packages/tgzr.libs.naming" },
     { name = "tgzr-orgs-modules-jobs", marker = "extra == 'example'", editable = "packages/tgzr.orgs.modules.jobs" },
     { name = "tgzr-orgs-modules-tasks", marker = "extra == 'example'", editable = "packages/tgzr.orgs.modules.tasks" },
 ]
@@ -3498,6 +3504,16 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tgzr-edge-naming-typed"
+source = { editable = "packages/tgzr.edge.naming.typed" }
+dependencies = [
+    { name = "tgzr-libs-naming" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tgzr-libs-naming", editable = "packages/tgzr.libs.naming" }]
+
+[[package]]
 name = "tgzr-edge-native-apps-blender"
 source = { editable = "packages/tgzr.edge.native_apps.blender" }
 dependencies = [
@@ -3538,11 +3554,17 @@ provides-extras = ["standalone"]
 name = "tgzr-edge-nice-apps-entity-browser"
 source = { editable = "packages/tgzr.edge.nice_apps.entity_browser" }
 dependencies = [
+    { name = "tgzr-libs-naming" },
     { name = "tgzr-libs-nice" },
+    { name = "tgzr-orgs-modules-storage" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" }]
+requires-dist = [
+    { name = "tgzr-libs-naming", editable = "packages/tgzr.libs.naming" },
+    { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
+    { name = "tgzr-orgs-modules-storage", editable = "packages/tgzr.orgs.modules.storage" },
+]
 
 [[package]]
 name = "tgzr-edge-nice-apps-entity-settings-example"
@@ -3646,12 +3668,16 @@ source = { editable = "packages/tgzr.edge.nice_apps.processes" }
 name = "tgzr-edge-nice-apps-storage"
 source = { editable = "packages/tgzr.edge.nice_apps.storage" }
 dependencies = [
+    { name = "tgzr-libs-naming" },
+    { name = "tgzr-libs-nice" },
     { name = "tgzr-libs-storage" },
     { name = "tgzr-orgs-modules-storage" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "tgzr-libs-naming", editable = "packages/tgzr.libs.naming" },
+    { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
     { name = "tgzr-libs-storage", editable = "packages/tgzr.libs.storage" },
     { name = "tgzr-orgs-modules-storage", editable = "packages/tgzr.orgs.modules.storage" },
 ]
@@ -3754,6 +3780,24 @@ requires-dist = [
     { name = "keyring", specifier = ">=25" },
     { name = "uvicorn", specifier = ">=0.30" },
     { name = "watchfiles", specifier = ">=0.21" },
+]
+
+[[package]]
+name = "tgzr-libs-naming"
+source = { editable = "packages/tgzr.libs.naming" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "tgzr-libs-services" },
+    { name = "tgzr-orgs-contract" },
+    { name = "tgzr-orgs-modules-naming" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tgzr-libs-services", editable = "packages/tgzr.libs.services" },
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-modules-naming", editable = "packages/tgzr.orgs.modules.naming" },
 ]
 
 [[package]]
@@ -4034,6 +4078,44 @@ org = [
 requires-dist = [
     { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
     { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-naming"
+source = { editable = "packages/tgzr.orgs.modules.naming" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-naming-typed"
+source = { editable = "packages/tgzr.orgs.modules.naming_typed" }
+dependencies = [
+    { name = "tgzr-orgs-modules-naming" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-modules-naming", extra = ["org"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-modules-naming", editable = "packages/tgzr.orgs.modules.naming" },
+    { name = "tgzr-orgs-modules-naming", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.naming" },
 ]
 provides-extras = ["org"]
 

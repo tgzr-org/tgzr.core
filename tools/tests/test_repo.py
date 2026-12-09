@@ -52,6 +52,7 @@ def test_every_package_the_hub_lists_has_hub_data():
 
     not_advertised: dict[str, str] = {  # package -> why
         "tgzr.libs.storage": "a library; its service package serves scripts, the Storage app is on the hub",
+        "tgzr.libs.naming": "a library installed by the naming module; its service package serves every runtime",
     }
     problems = []
     for pyproject in sorted((ROOT / "packages").glob("*/pyproject.toml")):

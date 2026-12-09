@@ -13,3 +13,7 @@ description = """
 Your TGZR desktop's home: swipe between screens of widgets from your apps, keep
 the ones you use most in the dock, and arrange everything with a long press.
 """
+
+[actions."home_screen.add_to_home_screen"]
+title = "Add to Home Screen"
+contexts = ["*"]

@@ -533,6 +533,11 @@ class HomePage:
                     forms["app"] = (
                         ui.select(apps, value=chosen or None, label="App").classes("w-full").mark("home-edit-app")
                     )
+                    forms["color"] = (  # empty: the theme's color
+                        ui.color_input("Icon color", value=str(current.get("color", "")), preview=True)
+                        .classes("w-full")
+                        .mark("home-edit-color")
+                    )
                     return
                 info = infos.get(widget_id)
                 if info is None or info.options is None:
@@ -558,6 +563,8 @@ class HomePage:
                         self.notify("Choose an app.", type="warning")
                         return
                     options: dict[str, Any] = {"app": forms["app"].value}
+                    if forms["color"].value:
+                        options["color"] = forms["color"].value
                 elif "model" in forms:
                     value = forms["model"].validate()
                     if value is None:

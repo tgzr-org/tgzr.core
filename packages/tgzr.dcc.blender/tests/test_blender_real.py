@@ -42,6 +42,8 @@ IN_BLENDER = [  # the packages imported inside Blender (V3-D34)
     "tgzr.orgs.modules.directory",
     "tgzr.orgs.modules.tasks",
     "tgzr.libs.services",
+    "tgzr.libs.naming",
+    "tgzr.orgs.modules.naming",
     "tgzr.orgs.modules.jobs",
 ]
 
@@ -305,6 +307,10 @@ def test_two_shots_in_blender(blender, probe, wheels, tmp_path, monkeypatch):
         assert svc["open_other"] == ["relaunch", "None"]
         assert svc["open_own"][0] == "same" and Path(svc["open_own"][1]) == sh010_file
         assert a["workfiles_after_prod"] == "StudioFiles"
+        # entities as collections (V3-D64)
+        nm = a["naming"]
+        assert nm["names"] == ["bob-2", ["chars"]] and nm["again"] is True and nm["back"] == [True, "2"]
+        assert "'bob' is already elsewhere in this file" in nm["taken"]
         assert 'TGZR_NOTIFY:{"level": "warning", "message": "hello from the test"}' in a["_stdout"]
         assert 'TGZR_PROGRESS:{"title": "Building", "done": 1, "total": 3, "message": "one"}' in a["_stdout"]
         assert a["hello_registered"] is True and a["hello_after_unload"] is False

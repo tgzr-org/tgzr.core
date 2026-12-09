@@ -74,10 +74,17 @@ PY310_PACKAGES = (
     "tgzr.libs.storage",
     "tgzr.edge.storage.ftp",
     "tgzr.edge.storage.s3",
+    "tgzr.libs.naming",  # inside DCCs and native apps (V3-D64)
+    "tgzr.edge.naming.typed",
 )
 # Installed editable with them (workspace packages they need, not on an index yet), their tests not run:
-# the storage modules' base install is their contract only (V3-D63).
-PY310_EDITABLE = ("tgzr.orgs.modules.storage", "tgzr.orgs.modules.storage_ftp", "tgzr.orgs.modules.storage_s3")
+# the storage and naming modules' base install is their contract only (V3-D63, V3-D64).
+PY310_EDITABLE = (
+    "tgzr.orgs.modules.storage",
+    "tgzr.orgs.modules.storage_ftp",
+    "tgzr.orgs.modules.storage_s3",
+    "tgzr.orgs.modules.naming",
+)
 PY310_TEST_DEPS = ("pytest", "pytest-asyncio", "pyftpdlib", "moto[s3,sts]")
 
 CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "py310", "test", "audit", "blender")

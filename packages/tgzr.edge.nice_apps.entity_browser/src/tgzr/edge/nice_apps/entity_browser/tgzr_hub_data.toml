@@ -18,9 +18,17 @@ Pick one to make it your current context for your other apps.
 [permissions]
 "entities:read" = "See the entities you have access to"
 
+
+[services.requires]
+"tgzr.libs.naming.service.NamingService" = "Entity <-> path (see :class:`tgzr.libs.naming.Naming`). Every method asks the org,"
+
 [actions."entity_browser.show_in_browser"]
 title = "Show in Entity Browser"
 contexts = ["native_apps.environment_user", "processes.entity", "messages.entity"]
+
+[actions."entity_browser.show_storage_item"]
+title = "Show in Entity Browser"
+contexts = ["storage.item_menu"]
 
 [actions."entity_browser.use_as_context"]
 title = "Make current"

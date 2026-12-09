@@ -27,7 +27,7 @@ def register(client, token, name="Ada", email="ada@example.com"):
 def test_health_and_info_are_public(client):
     assert client.get("/health").json()["status"] == "ok"
     info = client.get("/info").json()
-    assert info["module_api"] == "2.1" and info["client_api"] == "3.2"
+    assert info["module_api"] == "2.2" and info["client_api"] == "3.3"
     assert {m["namespace"]: m["version"] for m in info["modules"]} == {
         "directory": tgzr.orgs.modules.directory.__version__,
         "org": "1.1.0",  # built in (D46; members D52)

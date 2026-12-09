@@ -226,7 +226,7 @@ def test_action_packages_from_entry_points_and_refusals():
     manager.actions.load_packages(eps)
     assert list(manager.actions.packages) == ["good"]
     refused = manager.actions.refused_packages
-    assert "this client provides 3.2" in refused["future"]
+    assert "this client provides 3.3" in refused["future"]
     assert "not an ActionPackage" in refused["wrong"] and refused["missing"].startswith("import failed")
 
 
@@ -239,3 +239,44 @@ async def test_ask_shows_a_dialog_and_the_result_is_told(user: User, setup):
     user.find("OK").click()
     await user.should_see("rendering 1-10", retries=60)
     assert calls == [("SH010", "1-10", "host.bar")]
+
+
+# -- widgets offered for items (client API 3.3) ------------------------------------------------
+
+
+class TileOptions(BaseModel):
+    entity: str = ""
+
+
+def test_a_widget_is_offered_for_an_item_in_its_contexts():
+    app = NiceApp("tiles", client_api=">=3.3,<4")
+    app.action_context("rows", kind="menu", item=EntityRef)
+
+    @app.widget(
+        "entity",
+        options=TileOptions,
+        item=EntityRef,
+        offered_in=["tiles.rows", "other.*"],
+        options_for=lambda ref: TileOptions(entity=ref.id),
+    )
+    def tile(options: TileOptions) -> None: ...
+
+    @app.widget("plain")
+    def plain() -> None: ...
+
+    manager = NiceAppManager(PluginReport(loaded=[LoadedPlugin(app, "test", "test", "0")]))
+    manager.setup(org_url="https://org.test")
+    ref = EntityRef(id="e1")
+    [(wid, info)] = manager.widget_offers("tiles.rows", ref)
+    assert wid == "widget:tiles:entity" and info.options_of(ref) == {"entity": "e1"}
+    assert [w for w, _ in manager.widget_offers("other.menu", ref)] == ["widget:tiles:entity"]  # a pattern
+    assert manager.widget_offers("tiles.elsewhere", ref) == []  # not offered there
+    assert manager.widget_offers("tiles.rows", "not an entity") == []  # not that item type
+
+
+def test_an_offered_widget_declares_all_its_parts():
+    app = NiceApp("tiles2", client_api=">=3.3,<4")
+    with pytest.raises(ValueError, match="together"):
+        app.widget("a", options=TileOptions, item=EntityRef, offered_in=["x.y"])
+    with pytest.raises(ValueError, match="options model"):
+        app.widget("b", item=EntityRef, offered_in=["x.y"], options_for=lambda ref: TileOptions())

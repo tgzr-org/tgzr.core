@@ -232,17 +232,28 @@ class ReactionSpec:
         return f"reaction:{self.module}.{self.name}"
 
 
+SETTINGS_LEVELS = ("all", "top_level")
+
+
 @dataclass(frozen=True)
 class SettingsKey:
     """A settings key a module declares (V3-D49, settings.md): ``ref`` names it and
     carries its model (from the module's contract); ``read`` and ``write`` may name
-    permissions of the module's namespace instead of ``settings:read`` / ``settings:write``."""
+    permissions of the module's namespace instead of ``settings:read`` / ``settings:write``.
+
+    ``levels`` (module API 2.2): ``"all"``, or ``"top_level"`` to allow values on the org root
+    and top-level entities only (its direct children, whatever their type). ``check(ctx, values)`` (module API 2.2) gets the declaring
+    module's context and the values a level holds after a ``set`` or an ``unset`` (when any
+    remain), and raises ``CommandRejected`` to refuse them: what the model alone cannot say
+    (a name that must be installed, fields that go together)."""
 
     ref: Any  # tgzr.orgs.contract.SettingsKeyRef
     title: str
     description: str = ""
     read: str | None = None
     write: str | None = None
+    levels: str = "all"
+    check: Callable[[Any, Mapping[str, Any]], None] | None = None
 
     @property
     def name(self) -> str:
@@ -345,6 +356,12 @@ class Module:
                     f"settings key {key.name} must be in the module's namespace ('{self.namespace}.<name>')"
                 )
             check_settings_model(key.name, key.model)
+            if key.levels not in SETTINGS_LEVELS:
+                raise ModuleDefinitionError(
+                    f"settings key {key.name}: levels must be one of {', '.join(SETTINGS_LEVELS)}, not {key.levels!r}"
+                )
+            if key.check is not None and not callable(key.check):
+                raise ModuleDefinitionError(f"settings key {key.name}: check must be a callable(ctx, values)")
             for perm in (key.read, key.write):
                 if perm is not None:
                     self._check_permission(perm)

@@ -18,8 +18,107 @@ computer.
 Other apps move files through Storage too, by the storage's name.
 """
 
+
+
+
+
+
+
 [services.provides]
 "tgzr.libs.storage.service.StorageService" = "Operations on the org's storages, by name (see :class:`tgzr.libs.storage.Storage`)"
 
 [services.requires]
 "tgzr.edge.nice_client.host.Host" = "The contract. ``kind`` tells which implementation answers"
+"tgzr.libs.naming.service.NamingService" = "Entity <-> path (see :class:`tgzr.libs.naming.Naming`). Every method asks the org,"
+
+[actions."storage.browse_files"]
+title = "Browse Files"
+contexts = ["entity_browser.detail_pane"]
+
+[actions."storage.copy_local_path"]
+title = "Copy the local path"
+contexts = ["storage.item_menu"]
+
+[actions."storage.create_empty_file"]
+title = "Create empty file"
+contexts = ["storage.missing_item_toolbar"]
+
+[actions."storage.create_folder"]
+title = "Create Folder"
+contexts = ["storage.folder_toolbar"]
+
+[actions."storage.delete"]
+title = "Delete from the storage"
+contexts = ["storage.item_menu", "storage.folder_menu"]
+
+[actions."storage.details"]
+title = "Details"
+contexts = ["storage.item_menu"]
+
+[actions."storage.new_file"]
+title = "New file"
+contexts = ["storage.folder_menu"]
+
+[actions."storage.new_folder"]
+title = "New folder"
+contexts = ["storage.folder_menu"]
+
+[actions."storage.open_folder"]
+title = "Open"
+contexts = ["storage.item_menu"]
+
+[actions."storage.pull"]
+title = "Pull"
+contexts = ["storage.folder_toolbar"]
+
+[actions."storage.push"]
+title = "Push"
+contexts = ["storage.folder_toolbar"]
+
+[actions."storage.refresh"]
+title = "Refresh"
+contexts = ["storage.folder_toolbar"]
+
+[actions."storage.reveal_in_file_manager"]
+title = "Reveal in File Manager"
+contexts = ["storage.item_menu", "storage.folder_toolbar"]
+
+[actions."storage.show_in_storage"]
+title = "Show in Storage"
+contexts = ["storage.path_toolbar"]
+
+[action_contexts."storage.folder_menu"]
+title = "Storage folder menu"
+kind = "menu"
+item = "StorageItemRef"
+selection = "none"
+
+[action_contexts."storage.folder_toolbar"]
+title = "Storage folder"
+kind = "toolbar"
+item = "StorageItemRef"
+selection = "none"
+
+[action_contexts."storage.item_menu"]
+title = "Storage item"
+kind = "menu"
+item = "StorageItemRef"
+selection = "none"
+
+[action_contexts."storage.missing_item_menu"]
+title = "Missing storage item menu"
+kind = "menu"
+item = "StorageItemRef"
+selection = "none"
+
+[action_contexts."storage.missing_item_toolbar"]
+title = "Missing storage item"
+kind = "toolbar"
+item = "StorageItemRef"
+selection = "none"
+
+[action_contexts."storage.path_toolbar"]
+title = "Storage path"
+kind = "toolbar"
+item = "StorageItemRef"
+selection = "none"

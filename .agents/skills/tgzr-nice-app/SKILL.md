@@ -116,7 +116,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.2`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `3.3`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -132,7 +132,7 @@ a `@setup` handler raises, or a service it requires cannot be given (see
 | `@app.on_org_events(*stream_types, debounce=0.3)` | the org's new events of those stream types (`"messages.Delivery"`), those received within `debounce` together, as a list of `StoredEvent`; only events the user may read arrive; one SSE connection per client serves every app (V3-D45). Refresh state and let pages follow | both |
 | `@app.header_menu` | in the header's ⋮ menu while one of the app's pages is shown | both |
 | `@app.right_panel` | the app's tab in the right drawer, re-rendered on **every** page; called with `(tab: ui.tab, shown: NiceApp, path: str)` inside the tab's panel; the panel and the tab's children are cleared before each call | both |
-| `@app.widget(name, title=, icon=, description=, size=, min_size=, max_size=, options=)` | a renderer other apps embed by id: `widget:<app>:<name>` | sync only |
+| `@app.widget(name, title=, icon=, description=, size=, min_size=, max_size=, options=, item=, offered_in=, options_for=)` | a renderer other apps embed by id: `widget:<app>:<name>` | sync only |
 
 ```python
 from pydantic import BaseModel, Field
@@ -188,6 +188,18 @@ def open_count(options: OpenCountOptions) -> None:
 - Links: `app.url("/tickets")` gives `/apps/tickets/tickets`.
 - Widgets: `app.render_widget("widget:other:summary", limit=3)` renders another
   app's widget, or raises `WidgetNotFound`; `app.has_widget(id)` checks first.
+- **Offered widgets** (client API 3.3): give `item=` (a type), `offered_in=` (action context
+  names or patterns, as an action's `contexts`) and `options_for=` (item -> your options
+  model), all three, with `options=`. A host finds them with `app.widget_offers(context, item)`;
+  the home screen's **Add to Home Screen** action shows there and adds the widget to the
+  current screen with `options_for(item)`. Neither app imports the other:
+  ```python no-check
+  @app.widget("folder", title="Storage folder", options=FolderTile, item=StorageItemRef,
+              offered_in=["storage.folder_menu"],
+              options_for=lambda ref: FolderTile(storage=ref.storage, path=ref.path))
+  ```
+  No `offered_in`: the widget is only added by hand, from the home screen. A shortcut tile may
+  offer a `color` option (a CSS color, `Annotated[str, ColorField.Options()]`) for its icon.
 - Widget metadata (since client API 2.4): a home screen
   (`tgzr.edge.nice_apps.home_screen`, the client's launcher when installed)
   lists widgets by `title`, `icon` and `description`, places them at `size`

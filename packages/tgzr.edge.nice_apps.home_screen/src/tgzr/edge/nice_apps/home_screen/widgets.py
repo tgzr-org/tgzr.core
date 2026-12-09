@@ -5,17 +5,22 @@ context (client API 3): the picked entity with quick actions."""
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
 from nicegui import ui
 from pydantic import BaseModel, Field
 from tgzr.edge.nice_apps.home_screen.app import app
 from tgzr.edge.nice_apps.home_screen.help import help_dialog
+from tgzr.libs.nice.controls.pydantic_ui import ColorField
 
 TILE = "no-underline text-inherit w-full h-full flex flex-col items-center justify-center gap-1"
 
 
 class AppShortcut(BaseModel):
     app: str = Field(default="", description="The app to open (its name)")
+    color: Annotated[str, ColorField.Options()] = Field(
+        default="", description="The icon's color (CSS); empty: the theme's"
+    )
 
 
 @app.widget("app", title="App shortcut", icon="apps", description="Opens an app.", options=AppShortcut)
@@ -32,7 +37,9 @@ def app_shortcut(options: AppShortcut) -> None:
             ui.label(f"{options.app or 'no app'}: not installed").classes("text-xs text-center")
         return
     with ui.link(target=target.url()).classes(TILE).mark(f"home-shortcut-{target.name}"):
-        ui.icon(target.icon).classes("text-4xl")
+        icon = ui.icon(target.icon).classes("text-4xl")
+        if options.color:
+            icon.style(f"color: {options.color}")
         ui.label(target.title).classes("text-sm text-center leading-tight")
         ui.tooltip(target.description or target.title)
 

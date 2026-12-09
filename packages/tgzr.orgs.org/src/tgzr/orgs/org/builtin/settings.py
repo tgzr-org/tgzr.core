@@ -156,16 +156,28 @@ def _load_or_blank(ctx: CommandCtx, stream_id: str) -> Value:
         return Value.blank(stream_id)
 
 
-def _check_level(ctx: CommandCtx, entity_id: str | None) -> None:
+def _check_level(ctx: CommandCtx, key: SettingsKey, entity_id: str | None) -> None:
+    """The entity exists; a key with ``levels="top_level"`` (the org root and its direct
+    children, whatever their type) is set on the org root or
+    a top-level entity (its parent from its events: always current, moves included)."""
     if entity_id is None:
         return
     from tgzr.orgs.eventstore import EventFilter
 
+    types = ["entities.Entity.Created"] + (["entities.Entity.Moved"] if key.levels == "top_level" else [])
     found = ctx.module.read_events(
-        after=0, limit=1, filter=EventFilter.of(event_types=["entities.Entity.Created"], stream_ids=[entity_id])
+        after=0, limit=100_000, filter=EventFilter.of(event_types=types, stream_ids=[entity_id])
     )
     if not found:
         raise CommandRejected(f"no entity {entity_id}")
+    if key.levels == "top_level" and found[-1].data.get("parent_id") is not None:
+        raise CommandRejected(f"{key.name} is set on the org root or on a top-level entity only")
+
+
+def _check_values(ctx: CommandCtx, key: SettingsKey, values: Mapping[str, Any]) -> None:
+    """The key's own ``check`` on what the level holds after the change."""
+    if key.check is not None and values:
+        key.check(ctx.module.org.commands.module_context(key.ref.namespace), dict(values))
 
 
 def validate_values(model: type[BaseModel], values: Mapping[str, Any]) -> dict[str, Any]:
@@ -190,9 +202,10 @@ def set_values(ctx: CommandCtx, payload: SetSettings) -> Value:
     """Set some fields of a key at one level (the others keep what they were)."""
     key = _key(ctx, payload.key)
     _require(ctx, key.write or PERM_WRITE, payload.entity_id)
-    _check_level(ctx, payload.entity_id)
+    _check_level(ctx, key, payload.entity_id)
     values = validate_values(key.model, payload.values)
     agg = _load_or_blank(ctx, value_stream_id(payload.entity_id, payload.key))
+    _check_values(ctx, key, {**(agg.values or {}), **values})
     if values and any(agg.values.get(k, object()) != v for k, v in values.items()):
         agg._set(entity_id=payload.entity_id, key=payload.key, values=values, message=payload.message)
     return agg
@@ -205,6 +218,7 @@ def unset_values(ctx: CommandCtx, payload: UnsetSettings) -> Value:
     _require(ctx, key.write or PERM_WRITE, payload.entity_id)
     agg = _load_or_blank(ctx, value_stream_id(payload.entity_id, payload.key))
     present = [f for f in payload.fields if f in (agg.values or {})]
+    _check_values(ctx, key, {k: v for k, v in (agg.values or {}).items() if k not in present})
     if present:
         agg._unset(entity_id=payload.entity_id, key=payload.key, fields=present, message=payload.message)
     return agg
@@ -338,6 +352,7 @@ def keys_query(ctx: QueryCtx, params: NoParams) -> list[KeyRow]:
             schema=k.model.model_json_schema(),
             read=k.read or PERM_READ,
             write=k.write or PERM_WRITE,
+            levels=k.levels,
         )
         for k in sorted(declared_keys(ctx.module.org).values(), key=lambda k: k.name)
     ]

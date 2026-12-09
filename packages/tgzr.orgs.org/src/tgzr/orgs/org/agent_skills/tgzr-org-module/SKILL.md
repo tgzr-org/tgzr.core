@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 2,
-`MODULE_API_VERSION = "2.1"`):
+`MODULE_API_VERSION = "2.2"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=2,<3",  # org module API versions you support (this org provides 2.1); 2.1 features need ">=2.1,<3"
+    org_api=">=2,<3",  # org module API versions you support (this org provides 2.2); 2.2 features need ">=2.2,<3"
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -455,6 +455,12 @@ module = Module(
   their JSON Schemas.
 - Permissions: `settings:read` (entity viewer) and `settings:write` (entity manager, org admin),
   or the key's own `read=` / `write=` (permissions of your namespace).
+- **API 2.2:** `levels="top_level"` allows values on the org root and top-level entities only
+  (its direct children, whatever their type; a `set` lower
+  is refused; the Entities page hides the key there). `check=fn(ctx, values)`
+  gets your module's context and what the level holds after a `set` or `unset`, and raises
+  `CommandRejected` for what the model cannot say (a name that must be installed, fields that
+  go together). Example: `tgzr.orgs.modules.naming` (`naming.scheme`).
 - **Evolution:** additive only (a new field with a default, a wider type). A removed field is
   ignored and reported; an incompatible change needs a new key. No personal data, no secrets.
 - Clients: `session.settings(project, entity_id)`, `ctx.settings(project)` in a DCC or a script,

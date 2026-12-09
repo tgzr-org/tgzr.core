@@ -121,3 +121,54 @@ def test_submit_render_says_when_the_jobs_contract_is_missing(ctx, monkeypatch):
     monkeypatch.setitem(sys.modules, "tgzr.orgs.modules.jobs", None)  # not in this environment
     with pytest.raises(RuntimeError, match="jobs module's contract is not in this environment"):
         submit_render(ctx, "C:/work/sh010.blend")
+
+
+# -- entities as collections (V3-D64), with a fake bpy -----------------------------------------
+
+
+class _Children(list):
+    def link(self, child: Any) -> None:
+        self.append(child)
+
+
+class _Collection:
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.children = _Children()
+
+
+class _Collections(dict):
+    def new(self, name: str) -> _Collection:
+        c = _Collection(name if name not in self else f"{name}.001")
+        self[c.name] = c
+        return c
+
+
+def test_entities_become_nested_collections():
+    from types import SimpleNamespace
+
+    from tgzr.dcc.blender.naming import NameTaken, collection_for, entity_of
+    from tgzr.libs.naming import DefaultScheme, SceneSpec, Unnameable
+    from tgzr.libs.naming.testing import FakeTree
+
+    tree = FakeTree()
+    px = tree.add("project", "PX")
+    chars = tree.add("group", "chars", px)
+    bob = tree.add("asset", "bob", chars)
+    naming = tree.naming({"default": DefaultScheme})
+    scene = SimpleNamespace(collection=_Collection("Scene Collection"))
+    data = SimpleNamespace(collections=_Collections())
+
+    coll = collection_for(naming, bob.id, scene=scene, data=data)
+    assert [c.name for c in scene.collection.children] == ["chars"] and coll.name == "bob"
+    assert collection_for(naming, bob.id, scene=scene, data=data) is coll  # found, not created again
+    second = collection_for(naming, bob.id, SceneSpec(instance="2"), scene=scene, data=data)
+    assert [c.name for c in scene.collection.children[0].children] == ["bob", "bob-2"]
+    assert entity_of(naming, px.id, second, scene=scene) == (bob, SceneSpec(instance="2"))
+    data.collections.new("rig")  # a "rig" elsewhere in the file
+    rig = tree.add("asset", "rig", chars)
+    with pytest.raises(NameTaken, match="'rig' is already elsewhere"):
+        collection_for(naming, rig.id, scene=scene, data=data)
+    long = tree.add("asset", "é" * 100, chars)  # 200 bytes, plus the instance: over 255
+    with pytest.raises(Unnameable, match="255 bytes"):
+        collection_for(naming, long.id, SceneSpec(instance="x" * 60), scene=scene, data=data)

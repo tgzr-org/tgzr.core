@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Annotated, Any
 
+from nicegui import ui
+from pydantic import BaseModel, Field
 from tgzr.edge.nice_apps.entity_browser.model import Settings
 from tgzr.edge.nice_client.actions import ActionCtx, ActionResult
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 from tgzr.edge.nice_client.context import EntityRef
-from tgzr.edge.nice_client.runtime import POLL_INTERVAL
+from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
+from tgzr.libs.naming import NamingError, NamingService
+from tgzr.libs.nice.controls.pydantic_ui import ColorField
+from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR
+from tgzr.orgs.modules.storage.contract import StorageItemRef
 
 log = logging.getLogger("tgzr.edge.nice_apps.entity_browser")
 
@@ -19,7 +25,7 @@ app = NiceApp(
     title="Entity Browser",
     description="Browse the org's entities in columns, search them, and see their details.",
     icon="view_column",
-    client_api=">=3.2,<4",  # 3: the context (Make current), OrgSession; 3.2: action contexts
+    client_api=">=3.3,<4",  # 3: the context (Make current), OrgSession; 3.2: action contexts; 3.3: the entity tile
     # The columns need the width: the left drawer starts hidden (its toggle stays).
     layout=ShellLayout(left_drawer=Panel(open=False)),
 )
@@ -131,6 +137,28 @@ def show_in_browser(ctx: ActionCtx) -> ActionResult:
     return ActionResult.navigate(app.url(f"/?entity={ctx.item.id}"))
 
 
+naming = app.require(NamingService)  # the entity of a storage item's path (V3-D64)
+
+
+@app.action(
+    "show_storage_item",
+    title="Show in Entity Browser",
+    icon="view_column",
+    contexts=["storage.item_menu"],  # a file or folder in the Storage app's browser
+    item=StorageItemRef,
+    modules=["naming"],
+    tooltip="Open the Entity Browser on the entity this path belongs to (named by the project's scheme)",
+)
+async def show_storage_item(ctx: ActionCtx) -> ActionResult:
+    """The entity whose folder holds the item: the deepest one its storage path names (a file
+    of the entity, or a folder below its own, belongs to it)."""
+    try:
+        located = await io(lambda: naming.get().entity_of(ctx.item.path, allow_partial_match=True))
+    except NamingError as e:
+        return ActionResult.notify(str(e), type="warning")
+    return ActionResult.navigate(app.url(f"/?entity={located.entity.id}"))
+
+
 # The display options: the top bar and the Settings page edit the same document,
 # kept for the user and synced by the org to their other machines.
 settings = app.document("settings", Settings)
@@ -170,3 +198,43 @@ def save_settings(**changes: Any) -> Settings:
 def settings_changed_elsewhere(value: Settings) -> None:
     """Another machine of the user changed (or deleted) the settings."""
     state.changed()
+
+
+# -- The entity tile (a widget, offered for entities: Add to Home Screen) --------------------------
+
+
+class EntityTile(BaseModel):
+    entity_id: str = Field(default="", description="The entity (its id)")
+    label: str = Field(default="", description="Its name on the tile (its path when added)")
+    color: Annotated[str, ColorField.Options()] = Field(
+        default="", description="The icon's color (CSS); empty: the theme's"
+    )
+
+
+@app.widget(
+    "entity",
+    title="Entity",
+    icon="view_column",
+    description="Opens the Entity Browser on an entity.",
+    options=EntityTile,
+    item=EntityRef,
+    offered_in=["entity_browser.entity_menu", "entity_browser.detail_pane"],
+    options_for=lambda ref: EntityTile(entity_id=ref.id, label=ref.path or ref.code or ref.id),
+)
+def entity_tile(options: EntityTile) -> None:
+    if not options.entity_id:
+        with ui.column().classes("w-full h-full items-center justify-center gap-1 opacity-60").mark("eb-tile-unset"):
+            ui.icon("help_outline").classes("text-3xl")
+            ui.label("Choose an entity in this tile's options").classes("text-xs text-center")
+        return
+    with (
+        ui.link(target=app.url(f"/?entity={options.entity_id}"))
+        .classes("no-underline text-inherit w-full h-full flex flex-col items-center justify-center gap-1")
+        .mark(f"eb-tile-{options.entity_id}")
+    ):
+        icon = ui.icon("view_column").classes("text-4xl")
+        if options.color:
+            icon.style(f"color: {options.color}")
+        label = options.label or options.entity_id
+        ui.label(label.rsplit(PATH_SEPARATOR, 1)[-1]).classes("text-sm text-center leading-tight break-all")
+        ui.tooltip(label)

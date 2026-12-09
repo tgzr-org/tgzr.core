@@ -322,3 +322,11 @@ async def test_a_viewer_of_one_task_starts_from_it(user: User, nc_live, org, iss
         await user.should_not_see(marker="eb-item-PX")
     finally:
         stop(rt)
+
+
+def test_the_entity_tile_is_offered_in_the_row_menu_and_the_details():
+    info = app.widgets["entity"]
+    ref = EntityRef(id="e1", code="SH010", path="PX / SH010")
+    assert info.offered("entity_browser.entity_menu", ref) and info.offered("entity_browser.detail_pane", ref)
+    assert not info.offered("processes.entity", ref)  # only the Entity Browser's own places
+    assert info.options_of(ref) == {"entity_id": "e1", "label": "PX / SH010", "color": ""}

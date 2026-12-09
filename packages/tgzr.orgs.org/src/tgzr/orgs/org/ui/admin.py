@@ -649,7 +649,10 @@ async def entities_page() -> None:
             return
         obj = f"entity:{level}" if level else "org:self"
         head = n.store.max_position() or None
+        below_top_level = len(state["trail"]) > 1
         for name, key in sorted(keys.items()):
+            if key.levels == "top_level" and below_top_level:
+                continue  # set on the org root and top-level entities only
             params = {"entity_id": level, "key": name}
             try:
                 eff = await run.io_bound(n.queries.run, p, "settings", "effective", params, head)

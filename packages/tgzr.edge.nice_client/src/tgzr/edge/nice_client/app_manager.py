@@ -338,6 +338,11 @@ class NiceAppManager:
         """Every loaded app's widgets, with their ids, in app then declaration order."""
         return [(app.widget_id(name), info) for app in self.apps for name, info in app.widgets.items()]
 
+    def widget_offers(self, context: str, item: Any) -> list[tuple[str, WidgetInfo]]:
+        """The widgets offered in action context ``context`` (full name) for ``item``: a host
+        such as the home screen adds one with ``info.options_of(item)`` (client API 3.3)."""
+        return [(wid, info) for wid, info in self.all_widgets() if info.offered(context, item)]
+
     def render_widget(self, widget_id: str, **kwargs: Any) -> Any:
         """Build a widget in the current UI context; raises :class:`WidgetNotFound`
         or :class:`~tgzr.edge.nice_client.apps.WidgetOptionsInvalid`."""
