@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "value": {
+      "title": "Value",
+      "x-tgzr-personal": true
+    },
+    "value_id": {
+      "title": "Value Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "value_id",
+    "value"
+  ],
+  "title": "SecretCreated",
+  "type": "object",
+  "x-tgzr-data-subject": "value_id",
+  "x-tgzr-event-type": "secrets.Secret.Created",
+  "x-tgzr-schema-version": 1
+}

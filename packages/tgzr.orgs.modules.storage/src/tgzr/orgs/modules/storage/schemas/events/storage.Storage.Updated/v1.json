@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "config": {
+      "additionalProperties": true,
+      "title": "Config",
+      "type": "object"
+    },
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "type": {
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "type",
+    "config"
+  ],
+  "title": "StorageUpdated",
+  "type": "object",
+  "x-tgzr-event-type": "storage.Storage.Updated",
+  "x-tgzr-schema-version": 1
+}

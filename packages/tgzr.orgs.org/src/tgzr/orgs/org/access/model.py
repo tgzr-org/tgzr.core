@@ -345,6 +345,12 @@ BUILTIN_MODEL = AuthorizationModel(
                 "member": _rel(types=_PRINCIPALS),
             },
         ),
+        # V3-D62: who may read a secret's value (secrets:reveal), granted per secret.
+        "secret": ObjectTypeDef(
+            relations={
+                "user": _rel(types=_PRINCIPALS),
+            },
+        ),
     }
 )
 

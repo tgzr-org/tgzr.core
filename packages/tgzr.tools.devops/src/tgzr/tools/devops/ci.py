@@ -67,7 +67,18 @@ BLENDER_IMPORTS = (
 
 # The packages that also run on native apps' embedded Python (V3-D61): Python 3.10 at most.
 # ruff and pyright check their syntax with that target; only running them catches a newer API.
-PY310_PACKAGES = ("tgzr.libs.services", "tgzr.orgs.contract", "tgzr.orgs.connect")
+PY310_PACKAGES = (
+    "tgzr.libs.services",
+    "tgzr.orgs.contract",
+    "tgzr.orgs.connect",
+    "tgzr.libs.storage",
+    "tgzr.edge.storage.ftp",
+    "tgzr.edge.storage.s3",
+)
+# Installed editable with them (workspace packages they need, not on an index yet), their tests not run:
+# the storage modules' base install is their contract only (V3-D63).
+PY310_EDITABLE = ("tgzr.orgs.modules.storage", "tgzr.orgs.modules.storage_ftp", "tgzr.orgs.modules.storage_s3")
+PY310_TEST_DEPS = ("pytest", "pytest-asyncio", "pyftpdlib", "moto[s3,sts]")
 
 CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "py310", "test", "audit", "blender")
 DEFAULT_CHECKS = ("workspace", "lint", "types", "skills", "schemas", "contracts", "docs", "py310", "test")
@@ -206,9 +217,11 @@ def py310_command() -> list[str]:
     """pytest over :data:`PY310_PACKAGES` on Python 3.10, outside the workspace (whose
     environment is 3.12): the packages installed editable, without the root's pytest options."""
     cmd = ["uv", "run", "--no-project", "--isolated", "--python", "3.10"]
-    for name in PY310_PACKAGES:
+    for name in (*PY310_PACKAGES, *PY310_EDITABLE):
         cmd += ["--with-editable", f"packages/{name}"]
-    cmd += ["--with", "pytest", "--with", "pytest-asyncio", "pytest", "-q", "-o", "addopts=", "-p", "no:cacheprovider"]
+    for dep in PY310_TEST_DEPS:
+        cmd += ["--with", dep]
+    cmd += ["pytest", "-q", "-o", "addopts=", "-p", "no:cacheprovider"]
     cmd += ["--import-mode=importlib", *(f"packages/{name}/tests" for name in PY310_PACKAGES)]
     return cmd
 

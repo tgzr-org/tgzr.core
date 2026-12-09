@@ -8,10 +8,12 @@ standard library.
 - envelopes: ``CommandEnvelope``, ``CommandResult``, ``QueryEnvelope``, ``QueryResponse``, header names;
 - problems: ``Problem``, ``ProblemCode``, ``ProblemError`` (RFC 9457);
 - refs: ``CommandRef``, ``QueryRef``, ``NoPayload``, ``NoParams``;
-- cloudevents: ``to_cloudevent``, ``from_cloudevent``, ``is_own_event``.
+- cloudevents: ``to_cloudevent``, ``from_cloudevent``, ``is_own_event``;
+- secrets (V3-D62): ``SecretRef`` (a model field naming a secret), ``secret_refs``.
 """
 
 from ._version import __version__ as __version__
+from .builtins.secrets import SecretRef, secret_refs
 from .cloudevents import (
     CLOUDEVENTS_MEDIA_TYPE,
     CLOUDEVENTS_SPECVERSION,
@@ -65,6 +67,7 @@ __all__ = [
     "ProblemError",
     "QueryEnvelope",
     "QueryRef",
+    "SecretRef",
     "SettingsKeyRef",
     "QueryResponse",
     "StoredEvent",
@@ -73,6 +76,7 @@ __all__ = [
     "check_query_name",
     "from_cloudevent",
     "is_own_event",
+    "secret_refs",
     "to_cloudevent",
     "upcast",
     "upcasters_of",

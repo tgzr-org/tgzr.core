@@ -66,6 +66,7 @@ from tgzr.orgs.org.builtin.links import PERM_ADMIN as PERM_LINKS_ADMIN
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN, ModuleChange
 from tgzr.orgs.org.builtin.publisher_policy import PERM_POLICY_ADMIN as PERM_PUBLISHERS_ADMIN
 from tgzr.orgs.org.builtin.roles import PERM_ROLES_ADMIN
+from tgzr.orgs.org.builtin.secrets import PERM_ADMIN as PERM_SECRETS_ADMIN
 from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
 from tgzr.orgs.org.members import PERM_MEMBERS_ADMIN
 from tgzr.orgs.org.module_ops import ModuleOps, OpResult, supervisor_pid
@@ -296,6 +297,7 @@ async def root() -> None:
                 "/entities": entities_page,
                 "/access": access_page,
                 "/services": services,
+                "/secrets": secrets_page,
                 "/links": links_page,
                 "/publishers": publishers_page,
                 "/roles": roles,
@@ -339,6 +341,8 @@ class Shell:
                     ui.link("Followers", "/followers").mark("nav-followers")
                 if p.allows(PERM_SERVICES_ADMIN):
                     ui.link("Services", "/services").mark("nav-services")
+                if p.allows(PERM_SECRETS_ADMIN):
+                    ui.link("Secrets", "/secrets").mark("nav-secrets")
                 if p.allows(PERM_ROLES_ADMIN):
                     ui.link("Roles", "/roles").mark("nav-roles")
                 if p.allows(PERM_MEMBERS_ADMIN):
@@ -1248,6 +1252,135 @@ async def services() -> None:
 
 
 # -- links between orgs (cross-org.md, V3-D38) -------------------------------------------------
+
+
+async def secrets_page() -> None:
+    """Secrets (V3-D62): create, set a new value (write-only), delete, and who may read each
+    (grants of ``user`` on ``secret:<id>``)."""
+    from tgzr.orgs.contract.builtins.secrets import secret_object
+    from tgzr.orgs.org.builtin.secrets import SECRETS_PROJECTION, secrets_table
+
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_SECRETS_ADMIN):
+        ui.label(f"Forbidden: needs {PERM_SECRETS_ADMIN}").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    ui.label("Secrets").classes("text-2xl")
+    ui.label(
+        "Values modules use (a storage's password, a service's key). A value is never shown again: "
+        "members granted on a secret read it; a new value or a delete makes the old one unreadable."
+    ).classes("opacity-70")
+    error = ui.label("").classes("text-negative").mark("secret-error")
+
+    async def execute(aggregate: str, command: str, payload: dict[str, Any], agg_id: str | None = None) -> bool:
+        error.set_text("")
+        q = await current_principal()  # re-validate before every action (fail closed)
+        if q is None:
+            ui.notify("Your session ended", type="negative")
+            return False
+        try:
+            await run.io_bound(n.commands.execute, q, aggregate, command, payload, agg_id)
+            await run.io_bound(
+                n.projections.wait_for, [SECRETS_PROJECTION, "entities.tree"], n.store.max_position(), 5.0
+            )
+        except (CommandRejected, Forbidden, ValidationError) as e:
+            error.set_text(str(e))
+            return False
+        return True
+
+    def rows() -> tuple[list[Any], dict[str, list[str]]]:
+        n.projections.get(SECRETS_PROJECTION).wait_for(n.store.max_position(), 2.0)
+        with n.read_engine.connect() as conn:
+            found = list(conn.execute(select(secrets_table).order_by(secrets_table.c.name)).all())
+            holders = {
+                r.id: [h.subject for h in n.access_index.who(conn, secret_object(r.id)) if h.relation == "user"]
+                for r in found
+            }
+        return found, holders
+
+    @ui.refreshable
+    async def secret_list() -> None:
+        loaded = await run.io_bound(rows)
+        if loaded is None:  # the app is stopping
+            return
+        found, holders = loaded
+        if not found:
+            ui.label("No secrets yet.").classes("opacity-70").mark("no-secrets")
+            return
+        choices = await run.io_bound(_subject_choices, n)
+        with ui.column().classes("w-full gap-2").mark("secrets"):
+            for r in found:
+                with ui.card().classes("w-full").mark(f"secret-{r.name}"):
+                    with ui.row().classes("w-full items-center gap-4"):
+                        ui.label(r.name).classes("font-medium font-mono min-w-48")
+                        ui.label(r.description or "").classes("opacity-70 grow")
+                        ui.label(f"changed {r.changed_at:%Y-%m-%d %H:%M}" if r.changed_at else "").classes("text-xs")
+                    with ui.row().classes("items-end gap-2"):
+                        value = ui.input("New value", password=True, password_toggle_button=True).classes("w-96")
+                        value.mark(f"secret-value-{r.name}")
+
+                        async def set_value(r: Any = r, value: Any = value) -> None:
+                            if not value.value:
+                                error.set_text("Type the new value first")
+                                return
+                            if await execute("secrets.Secret", "set_value", {"value": value.value}, r.id):
+                                value.value = ""
+                                ui.notify(f"{r.name}: new value set, the old one can no longer be read")
+                                secret_list.refresh()
+
+                        async def remove(r: Any = r) -> None:
+                            if await execute("secrets.Secret", "delete", {}, r.id):
+                                secret_list.refresh()
+
+                        ui.button("Set value", on_click=set_value).props("flat dense").mark(f"secret-set-{r.name}")
+                        ui.button("Delete", on_click=remove).props("flat dense color=negative").mark(
+                            f"secret-delete-{r.name}"
+                        )
+                    ui.label("Who may read it").classes("text-sm mt-2")
+                    obj = secret_object(r.id)
+                    with ui.column().classes("gap-0"):
+                        for subject in holders.get(r.id, []):
+                            with ui.row().classes("items-center gap-2"):
+                                ui.label(choices.get(subject, subject)).classes("text-sm")
+
+                                async def revoke(subject: str = subject, obj: str = obj) -> None:
+                                    payload = {"object": obj, "relation": "user", "subject": subject}
+                                    if await execute("access.Tuple", "revoke", payload):
+                                        secret_list.refresh()
+
+                                ui.button(icon="close", on_click=revoke).props("flat dense round size=sm")
+                        if not holders.get(r.id):
+                            ui.label("Only org admins").classes("text-sm opacity-70")
+                    with ui.row().classes("items-end gap-2"):
+                        who = ui.select(choices, label="Grant to", with_input=True).classes("min-w-72")
+                        who.mark(f"secret-grant-who-{r.name}")
+
+                        async def grant(who: Any = who, obj: str = obj) -> None:
+                            if not who.value:
+                                return
+                            payload = {"object": obj, "relation": "user", "subject": who.value}
+                            if await execute("access.Tuple", "grant", payload):
+                                secret_list.refresh()
+
+                        ui.button("Grant", on_click=grant).props("flat dense").mark(f"secret-grant-{r.name}")
+
+    await secret_list()
+
+    ui.label("New secret").classes("text-lg mt-4")
+    with ui.row().classes("items-end gap-2"):
+        name = ui.input("Name", placeholder="partner-ftp-password").mark("secret-name")
+        description = ui.input("What it is for").classes("w-72").mark("secret-description")
+        value = ui.input("Value", password=True, password_toggle_button=True).classes("w-72").mark("secret-new-value")
+
+        async def create() -> None:
+            payload = {"name": name.value or "", "description": description.value or "", "value": value.value or ""}
+            if await execute("secrets.Secret", "create", payload):
+                name.value, description.value, value.value = "", "", ""
+                secret_list.refresh()
+
+        ui.button("Create", on_click=create).mark("secret-create")
 
 
 def _parse_grants(text: str) -> list[dict[str, str]]:

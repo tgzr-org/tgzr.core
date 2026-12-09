@@ -2,9 +2,10 @@
 
 For each package under ``packages/`` whose distribution is ``tgzr.orgs.contract``
 or ``tgzr.orgs.modules.*``, this creates a clean temporary venv, installs
-``pydantic`` (with its dependencies), then the package and
-``packages/tgzr.orgs.contract`` **without dependencies** (so never
-``tgzr.orgs.org``), and imports its contract module:
+``pydantic`` (with its dependencies), then the package,
+``packages/tgzr.orgs.contract`` and the other modules its base install needs (their contract
+only: a storage type's contract builds on ``tgzr.orgs.modules.storage``'s) **without
+dependencies** (so never ``tgzr.orgs.org``), and imports its contract module:
 
 - ``<import package>.contract`` when ``contract.py`` (or a ``contract/`` package) exists;
 - the package itself for ``tgzr.orgs.contract``.
@@ -78,6 +79,23 @@ def discover(root: Path = ROOT) -> list[Target]:
     return sorted(targets, key=lambda t: t.distribution)
 
 
+def _base_modules(path: Path, root: Path) -> list[Path]:
+    """The workspace modules a package's base install needs, and theirs (never an extra)."""
+    found: dict[str, Path] = {}
+    todo = [path]
+    while todo:
+        data = tomllib.loads((todo.pop() / "pyproject.toml").read_text(encoding="utf-8"))
+        for dep in data.get("project", {}).get("dependencies", []):
+            name = dep.split(";")[0].split("[")[0].strip()
+            for op in "<>=!~ ":
+                name = name.split(op)[0]
+            member = root / "packages" / name
+            if name.startswith(MODULE_PREFIX) and name not in found and member.is_dir():
+                found[name] = member
+                todo.append(member)
+    return [found[n] for n in sorted(found)]
+
+
 def _venv_python(venv: Path) -> Path:
     return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
@@ -114,7 +132,9 @@ def check_target(target: Target, root: Path = ROOT, python: str | None = None) -
             ("install pydantic", [uv, "pip", "install", "--quiet", "--python", _venv_python(venv), "pydantic"]),
         ]
         packages = (
-            [target.path] if target.distribution == CONTRACT_DIST else [target.path, root / "packages" / CONTRACT_DIST]
+            [target.path]
+            if target.distribution == CONTRACT_DIST
+            else [target.path, root / "packages" / CONTRACT_DIST, *_base_modules(target.path, root)]
         )
         steps.append(
             (

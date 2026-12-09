@@ -103,6 +103,9 @@ SAMPLE_PAYLOADS = {
     # "values"/"fields" the payload is refused (422) before any key is looked up.
     ("settings.Value", "set"): {"key": "x"},
     ("settings.Value", "unset"): {"key": "x"},
+    ("secrets.Secret", "create"): {"name": "x1", "value": "v"},
+    ("secrets.Secret", "set_value"): {"value": "v"},
+    ("secrets.Secret", "delete"): {},
 }
 SAMPLE_PARAMS = {
     ("entities", "get"): {"id": "x"},
@@ -116,6 +119,7 @@ SAMPLE_PARAMS = {
         "python_version": "3.12",
         "python_platform": "x86_64-unknown-linux-gnu",
     },
+    ("secrets", "reveal"): {"name": "x1"},
     ("environments", "context"): {"python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"},
 }
 
@@ -149,7 +153,7 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 99  # 68 commands + 29 queries + 2 pages: update when modules change
+    assert len(routes) == 104  # 71 commands + 31 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
         "command settings.Value.unset",
@@ -161,6 +165,7 @@ def all_routes(org):
         "query org.attention",
         "query org.lookup",  # names for pickers and mentions, for every member (V3-D45)
         "query org.publisher_policy",  # every member's agent reads its managing org's policy (V3-D26)
+        "query secrets.reveal",  # secrets:reveal is checked on the secret's object (V3-D62)
         "query settings.keys",  # keys and schemas are not data
         "query settings.effective",  # settings:read is checked on the entity (V3-D49)
         "query settings.levels",

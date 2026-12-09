@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "value_id": {
+      "title": "Value Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "value_id"
+  ],
+  "title": "SecretDeleted",
+  "type": "object",
+  "x-tgzr-event-type": "secrets.Secret.Deleted",
+  "x-tgzr-schema-version": 1
+}

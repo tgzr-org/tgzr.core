@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "replaces": {
+      "title": "Replaces",
+      "type": "string"
+    },
+    "value": {
+      "title": "Value",
+      "x-tgzr-personal": true
+    },
+    "value_id": {
+      "title": "Value Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "value_id",
+    "replaces",
+    "value"
+  ],
+  "title": "SecretValueSet",
+  "type": "object",
+  "x-tgzr-data-subject": "value_id",
+  "x-tgzr-event-type": "secrets.Secret.ValueSet",
+  "x-tgzr-schema-version": 1
+}

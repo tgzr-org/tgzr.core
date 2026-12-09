@@ -43,6 +43,18 @@ Handler signatures::
 
     @module.page("admin", permission="tasks:admin")
     def admin_page(ctx: QueryCtx) -> dict: ...  # a remote_ui document (RemoteUI().dump())
+
+Extension points (V3-D63): a module accepts items of a class from other modules, which
+contribute them (its own namespace or one they require)::
+
+    storage = Module(namespace="storage", ..., extension_points={"types": StorageTypeProvider})
+    s3 = Module(namespace="storage_s3", ..., requires=("storage",), contributes={"storage.types": [S3]})
+
+    providers = ctx.module.contributions("types")  # in the storage module's handlers
+
+Object types (V3-D63): ``access_types={"storage": {"user": ["user", "service", "link",
+"userset"]}}`` adds the type ``storage:storage`` (relation -> subject kinds) to the org's
+access model; its objects are ``storage:storage:<id>``, granted with ``access.grant``.
 """
 
 from __future__ import annotations
@@ -65,6 +77,7 @@ from tgzr.orgs.org.domain import OrgAggregate, event_types
 from tgzr.orgs.org.projections import Projection
 
 NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
+NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")  # an extension point, an object type, a relation
 
 
 class ModuleDefinitionError(Exception):
@@ -291,6 +304,15 @@ class Module:
     # Settings keys this module declares (V3-D49): SettingsKey(ref, title=...), named
     # "<namespace>.<name>"; the settings builtin folds their values down the entity tree.
     settings: Iterable[SettingsKey] = ()
+    # Object types this module adds to the org's access model (V3-D63): type -> relation ->
+    # the subject kinds a tuple may hold ("user", "service", "link", "userset"). The model
+    # names them "<namespace>:<type>"; objects are "<namespace>:<type>:<id>".
+    access_types: Mapping[str, Mapping[str, Sequence[str]]] = field(default_factory=dict)
+    # Extension points (V3-D63): name -> the class every contributed item is an instance of.
+    extension_points: Mapping[str, type] = field(default_factory=dict)
+    # Contributions to extension points: "<namespace>.<point>" -> items; the namespace is this
+    # module's own or one it requires. Read with ModuleContext.contributions(point).
+    contributes: Mapping[str, Sequence[Any]] = field(default_factory=dict)
 
     aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
     commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
@@ -326,6 +348,7 @@ class Module:
             for perm in (key.read, key.write):
                 if perm is not None:
                     self._check_permission(perm)
+        self._check_extensions()
         self.permissions = {p: dict(b) for p, b in self.permissions.items()}
         for perm, bindings in self.permissions.items():
             self._check_permission(perm)
@@ -336,6 +359,43 @@ class Module:
                     raise ModuleDefinitionError(f"{perm}: bindings map an object type to relation names")
 
     # -- helpers -------------------------------------------------------
+
+    def _check_extensions(self) -> None:
+        from tgzr.orgs.org.access.model import SUBJECT_KINDS
+
+        ns = self.namespace
+        self.access_types = {
+            t: {r: tuple(kinds) for r, kinds in rels.items()} for t, rels in dict(self.access_types).items()
+        }
+        for type_name, rels in self.access_types.items():
+            if not NAME_RE.match(type_name):
+                raise ModuleDefinitionError(f"{ns}: object type {type_name!r}: write a name like 'storage'")
+            if not rels:
+                raise ModuleDefinitionError(f"{ns}: object type {type_name!r} has no relation")
+            for rel, kinds in rels.items():
+                if not NAME_RE.match(rel) or rel == "parent":
+                    raise ModuleDefinitionError(f"{ns}: {type_name} relation {rel!r}: write a name like 'user'")
+                unknown = sorted(set(kinds) - (SUBJECT_KINDS - {"*"}))
+                if not kinds or unknown:
+                    raise ModuleDefinitionError(
+                        f"{ns}: {type_name}#{rel} takes subject kinds among "
+                        f"{sorted(SUBJECT_KINDS - {'*'})}, got {list(kinds)}"
+                    )
+        self.extension_points = dict(self.extension_points)
+        for point, cls in self.extension_points.items():
+            if not NAME_RE.match(point):
+                raise ModuleDefinitionError(f"{ns}: extension point {point!r}: write a name like 'types'")
+            if not isinstance(cls, type):
+                raise ModuleDefinitionError(f"{ns}: extension point {point!r} needs a class, got {cls!r}")
+        self.contributes = {k: tuple(v) for k, v in dict(self.contributes).items()}
+        for key in self.contributes:
+            target, _, point = key.partition(".")
+            if not NAMESPACE_RE.match(target) or not NAME_RE.match(point):
+                raise ModuleDefinitionError(f"{ns}: contributes {key!r}: write '<namespace>.<point>'")
+            if target != ns and target not in self.requires:
+                raise ModuleDefinitionError(
+                    f"{ns} contributes to {key} but does not require {target!r}: add it to requires"
+                )
 
     def _check_permission(self, perm: str) -> None:
         if perm == AUTHENTICATED:
@@ -547,6 +607,9 @@ class Module:
             "edge_requirements": self.edge_requirements is not None,
             "environment_requirements": self.environment_requirements is not None,
             "attention": self.attention is not None,
+            "access_types": sorted(f"{self.namespace}:{t}" for t in self.access_types),
+            "extension_points": sorted(self.extension_points),
+            "contributes": {k: len(v) for k, v in self.contributes.items()},
             "aggregates": [
                 {
                     "type": a.type,

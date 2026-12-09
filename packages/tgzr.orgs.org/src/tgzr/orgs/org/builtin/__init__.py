@@ -15,6 +15,7 @@
 * ``settings``: settings keys declared by modules, inherited down the entity
   tree (V3-D49, :mod:`.settings`); the ``org`` module also keeps reactor
   declarations and health (:mod:`.reactors`).
+* ``secrets``: named secret values, granted per secret (V3-D62, :mod:`.secrets`).
 
 Their module contexts get the ``Org`` as ``ctx.module.org``.
 """
@@ -31,6 +32,7 @@ from tgzr.orgs.org.builtin.entities import module as entities_module
 from tgzr.orgs.org.builtin.environments import module as environments_module
 from tgzr.orgs.org.builtin.links import module as links_module
 from tgzr.orgs.org.builtin.roles import module as org_module
+from tgzr.orgs.org.builtin.secrets import module as secrets_module
 from tgzr.orgs.org.builtin.settings import module as settings_module
 from tgzr.orgs.org.builtin.user_documents import module as user_documents_module
 
@@ -43,6 +45,7 @@ BUILTIN_MODULES = [
     environments_module,
     links_module,
     settings_module,
+    secrets_module,
 ]
 
 __all__ = ["BUILTIN_MODULES"]

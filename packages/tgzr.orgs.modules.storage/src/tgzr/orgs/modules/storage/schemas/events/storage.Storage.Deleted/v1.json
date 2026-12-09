@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "type": {
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "type"
+  ],
+  "title": "StorageDeleted",
+  "type": "object",
+  "x-tgzr-event-type": "storage.Storage.Deleted",
+  "x-tgzr-schema-version": 1
+}

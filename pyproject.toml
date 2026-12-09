@@ -20,6 +20,8 @@ dev = [
     "pgserver>=0.1.4",
     "psycopg[binary]>=3.2",
     "opentelemetry-sdk>=1.45",
+    "moto[s3,sts,server]>=5",     # the S3 storage type's tests (V3-D63; server: over HTTP)
+    "pyftpdlib>=2",               # the FTP storage type's tests (V3-D63)
 ]
 
 [tool.uv]
@@ -51,8 +53,11 @@ members = ["packages/*"]
 "tgzr.edge.nice_apps.native_apps" = {workspace = true}
 "tgzr.edge.nice_apps.orgs_connections" = {workspace = true}
 "tgzr.edge.nice_apps.processes" = {workspace = true}
+"tgzr.edge.nice_apps.storage" = {workspace = true}
 "tgzr.edge.nice_brandings.example" = {workspace = true}
 "tgzr.edge.nice_client" = {workspace = true}
+"tgzr.edge.storage.ftp" = {workspace = true}
+"tgzr.edge.storage.s3" = {workspace = true}
 "tgzr.farm.deadline" = {workspace = true}
 "tgzr.libs.localserver" = {workspace = true}
 "tgzr.libs.native_apps" = {workspace = true}
@@ -60,6 +65,7 @@ members = ["packages/*"]
 "tgzr.libs.package_management" = {workspace = true}
 "tgzr.libs.plugins" = {workspace = true}
 "tgzr.libs.services" = {workspace = true}
+"tgzr.libs.storage" = {workspace = true}
 "tgzr.libs.telemetry" = {workspace = true}
 "tgzr.orgs.connect" = {workspace = true}
 "tgzr.orgs.contract" = {workspace = true}
@@ -70,6 +76,9 @@ members = ["packages/*"]
 "tgzr.orgs.modules.jobs" = {workspace = true}
 "tgzr.orgs.modules.messages" = {workspace = true}
 "tgzr.orgs.modules.native_apps" = {workspace = true}
+"tgzr.orgs.modules.storage" = {workspace = true}
+"tgzr.orgs.modules.storage_ftp" = {workspace = true}
+"tgzr.orgs.modules.storage_s3" = {workspace = true}
 "tgzr.orgs.modules.tasks" = {workspace = true}
 "tgzr.orgs.org" = {workspace = true}
 "tgzr.orgs.reactors.example" = {workspace = true}
@@ -105,6 +114,9 @@ extend-exclude = ["**/_version.py", ".claude", ".agents"]  # synced skill copies
 "packages/tgzr.libs.services/**" = "py310"
 "packages/tgzr.edge.native_apps.blender/src/tgzr/edge/native_apps/blender/startup.py" = "py310"
 "packages/tgzr.edge.native_apps.blender_example/**" = "py310"
+"packages/tgzr.libs.storage/**" = "py310"  # storages from scripts in native apps (V3-D63)
+"packages/tgzr.orgs.modules.storage*/src/tgzr/orgs/modules/*/contract.py" = "py310"
+"packages/tgzr.edge.storage.*/**" = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
@@ -139,6 +151,12 @@ executionEnvironments = [
     { root = "packages/tgzr.libs.services/src", pythonVersion = "3.10" },
     { root = "packages/tgzr.edge.native_apps.blender/src/tgzr/edge/native_apps/blender/startup.py", pythonVersion = "3.10" },
     { root = "packages/tgzr.edge.native_apps.blender_example/src", pythonVersion = "3.10" },
+    { root = "packages/tgzr.libs.storage/src", pythonVersion = "3.10" },
+    { root = "packages/tgzr.orgs.modules.storage/src/tgzr/orgs/modules/storage/contract.py", pythonVersion = "3.10" },
+    { root = "packages/tgzr.orgs.modules.storage_ftp/src/tgzr/orgs/modules/storage_ftp/contract.py", pythonVersion = "3.10" },
+    { root = "packages/tgzr.orgs.modules.storage_s3/src/tgzr/orgs/modules/storage_s3/contract.py", pythonVersion = "3.10" },
+    { root = "packages/tgzr.edge.storage.ftp/src", pythonVersion = "3.10" },
+    { root = "packages/tgzr.edge.storage.s3/src", pythonVersion = "3.10" },
     { root = "." },
 ]
 strict = ["packages/tgzr.orgs.eventstore/src", "packages/tgzr.orgs.contract/src", "packages/tgzr.orgs.connect/src"]

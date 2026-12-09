@@ -50,7 +50,9 @@ def test_every_package_the_hub_lists_has_hub_data():
 
     from tgzr.libs.package_management.catalog import KIND_GROUPS, PRODUCT_KINDS, parse_hub_data
 
-    not_advertised: dict[str, str] = {}  # package -> why (none today)
+    not_advertised: dict[str, str] = {  # package -> why
+        "tgzr.libs.storage": "a library; its service package serves scripts, the Storage app is on the hub",
+    }
     problems = []
     for pyproject in sorted((ROOT / "packages").glob("*/pyproject.toml")):
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))

@@ -13,7 +13,17 @@ from packaging.version import Version
 from sqlalchemy import Column, DateTime, MetaData, String, Table, delete, insert, select, update
 from tgzr.orgs.eventstore import EventFilter, EventStore, FollowerScheduler, SqlKeyStore
 from tgzr.orgs.org import CLIENT_API_VERSION, MODULE_API_VERSION, __version__, migrations
-from tgzr.orgs.org.access import BUILTIN_MODEL, AccessIndex, Bindings, Decision, parse_object, principal_subjects
+from tgzr.orgs.org.access import (
+    BUILTIN_MODEL,
+    AccessIndex,
+    AuthorizationModel,
+    Bindings,
+    Decision,
+    ObjectTypeDef,
+    RelationDef,
+    parse_object,
+    principal_subjects,
+)
 from tgzr.orgs.org.auth import Authenticator, Forbidden, Principal, system_principal
 from tgzr.orgs.org.blobs import LocalBlobStore
 from tgzr.orgs.org.builtin import BUILTIN_MODULES
@@ -38,6 +48,24 @@ installed_modules = Table(
     Column("version", String(64), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )
+
+
+TREE_PROJECTION = "entities.tree"  # keeps the access closure index (V3-D17)
+
+
+def access_model_of(registry: ModuleRegistry) -> AuthorizationModel:
+    """The built-in access model with the object types the loaded modules declare
+    (``Module.access_types``, V3-D63), named ``<namespace>:<type>``."""
+    model = BUILTIN_MODEL
+    for ns, lm in registry.modules.items():
+        declared = lm.module.access_types
+        if declared:
+            types = {
+                f"{ns}:{t}": ObjectTypeDef(relations={r: RelationDef(types=list(kinds)) for r, kinds in rels.items()})
+                for t, rels in declared.items()
+            }
+            model = model.extend(ns, types=types)
+    return model
 
 
 class OrgError(Exception):
@@ -150,7 +178,9 @@ class Org:
         # entities tree projection; the buses ask decide() (see there).
         from tgzr.orgs.org.builtin.entities import ancestors as entities_ancestors
 
-        self.access_model = BUILTIN_MODEL
+        self.access_model = access_model_of(self.registry)
+        # The closure follower (kept by the entities tree projection) reads the same model.
+        self.registry.projections[TREE_PROJECTION].access.model = self.access_model
         self.access_index = AccessIndex(self.access_model, ancestors=entities_ancestors)
         self.declared_bindings: dict[str, dict[str, Any]] = {}
         for lm in self.registry.modules.values():

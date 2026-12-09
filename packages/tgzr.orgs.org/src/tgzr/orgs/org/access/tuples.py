@@ -34,7 +34,7 @@ __all__ = [
     "user_subject",
 ]
 
-BUILTIN_OBJECT_TYPES = frozenset({"org", "entity", "group", "module"})
+BUILTIN_OBJECT_TYPES = frozenset({"org", "entity", "group", "module", "secret"})
 ORG_SELF = "org:self"
 EVERY_MEMBER = "*"
 

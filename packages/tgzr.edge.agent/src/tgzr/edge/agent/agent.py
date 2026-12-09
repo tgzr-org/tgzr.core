@@ -621,6 +621,7 @@ class Agent:
         child_env.update(
             {
                 "TGZR_ORG": record.org,
+                "TGZR_HOME": str(self.home),  # this computer's app data (V3-D63: storages)
                 "TGZR_CONTEXT": entity_id,
                 "TGZR_PROFILE": profile,
                 "TGZR_LOCK_HASH": info.lock_hash,
@@ -757,6 +758,7 @@ class Agent:
         child_env.update(
             {
                 "TGZR_ORG": record.org,
+                "TGZR_HOME": str(self.home),  # this computer's app data (V3-D63: storages)
                 "TGZR_CONTEXT": entity_id,
                 "TGZR_AGENT_URL": self.url,
                 "TGZR_AGENT_SECRET": record.secret,

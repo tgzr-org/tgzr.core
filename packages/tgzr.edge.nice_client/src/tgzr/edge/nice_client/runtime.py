@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from nicegui import run, ui
 from tgzr.edge.nice_client.context import ContextState
 from tgzr.edge.nice_client.session import NotAMember, NotSignedIn, OrgUnavailable, QueryFailed
+from tgzr.orgs.connect.home import org_apps_dir, org_slug
 
 if TYPE_CHECKING:
     from tgzr.edge.nice_client.agent import ClientAgent
@@ -74,11 +75,12 @@ class ClientRuntime:
 
     @property
     def org_slug(self) -> str:
-        return urllib.parse.urlparse(self.org_url).netloc.replace(":", "_") or "org"
+        return org_slug(self.org_url)
 
     def apps_dir(self) -> Path | None:
-        """Where the apps keep their files: ``<home>/orgs/<slug>/apps``."""
-        return None if self.home is None else self.home / "orgs" / self.org_slug / "apps"
+        """Where the apps keep their files: ``<home>/orgs/<slug>/apps`` (the rule scripts use
+        too: ``tgzr.orgs.connect.home``)."""
+        return None if self.home is None else org_apps_dir(self.home, self.org_url)
 
     def require_session(self) -> ClientSession:
         if self.session is None:

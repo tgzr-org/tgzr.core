@@ -27,7 +27,7 @@ def register(client, token, name="Ada", email="ada@example.com"):
 def test_health_and_info_are_public(client):
     assert client.get("/health").json()["status"] == "ok"
     info = client.get("/info").json()
-    assert info["module_api"] == "2.0" and info["client_api"] == "3.2"
+    assert info["module_api"] == "2.1" and info["client_api"] == "3.2"
     assert {m["namespace"]: m["version"] for m in info["modules"]} == {
         "directory": tgzr.orgs.modules.directory.__version__,
         "org": "1.1.0",  # built in (D46; members D52)
@@ -38,6 +38,7 @@ def test_health_and_info_are_public(client):
         "access": "1.0.0",  # built in (V3-D16)
         "links": "1.0.0",  # built in (V3-D25)
         "settings": "1.0.0",  # built in (V3-D49)
+        "secrets": "1.0.0",  # built in (V3-D62)
         "tasks": tgzr.orgs.modules.tasks.__version__,
     }
     assert info["auth"]["issuer"] == "https://issuer.test"
@@ -191,6 +192,7 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
         "environments",
         "links",
         "org",
+        "secrets",
         "settings",
         "tasks",
         "user_documents",

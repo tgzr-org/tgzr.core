@@ -156,6 +156,7 @@ async def test_callback_signs_in_and_shows_overview(env):
         "environments",
         "links",
         "org",
+        "secrets",
         "settings",
         "tasks",
         "user_documents",
@@ -717,3 +718,42 @@ async def test_members_page_turns_open_membership_on(env, issuer):
     assert policy().roles == ["reader"]
     r = await env.http.get("/me", headers=bearer(issuer.token(sub="walk-in")))
     assert r.status_code == 200 and r.json()["roles"] == ["reader"]
+
+
+async def test_secrets_need_secrets_admin(env):
+    add_member(env.org, "m", "member")
+    await env.sign_in(sub="m")
+    await env.user.should_see("Overview")
+    await env.user.should_not_see(marker="nav-secrets")
+    await env.user.open("/adminui/secrets")
+    await env.user.should_see(marker="forbidden")
+
+
+async def test_secrets_create_grant_rotate_delete(env):
+    """V3-D62: a value is typed once and never shown; grants per secret; a new value."""
+    from tgzr.orgs.org.builtin.secrets import find, read_value
+
+    env.org.seed_access()
+    await env.sign_in()
+    await env.user.should_see(marker="nav-secrets")
+    await env.user.open("/adminui/secrets")
+    await env.user.should_see(marker="no-secrets")
+    env.user.find(marker="secret-name").type("partner-ftp")
+    env.user.find(marker="secret-description").type("the partner's FTP password")
+    env.user.find(marker="secret-new-value").type("hunter2")
+    env.user.find(marker="secret-create").click()
+    await env.user.should_see(marker="secret-partner-ftp", retries=50)
+    await env.user.should_see("Only org admins")
+    await env.user.should_not_see("hunter2")
+    assert read_value(env.org, "partner-ftp") == "hunter2"
+
+    env.user.find(marker="secret-grant-who-partner-ftp").elements.pop().value = "org:self#member"
+    env.user.find(marker="secret-grant-partner-ftp").click()
+    await env.user.should_see("Every member (org:self#member)", retries=50)
+
+    env.user.find(marker="secret-value-partner-ftp").type("correct horse")
+    env.user.find(marker="secret-set-partner-ftp").click()
+    await _until(lambda: read_value(env.org, "partner-ftp") == "correct horse")
+
+    env.user.find(marker="secret-delete-partner-ftp").click()
+    await _until(lambda: find(env.org, "partner-ftp") is None)

@@ -122,6 +122,19 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**Built 2026-12-09, not committed: org secrets (V3-D62) and storages (V3-D63).** Read
+`tgzr.pm.claude/handoff-2026-12-09-storage.md` first (what was built, checked, decided while
+building, and how to check it by hand). Design: `V3/secrets.md`, `V3/storage.md`.
+- `tgzr.orgs.org`: the `secrets` built-in (Admin > Secrets, a key per value, grants per secret);
+  module API 2.1 (`extension_points`/`contributes`, `access_types`, `ctx.module.secret()`).
+- New packages (52 members): `tgzr.orgs.modules.storage` (with NAS), `tgzr.libs.storage` (skill
+  `tgzr-storage`, Python 3.10+), `tgzr.edge.nice_apps.storage`, `tgzr.orgs.modules.storage_ftp` +
+  `tgzr.edge.storage.ftp`, `tgzr.orgs.modules.storage_s3` + `tgzr.edge.storage.s3`.
+- Also: `tgzr.orgs.connect.home` (the apps folder rule), the agent gives runs `TGZR_HOME`, the
+  `py310` and contracts checks cover the storage packages, dev deps moto and pyftpdlib.
+- Checked: ci workspace, lint, types, skills, schemas, contracts, docs, py310; the touched
+  packages' tests (1146 on SQLite and PostgreSQL, after updating the built-in lists for `secrets`). Not checked: the desktop by hand, FTPS and S3 against real servers, Windows.
+
 **Released in 0.334 (2026-12-08), not checked by hand yet: Native Apps (V3-D61, a prototype beside the DCC
 system).** Prompted by ANDARTECH's agent and DCC request (`../andartech-request-agent-dcc.md`); the
 owner chose a redesign over fixing the DCC system. Design: `tgzr.pm.claude/V3/native-apps.md`.

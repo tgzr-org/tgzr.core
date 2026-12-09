@@ -8,7 +8,7 @@ Access is a set of relation tuples ``object#relation@subject``::
     group:compositors#member@user:https://id.alpha.tgzr.net|4712
     org:self#member@*
 
-- **Objects:** ``org:self``, ``entity:<id>``, ``group:<id>``, ``module:<ns>`` and
+- **Objects:** ``org:self``, ``entity:<id>``, ``group:<id>``, ``module:<ns>``, ``secret:<id>`` and
   module-defined types (``<ns>:<type>:<id>``).
 - **Subjects:** ``user:<issuer>|<subject>``, ``service:<id>``, a linked org acting
   as an org ``org:link:<id>`` (cross-org.md; no cross-org usersets, V3-D38), a

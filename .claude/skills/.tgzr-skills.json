@@ -45,8 +45,8 @@
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
-      "version": "0.331.dev1+g29493b7d9.d20261130",
-      "digest": "57219110d047282160365e18729d51574f8a8b10213abbe832ed9331bc52bf99"
+      "version": "0.334.2.dev1+g463eb032c.d20261209",
+      "digest": "03dc4a09ceab838f541c155ffd91bb2b8de6f381a862cf2844c3477ef83a32a0"
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",
@@ -67,6 +67,11 @@
       "distribution": "tgzr.tools.devops",
       "version": "0.334.dev2+g5628954b6.d20261207",
       "digest": "968105ce9244d12b8454c523cb1056869c2fb65b1d99f44b13fb622689ef2524"
+    },
+    "tgzr-storage": {
+      "distribution": "tgzr.libs.storage",
+      "version": "0.334.2.dev1+g463eb032c.d20261209",
+      "digest": "0b407a927589288c98da641c701f77d042e926c8fd3f2e56f1e2113f10e8819f"
     }
   }
 }

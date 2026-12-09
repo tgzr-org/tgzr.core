@@ -1,0 +1,25 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Storage"
+tagline = "Your org's storages on this computer: browse, pull and push files"
+publisher = "TGZR"
+topics = ["assets"]
+org_modules = ["storage"]  # the org module that defines the storages
+provides = [
+    "The org's storages (a NAS, S3 buckets, FTP servers...) and this computer's folder for each",
+    "Browse a storage, pull files and folders to this computer, push them back, make and delete them",
+    "For admins: define storages with their type's form, pick the org secrets they use, choose who may use each",
+]
+description = """
+Your admins define the org's storages once; Storage shows them on your desktop. Pick the
+folder of this computer where each storage's files go, then browse, pull and push. The org
+gives the credentials each time, to those it allows: nothing to type, nothing kept on the
+computer.
+
+Other apps move files through Storage too, by the storage's name.
+"""
+
+[services.provides]
+"tgzr.libs.storage.service.StorageService" = "Operations on the org's storages, by name (see :class:`tgzr.libs.storage.Storage`)"
+
+[services.requires]
+"tgzr.edge.nice_client.host.Host" = "The contract. ``kind`` tells which implementation answers"

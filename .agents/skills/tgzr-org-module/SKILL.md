@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 2,
-`MODULE_API_VERSION = "2.0"`):
+`MODULE_API_VERSION = "2.1"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=2,<3",  # org module API versions you support (this org provides 2.0)
+    org_api=">=2,<3",  # org module API versions you support (this org provides 2.1); 2.1 features need ">=2.1,<3"
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -490,11 +490,53 @@ agent tries again later. It is a
 callable so the answer can depend on the client version, the platform or the
 roles.
 
+## Extension points, object types and org secrets (API 2.1)
+
+A module can let **other modules extend it**: it declares an extension point (a name and the
+class of its items), others contribute items, and its handlers read them. The storage module
+works this way: each storage type (S3, FTP...) is a module contributing to `storage.types`.
+
+```python
+# the extended module (namespace "storage")
+module = Module(
+    namespace="storage", version="1.0.0", publisher="platform", extension_points={"types": StorageTypeProvider}
+)
+
+
+def handler(ctx, payload):
+    providers = ctx.module.contributions("types")  # every installed module's items, in load order
+
+
+# a contributing module: it must require the extended one
+s3_module = Module(
+    namespace="storage_s3",
+    version="1.0.0",
+    publisher="platform",
+    requires=("storage",),
+    contributes={"storage.types": [StorageTypeProvider(S3, issue)]},
+)
+```
+
+The org refuses to load a contribution to a missing point, to a module not in `requires`, or
+an item that is not an instance of the declared class. The error names the module.
+
+**Object types** let you grant per object of your own: `access_types={"storage": {"user":
+["user", "group#member", "org#member", "service"]}}` declares `storage:storage:<id>`, and a
+permission bound to it (`{"storage:storage": "user"}`) is checked in your handler with
+`ctx.module.allows(ctx.principal, permission, object)`. Admins grant through `access.grant`.
+
+**Org secrets** (the built-in `secrets`, V3-D62) hold passwords and keys. Admins create them,
+and they are never in a projection or a log. A contract field names one with `SecretRef`
+(`from tgzr.orgs.contract import SecretRef`). The org side reads its value with
+`ctx.module.secret(name)` and checks that it exists with `ctx.module.has_secret(name)`.
+Prefer giving clients short-lived credentials derived from a secret (a broker) over the
+secret itself.
+
 ## Rules the org enforces
 
 - **Namespacing:** permissions are `tickets:*`, projections `tickets.*`,
   tables `tickets_*`, topics, commands and queries `tickets.*`. The
-  namespaces `org`, `edge_requirements` and `user_documents` are reserved for
+  namespaces `org`, `edge_requirements`, `user_documents` and `secrets` are reserved for
   the org's built-in modules.
 - **Ownership:** you can only command, load and emit events for your own
   aggregates. Read other modules through their events, into your own projections.

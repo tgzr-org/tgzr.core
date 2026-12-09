@@ -12,6 +12,8 @@ not start with it:
 5. Every namespace it ``requires`` is loaded; load order follows ``requires``.
 6. Namespaces, aggregate types, event types, projections and permissions do
    not collide.
+7. Each contribution goes to an extension point of the contributor itself or of a
+   module it requires, and is an instance of the point's class (V3-D63).
 
 Accepted risk (spec): modules run in-process and could bypass all of this by
 importing internals. Trust in the publisher is the control.
@@ -49,7 +51,7 @@ ENTRY_POINT_GROUP = "tgzr.orgs.modules"
 # always loaded, skip the publisher and provenance checks, and no other module
 # may claim them.
 RESERVED_NAMESPACES = frozenset(
-    {"org", "edge_requirements", "user_documents", "entities", "access", "environments", "links", "settings"}
+    {"org", "edge_requirements", "user_documents", "entities", "access", "environments", "links", "settings", "secrets"}
 )
 
 
@@ -73,6 +75,8 @@ class ModuleRegistry:
     projections: dict[str, Projection] = field(default_factory=dict)
     reactions: list[ReactionSpec] = field(default_factory=list)
     pages: dict[tuple[str, str], PageSpec] = field(default_factory=dict)
+    # Extension points (V3-D63): "<namespace>.<point>" -> the items contributed, in load order.
+    contributions: dict[str, list[Any]] = field(default_factory=dict)
 
     def add(self, lm: LoadedModule) -> None:
         m = lm.module
@@ -91,6 +95,25 @@ class ModuleRegistry:
         self.reactions.extend(m.reactions.values())
         for pn, pg in m.pages.items():
             self.pages[(m.namespace, pn)] = pg
+        for point in m.extension_points:
+            self.contributions.setdefault(f"{m.namespace}.{point}", [])
+        for key, items in m.contributes.items():
+            target, _, point = key.partition(".")
+            owner = self.modules.get(target)
+            if owner is None:  # requires orders loading: only a missing module gets here
+                raise ModuleLoadError(f"{m.namespace} contributes to {key}, but module {target!r} is not loaded")
+            cls = owner.module.extension_points.get(point)
+            if cls is None:
+                known = ", ".join(sorted(owner.module.extension_points)) or "none"
+                raise ModuleLoadError(
+                    f"{m.namespace} contributes to {key}: {target} has no such extension point ({known})"
+                )
+            for item in items:
+                if not isinstance(item, cls):
+                    raise ModuleLoadError(
+                        f"{m.namespace} contributes {item!r} to {key}, which takes {cls.__module__}.{cls.__qualname__}"
+                    )
+            self.contributions[key].extend(items)
 
     def permissions(self) -> set[str]:
         """Every permission declared by the loaded modules."""

@@ -38,11 +38,12 @@ SCRIPT = (
     "import os, sys; print('org', os.environ['TGZR_ORG']); print('ctx', os.environ['TGZR_CONTEXT']); "
     "print('studio', os.environ.get('STUDIO')); print('path', os.environ.get('XPATH')); "
     "print('pythonpath', os.environ.get('PYTHONPATH')); print('secret', bool(os.environ['TGZR_AGENT_SECRET'])); "
+    "print('home', os.environ['TGZR_HOME']); "
     "print('héllo ✓')"
 )
 
 
-def test_a_spawned_run_gets_its_env_ops_and_the_context(api, fake_org, monkeypatch):
+def test_a_spawned_run_gets_its_env_ops_and_the_context(api, fake_org, agent, monkeypatch):
     client, _ = api
     monkeypatch.setenv("PYTHONPATH", "/from/the/agent")
     monkeypatch.setenv("XPATH", "/b")
@@ -66,6 +67,7 @@ def test_a_spawned_run_gets_its_env_ops_and_the_context(api, fake_org, monkeypat
     assert f"org {fake_org.url.rstrip('/')}" in text and "ctx SH010" in text and "studio acme" in text
     assert "path /a:/b" in text and "pythonpath None" in text and "secret True" in text
     assert "héllo ✓" in text
+    assert f"home {agent.home}" in text  # V3-D63: scripts find this computer's app data
 
 
 def test_a_spawned_run_records_its_entry_and_gets_a_result_file(api, fake_org):

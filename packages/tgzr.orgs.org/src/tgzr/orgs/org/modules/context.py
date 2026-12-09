@@ -103,6 +103,31 @@ class ModuleContext:
         same decision as the bus's; for a second permission inside a handler)."""
         return bool(self._org.decide(principal, permission, obj).allowed)
 
+    # -- extension points and secrets (V3-D62, V3-D63) -----------------------------------------
+
+    def contributions(self, point: str) -> list[Any]:
+        """The items other modules (and this one) contributed to this module's extension
+        point ``point``, in load order."""
+        key = f"{self.namespace}.{point}"
+        found = self._org.registry.contributions.get(key)
+        if found is None:
+            raise KeyError(f"module {self.namespace!r} declares no extension point {point!r}")
+        return list(found)
+
+    def secret(self, name: str) -> str:
+        """The current value of the org's secret ``name`` (the ``secrets`` builtin), for module
+        code on the org (a broker): no grant is checked, modules are trusted code. Raises
+        ``CommandRejected`` naming a missing secret. Never log or store the value."""
+        from tgzr.orgs.org.builtin.secrets import read_value
+
+        return read_value(self._org, name)
+
+    def has_secret(self, name: str) -> bool:
+        """Whether the org has a secret named ``name`` (to check a ``SecretRef``)."""
+        from tgzr.orgs.org.builtin.secrets import find
+
+        return find(self._org, name) is not None
+
 
 class CommandCtx:
     def __init__(self, module: ModuleContext, principal: Principal):
