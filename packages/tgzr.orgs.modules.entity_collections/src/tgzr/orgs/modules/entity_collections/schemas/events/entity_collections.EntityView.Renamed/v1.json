@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "root_id",
+    "name"
+  ],
+  "title": "EntityViewRenamed",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.EntityView.Renamed",
+  "x-tgzr-schema-version": 1
+}

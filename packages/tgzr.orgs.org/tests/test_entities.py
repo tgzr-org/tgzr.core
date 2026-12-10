@@ -183,6 +183,34 @@ def test_search_below_an_entity_of_a_type_by_pages(studio):
     assert search(text="E", limit=1, offset=2) == []
 
 
+def test_search_with_a_filter_attributes_depth_and_order(studio):
+    """EntityFilter (V3-D66): no text needed; status, attributes, depth, order_by."""
+    p = create(studio, "project", "P1")
+    e1, e2 = create(studio, "episode", "E1", p), create(studio, "episode", "E2", p)
+    s1 = create(studio, "shot", "SH003", e1, status="lighting", attributes={"fr": {"start": 1001}, "tags": ["hero"]})
+    s2 = create(studio, "shot", "SH001", e2, status="lighting", attributes={"fr": {"start": 990}})
+    s3 = create(studio, "shot", "SH002", e1, status="comp", attributes={"fr": {"start": 1001}})
+    studio.commands.execute(A, "entities.Entity", "archive", {}, s3)
+    studio.catch_up()
+
+    def search(**params):
+        return [r.id for r in studio.queries.run(A, "entities", "search", params)]
+
+    # archived entities stay in search results (as before)
+    assert search(type="shot") == [s2, s3, s1]  # shallowest, then code
+    assert search(type="shot", status="lighting") == [s2, s1]
+    assert search(attributes=[{"path": "fr.start", "op": "ge", "value": 1000}]) == [s3, s1]
+    assert search(attributes=[{"path": "tags", "op": "contains", "value": "hero"}]) == [s1]
+    assert search(attributes=[{"path": "fr.start", "op": "exists"}], order_by=["-code"]) == [s1, s3, s2]
+    assert search(under=p, depth=1) == [e1, e2]
+    assert search(depth=1) == [p]
+    # the tree's order: E1's shots (by code), then E2's
+    assert search(type="shot", order_by=["path"]) == [s3, s1, s2]
+    assert search(types=["episode", "shot"], under=e1, order_by=["attributes.fr.start", "code"]) == [s3, s1]
+    with pytest.raises(Exception, match="order_by"):
+        search(order_by=["nope"])
+
+
 def test_entity_events_carry_their_access_object(studio):
     p = create(studio, "project", "P")
     (ev,) = [e for e in studio.store.read(after=0, limit=1000) if e.stream_id == p]

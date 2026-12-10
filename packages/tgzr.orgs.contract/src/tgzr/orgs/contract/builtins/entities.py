@@ -7,11 +7,12 @@ entity type with their own aggregate keyed by the entity id ("entity extension")
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, Literal, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from tgzr.orgs.contract.events import DomainEvent
 from tgzr.orgs.contract.refs import CommandRef, NoPayload, QueryRef
 
@@ -19,7 +20,10 @@ __all__ = [
     "ORG_PARENT",
     "PATH_SEPARATOR",
     "TYPE_NAME_PATTERN",
+    "ORDER_KEYS",
     "ArchiveEntity",
+    "AttributeFilter",
+    "AttributeOp",
     "ChangeAttributes",
     "ChangeStatus",
     "ChildrenParams",
@@ -28,6 +32,7 @@ __all__ = [
     "EntityArchived",
     "EntityAttributesChanged",
     "EntityCreated",
+    "EntityFilter",
     "EntityMoved",
     "EntityRef",
     "EntityRenamed",
@@ -45,6 +50,7 @@ __all__ = [
     "SearchParams",
     "UpdateEntityType",
     "archive_entity",
+    "attribute_at",
     "change_attributes",
     "change_status",
     "children",
@@ -52,6 +58,7 @@ __all__ = [
     "define_type",
     "entity_types",
     "get_entity",
+    "has_attribute",
     "move_entity",
     "path",
     "remove_type",
@@ -226,9 +233,146 @@ class GetEntityParams(BaseModel):
     id: str
 
 
-class SearchParams(BaseModel):
-    text: str = Field(min_length=1, max_length=100, description="Matches code or name (case-insensitive)")
+AttributeOp = Literal["eq", "ne", "in", "lt", "le", "gt", "ge", "contains", "exists"]
+_MISSING = object()
+
+
+def attribute_at(attributes: Mapping[str, Any], path: str) -> Any:
+    """The value at a dotted ``path`` inside an entity's attributes, or a private marker
+    when it is absent (see :meth:`AttributeFilter.matches`)."""
+    value: Any = attributes
+    for part in path.split("."):
+        if not isinstance(value, Mapping) or part not in value:
+            return _MISSING
+        value = cast(Mapping[str, Any], value)[part]
+    return value
+
+
+def has_attribute(attributes: Mapping[str, Any], path: str) -> bool:
+    """Whether the dotted ``path`` is present in an entity's attributes (null counts)."""
+    return attribute_at(attributes, path) is not _MISSING
+
+
+def _comparable(a: Any, b: Any) -> bool:
+    numbers = (int, float)
+    if isinstance(a, bool) or isinstance(b, bool):
+        return False
+    return (isinstance(a, numbers) and isinstance(b, numbers)) or (isinstance(a, str) and isinstance(b, str))
+
+
+class AttributeFilter(BaseModel):
+    """A condition on an entity's ``attributes``: ``path`` is dotted (``frame_range.start``).
+
+    - ``eq``, ``ne``: equal or not (an absent attribute is ``ne`` anything);
+    - ``in``: equal to one of ``value`` (a list);
+    - ``lt``, ``le``, ``gt``, ``ge``: numbers with numbers, strings with strings; anything
+      else does not match;
+    - ``contains``: a text attribute contains ``value`` (case-insensitive), or a list
+      attribute holds it;
+    - ``exists``: the attribute is set (not absent, not null)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    path: str = Field(pattern=r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$", max_length=200)
+    op: AttributeOp = "eq"
+    value: Any = None
+
+    @model_validator(mode="after")
+    def _check_value(self) -> AttributeFilter:
+        if self.op == "in" and not isinstance(self.value, list):
+            raise ValueError(f"{self.path}: 'in' needs a list of values")
+        if self.op in ("lt", "le", "gt", "ge") and not _comparable(self.value, self.value):
+            raise ValueError(f"{self.path}: '{self.op}' needs a number or a text")
+        if self.op == "contains" and self.value is None:
+            raise ValueError(f"{self.path}: 'contains' needs a value")
+        return self
+
+    def matches(self, attributes: Mapping[str, Any]) -> bool:
+        found = attribute_at(attributes, self.path)
+        if self.op == "exists":
+            return found is not _MISSING and found is not None
+        if found is _MISSING:
+            return self.op == "ne"
+        v = self.value
+        if self.op == "eq":
+            return found == v
+        if self.op == "ne":
+            return found != v
+        if self.op == "in":
+            return found in v
+        if self.op == "contains":
+            if isinstance(found, str) and isinstance(v, str):
+                return v.lower() in found.lower()
+            return isinstance(found, list) and v in found
+        if not _comparable(found, v):
+            return False
+        return {"lt": found < v, "le": found <= v, "gt": found > v, "ge": found >= v}[self.op]
+
+
+ORDER_KEYS = ("path", "code", "name", "type", "depth")
+_ORDER = re.compile(r"^-?(path|code|name|type|depth|attributes\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*)$")
+
+
+class EntityFilter(BaseModel):
+    """Which entities (V3-D66): shared by ``entities.search`` and entity views.
+
+    Every field narrows: ``type`` or ``types``, ``text`` (code or name, case-insensitive),
+    ``status``, ``attributes`` (all must match), ``depth`` (levels below the entity searched
+    under; None: any). ``order_by``: ``path`` (the tree's order: parents first, siblings by
+    code), ``code``, ``name``, ``type``, ``depth``, ``attributes.<path>``; ``-`` first for
+    descending. None: the query's own order."""
+
+    model_config = ConfigDict(extra="forbid")
+
     type: str | None = Field(default=None, description="Only the entities of this type")
+    types: list[str] = Field(default_factory=list[str], max_length=50, description="Only these types")
+    text: str | None = Field(
+        default=None, min_length=1, max_length=100, description="Matches code or name (case-insensitive)"
+    )
+    status: str | None = Field(default=None, max_length=50)
+    attributes: list[AttributeFilter] = Field(default_factory=list[AttributeFilter], max_length=20)
+    depth: int | None = Field(default=None, ge=1, le=50)
+    order_by: list[str] | None = Field(default=None, max_length=5)
+
+    @field_validator("order_by")
+    @classmethod
+    def _check_order(cls, value: list[str] | None) -> list[str] | None:
+        for key in value or ():
+            if not cls._order_key_ok(key):
+                raise ValueError(
+                    f"order_by {key!r}: write path, code, name, type, depth or attributes.<path>, '-' first to reverse"
+                )
+        return value
+
+    @classmethod
+    def _order_key_ok(cls, key: str) -> bool:
+        return bool(_ORDER.match(key))
+
+    @property
+    def wanted_types(self) -> set[str]:
+        """The types asked for (``type`` and ``types``); empty: any type."""
+        return set(self.types) | ({self.type} if self.type else set())
+
+    def matches(self, row: EntityRow) -> bool:
+        """Whether ``row`` passes every condition but ``depth`` (which depends on the entity
+        searched under)."""
+        wanted = self.wanted_types
+        if wanted and row.type not in wanted:
+            return False
+        if self.status is not None and row.status != self.status:
+            return False
+        if self.text is not None:
+            t = self.text.lower()
+            if t not in row.code.lower() and t not in row.name.lower():
+                return False
+        return all(f.matches(row.attributes) for f in self.attributes)
+
+
+class SearchParams(EntityFilter):
+    """``entities.search``: an :class:`EntityFilter` below ``under`` (any depth unless
+    ``depth``; the whole org without ``under``), a page at a time. Without ``order_by``:
+    shallowest first, then by code."""
+
     under: str | None = Field(
         default=None, description="Only the descendants of this entity (at any depth, not the entity itself)"
     )

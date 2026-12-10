@@ -1,0 +1,11 @@
+# What the hub shows for this org module (D70, V3-D42); see `tgzr.tools.devops hub-data check`.
+title = "Entity Collections"
+tagline = "Ordered lists of entities that follow your tree, and saved searches"
+publisher = "TGZR"
+namespace = "entity_collections"
+topics = ["production"]
+provides = [
+    "Collections: ordered, typed lists of entities (a review, a delivery, a playlist), bound to an entity and adjusted level by level below it",
+    "Views: saved searches that give each entity its own results, with columns showing and editing settings and attributes",
+    "Collection types from modules, plus a basic one with a status and notes per entity; the Entity Collections app on every member's desktop",
+]

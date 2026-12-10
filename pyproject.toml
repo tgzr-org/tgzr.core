@@ -43,6 +43,7 @@ members = ["packages/*"]
 "tgzr.edge.native_apps.blender_example" = {workspace = true}
 "tgzr.edge.nice_apps.discover" = {workspace = true}
 "tgzr.edge.nice_apps.entity_browser" = {workspace = true}
+"tgzr.edge.nice_apps.entity_collections" = {workspace = true}
 "tgzr.edge.nice_apps.entity_settings_example" = {workspace = true}
 "tgzr.edge.nice_apps.example" = {workspace = true}
 "tgzr.edge.nice_apps.example_motd" = {workspace = true}
@@ -60,6 +61,7 @@ members = ["packages/*"]
 "tgzr.edge.storage.ftp" = {workspace = true}
 "tgzr.edge.storage.s3" = {workspace = true}
 "tgzr.farm.deadline" = {workspace = true}
+"tgzr.libs.entity_collections" = {workspace = true}
 "tgzr.libs.localserver" = {workspace = true}
 "tgzr.libs.naming" = {workspace = true}
 "tgzr.libs.native_apps" = {workspace = true}
@@ -74,6 +76,7 @@ members = ["packages/*"]
 "tgzr.orgs.eventstore" = {workspace = true}
 "tgzr.orgs.modules.community" = {workspace = true}
 "tgzr.orgs.modules.directory" = {workspace = true}
+"tgzr.orgs.modules.entity_collections" = {workspace = true}
 "tgzr.orgs.modules.entity_settings_example" = {workspace = true}
 "tgzr.orgs.modules.jobs" = {workspace = true}
 "tgzr.orgs.modules.messages" = {workspace = true}
@@ -124,6 +127,9 @@ extend-exclude = ["**/_version.py", ".claude", ".agents"]  # synced skill copies
 "packages/tgzr.libs.naming/**" = "py310"  # inside DCCs and native apps (V3-D64)
 "packages/tgzr.orgs.modules.naming/src/tgzr/orgs/modules/naming/contract.py" = "py310"
 "packages/tgzr.edge.naming.*/**" = "py310"
+"packages/tgzr.libs.entity_collections/**" = "py310"  # inside DCCs and native apps (V3-D66)
+"packages/tgzr.orgs.modules.entity_collections/src/tgzr/orgs/modules/entity_collections/contract.py" = "py310"
+"packages/tgzr.orgs.modules.entity_collections/src/tgzr/orgs/modules/entity_collections/fold.py" = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
@@ -167,6 +173,9 @@ executionEnvironments = [
     { root = "packages/tgzr.libs.naming/src", pythonVersion = "3.10" },
     { root = "packages/tgzr.orgs.modules.naming/src/tgzr/orgs/modules/naming/contract.py", pythonVersion = "3.10" },
     { root = "packages/tgzr.edge.naming.typed/src", pythonVersion = "3.10" },
+    { root = "packages/tgzr.libs.entity_collections/src", pythonVersion = "3.10" },
+    { root = "packages/tgzr.orgs.modules.entity_collections/src/tgzr/orgs/modules/entity_collections/contract.py", pythonVersion = "3.10" },
+    { root = "packages/tgzr.orgs.modules.entity_collections/src/tgzr/orgs/modules/entity_collections/fold.py", pythonVersion = "3.10" },
     { root = "." },
 ]
 strict = ["packages/tgzr.orgs.eventstore/src", "packages/tgzr.orgs.contract/src", "packages/tgzr.orgs.connect/src"]

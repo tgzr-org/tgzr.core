@@ -374,3 +374,33 @@ def test_the_rule_continues_the_event_trace(reactor, settings, org):
         reactor.runner(settings, session).handle(event)
     (sent,) = org.traceparents
     assert sent is not None and sent.split("-")[1] == trace_id
+
+
+# -- typed events (V3-D66) ----------------------------------------------------------------------
+
+
+def test_a_rule_on_an_event_class_gets_the_typed_event(settings, org):
+    from rx_fakes import make_event
+    from tgzr.orgs.contract import DomainEvent
+
+    class Renamed(DomainEvent):
+        TOPIC = "a.B.Renamed"
+        code: str
+
+    r: Reactor[Settings] = Reactor("acme.typed")
+    got: list = []
+
+    @r.on(Renamed, "a.B.Created", needs=["a:read"])
+    def both(ctx, event) -> None:
+        got.append(event)
+
+    assert r.event_types == ["a.B.Created", "a.B.Renamed"]
+    renamed = make_event(4, "a.B.Renamed", "x").model_copy(update={"data": {"code": "SH020"}})
+    created = make_event(5, "a.B.Created", "x")
+    with org.session() as session:
+        runner = r.runner(settings, session)
+        assert runner.handle(renamed) and runner.handle(created)
+    assert isinstance(got[0], Renamed) and got[0].code == "SH020" and got[0].stored.position == 4
+    assert got[1] is created  # a name: the stored event, as before
+    with pytest.raises(TypeError, match="event class"):
+        r.on(str)  # type: ignore[arg-type]

@@ -46,12 +46,21 @@ import logging
 import threading
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Generic, TypeVar, overload
+from typing import Any, Generic, TypeVar, cast, overload
 
 import httpx
 from pydantic import BaseModel
 from tgzr.orgs.connect import AccessRevoked, LoginError, OrgSession, idempotency_key_for
-from tgzr.orgs.contract import CommandRef, CommandResult, ProblemCode, ProblemError, QueryRef, StoredEvent
+from tgzr.orgs.contract import (
+    CommandRef,
+    CommandResult,
+    DomainEvent,
+    ProblemCode,
+    ProblemError,
+    QueryRef,
+    StoredEvent,
+    typed,
+)
 from tgzr.orgs.reactors.sdk._trace import rule_trace
 from tgzr.orgs.reactors.sdk.checkpoint import Checkpoint, CheckpointMismatch
 from tgzr.orgs.reactors.sdk.dead_letters import DeadLetter, DeadLetters
@@ -183,6 +192,8 @@ class _Registration:
     name: str
     fn: Rule
     needs: tuple[str, ...]
+    # event type -> the DomainEvent class the rule gets instead of the StoredEvent (V3-D66)
+    classes: Mapping[str, type[DomainEvent]] = field(default_factory=dict[str, type[DomainEvent]])
 
 
 class Reactor(Generic[S]):
@@ -201,8 +212,17 @@ class Reactor(Generic[S]):
 
     # -- registration ---------------------------------------------------------------
 
-    def on(self, *event_types: str, needs: Iterable[str] = (), name: str | None = None) -> Callable[[Rule], Rule]:
+    def on(
+        self, *event_types: str | type[DomainEvent], needs: Iterable[str] = (), name: str | None = None
+    ) -> Callable[[Any], Any]:
         """Register a rule for event types.
+
+        An event type is its name (the rule gets the :class:`StoredEvent`) or its event class
+        from a module's contract (V3-D66: the rule gets the event read into that class, see
+        :func:`tgzr.orgs.contract.typed`, with the stored metadata as ``event.stored``)::
+
+            @reactor.on(ec.MembersAdded, needs=["entity_collections:read"])
+            def notify(ctx, event: ec.MembersAdded) -> None: ...
 
         ``needs``: the permissions the rule uses (to read the events and to call
         commands and queries); ``check`` reports any the service lacks.
@@ -210,14 +230,24 @@ class Reactor(Generic[S]):
         part of the idempotency keys of the rule's commands."""
         if not event_types:
             raise ValueError("on() needs at least one event type")
+        names: list[str] = []
+        classes: dict[str, type[DomainEvent]] = {}
+        for t in event_types:
+            if isinstance(t, str):
+                names.append(t)
+            elif isinstance(t, type) and issubclass(t, DomainEvent) and t.TOPIC:
+                names.append(t.TOPIC)
+                classes[t.TOPIC] = t
+            else:
+                raise TypeError(f"on(): {t!r} is neither an event type name nor an event class with a TOPIC")
 
-        def register(fn: Rule) -> Rule:
+        def register(fn: Any) -> Any:
             rule_name = name or fn.__name__
             if rule_name in self._by_name:
                 raise ValueError(f"{self.name} already has a rule named {rule_name!r}; pass name= to on()")
-            reg = _Registration(rule_name, fn, tuple(needs))
+            reg = _Registration(rule_name, fn, tuple(needs), classes)
             self._by_name[rule_name] = reg
-            for t in event_types:
+            for t in names:
                 self._rules.setdefault(t, []).append(reg)
             return fn
 
@@ -428,7 +458,9 @@ class Runner(Generic[S]):
             "tgzr.event.position": event.position,
         }
         with rule_trace(event.traceparent, span, attributes):
-            reg.fn(ctx, event)
+            cls = reg.classes.get(event.event_type)
+            # a rule on an event class gets the typed event (V3-D66)
+            reg.fn(ctx, cast(Any, typed(event, cls)) if cls is not None else event)
 
     def _run(self, reg: _Registration, event: StoredEvent) -> bool:
         s = self.settings

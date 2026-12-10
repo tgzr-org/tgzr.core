@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "collection_id": {
+      "title": "Collection Id",
+      "type": "string"
+    },
+    "collection_type": {
+      "title": "Collection Type",
+      "type": "string"
+    },
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "fields": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Fields",
+      "type": "array"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "collection_id",
+    "collection_type",
+    "root_id",
+    "entity_id",
+    "fields"
+  ],
+  "title": "AttributesUnset",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.Level.AttributesUnset",
+  "x-tgzr-schema-version": 1
+}

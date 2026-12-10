@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 2,
-`MODULE_API_VERSION = "2.2"`):
+`MODULE_API_VERSION = "2.3"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=2,<3",  # org module API versions you support (this org provides 2.2); 2.2 features need ">=2.2,<3"
+    org_api=">=2,<3",  # org module API versions you support (this org provides 2.3); 2.3 features need ">=2.3,<3"
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -234,7 +234,7 @@ def open_(ctx: CommandCtx, payload: OpenTicket) -> Ticket:  # creating: return t
 @module.command(contract.close_ticket, aggregate=Ticket, permission="tickets:write")
 def close(ctx: CommandCtx, ticket: Ticket, payload: NoPayload) -> None:
     if ticket.closed:
-        raise CommandRejected("already closed")  # 400 rejected
+        raise CommandRejected("already closed", reason="already_closed")  # 400 rejected, with a stable reason
     ticket._close()
 
 
@@ -243,6 +243,9 @@ def open_tickets(
     ctx: QueryCtx, params: TicketFilter
 ) -> list[TicketRow]: ...  # read your projection tables with ctx.conn (read-only)
 ```
+
+`ctx.query(ref, params)` (API 2.3) runs another module's query **as the caller**, with their
+permissions (a builtin's or a module you require): `ctx.query(settings.effective_many, {...})`.
 
 - `aggregate=` must be the class whose `TOPIC` the command name starts with;
   `creates` comes from the contract. A `payload` / `params` annotation must be
@@ -461,6 +464,12 @@ module = Module(
   gets your module's context and what the level holds after a `set` or `unset`, and raises
   `CommandRejected` for what the model cannot say (a name that must be installed, fields that
   go together). Example: `tgzr.orgs.modules.naming` (`naming.scheme`).
+- **API 2.3:** `settings.effective_many {entity_ids, key}` answers many entities at once (a
+  table's column), in the given order, leaving out the entities the caller may not read the key
+  on. Values that cascade like settings but belong to your module (per entity, per level): fold
+  them with `tgzr.orgs.org.levels` (`chain(conn, entity_id, root=...)`, `level_labels`,
+  `level_name`, `validate_fields`) and `tgzr.orgs.contract.cascading.fold_levels`, as
+  `tgzr.orgs.modules.entity_collections` does.
 - **Evolution:** additive only (a new field with a default, a wider type). A removed field is
   ignored and reported; an incompatible change needs a new key. No personal data, no secrets.
 - Clients: `session.settings(project, entity_id)`, `ctx.settings(project)` in a DCC or a script,
@@ -548,7 +557,9 @@ secret itself.
   aggregates. Read other modules through their events, into your own projections.
 - **Authorization:** the org checks the declared permission (on the `on=`
   object) before your handler runs. Do not add your own checks instead.
-- **Errors:** raise `CommandRejected("why")` for domain-rule refusals (`400 rejected`).
+- **Errors:** raise `CommandRejected("why")` for domain-rule refusals (`400 rejected`). **API
+  2.3:** `reason="..."` adds a stable, machine-readable name to the problem (its `reason`
+  member): clients map it to their own exceptions; list your reasons in the contract.
 - **Personal data:** declare `PERSONAL_FIELDS`, set `holds_personal_data =
   True` on projections that copy them, and never copy them out of the org
   (logs, files, other systems). Erased values read as `None`.

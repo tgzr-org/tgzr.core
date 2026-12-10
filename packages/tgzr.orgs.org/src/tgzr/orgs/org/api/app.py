@@ -275,7 +275,9 @@ def _error_handlers(app: FastAPI) -> None:
 
     def code_handler(code: ProblemCode, fallback: str, headers: dict[str, str] | None = None) -> Callable:
         async def handler(_req: Request, exc: Exception) -> JSONResponse:
-            return problem_response(Problem.of(code, _detail(exc, fallback)), headers)
+            reason = getattr(exc, "reason", None)  # CommandRejected(reason=...), module API 2.3
+            extra = {"reason": reason} if isinstance(reason, str) and reason else {}
+            return problem_response(Problem.of(code, _detail(exc, fallback), **extra), headers)
 
         return handler
 

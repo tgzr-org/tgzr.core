@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from sqlalchemy import (
@@ -49,6 +50,7 @@ from tgzr.orgs.contract.builtins.entities import (
     ChildrenParams,
     CreateEntity,
     DefineEntityType,
+    EntityFilter,
     EntityRow,
     EntityTypeRow,
     GetEntityParams,
@@ -622,20 +624,121 @@ def get_query(ctx: QueryCtx, params: GetEntityParams) -> EntityRow:
     return rows[0]
 
 
+# -- filtering (V3-D66: entities.search and entity views) ----------------------------------
+
+CANDIDATES_LIMIT = 50_000  # entities read to filter in Python (attributes, the tree's order)
+_ABSENT = object()
+
+
+def _candidates(flt: EntityFilter, under: str | None, *, include_archived: bool) -> Any:
+    """What SQL narrows: types, status, text, below ``under`` (``flt.depth`` levels at most)."""
+    stmt = select(*_cols)
+    wanted = sorted(flt.wanted_types)
+    if wanted:
+        stmt = stmt.where(tree.c.type.in_(wanted))
+    if flt.status is not None:
+        stmt = stmt.where(tree.c.status == flt.status)
+    if flt.text is not None:
+        like = f"%{flt.text.lower()}%"
+        stmt = stmt.where(or_(func.lower(tree.c.code).like(like), func.lower(tree.c.name).like(like)))
+    if under is not None:
+        below = select(ancestors.c.descendant_id).where(ancestors.c.ancestor_id == under, ancestors.c.depth > 0)
+        if flt.depth is not None:
+            below = below.where(ancestors.c.depth <= flt.depth)
+        stmt = stmt.where(tree.c.id.in_(below))
+    elif flt.depth is not None:
+        stmt = stmt.where(tree.c.depth <= flt.depth - 1)  # top-level entities are at depth 0
+    if not include_archived:
+        stmt = stmt.where(tree.c.archived.is_(False))
+    return stmt
+
+
+def _sort_value(value: Any) -> tuple[int, Any]:
+    """Absent values last; numbers before texts, so mixed values still sort."""
+    if value is _ABSENT or value is None:
+        return (3, "")
+    if isinstance(value, bool):
+        return (0, int(value))
+    if isinstance(value, (int, float)):
+        return (0, value)
+    if isinstance(value, str):
+        return (1, value.lower())
+    return (2, str(value))
+
+
+def order_rows(
+    conn: Any,
+    rows: list[EntityRow],
+    order_by: list[str],
+    extra_keys: Mapping[str, Callable[[EntityRow], Any]] | None = None,
+) -> list[EntityRow]:
+    """``rows`` in ``order_by``'s order (see :class:`EntityFilter`); the id breaks ties.
+    ``extra_keys``: other key names a caller sorts by (an entity view's ``collection``)."""
+    extra = dict(extra_keys or {})
+    codes: dict[str, str] = {}
+    if any(k.lstrip("-") == "path" for k in order_by):
+        ids = list({i for r in rows for i in r.path.strip("/").split("/") if i})
+        for chunk in [ids[i : i + 1000] for i in range(0, len(ids), 1000)]:
+            found = conn.execute(select(tree.c.id, tree.c.code).where(tree.c.id.in_(chunk)))
+            codes.update({r.id: r.code for r in found})
+    out = sorted(rows, key=lambda r: r.id)
+    for key in reversed(order_by):
+        reverse = key.startswith("-")
+        name = key.lstrip("-")
+
+        def value(r: EntityRow, name: str = name) -> Any:
+            if name in extra:
+                return extra[name](r)
+            if name == "path":
+                return tuple(codes.get(i, "").lower() for i in r.path.strip("/").split("/") if i)
+            if name.startswith("attributes."):
+                return _sort_value(contract.attribute_at(r.attributes, name.split(".", 1)[1]))
+            return _sort_value(getattr(r, name))
+
+        out.sort(key=value, reverse=reverse)
+    return out
+
+
+def matching(
+    ctx: QueryCtx,
+    flt: EntityFilter,
+    *,
+    under: str | None,
+    include_archived: bool,
+    readable_only: bool = True,
+    default_order: list[str] | None = None,
+    extra_keys: Mapping[str, Callable[[EntityRow], Any]] | None = None,
+) -> list[EntityRow]:
+    """Every entity passing ``flt`` below ``under`` (the whole org without it), in
+    ``flt.order_by`` (else ``default_order``) order. ``readable_only=False`` keeps the
+    entities the caller may not read (a caller counting what it cannot see; never show
+    them). Raises :class:`CommandRejected` beyond :data:`CANDIDATES_LIMIT` entities."""
+    stmt = _candidates(flt, under, include_archived=include_archived).limit(CANDIDATES_LIMIT + 1)
+    if readable_only:
+        stmt = _visible(ctx, stmt)
+    rows = _rows(ctx, stmt)
+    if len(rows) > CANDIDATES_LIMIT:
+        raise CommandRejected(
+            f"more than {CANDIDATES_LIMIT} entities to filter: narrow by type, status or text, or search lower in the tree"
+        )
+    rows = [r for r in rows if flt.matches(r)]
+    order = flt.order_by or default_order
+    return order_rows(ctx.conn, rows, order, extra_keys) if order else rows
+
+
 @module.query(contract.search, permission=PERM_READ)
 def search_query(ctx: QueryCtx, params: SearchParams) -> list[EntityRow]:
-    """Entities whose code or name contains the text (case-insensitive), of a type and
-    below an entity when asked; shallowest first, a page at a time (``offset``, ``limit``)."""
-    like = f"%{params.text.lower()}%"
-    stmt = select(*_cols).where(or_(func.lower(tree.c.code).like(like), func.lower(tree.c.name).like(like)))
-    if params.type:
-        stmt = stmt.where(tree.c.type == params.type)
-    if params.under:
-        below = select(ancestors.c.descendant_id).where(ancestors.c.ancestor_id == params.under, ancestors.c.depth > 0)
-        stmt = stmt.where(tree.c.id.in_(below))
-    # The id last: rows with the same depth and code keep their order from page to page.
-    stmt = stmt.order_by(tree.c.depth, tree.c.code, tree.c.id).offset(params.offset).limit(params.limit)
-    return _rows(ctx, _visible(ctx, stmt))
+    """Entities passing the filter (:class:`EntityFilter`), below an entity when asked;
+    without ``order_by`` shallowest first, then by code; a page at a time (``offset``,
+    ``limit``). Archived entities are included."""
+    if not params.attributes and not params.order_by:
+        # Everything in SQL: the page too. The id last: rows with the same depth and code
+        # keep their order from page to page.
+        stmt = _candidates(params, params.under, include_archived=True)
+        stmt = stmt.order_by(tree.c.depth, tree.c.code, tree.c.id).offset(params.offset).limit(params.limit)
+        return _rows(ctx, _visible(ctx, stmt))
+    rows = matching(ctx, params, under=params.under, include_archived=True, default_order=["depth", "code"])
+    return rows[params.offset : params.offset + params.limit]
 
 
 @module.query(contract.path, permission=PERM_READ)

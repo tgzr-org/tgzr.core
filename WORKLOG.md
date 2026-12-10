@@ -132,6 +132,21 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**Built 2026-12-10, not committed: entity collections and entity views (V3-D66).** Read
+`tgzr.pm.claude/handoff-2026-12-10-entity-collections.md` first. Design:
+`V3/entity-collections.md`; V3-D66 lists what was settled while building.
+- `tgzr.orgs.org`: module API 2.3: `tgzr.orgs.org.levels` (the settings fold's chain, labels and
+  field checks, shared), `CommandRejected(reason=)` (the problem's `reason`), `QueryCtx.query`,
+  `settings.effective_many`; `entities.search` takes `EntityFilter` (attribute filters, depth,
+  `order_by`).
+- `tgzr.orgs.contract`: `EntityFilter`/`AttributeFilter`, `cascading.fold_levels`,
+  `typed(stored, cls)`; `tgzr.orgs.reactors.sdk`: `reactor.on(EventClass)`.
+- New packages (59 members): `tgzr.orgs.modules.entity_collections` (contract + fold, Python
+  3.10+), `tgzr.libs.entity_collections` (client API, services, `testing.FakeOrg`, skill
+  `tgzr-entity-collections`, Python 3.10+), `tgzr.edge.nice_apps.entity_collections` (the app).
+- Checked: ci workspace, lint, types, skills, schemas, contracts, docs, py310; the touched
+  packages' tests on SQLite and PostgreSQL. Not checked: the desktop by hand.
+
 **Released 0.335 (2026-12-09): naming (V3-D64) and Add to Home Screen (V3-D65).** Read
 `tgzr.pm.claude/handoff-2026-12-09-naming.md` first. Design: `V3/naming.md`.
 - `tgzr.orgs.org`: module API 2.2, `SettingsKey(levels="top_level", check=...)`: values on the

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from tgzr.orgs.contract.refs import CommandRef, NoParams, QueryRef
 
 __all__ = [
+    "EffectiveManyParams",
     "EffectiveParams",
     "EffectiveSettings",
     "FieldSource",
@@ -31,6 +32,7 @@ __all__ = [
     "LevelsParams",
     "SetSettings",
     "UnsetSettings",
+    "effective_many",
     "effective_settings",
     "set_settings",
     "settings_keys",
@@ -55,6 +57,13 @@ class UnsetSettings(BaseModel):
 
 class EffectiveParams(BaseModel):
     entity_id: str | None = None
+    key: str
+
+
+class EffectiveManyParams(BaseModel):
+    """One key for many entities at once (a table of entities): one answer per entity."""
+
+    entity_ids: list[str] = Field(min_length=1, max_length=10_000)
     key: str
 
 
@@ -111,4 +120,5 @@ set_settings = CommandRef[SetSettings]("settings.Value.set", creates=True)
 unset_settings = CommandRef[UnsetSettings]("settings.Value.unset", creates=True)
 settings_keys = QueryRef[NoParams, list[KeyRow]]("settings.keys")
 effective_settings = QueryRef[EffectiveParams, EffectiveSettings]("settings.effective")
+effective_many = QueryRef[EffectiveManyParams, list[EffectiveSettings]]("settings.effective_many")
 settings_levels = QueryRef[LevelsParams, list[LevelRow]]("settings.levels")

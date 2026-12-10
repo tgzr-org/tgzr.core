@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "After": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "title": "After",
+          "type": "string"
+        }
+      },
+      "required": [
+        "after"
+      ],
+      "title": "After",
+      "type": "object"
+    },
+    "Before": {
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "title": "Before",
+          "type": "string"
+        }
+      },
+      "required": [
+        "before"
+      ],
+      "title": "Before",
+      "type": "object"
+    },
+    "MemberPlacement": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "anyOf": [
+            {
+              "enum": [
+                "first",
+                "last"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Before"
+            },
+            {
+              "$ref": "#/$defs/After"
+            }
+          ],
+          "default": "last",
+          "title": "Anchor"
+        },
+        "entity_id": {
+          "title": "Entity Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_id"
+      ],
+      "title": "MemberPlacement",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "collection_id": {
+      "title": "Collection Id",
+      "type": "string"
+    },
+    "collection_type": {
+      "title": "Collection Type",
+      "type": "string"
+    },
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "members": {
+      "items": {
+        "$ref": "#/$defs/MemberPlacement"
+      },
+      "title": "Members",
+      "type": "array"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "collection_id",
+    "collection_type",
+    "root_id",
+    "entity_id",
+    "members"
+  ],
+  "title": "MembersAdded",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.Level.MembersAdded",
+  "x-tgzr-schema-version": 1
+}

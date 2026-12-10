@@ -19,11 +19,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypeVar
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, PrivateAttr, computed_field
 
-__all__ = ["DomainEvent", "StoredEvent", "upcast", "upcasters_of"]
+__all__ = ["DomainEvent", "StoredEvent", "typed", "upcast", "upcasters_of"]
 
 # The stream id is the data subject (V2 spelled it "originator_id").
 _STREAM_SUBJECT = (None, "originator_id", "stream_id")
@@ -38,6 +38,16 @@ class DomainEvent(BaseModel):
     class_version: ClassVar[int] = 1
     PERSONAL_FIELDS: ClassVar[tuple[str, ...]] = ()
     DATA_SUBJECT: ClassVar[str | None] = None
+
+    _stored: StoredEvent | None = PrivateAttr(default=None)
+
+    @property
+    def stored(self) -> StoredEvent:
+        """The stored event this one was read from (:func:`typed`): ``position``,
+        ``stream_id``, ``actor``, ``occurred_at``... Raises for an event built by hand."""
+        if self._stored is None:
+            raise AttributeError(f"{type(self).__name__} was not read from the log (see tgzr.orgs.contract.typed)")
+        return self._stored
 
     @classmethod
     def subject_of(cls, data: dict[str, Any], stream_id: str) -> str:
@@ -132,3 +142,21 @@ class StoredEvent(BaseModel):
     @property
     def timestamp(self) -> datetime:
         return self.occurred_at
+
+
+E = TypeVar("E", bound=DomainEvent)
+
+
+def typed(stored: StoredEvent, cls: type[E]) -> E:
+    """A stored event read into its class (V3-D66): ``data`` upcast from the version it was
+    stored at, then validated. The stored metadata stay reachable as ``event.stored``::
+
+        ev = typed(stored, contract.MembersAdded)
+        ev.collection_id, ev.stored.position
+
+    Raises ``ValueError`` when the stored type is not ``cls.TOPIC``."""
+    if stored.event_type != cls.TOPIC:
+        raise ValueError(f"a {stored.event_type} event is not a {cls.TOPIC} ({cls.__name__})")
+    out = cls.model_validate(upcast(cls, stored.data, stored.schema_version))
+    out._stored = stored
+    return out

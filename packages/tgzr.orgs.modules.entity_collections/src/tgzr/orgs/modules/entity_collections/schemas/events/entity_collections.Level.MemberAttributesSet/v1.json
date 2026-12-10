@@ -1,0 +1,61 @@
+{
+  "$defs": {
+    "MemberAttributes": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": true,
+          "title": "Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "entity_id",
+        "values"
+      ],
+      "title": "MemberAttributes",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "collection_id": {
+      "title": "Collection Id",
+      "type": "string"
+    },
+    "collection_type": {
+      "title": "Collection Type",
+      "type": "string"
+    },
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "members": {
+      "items": {
+        "$ref": "#/$defs/MemberAttributes"
+      },
+      "title": "Members",
+      "type": "array"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "collection_id",
+    "collection_type",
+    "root_id",
+    "entity_id",
+    "members"
+  ],
+  "title": "MemberAttributesSet",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.Level.MemberAttributesSet",
+  "x-tgzr-schema-version": 1
+}

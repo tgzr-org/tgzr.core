@@ -98,6 +98,22 @@ def onboarding_task(ctx: Context[Settings], event: StoredEvent) -> None:
     ctx.log.info("%s %r", "already created" if result.replayed else "created", title)
 ```
 
+**Typed rules:** `reactor.on` also takes **event classes** (a `DomainEvent` with a `TOPIC`, from a
+module's contract): the rule gets the event validated into that class (upcast first), with the
+stored metadata in `event.stored` (`position`, `actor`, `occurred_at`...). Mix names and classes
+freely; any other argument is a `TypeError`.
+
+```python no-check
+from tgzr.orgs.modules.entity_collections import contract as ec
+
+
+@reactor.on(ec.MembersAdded, needs=["entity_collections:read"])
+def added(ctx: Context[Settings], event: ec.MembersAdded) -> None:
+    ctx.log.info("%d added to %s at %s", len(event.members), event.collection_id, event.stored.position)
+```
+
+Elsewhere (a client's `@app.on_org_events`), `tgzr.orgs.contract.typed(stored, cls)` does the same.
+
 ```python
 # cli.py
 from tgzr.orgs.reactors.sdk import Reactor

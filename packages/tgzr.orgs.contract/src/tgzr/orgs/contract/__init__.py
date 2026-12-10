@@ -4,7 +4,7 @@ Importable without the org server or a database: module contracts, NiceApps,
 reactors and DCC plugins depend on it. It imports only pydantic and the
 standard library.
 
-- events: ``DomainEvent`` (alias ``EventModel``), ``StoredEvent``, ``upcast``;
+- events: ``DomainEvent`` (alias ``EventModel``), ``StoredEvent``, ``typed`` (V3-D66), ``upcast``;
 - envelopes: ``CommandEnvelope``, ``CommandResult``, ``QueryEnvelope``, ``QueryResponse``, header names;
 - problems: ``Problem``, ``ProblemCode``, ``ProblemError`` (RFC 9457);
 - refs: ``CommandRef``, ``QueryRef``, ``NoPayload``, ``NoParams``;
@@ -36,7 +36,7 @@ from .envelopes import (
     check_command_name,
     check_query_name,
 )
-from .events import DomainEvent, StoredEvent, upcast, upcasters_of
+from .events import DomainEvent, StoredEvent, typed, upcast, upcasters_of
 from .problems import PROBLEM_BASE, PROBLEM_MEDIA_TYPE, Problem, ProblemCode, ProblemError
 from .refs import CommandRef, NoParams, NoPayload, QueryRef, SettingsKeyRef
 
@@ -67,9 +67,9 @@ __all__ = [
     "ProblemError",
     "QueryEnvelope",
     "QueryRef",
+    "QueryResponse",
     "SecretRef",
     "SettingsKeyRef",
-    "QueryResponse",
     "StoredEvent",
     "__version__",
     "check_command_name",
@@ -78,6 +78,7 @@ __all__ = [
     "is_own_event",
     "secret_refs",
     "to_cloudevent",
+    "typed",
     "upcast",
     "upcasters_of",
 ]

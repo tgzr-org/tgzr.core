@@ -166,6 +166,17 @@ class QueryCtx:
         """The calling member's id (None for a service): ``module.member_id(principal)``."""
         return self.module.member_id(self.principal)
 
+    def query(self, ref: Any, params: Any = None) -> Any:
+        """Run another module's (or a builtin's) query as the caller (module API 2.3): its own
+        permission checks apply, and the answer is typed by its ``QueryRef``::
+
+            rows = ctx.query(settings_contract.effective_many, {"entity_ids": ids, "key": "acme.shot"})
+        """
+        org = getattr(self.module, "org", None) or getattr(self.module, "_org", None)
+        if org is None:
+            raise RuntimeError("ctx.query needs a running org")
+        return org.queries.run(self.principal, ref.namespace, ref.query_name, params if params is not None else {})
+
     def visible(self, col: Any, permission: str, object_type: str = "entity") -> Any:
         """A WHERE clause keeping the rows whose ``col`` (object ids without the
         ``<type>:`` prefix) names an object the caller may use ``permission`` on.

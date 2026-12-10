@@ -21,11 +21,11 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
 from sqlalchemy import JSON, Column, DateTime, Integer, MetaData, String, Table, delete, insert, select, update
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import settings as contract
 from tgzr.orgs.contract.builtins.settings import (
+    EffectiveManyParams,
     EffectiveParams,
     EffectiveSettings,
     FieldSource,
@@ -36,10 +36,10 @@ from tgzr.orgs.contract.builtins.settings import (
     SetSettings,
     UnsetSettings,
 )
-from tgzr.orgs.contract.cascading import cascade_field
+from tgzr.orgs.contract.cascading import fold_levels
 from tgzr.orgs.org.auth import AUTHENTICATED, Forbidden
-from tgzr.orgs.org.builtin.entities import ancestors as entities_ancestors
 from tgzr.orgs.org.builtin.entities import tree as entities_tree
+from tgzr.orgs.org.levels import ORG_ROOT, chain, level_labels, level_name, validate_fields
 from tgzr.orgs.org.modules import (
     CommandCtx,
     CommandRejected,
@@ -53,7 +53,6 @@ from tgzr.orgs.org.modules.api import SettingsKey
 
 PERM_READ = "settings:read"
 PERM_WRITE = "settings:write"
-ORG_ROOT = "org:self"
 VALUES_PROJECTION = "settings.values"
 
 module = Module(
@@ -180,21 +179,7 @@ def _check_values(ctx: CommandCtx, key: SettingsKey, values: Mapping[str, Any]) 
         key.check(ctx.module.org.commands.module_context(key.ref.namespace), dict(values))
 
 
-def validate_values(model: type[BaseModel], values: Mapping[str, Any]) -> dict[str, Any]:
-    """The given fields, validated by ``model`` and in its JSON form; raises
-    :class:`CommandRejected` naming an unknown or invalid field."""
-    unknown = sorted(set(values) - set(model.model_fields))
-    if unknown:
-        raise CommandRejected(f"unknown field(s) {', '.join(unknown)} (known: {', '.join(model.model_fields)})")
-    try:
-        built = model.model_validate(dict(values))
-    except ValidationError as e:
-        problems = [f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors() if err["loc"]]
-        raise CommandRejected("invalid value: " + "; ".join(problems)) from None
-    # only what was given, also inside entries: a cascading map's entry keeps unset fields
-    # unset, so they are inherited (V3-D61)
-    dumped = built.model_dump(mode="json", exclude_unset=True)
-    return {k: dumped[k] for k in values}
+validate_values = validate_fields  # shared with other modules (tgzr.orgs.org.levels)
 
 
 @module.command(contract.set_settings, aggregate=Value, permission=AUTHENTICATED, on=_on, creates=True)
@@ -273,71 +258,51 @@ module.projection(ValuesProjection())
 
 
 # -- the fold ---------------------------------------------------------------------------------
+# The chain of levels and the fold are shared with other modules (module API 2.3):
+# tgzr.orgs.org.levels and tgzr.orgs.contract.cascading.fold_levels.
+
+fold = fold_levels
 
 
 def _chain(conn: Any, entity_id: str | None) -> list[str]:
     """The levels from the most general: the org root, the ancestors, the entity."""
-    if entity_id is None:
-        return [ORG_ROOT]
-    a = entities_ancestors
-    ids = conn.execute(
-        select(a.c.ancestor_id).where(a.c.descendant_id == entity_id).order_by(a.c.depth.desc())
-    ).scalars()
-    chain = [ORG_ROOT, *[i for i in ids if i != entity_id], entity_id]
-    return chain
+    return chain(conn, entity_id)
 
 
 def _labels(ctx: QueryCtx, ids: Sequence[str]) -> dict[str, str]:
     """Each entity level's code, when the caller may read it."""
-    t = entities_tree
-    entity_ids = [i for i in ids if i != ORG_ROOT]
-    if not entity_ids:
-        return {}
-    rows = ctx.conn.execute(
-        select(t.c.id, t.c.code).where(t.c.id.in_(entity_ids), ctx.visible(t.c.id, "entities:read"))
-    )
-    return {r.id: r.code for r in rows}
+    return level_labels(ctx, ids, "entities:read")
 
 
-def fold(
-    model: type[BaseModel], levels: Sequence[tuple[str, Mapping[str, Any]]]
-) -> tuple[BaseModel, dict[str, str], list[tuple[str, str, str]]]:
-    """``levels``: (level, raw values) from the most general. Returns the effective model,
-    the level of each field set somewhere (the last one, for a cascading field), and the
-    (level, field, reason) skipped. A field of a cascading type (V3-D61,
-    ``tgzr.orgs.contract.cascading``) combines each level's value with the inherited one;
-    any other field replaces it."""
-    values: dict[str, Any] = {}
-    sources: dict[str, str] = {}
-    ignored: list[tuple[str, str, str]] = []
-    fields = model.model_fields
-    for level, raw in levels:
-        for name, value in raw.items():
-            if name not in fields:
-                ignored.append((level, name, "not in the model any more"))
-                continue
-            value = cascade_field(fields[name].annotation, values.get(name), value)  # V3-D61
-            try:
-                model.model_validate({**values, name: value})
-            except ValidationError as e:
-                if any(err["loc"] and err["loc"][0] == name for err in e.errors()):
-                    ignored.append((level, name, "no longer a valid value"))
-                    continue
-            values[name] = value
-            sources[name] = level
-    return model.model_validate(values), sources, ignored
-
-
-def _raw(ctx: QueryCtx, chain: Sequence[str], key: str) -> dict[str, Any]:
+def _raw(ctx: QueryCtx, levels: Sequence[str], key: str) -> dict[str, Any]:
     t = values_table
-    rows = ctx.conn.execute(select(t).where(t.c.key == key, t.c.level.in_(list(chain))))
+    rows = ctx.conn.execute(select(t).where(t.c.key == key, t.c.level.in_(list(levels))))
     return {r.level: r for r in rows}
 
 
-def _name(level: str, labels: Mapping[str, str]) -> str:
-    if level == ORG_ROOT:
-        return "the organization"
-    return labels.get(level, "inherited")
+_name = level_name
+
+
+def _effective(
+    key: SettingsKey, entity_id: str | None, levels: Sequence[str], raw: Mapping[str, Any], labels: Mapping[str, str]
+) -> EffectiveSettings:
+    effective, sources, ignored = fold(key.model, [(lvl, dict(raw[lvl].data)) for lvl in levels if lvl in raw])
+    readable = set(labels) | {ORG_ROOT}
+    return EffectiveSettings(
+        key=key.name,
+        entity_id=entity_id,
+        values=effective.model_dump(mode="json"),
+        sources={
+            name: FieldSource(
+                level=sources[name] if sources[name] in readable else None, label=_name(sources[name], labels)
+            )
+            for name in sources
+        },
+        ignored=[
+            IgnoredField(level=lvl if lvl in readable else None, label=_name(lvl, labels), field=f, reason=why)
+            for lvl, f, why in ignored
+        ],
+    )
 
 
 @module.query(contract.settings_keys, permission=AUTHENTICATED)
@@ -363,26 +328,26 @@ def effective_query(ctx: QueryCtx, params: EffectiveParams) -> EffectiveSettings
     """A key's effective values for an entity (or the org root), and where each field comes from."""
     key = _key(ctx, params.key)
     _require(ctx, key.read or PERM_READ, params.entity_id)
-    chain = _chain(ctx.conn, params.entity_id)
-    raw = _raw(ctx, chain, params.key)
-    effective, sources, ignored = fold(key.model, [(lvl, dict(raw[lvl].data)) for lvl in chain if lvl in raw])
-    labels = _labels(ctx, chain)
-    readable = set(labels) | {ORG_ROOT}
-    return EffectiveSettings(
-        key=params.key,
-        entity_id=params.entity_id,
-        values=effective.model_dump(mode="json"),
-        sources={
-            name: FieldSource(
-                level=sources[name] if sources[name] in readable else None, label=_name(sources[name], labels)
-            )
-            for name in sources
-        },
-        ignored=[
-            IgnoredField(level=lvl if lvl in readable else None, label=_name(lvl, labels), field=f, reason=why)
-            for lvl, f, why in ignored
-        ],
+    levels = _chain(ctx.conn, params.entity_id)
+    return _effective(key, params.entity_id, levels, _raw(ctx, levels, params.key), _labels(ctx, levels))
+
+
+@module.query(contract.effective_many, permission=AUTHENTICATED, projections=(VALUES_PROJECTION,))
+def effective_many_query(ctx: QueryCtx, params: EffectiveManyParams) -> list[EffectiveSettings]:
+    """A key's effective values for many entities (a table of entities), one answer per entity,
+    in the order given; an entity the caller may not read the key on, or that does not exist,
+    is left out. Reads each level once."""
+    key = _key(ctx, params.key)
+    t = entities_tree
+    wanted = list(dict.fromkeys(params.entity_ids))
+    allowed = set(
+        ctx.conn.execute(select(t.c.id).where(t.c.id.in_(wanted), ctx.visible(t.c.id, key.read or PERM_READ))).scalars()
     )
+    chains = {e: _chain(ctx.conn, e) for e in wanted if e in allowed}
+    every = list(dict.fromkeys(lvl for levels in chains.values() for lvl in levels))
+    raw = _raw(ctx, every, params.key)
+    labels = _labels(ctx, every)
+    return [_effective(key, e, levels, raw, labels) for e, levels in chains.items()]
 
 
 @module.query(contract.settings_levels, permission=AUTHENTICATED, projections=(VALUES_PROJECTION,))

@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "columns": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Columns",
+      "type": "array"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "root_id",
+    "columns"
+  ],
+  "title": "EntityViewColumnsChanged",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.EntityView.ColumnsChanged",
+  "x-tgzr-schema-version": 1
+}

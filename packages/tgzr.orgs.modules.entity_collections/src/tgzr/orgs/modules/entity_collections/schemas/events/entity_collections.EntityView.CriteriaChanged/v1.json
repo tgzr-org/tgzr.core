@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "criteria": {
+      "additionalProperties": true,
+      "title": "Criteria",
+      "type": "object"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "root_id",
+    "criteria"
+  ],
+  "title": "EntityViewCriteriaChanged",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.EntityView.CriteriaChanged",
+  "x-tgzr-schema-version": 1
+}

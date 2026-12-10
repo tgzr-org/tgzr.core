@@ -1,0 +1,68 @@
+# What the hub shows for this app (D70); see `tgzr.tools.devops hub-data check`.
+title = "Entity Collections"
+tagline = "Reviews, deliveries and playlists of your entities, and saved searches"
+publisher = "TGZR"
+topics = ["production", "productivity"]
+provides = [
+    "Ordered lists of entities bound to a project or a sequence, each level adjusting them for itself",
+    "Saved searches that give each entity its own results, as a table you can edit",
+    "Add to collection, make a collection from a search, and home screen tiles",
+]
+org_modules = ["entity_collections"]
+
+[permissions]
+"entity_collections:write" = "Create and change collections and views"
+
+[services.provides]
+"tgzr.libs.entity_collections.service.EntityCollectionsService" = "Read and change collections from other apps"
+"tgzr.libs.entity_collections.service.EntityViewsService" = "Read views from other apps"
+
+[actions."entity_collections.add_to_collection"]
+title = "Add to collection..."
+contexts = ["entity_browser.entity_menu", "entity_browser.detail_pane", "manage.context"]
+
+[actions."entity_collections.add_view_to_collection"]
+title = "Add to collection..."
+contexts = ["entity_collections.view_menu"]
+
+[actions."entity_collections.collections_containing"]
+title = "Collections containing this"
+contexts = ["entity_browser.entity_menu", "entity_browser.detail_pane", "manage.context"]
+
+[actions."entity_collections.delete"]
+title = "Delete..."
+contexts = ["entity_collections.collection_menu", "entity_collections.view_menu"]
+
+[actions."entity_collections.make_collection"]
+title = "Make collection..."
+contexts = ["entity_collections.view_menu"]
+
+[actions."entity_collections.remove_from_collection"]
+title = "Remove from collection..."
+contexts = ["entity_browser.entity_menu", "entity_browser.detail_pane", "manage.context"]
+
+[actions."entity_collections.rename"]
+title = "Rename..."
+contexts = ["entity_collections.collection_menu", "entity_collections.view_menu"]
+
+[actions."entity_collections.views_showing"]
+title = "Views showing this"
+contexts = ["entity_browser.entity_menu", "entity_browser.detail_pane", "manage.context"]
+
+[action_contexts."entity_collections.collection_menu"]
+title = "Entity collection"
+kind = "menu"
+item = "EntityCollectionAt"
+selection = "none"
+
+[action_contexts."entity_collections.member_menu"]
+title = "Entity collection member"
+kind = "menu"
+item = "MemberAt"
+selection = "none"
+
+[action_contexts."entity_collections.view_menu"]
+title = "Entity view"
+kind = "menu"
+item = "EntityViewAt"
+selection = "none"

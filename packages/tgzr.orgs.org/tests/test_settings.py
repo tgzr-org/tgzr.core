@@ -150,6 +150,22 @@ def test_the_closest_level_wins_and_unset_gives_the_inherited_value_back(tree):
     assert tree.effective(A, tree.sh030).values["fps"] == 24
 
 
+def test_effective_many_answers_each_entity_like_effective(tree):
+    tree.set(A, None, {"fps": 24})
+    tree.set(A, tree.ep03, {"fps": 25})
+    tree.set(A, tree.sh030, {"color_space": "sRGB"})
+    ids = [tree.sh030, tree.sh010, tree.ep03, "nope", tree.sh030]
+    many = tree.org.queries.run(tree.cy, "settings", "effective_many", {"entity_ids": ids, "key": "acme.shot"})
+    # in the order given, once each; an unknown entity is left out
+    assert [e.entity_id for e in many] == [tree.sh030, tree.sh010, tree.ep03]
+    for e in many:
+        assert e == tree.effective(tree.cy, e.entity_id)
+    assert many[0].values["fps"] == 25 and many[0].sources["color_space"].label == "SH030"
+    # ben manages EP03 only: the entities he may not read the key on are left out
+    mine = tree.org.queries.run(tree.ben, "settings", "effective_many", {"entity_ids": ids, "key": "acme.shot"})
+    assert [e.entity_id for e in mine] == [tree.sh030, tree.ep03]
+
+
 def test_moving_an_entity_changes_its_effective_values(tree):
     tree.set(A, tree.ep03, {"fps": 25})
     assert tree.effective(A, tree.sh010).values["fps"] == 24.0

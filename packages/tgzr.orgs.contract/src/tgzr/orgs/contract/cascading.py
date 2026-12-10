@@ -11,6 +11,10 @@ combined with the inherited one by the type's own rule.
 - :class:`CascadingMap`: a mapping whose entries cascade one by one (a model entry cascades
   field by field: its cascading fields add up, the others replace).
 
+:func:`fold_levels` is the fold itself (settings, entity collections: V3-D66): a model's raw
+values set at each level, from the most general, give the effective model, the level each
+field comes from, and what was skipped.
+
 A level's operations are kept as written; :meth:`RequirementOps.apply` and
 :meth:`EnvVarOps.apply` turn the cascaded operations into requirements or variables::
 
@@ -28,7 +32,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Generic, Literal, TypeVar, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator, model_validator
 
 __all__ = [
     "Cascading",
@@ -39,6 +43,7 @@ __all__ = [
     "RequirementOps",
     "cascade_field",
     "cascade_values",
+    "fold_levels",
     "is_cascading",
 ]
 
@@ -77,6 +82,39 @@ def cascade_values(model: type[BaseModel], inherited: Mapping[str, Any], values:
         info = model.model_fields.get(name)
         out[name] = cascade_field(info.annotation if info else None, inherited.get(name), value)
     return out
+
+
+M = TypeVar("M", bound=BaseModel)
+
+
+def fold_levels(
+    model: type[M], levels: Sequence[tuple[str, Mapping[str, Any]]]
+) -> tuple[M, dict[str, str], list[tuple[str, str, str]]]:
+    """``levels``: (level, raw values set there) from the most general. Returns the effective
+    model, the level of each field set somewhere (the last one, for a cascading field), and
+    the (level, field, reason) skipped: a field no longer in the model, or a value that no
+    longer validates (the field then keeps what the levels above gave). Per field, the closest
+    level wins, except for cascading types, which combine each level's value with the
+    inherited one (V3-D61)."""
+    values: dict[str, Any] = {}
+    sources: dict[str, str] = {}
+    ignored: list[tuple[str, str, str]] = []
+    fields = model.model_fields
+    for level, raw in levels:
+        for name, value in raw.items():
+            if name not in fields:
+                ignored.append((level, name, "not in the model any more"))
+                continue
+            value = cascade_field(fields[name].annotation, values.get(name), value)
+            try:
+                model.model_validate({**values, name: value})
+            except ValidationError as e:
+                if any(err["loc"] and err["loc"][0] == name for err in e.errors()):
+                    ignored.append((level, name, "no longer a valid value"))
+                    continue
+            values[name] = value
+            sources[name] = level
+    return model.model_validate(values), sources, ignored
 
 
 # -- requirements --------------------------------------------------------------------------------

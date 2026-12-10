@@ -130,7 +130,15 @@ class EnvContext:
 
 
 class CommandRejected(Exception):
-    """Raised by a command handler when domain rules refuse the command (HTTP 400)."""
+    """Raised by a command handler when domain rules refuse the command (HTTP 400).
+
+    ``reason`` (module API 2.3): a stable, machine-readable name for the refusal
+    (``entity_type_not_accepted``), sent as the problem's ``reason`` member so clients can
+    raise their own exception for it; the message stays for people."""
+
+    def __init__(self, message: str = "", *, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 # The contract's empty payload (frozen, refuses unknown fields), so handlers and

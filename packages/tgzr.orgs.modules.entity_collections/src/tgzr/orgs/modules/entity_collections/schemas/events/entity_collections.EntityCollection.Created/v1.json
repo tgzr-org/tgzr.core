@@ -1,0 +1,44 @@
+{
+  "additionalProperties": false,
+  "description": "``members`` and ``attributes`` are the root's first changes (the fold starts with them).",
+  "properties": {
+    "attributes": {
+      "additionalProperties": true,
+      "title": "Attributes",
+      "type": "object"
+    },
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "members": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Members",
+      "type": "array"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    },
+    "type": {
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "root_id",
+    "name"
+  ],
+  "title": "EntityCollectionCreated",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.EntityCollection.Created",
+  "x-tgzr-schema-version": 1
+}
