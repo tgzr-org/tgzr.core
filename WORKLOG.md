@@ -132,6 +132,19 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**Built 2026-12-11, not committed: `tgzr.edge.nice_apps.demo_data` (60 members).** Demo entities
+to test entity collections with; no org module (the `entities` builtin only). Pages: **Create
+Entities** (Create Project: code, name, episodes, shots per episode; Create Episodes and Create
+Shots under the current entity, confirmed with its path, codes continuing after the highest:
+`EP04`, `SH040`; Create Assets in the current entity's project: `assets`, asset types chars,
+sets, props, bg and seven assets, the missing ones only; shots get `shot_task` anim, render,
+comp, assets `asset_task` mod, rig, surf) and **Entity Types** (Create episodic project entity
+types, the missing ones only: project, episode, shot, shot_task, assets, asset_type, asset,
+asset_task). No delete page: the org only archives entities, and the owner dropped it. Plans are pure
+(`demo_data.plan`). Checked: its tests on SQLite and PostgreSQL, ci workspace, lint, types, docs,
+hub-data check. Not checked: the desktop by hand. Not deployed by any module's
+`edge_requirements`: install it in the client yourself (`--dev-repo`, or Manage > Packages).
+
 **Built 2026-12-10, not committed: entity collections and entity views (V3-D66).** Read
 `tgzr.pm.claude/handoff-2026-12-10-entity-collections.md` first. Design:
 `V3/entity-collections.md`; V3-D66 lists what was settled while building.

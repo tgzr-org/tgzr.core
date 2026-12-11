@@ -14,6 +14,7 @@ members = [
     "tgzr-edge-naming-typed",
     "tgzr-edge-native-apps-blender",
     "tgzr-edge-native-apps-blender-example",
+    "tgzr-edge-nice-apps-demo-data",
     "tgzr-edge-nice-apps-discover",
     "tgzr-edge-nice-apps-entity-browser",
     "tgzr-edge-nice-apps-entity-collections",
@@ -3533,6 +3534,10 @@ requires-dist = [
 [[package]]
 name = "tgzr-edge-native-apps-blender-example"
 source = { editable = "packages/tgzr.edge.native_apps.blender_example" }
+
+[[package]]
+name = "tgzr-edge-nice-apps-demo-data"
+source = { editable = "packages/tgzr.edge.nice_apps.demo_data" }
 
 [[package]]
 name = "tgzr-edge-nice-apps-discover"

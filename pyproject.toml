@@ -41,6 +41,7 @@ members = ["packages/*"]
 "tgzr.edge.naming.typed" = {workspace = true}
 "tgzr.edge.native_apps.blender" = {workspace = true}
 "tgzr.edge.native_apps.blender_example" = {workspace = true}
+"tgzr.edge.nice_apps.demo_data" = {workspace = true}
 "tgzr.edge.nice_apps.discover" = {workspace = true}
 "tgzr.edge.nice_apps.entity_browser" = {workspace = true}
 "tgzr.edge.nice_apps.entity_collections" = {workspace = true}

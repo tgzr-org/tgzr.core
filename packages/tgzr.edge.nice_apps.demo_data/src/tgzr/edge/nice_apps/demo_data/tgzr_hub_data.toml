@@ -1,0 +1,19 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Demo Data"
+tagline = "Projects, episodes, shots, assets and tasks to test with"
+publisher = "TGZR"
+topics = ["examples", "developer"]
+provides = [
+    "Create a project with its episodes and shots in one dialog",
+    "Add episodes or shots under the entity you picked, and demo assets to its project",
+    "Tasks in every shot and asset it creates",
+    "Define the entity types they need",
+]
+description = """
+Fill an organization with entities to try things on: a project with as many episodes and
+shots as you ask for, more episodes and shots under the entity you picked, and a set of
+characters, sets, props and backgrounds in its project. Shots and assets come with their
+tasks. Codes follow on from the ones already there.
+
+Defining the entity types needs an organization admin.
+"""
