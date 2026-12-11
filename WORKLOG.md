@@ -40,6 +40,11 @@ Working status for whoever continues (human or agent). The binding plan is
   click does on Back/Forward (open the columns down to that entity; empty: the roots). The
   router has no way to remove a handler, hence one per client sent to the page shown. The
   owner is not sure it is not too hacky: decide before doing it.
+- (owner, 2026-12-11) V3-D67, decided, to build later: archiving an entity archives its
+  subtree (one `Archived` event; the `entities.tree` projection treats the descendants as
+  archived, so `children`, views, the tasks board and collection members hide them), and
+  `entities.search` excludes archived entities by default (`include_archived` to see them).
+  Open points are listed in V3-D67 (restoring under an archived ancestor, indexes).
 
 ## Status
 
