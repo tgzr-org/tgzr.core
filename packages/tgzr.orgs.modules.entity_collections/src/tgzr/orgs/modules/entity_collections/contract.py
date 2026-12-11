@@ -36,6 +36,7 @@ from tgzr.orgs.contract.builtins.settings import FieldSource
 __all__ = [
     "MAX_MEMBERS",
     "MAX_OPERATIONS",
+    "MAX_GROUP_BY",
     "MAX_VIEW_RESULTS",
     "NAMESPACE",
     "PERM_READ",
@@ -63,6 +64,7 @@ __all__ = [
     "EntityCollectionType",
     "EntityColumn",
     "EntityViewColumnsChanged",
+    "EntityViewGroupByChanged",
     "EntityViewCreated",
     "EntityViewCriteria",
     "EntityViewCriteriaChanged",
@@ -94,6 +96,7 @@ __all__ = [
     "SetAttributes",
     "SetMemberAttributes",
     "SetViewColumns",
+    "SetViewGroupBy",
     "SetViewCriteria",
     "SettingsColumn",
     "TypeRow",
@@ -103,6 +106,7 @@ __all__ = [
     "ViewContents",
     "ViewContentsParams",
     "ViewTable",
+    "ViewTableParams",
     "ViewTableRow",
     "basic",
     "change_level",
@@ -117,6 +121,7 @@ __all__ = [
     "rename_collection",
     "rename_view",
     "set_view_columns",
+    "set_view_group_by",
     "set_view_criteria",
     "typed_attributes",
     "types",
@@ -131,6 +136,8 @@ PERM_WRITE = "entity_collections:write"
 MAX_OPERATIONS = 1_000  # operations in one change command
 MAX_MEMBERS = 10_000  # members in what an entity sees of a collection
 MAX_VIEW_RESULTS = 10_000  # entities a view gives
+MAX_GROUP_BY = 5  # nested groups in a view's table
+MAX_COLUMNS = 50  # columns in a view's table
 
 # Stable names of the refusals (the problem's ``reason`` member): clients raise their own
 # exception for each (tgzr.libs.entity_collections).
@@ -479,10 +486,11 @@ class _Column(BaseModel):
 
 
 class EntityColumn(_Column):
-    """The entity's own field; editing writes the entity (rename, status)."""
+    """The entity's own field; editing writes the entity (rename, status). ``path`` is the
+    readable path (codes from the org's top level, ``"/"`` between, no spaces), never editable."""
 
     kind: Literal["entity"] = "entity"
-    field: Literal["code", "name", "type", "status"]
+    field: Literal["code", "name", "type", "status", "path"]
 
 
 class AttributeColumn(_Column):
@@ -611,6 +619,7 @@ class EntityViewCreated(DomainEvent):
     description: str = ""
     criteria: dict[str, Any]
     columns: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
+    group_by: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
 
 
 class EntityViewRenamed(DomainEvent):
@@ -630,6 +639,14 @@ class EntityViewColumnsChanged(DomainEvent):
     TOPIC = "entity_collections.EntityView.ColumnsChanged"
     root_id: str
     columns: list[dict[str, Any]]
+
+
+class EntityViewGroupByChanged(DomainEvent):
+    """The view's default grouping (each user may group otherwise in the app)."""
+
+    TOPIC = "entity_collections.EntityView.GroupByChanged"
+    root_id: str
+    group_by: list[dict[str, Any]]
 
 
 class EntityViewDeleted(DomainEvent):
@@ -673,6 +690,7 @@ class CreateEntityView(BaseModel):
     description: str = _DESCRIPTION
     criteria: EntityViewCriteria = Field(default_factory=EntityViewCriteria)
     columns: list[ViewColumn] = Field(default_factory=list[ViewColumn], max_length=50)
+    group_by: list[ViewColumn] = Field(default_factory=list[ViewColumn], max_length=MAX_GROUP_BY)
 
 
 class RenameEntityView(BaseModel):
@@ -685,7 +703,13 @@ class SetViewCriteria(BaseModel):
 
 
 class SetViewColumns(BaseModel):
-    columns: list[ViewColumn] = Field(max_length=50)
+    columns: list[ViewColumn] = Field(max_length=MAX_COLUMNS)
+
+
+class SetViewGroupBy(BaseModel):
+    """The view's default grouping: nested, outermost first; empty: not grouped."""
+
+    group_by: list[ViewColumn] = Field(max_length=MAX_GROUP_BY)
 
 
 # -- queries ------------------------------------------------------------------------------------------
@@ -772,12 +796,39 @@ class LevelRow(BaseModel):
     attributes: dict[str, Any] = Field(default_factory=dict[str, Any])
     member_attributes: dict[str, dict[str, Any]] = Field(default_factory=dict[str, dict[str, Any]])
     changed_by: str | None = None
+    changed_by_name: str | None = Field(default=None, description="The member's display name (None: not a member)")
     changed_at: datetime | None = None
+
+
+class LevelHistoryParams(BaseModel):
+    collection_id: str
+    entity_id: str = Field(description="The level: the collection's root or below it")
+
+
+class LevelChange(BaseModel):
+    """One change made at a level, as its event says: ``kind`` is the event's name
+    (``MembersAdded``, ``AttributesSet``...; at the root, the collection's ``Created`` first)
+    and ``data`` its fields (entity ids, values) without the level's own ids."""
+
+    at: datetime
+    by: str  # the actor, <issuer>|<subject>
+    by_name: str | None = Field(default=None, description="The member's display name (None: not a member)")
+    kind: str
+    data: dict[str, Any] = Field(default_factory=dict[str, Any])
 
 
 class ViewContentsParams(BaseModel):
     view_id: str
     entity_id: str = Field(description="The entity it is seen from: the root or below")
+
+
+class ViewTableParams(ViewContentsParams):
+    columns: list[ViewColumn] | None = Field(
+        default=None, max_length=MAX_COLUMNS, description="Show otherwise than the view (None: the view's columns)"
+    )
+    group_by: list[ViewColumn] | None = Field(
+        default=None, max_length=MAX_GROUP_BY, description="Group otherwise than the view (None: the view's group_by)"
+    )
 
 
 class ViewContents(BaseModel):
@@ -788,6 +839,7 @@ class ViewContents(BaseModel):
     entity_id: str
     criteria: EntityViewCriteria
     columns: list[ViewColumn] = Field(default_factory=list[ViewColumn])
+    group_by: list[ViewColumn] = Field(default_factory=list[ViewColumn], description="The view's default grouping")
     entities: list[EntityRow]
     hidden: int = 0  # matches the caller may not read
     problems: list[str] = Field(default_factory=list[str])
@@ -798,16 +850,27 @@ class Cell(BaseModel):
     present: bool = True  # False: no value (not a member of the column's collection, no such attribute)
     source: FieldSource | None = None
     editable: bool = False
+    addable: bool = Field(
+        default=False,
+        description="A collection column's row that is not a member and that the caller may add (at the entity "
+        "the view is seen from): a client offers to add it before editing",
+    )
 
 
 class ViewTableRow(BaseModel):
     entity: EntityRow
     cells: list[Cell]
+    groups: list[Cell] = Field(default_factory=list[Cell], description="One per grouped_by column")
 
 
 class ViewTable(ViewContents):
-    """A view's contents with its columns' values: one row per entity, one cell per column."""
+    """A view's contents with its columns' values: one row per entity, one cell per shown
+    column (``shown_columns``: the params' ``columns``, else the view's). Grouped
+    (``grouped_by``: the params' ``group_by``, else the view's), the rows are ordered by their
+    group values, outermost first (empty values last), the view's order within."""
 
+    shown_columns: list[ViewColumn] = Field(default_factory=list[ViewColumn])
+    grouped_by: list[ViewColumn] = Field(default_factory=list[ViewColumn])
     rows: list[ViewTableRow] = Field(default_factory=list[ViewTableRow])
 
 
@@ -819,11 +882,13 @@ create_view = CommandRef[CreateEntityView]("entity_collections.EntityView.create
 rename_view = CommandRef[RenameEntityView]("entity_collections.EntityView.rename")
 set_view_criteria = CommandRef[SetViewCriteria]("entity_collections.EntityView.set_criteria")
 set_view_columns = CommandRef[SetViewColumns]("entity_collections.EntityView.set_columns")
+set_view_group_by = CommandRef[SetViewGroupBy]("entity_collections.EntityView.set_group_by")
 delete_view = CommandRef[NoPayload]("entity_collections.EntityView.delete")
 
 types = QueryRef[NoParams, list[TypeRow]]("entity_collections.types")
 list_ = QueryRef[ListParams, list[ListedRow]]("entity_collections.list")
 contents = QueryRef[ContentsParams, CollectionContents]("entity_collections.contents")
 levels = QueryRef[LevelsParams, list[LevelRow]]("entity_collections.levels")
+level_history = QueryRef[LevelHistoryParams, list[LevelChange]]("entity_collections.level_history")
 view_contents = QueryRef[ViewContentsParams, ViewContents]("entity_collections.view_contents")
-view_table = QueryRef[ViewContentsParams, ViewTable]("entity_collections.view_table")
+view_table = QueryRef[ViewTableParams, ViewTable]("entity_collections.view_table")

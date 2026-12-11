@@ -232,6 +232,7 @@ class MentionPicker(ui.select):
     :param trigger: ``"people"`` (members and groups) or ``"entities"``
     :param kinds: the kinds kept (e.g. ``{"member"}``: members only)
     :param value: the suggestions already picked
+    :param clearable: a clear button (x) empties the field
     """
 
     def __init__(
@@ -243,6 +244,7 @@ class MentionPicker(ui.select):
         label: str | None = None,
         value: Iterable[Suggestion] = (),
         multiple: bool = True,
+        clearable: bool = False,
         on_change: Callable[[list[Suggestion]], Any] | None = None,
     ) -> None:
         picked = list(value)
@@ -253,6 +255,7 @@ class MentionPicker(ui.select):
             value=[s.id for s in picked] if multiple else (picked[0].id if picked else None),
             multiple=multiple,
             with_input=True,
+            clearable=clearable,
             on_change=(lambda _e: on_change(self.picked)) if on_change is not None else None,
         )
         _ensure_css()

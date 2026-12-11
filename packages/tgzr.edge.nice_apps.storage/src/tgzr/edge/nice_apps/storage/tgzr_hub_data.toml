@@ -24,6 +24,7 @@ Other apps move files through Storage too, by the storage's name.
 
 
 
+
 [services.provides]
 "tgzr.libs.storage.service.StorageService" = "Operations on the org's storages, by name (see :class:`tgzr.libs.storage.Storage`)"
 
@@ -33,7 +34,7 @@ Other apps move files through Storage too, by the storage's name.
 
 [actions."storage.browse_files"]
 title = "Browse Files"
-contexts = ["entity_browser.detail_pane"]
+contexts = ["entity_browser.detail_pane", "entity_collections.member_entity"]
 
 [actions."storage.copy_local_path"]
 title = "Copy the local path"

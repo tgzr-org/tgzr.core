@@ -27,6 +27,7 @@ from tgzr.orgs.modules.entity_collections.contract import (
     EntityCollectionType,
     EntityViewCriteria,
     EntityViewRef,
+    LevelChange,
     LevelRow,
     ListedRow,
     TypeRow,
@@ -86,6 +87,9 @@ class EntityCollectionsService(Service):
     def levels(self, ref: EntityCollectionRef[Any, Any], *, at: EntityLike) -> list[LevelRow]:
         return self.collections().levels(ref, at=at)
 
+    def level_history(self, ref: EntityCollectionRef[Any, Any], *, at: EntityLike) -> list[LevelChange]:
+        return self.collections().level_history(ref, at=at)
+
     def list(self, **kw: Any) -> list[EntityCollectionRef[Any, Any]]:
         return self.collections().list(**kw)
 
@@ -116,8 +120,15 @@ class EntityViewsService(Service):
     def get(self, ref: EntityViewRef, *, at: EntityLike) -> EntityViewContents:
         return self.views().get(ref, at=at)
 
-    def table(self, ref: EntityViewRef, *, at: EntityLike) -> ViewTable:
-        return self.views().table(ref, at=at)
+    def table(
+        self,
+        ref: EntityViewRef,
+        *,
+        at: EntityLike,
+        columns: Sequence[ViewColumn] | None = None,
+        group_by: Sequence[ViewColumn] | None = None,
+    ) -> ViewTable:
+        return self.views().table(ref, at=at, columns=columns, group_by=group_by)
 
     def list(self, **kw: Any) -> list[EntityViewRef]:
         return self.views().list(**kw)
@@ -133,6 +144,9 @@ class EntityViewsService(Service):
 
     def set_columns(self, ref: EntityViewRef, columns: Sequence[ViewColumn]) -> None:
         self.views().set_columns(ref, columns)
+
+    def set_group_by(self, ref: EntityViewRef, group_by: Sequence[ViewColumn]) -> None:
+        self.views().set_group_by(ref, group_by)
 
     def delete(self, ref: EntityViewRef) -> None:
         self.views().delete(ref)

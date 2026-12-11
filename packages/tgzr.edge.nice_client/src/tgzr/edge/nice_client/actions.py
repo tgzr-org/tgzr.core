@@ -338,6 +338,10 @@ class ActionRegistry:
     # The ids the user switched off (the manage app's ``actions`` user document); set by manage.
     disabled_ids: Callable[[], set[str]] = field(default=lambda: set())
     _elements: weakref.WeakSet[Any] = field(default_factory=weakref.WeakSet, repr=False)
+    # The elements waiting for the org's modules: one read for all of them (a page of rows,
+    # each with its menu, would otherwise read them once per row).
+    _waiting_modules: weakref.WeakSet[Any] = field(default_factory=weakref.WeakSet, repr=False)
+    _reading_modules: bool = field(default=False, repr=False)
 
     # -- what is installed -------------------------------------------------------------
 
@@ -605,10 +609,15 @@ class _ActionElement:
         return registry, out
 
     def _fetch_modules(self, registry: ActionRegistry) -> None:
+        """Read the org's modules once for every element waiting for them, then draw those
+        again (the actions needing modules stay hidden meanwhile)."""
         runtime = registry.manager.runtime
-        if runtime is None or getattr(self, "_fetching", False) or not hasattr(self, "refresh"):
+        if runtime is None or not hasattr(self, "refresh"):
             return
-        self._fetching = True
+        registry._waiting_modules.add(self)
+        if registry._reading_modules:
+            return
+        registry._reading_modules = True
 
         async def fetch() -> None:
             from tgzr.edge.nice_client.runtime import io
@@ -617,10 +626,15 @@ class _ActionElement:
                 await io(runtime.read_org_modules)
             except Exception:  # noqa: BLE001 - offline, signed out: the actions needing modules stay hidden
                 log.info("cannot read the org's modules for the actions", exc_info=True)
+                registry._waiting_modules.clear()
                 return
             finally:
-                self._fetching = False
-            self.refresh()  # type: ignore[attr-defined]
+                registry._reading_modules = False
+            waiting = list(registry._waiting_modules)
+            registry._waiting_modules.clear()
+            for element in waiting:
+                if not getattr(element, "is_deleted", False):
+                    element.refresh()
 
         background_tasks.create(fetch(), name="tgzr-actions-modules")
 
@@ -676,9 +690,25 @@ class ActionBar(ui.row, _ActionElement):
                     b.disable()
 
 
+class _Also(_ActionElement):
+    """Another context shown in the same menu (``ActionMenu(..., also=...)``)."""
+
+    def __init__(self, context: ActionContextInfo | str, item: Any, menu: _MenuItems) -> None:
+        self._init_actions(context, item, ())
+        self._menu = menu
+
+    def refresh(self) -> None:
+        """The org's modules came (an action of this context needed them): the menu again."""
+        if not getattr(self._menu, "is_deleted", False):
+            self._menu.refresh()
+
+
 class _MenuItems(_ActionElement):
     """One menu item per action, groups separated (marker ``action-menu-<id>``: a toolbar of
-    the same page keeps ``action-<id>``)."""
+    the same page keeps ``action-<id>``); then the actions of each ``also`` context, after a
+    separator."""
+
+    _also: tuple[_Also, ...] = ()
 
     def refresh(self) -> None:
         self.clear()  # type: ignore[attr-defined]
@@ -686,14 +716,15 @@ class _MenuItems(_ActionElement):
         if registry is None:
             return
         registry.track(self)
+        sections = [matches, *(also._matches()[1] for also in self._also)]
         with self:  # type: ignore[attr-defined]
-            if not matches:
+            if not any(sections):
                 ui.menu_item("No actions").props("disable").mark("actions-none")
-            group = None
-            for a, ctx in matches:
-                if group is not None and a.group != group:
+            group: Any = None
+            for n, a, ctx in [(n, a, ctx) for n, section in enumerate(sections) for a, ctx in section]:
+                if group is not None and (n, a.group) != group:
                     ui.separator()
-                group = a.group
+                group = (n, a.group)
                 state = registry.state(a, ctx)
                 with ui.menu_item(on_click=self._click(registry, a, ctx)).mark(f"action-menu-{a.full_id}") as m:
                     with ui.item_section().props("avatar"):
@@ -710,11 +741,20 @@ class _MenuItems(_ActionElement):
 
 class ActionMenu(ui.menu, _MenuItems):
     """A menu context opened by its parent element (a button): ``with ui.button(icon="more_vert"):
-    ActionMenu(context, item=...)``."""
+    ActionMenu(context, item=...)``. ``also``: other ``(context, item)`` whose actions follow
+    in the same menu (a member's menu, then its entity's: actions written for an entity)."""
 
-    def __init__(self, context: ActionContextInfo | str, *, item: Any = None, selection: Any = ()) -> None:
+    def __init__(
+        self,
+        context: ActionContextInfo | str,
+        *,
+        item: Any = None,
+        selection: Any = (),
+        also: Sequence[tuple[ActionContextInfo | str, Any]] = (),
+    ) -> None:
         super().__init__()
         self._init_actions(context, item, selection)
+        self._also = tuple(_Also(c, i, self) for c, i in also)
         self.refresh()
 
 

@@ -34,8 +34,8 @@ entity: the root, or the level's entity):
 | `EntityCollection.rename {name, description}` | `EntityCollection.Renamed` | the root |
 | `EntityCollection.delete {}` | `EntityCollection.Deleted` | the root |
 | `Level.change {collection_id, entity_id, operations}` | `Level.AttributesSet`, `AttributesUnset`, `MembersAdded`, `MembersRemoved`, `MembersMoved`, `MemberAttributesSet`, `MemberAttributesUnset` (one per run of one kind) | the level's entity |
-| `EntityView.create {root_id, name, description, criteria, columns}` | `EntityView.Created` | the root |
-| `EntityView.rename`, `set_criteria`, `set_columns`, `delete` | `Renamed`, `CriteriaChanged`, `ColumnsChanged`, `Deleted` | the root |
+| `EntityView.create {root_id, name, description, criteria, columns, group_by}` | `EntityView.Created` | the root |
+| `EntityView.rename`, `set_criteria`, `set_columns`, `set_group_by`, `delete` | `Renamed`, `CriteriaChanged`, `ColumnsChanged`, `GroupByChanged`, `Deleted` | the root |
 
 Every command needs `entity_collections:write` (editor) on its entity. Refusals carry a stable
 `reason` (`contract.REASONS`): `entity_type_not_accepted`, `member_outside_root`,
@@ -43,7 +43,8 @@ Every command needs `entity_collections:write` (editor) on its entity. Refusals 
 
 **Queries:** `entity_collections.types`, `list {entity_id, kind, containing, type, scope}`,
 `contents {collection_id, entity_id}`, `levels {collection_id, entity_id}`,
-`view_contents {view_id, entity_id}`, `view_table {view_id, entity_id}`.
+`level_history {collection_id, entity_id}`,
+`view_contents {view_id, entity_id}`, `view_table {view_id, entity_id, columns?, group_by?}`.
 
 **Permissions:** `entity_collections:read` (entity viewers, org members),
 `entity_collections:write` (entity editors).

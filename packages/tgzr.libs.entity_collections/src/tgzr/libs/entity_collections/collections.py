@@ -30,6 +30,7 @@ from tgzr.orgs.modules.entity_collections.contract import (
     EntityCollectionRef,
     EntityCollectionType,
     IgnoredItem,
+    LevelChange,
     LevelRow,
     ListedRow,
     TypeRow,
@@ -526,6 +527,12 @@ class EntityCollections:
         """What each level holds, from the root down to ``at``."""
         params = {"collection_id": ref.id, "entity_id": entity_id(at)}
         return self._io.query(contract.levels, params, not_found=EntityCollectionNotFound)
+
+    def level_history(self, ref: EntityCollectionRef[Any, Any], *, at: EntityLike) -> list[LevelChange]:
+        """Every change made at the level ``at`` (the root or below), oldest first, with who
+        made it and when (from the org's log; at the root, the collection's creation first)."""
+        params = {"collection_id": ref.id, "entity_id": entity_id(at)}
+        return self._io.query(contract.level_history, params, not_found=EntityCollectionNotFound)
 
     @overload
     def list(

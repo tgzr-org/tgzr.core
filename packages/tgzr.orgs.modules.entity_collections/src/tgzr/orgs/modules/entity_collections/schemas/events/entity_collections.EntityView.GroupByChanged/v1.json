@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "description": "The view's default grouping (each user may group otherwise in the app).",
+  "properties": {
+    "group_by": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Group By",
+      "type": "array"
+    },
+    "root_id": {
+      "title": "Root Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "root_id",
+    "group_by"
+  ],
+  "title": "EntityViewGroupByChanged",
+  "type": "object",
+  "x-tgzr-event-type": "entity_collections.EntityView.GroupByChanged",
+  "x-tgzr-schema-version": 1
+}

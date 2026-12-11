@@ -116,7 +116,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.3`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `3.4`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -404,6 +404,11 @@ action renders its own widget). `item` and `selection` are values or callables r
 `element.refresh()` renders again. `has_candidates(context)` tells whether any action may apply
 (skip per-row menus otherwise).
 
+`ActionMenu(context, item=..., also=[(other_context, other_item)])` (client API 3.4): the other
+contexts' actions follow in the same menu, after a separator. Declare a second context whose
+item is an `EntityRef` (e.g. `entity_collections.member_entity` beside `member_menu`'s
+`MemberAt`) so actions written for an entity (Show in Entity Browser) can list it.
+
 **Contribute an action**, from an app (`@app.action`) or an **action package** (no app):
 
 ```python no-check
@@ -502,6 +507,25 @@ await messages.get().compose(to=["member:42"], subject="Notes on SH010", entity_
 permissions; a remote UI body (`body_format="remote_ui"`) also needs
 `messages:send_ui`. Outside the desktop (reactions, reactors), use the
 command from `tgzr.orgs.modules.messages.contract`.
+
+## An entity's path to walk (client API 3.4)
+
+`EntityPath` shows an entity's path (`PX / EP01 / SH010`): a code goes up to
+that entity, each `/` lists the children of the code before it by name (the
+next code's siblings; the last `/`: the entity's children)
+(`tgzr.libs.nice`'s `PathCrumbs` over `entities.path` / `entities.children`):
+
+```python no-check
+from tgzr.edge.nice_client.entity_path import EntityPath
+
+chain = await io(session.q, entities.path, {"id": at})  # with the page's other data
+EntityPath(session, chain, on_pick=lambda e: ui.navigate.to(f"/apps/mine/?at={e.id}"), top=root_id)
+await EntityPath.load(session, at, on_pick=...)  # or: it reads the path first
+```
+
+`on_pick` gets an `EntityRef` (with its readable path). Codes above `top`
+show but are not picked. Markers: `entity-path-crumb-<i>`, `entity-path-under-<i>`,
+`entity-path-child-<code>` (`marker=` to change the prefix).
 
 ## How your app looks in the hub
 

@@ -153,6 +153,7 @@ class FakeOrg:
             contract.rename_view.name: self._rename_view,
             contract.set_view_criteria.name: self._set_view_criteria,
             contract.set_view_columns.name: self._set_view_columns,
+            contract.set_view_group_by.name: self._set_view_group_by,
             contract.delete_view.name: self._delete_view,
         }.get(ref.name)
         if handler is None:
@@ -387,6 +388,7 @@ class FakeOrg:
             "description": p.description,
             "criteria": p.criteria,
             "columns": list(p.columns),
+            "group_by": list(p.group_by),
         }
         return vid
 
@@ -412,6 +414,11 @@ class FakeOrg:
     def _set_view_columns(self, data: dict[str, Any], vid: str | None) -> str:
         v = self._existing_view(vid)
         v["columns"] = list(contract.SetViewColumns.model_validate(data).columns)
+        return str(vid)
+
+    def _set_view_group_by(self, data: dict[str, Any], vid: str | None) -> str:
+        v = self._existing_view(vid)
+        v["group_by"] = list(contract.SetViewGroupBy.model_validate(data).group_by)
         return str(vid)
 
     def _delete_view(self, data: dict[str, Any], vid: str | None) -> str:
@@ -486,6 +493,7 @@ class FakeOrg:
             entity_id=data["entity_id"],
             criteria=v["criteria"],
             columns=v["columns"],
+            group_by=v["group_by"],
             entities=rows,
             problems=problems,
         )

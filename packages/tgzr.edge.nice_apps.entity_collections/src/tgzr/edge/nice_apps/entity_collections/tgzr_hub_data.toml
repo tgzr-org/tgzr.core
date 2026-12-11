@@ -1,5 +1,5 @@
 # What the hub shows for this app (D70); see `tgzr.tools.devops hub-data check`.
-title = "Entity Collections"
+title = "Collections"
 tagline = "Reviews, deliveries and playlists of your entities, and saved searches"
 publisher = "TGZR"
 topics = ["production", "productivity"]
@@ -12,6 +12,7 @@ org_modules = ["entity_collections"]
 
 [permissions]
 "entity_collections:write" = "Create and change collections and views"
+
 
 [services.provides]
 "tgzr.libs.entity_collections.service.EntityCollectionsService" = "Read and change collections from other apps"
@@ -53,6 +54,12 @@ contexts = ["entity_browser.entity_menu", "entity_browser.detail_pane", "manage.
 title = "Entity collection"
 kind = "menu"
 item = "EntityCollectionAt"
+selection = "none"
+
+[action_contexts."entity_collections.member_entity"]
+title = "Entity collection member's entity"
+kind = "menu"
+item = "EntityRef"
 selection = "none"
 
 [action_contexts."entity_collections.member_menu"]

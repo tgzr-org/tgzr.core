@@ -297,10 +297,34 @@ A mention is stored as a token: `@[Zoe](member:<id>)`, `@[layout](group:layout)`
 `(kind, id, label)`, `to_display(text)` -> `@Zoe`). In `MentionInput`, `@`
 suggests people and groups, `@<group>:` that group's members, `#` entities
 (`triggers="@"` for people only); the area shows `@Zoe`, `.text` gives the
-tokens. `MentionPicker` is a chip field (`.picked`: the suggestions).
+tokens. `MentionPicker` is a chip field (`.picked`: the suggestions; `clearable=True`: a clear button).
 `render_mentions` shows sanitized markdown (someone else may have written it)
 with each mention a chip. In a TGZR client, `tgzr.edge.nice_client.mentions.
 org_suggest(session)` gives a ready `suggest`.
+
+## PathCrumbs
+
+A path to walk: each section goes up to it, each `/` lists the children of
+the section before it (asked each time it opens): the next section's siblings,
+or, for the last `/`, what is below the path.
+
+```python no-check
+from tgzr.libs.nice.controls.path_crumbs import Crumb, PathCrumbs
+
+
+async def children(crumb: Crumb) -> list[Crumb]:
+    return [Crumb("sh020", "SH020", detail="Shot 20")]  # the list shows detail, then label
+
+
+PathCrumbs([Crumb("px", "PX", enabled=False), Crumb("sh010", "SH010")], children=children, on_pick=go)
+```
+
+`on_pick` gets the `Crumb` (sync or async). The last section is where the path
+is (a label); `enabled=False` shows a section that is not picked and whose `/`
+is disabled. Markers: `<marker>-crumb-<i>`, `<marker>-under-<i>` (the `/` after
+section `i`), `<marker>-child-<label>`,
+`<marker>-no-child` (`marker="path"`). In a TGZR client,
+`tgzr.edge.nice_client.entity_path.EntityPath` walks the org's entities.
 
 ## resize_handle
 

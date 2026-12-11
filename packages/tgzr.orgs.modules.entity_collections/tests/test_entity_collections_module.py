@@ -353,11 +353,26 @@ def test_one_event_per_run_of_one_kind_typed_for_readers(studio):
 
 def test_levels_list_each_level_for_editors(studio):
     cid = studio.create(studio.px, [studio.sh010], attributes={"reviewer": "dee"})
-    studio.change(cid, studio.ep01, {"op": "add", "entity_id": studio.sh020})
+    studio.change(cid, studio.ep01, {"op": "add", "entity_id": studio.sh020}, who=studio.ben)
     rows = studio.q(studio.cy, "levels", {"collection_id": cid, "entity_id": studio.sh010})
     assert [r.label for r in rows] == ["PX", "EP01", "SH010"]
     assert rows[0].operations == [{"op": "add", "entity_id": studio.sh010, "anchor": "last"}]
     assert rows[0].attributes == {"reviewer": "dee"} and rows[1].operations[0]["entity_id"] == studio.sh020
+    assert rows[1].changed_by == studio.ben.actor and rows[1].changed_by_name == "ben"  # a member's name
+
+
+def test_level_history_says_who_changed_what_and_when(studio):
+    cid = studio.create(studio.px, [studio.sh010], attributes={"reviewer": "dee"})
+    studio.change(cid, studio.ep01, {"op": "add", "entity_id": studio.sh020}, who=studio.ben)
+    studio.change(cid, studio.ep01, {"op": "remove", "entity_id": studio.sh020}, who=studio.ben)
+    ep01 = studio.q(studio.cy, "level_history", {"collection_id": cid, "entity_id": studio.ep01})
+    assert [(c.kind, c.by_name) for c in ep01] == [("MembersAdded", "ben"), ("MembersRemoved", "ben")]
+    assert ep01[0].data == {"members": [{"entity_id": studio.sh020, "anchor": "last"}]}
+    assert ep01[1].data == {"members": [studio.sh020]} and ep01[0].at <= ep01[1].at
+    px = studio.q(studio.cy, "level_history", {"collection_id": cid, "entity_id": studio.px})
+    assert [c.kind for c in px] == ["Created"]  # the root's first changes
+    assert px[0].data == {"members": [studio.sh010], "attributes": {"reviewer": "dee"}}
+    assert px[0].by_name is None  # the system created it: not a member
 
 
 def test_rename_and_delete(studio):
@@ -501,10 +516,69 @@ def test_view_table_columns_read_and_flag_edits_where_the_data_lives(studio):
     assert not fps.editable  # settings:write is for managers
     assert status.editable  # ben may write the collection at EP01
     assert rows["SH020"][3].present is False  # not a member
+    assert rows["SH020"][3].addable and not rows["SH020"][3].editable  # ben may add it at EP01
+    assert not status.addable  # already a member
     # cy views PX: the member role still grants entities:write org-wide (the transitional
     # rule, Org.decide), so cells say what the org would allow; neither settings nor the collection
     cy = studio.q(studio.cy, "view_table", {"view_id": vid, "entity_id": studio.ep01})
     assert [[c.editable for c in r.cells] for r in cy.rows] == [[True, True, False, False]] * 2
+    assert not any(c.addable for r in cy.rows for c in r.cells)  # cy may not write the collection
+
+
+def test_view_table_path_column_and_grouping(studio):
+    columns = [{"kind": "entity", "field": "code"}, {"kind": "entity", "field": "path"}]
+    vid = studio.view(studio.px, {"type": "shot"}, columns=columns)
+    table = studio.q(studio.cy, "view_table", {"view_id": vid, "entity_id": studio.px})
+    assert [r.cells[1].value for r in table.rows] == ["PX/EP01/SH010", "PX/EP01/SH020", "PX/EP02/SH030"]
+    assert not any(r.cells[1].editable for r in table.rows)  # a path is never edited
+    assert table.group_by == [] and table.grouped_by == [] and table.rows[0].groups == []
+
+    # the view's default grouping: by status (comp before lighting), the view's order within
+    status = {"kind": "entity", "field": "status"}
+    studio.org.commands.execute(A, "entity_collections.EntityView", "set_group_by", {"group_by": [status]}, vid)
+    studio.org.catch_up()
+    table = studio.q(studio.cy, "view_table", {"view_id": vid, "entity_id": studio.px})
+    assert [c.model_dump(exclude_defaults=True) for c in table.group_by] == [{"field": "status"}]
+    assert [(r.groups[0].value, r.entity.code) for r in table.rows] == [
+        ("comp", "SH020"),
+        ("lighting", "SH010"),
+        ("lighting", "SH030"),
+    ]
+
+    # grouped otherwise by the caller: frames (numbers), then not grouped
+    frames = {"kind": "attribute", "path": "frames"}
+    params = {"view_id": vid, "entity_id": studio.px, "group_by": [frames]}
+    table = studio.q(studio.cy, "view_table", params)
+    assert [r.entity.code for r in table.rows] == ["SH020", "SH030", "SH010"]  # 50, 80, 100
+    assert [c.model_dump(exclude_defaults=True) for c in table.group_by] == [{"field": "status"}]  # unchanged
+    table = studio.q(studio.cy, "view_table", {**params, "group_by": []})
+    assert table.grouped_by == [] and [r.entity.code for r in table.rows] == ["SH010", "SH020", "SH030"]
+
+    [changed] = [e for e in studio.events() if e.event_type.endswith("GroupByChanged")]
+    assert changed.data["group_by"] == [{"kind": "entity", "field": "status", "title": ""}]
+
+
+def test_view_table_shows_other_columns_for_one_call(studio):
+    vid = studio.view(studio.px, {"type": "shot"}, columns=[{"kind": "entity", "field": "code"}])
+    params = {"view_id": vid, "entity_id": studio.px}
+    table = studio.q(studio.cy, "view_table", params)
+    assert [c.model_dump(exclude_defaults=True) for c in table.shown_columns] == [{"field": "code"}]
+    assert [len(r.cells) for r in table.rows] == [1, 1, 1]
+
+    shown = [{"kind": "attribute", "path": "frames"}, {"kind": "entity", "field": "code"}]
+    table = studio.q(studio.cy, "view_table", {**params, "columns": shown})
+    assert [[c.value for c in r.cells] for r in table.rows] == [[100, "SH010"], [50, "SH020"], [80, "SH030"]]
+    assert [c.model_dump(exclude_defaults=True) for c in table.columns] == [{"field": "code"}]  # the view's, unchanged
+    assert not [e for e in studio.events() if e.event_type.endswith("ColumnsChanged")]
+
+
+def test_a_group_by_collection_must_be_visible_from_the_root(studio):
+    below = studio.create(studio.ep01, [studio.sh010], name="EP01 only")
+    vid = studio.view(studio.px, {"type": "shot"})
+    payload = {"group_by": [{"kind": "collection", "collection_id": below, "field": "status"}]}
+    with pytest.raises(CommandRejected) as e:
+        studio.org.commands.execute(A, "entity_collections.EntityView", "set_group_by", payload, vid)
+    assert reason(e) == "source_not_visible"
 
 
 # -- listing ----------------------------------------------------------------------------------------------

@@ -19,6 +19,14 @@
       "title": "Description",
       "type": "string"
     },
+    "group_by": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Group By",
+      "type": "array"
+    },
     "name": {
       "title": "Name",
       "type": "string"

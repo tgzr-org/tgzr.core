@@ -86,6 +86,21 @@ async def test_picker_keeps_what_is_picked(simulate):
         assert set(picker.options) >= {ZOE.id, LAYOUT.id, ZEKE.id}
 
 
+async def test_a_clearable_single_picker_empties(simulate):
+    made: dict = {}
+
+    def root():
+        made["picker"] = MentionPicker(suggest, multiple=False, clearable=True, value=[ZOE]).mark("one")
+
+    async with simulate(root) as user:
+        await user.open("/")
+        picker: MentionPicker = made["picker"]
+        assert picker.props.get("clearable") is True
+        assert picker.picked == [ZOE]
+        picker.value = None  # what the clear button sends
+        assert picker.picked == []
+
+
 async def test_render_is_sanitized_and_mentions_click(simulate):
     made: dict = {}
     clicked: list[str] = []

@@ -1,4 +1,4 @@
-"""Entity Collections for tgzr.edge.nice_client (V3-D66): collections and views seen from an
+"""Collections for tgzr.edge.nice_client (V3-D66): collections and views seen from an
 entity.
 
 The entry point (``pyproject.toml``)::

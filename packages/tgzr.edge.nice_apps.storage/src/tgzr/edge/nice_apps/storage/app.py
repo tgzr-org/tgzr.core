@@ -485,7 +485,7 @@ def _copy_row(label: str, value: str, marker: str) -> None:
     "browse_files",
     title="Browse Files",
     icon="cloud_sync",
-    contexts=["entity_browser.detail_pane"],
+    contexts=["entity_browser.detail_pane", "entity_collections.member_entity"],
     item=EntityRef,
     modules=["naming", "storage"],
     tooltip="The entity's folder in each storage, and on this computer (one storage set on this "

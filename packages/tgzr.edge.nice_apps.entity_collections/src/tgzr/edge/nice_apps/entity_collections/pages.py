@@ -1,4 +1,5 @@
-"""The Entity Collections pages (V3-D66): the list, a collection at an entity, a view's table.
+"""The Collections app's pages (V3-D66): home, the collections, the views, a collection at an
+entity, a view's table.
 
 Every page reads the org from a thread and follows ``state.changes`` (the org's events, the
 context). The app has no collection type's models: forms come from the types' JSON Schemas
@@ -8,19 +9,24 @@ context). The app has no collection type's models: forms come from the types' JS
 from __future__ import annotations
 
 import copy
-from collections.abc import Awaitable, Callable
+import urllib.parse
+from collections import Counter
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 from nicegui import ui
 from nicegui.events import SortableEventArguments
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from tgzr.edge.nice_client.actions import ActionMenu
-from tgzr.edge.nice_client.mentions import org_suggest
+from tgzr.edge.nice_client.entity_path import EntityPath
+from tgzr.edge.nice_client.mentions import org_resolve, org_suggest
 from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.edge.nice_client.schema_model import model_from_schema
+from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.entity_collections import EntityCollectionAt, EntityViewAt, MemberAt
-from tgzr.libs.nice.controls.mentions import MentionPicker
+from tgzr.libs.nice.controls.mentions import MentionPicker, Suggestion
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 from tgzr.libs.nice.data.sortable import Sortable
 from tgzr.orgs.contract.builtins import entities, settings
@@ -41,11 +47,16 @@ from tgzr.orgs.modules.entity_collections.contract import (
 
 from .app import (
     MODULES,
+    MemberDisplay,
+    ViewLayout,
+    ViewLayouts,
     app,
     collection_menu,
     collection_url,
     collections,
-    entity_ref,
+    layouts,
+    member_display,
+    member_entity,
     member_menu,
     origin,
     send,
@@ -80,9 +91,17 @@ def _error(box: ui.element, e: Exception) -> None:
         ui.label(str(e)).classes("text-negative").mark("ec-error")
 
 
-def _entity_picker(label: str, *, multiple: bool) -> MentionPicker:
+def _entity_picker(
+    label: str, *, multiple: bool, clearable: bool = False, value: Sequence[Suggestion] = ()
+) -> MentionPicker:
     return MentionPicker(
-        org_suggest(_session()), trigger="entities", kinds={"entity"}, label=label, multiple=multiple
+        org_suggest(_session()),
+        trigger="entities",
+        kinds={"entity"},
+        label=label,
+        multiple=multiple,
+        clearable=clearable,
+        value=value,
     ).classes("grow")
 
 
@@ -110,66 +129,169 @@ def _seen_from(row: ListedRow, here: EntityRef, above: set[str]) -> EntityRef:
     return EntityRef(row.root_id, code=row.root_code, path=row.root_code)
 
 
-@app.page("/", title="Entity Collections")
-async def index() -> None:
+def _list_url(kind: str, at: str, below: bool = False, collection_type: str = "", holding: str = "") -> str:
+    """Quick Access (``kind`` empty), the Collections or the Views page, seen from ``at`` (an
+    entity id; empty: the context), with its filters."""
+    query = {"at": at, "below": "1" if below else "", "type": collection_type, "holding": holding}
+    encoded = urllib.parse.urlencode({k: v for k, v in query.items() if v})
+    return app.url(f"/{kind}" + (f"?{encoded}" if encoded else ""))
+
+
+def _here_entity(at: str) -> EntityRef | None:
+    """What a list page is seen from: the entity in its address (``at``), else the context."""
+    if not at:
+        return app.context.entity
+    chain = _session().query(entities.path, {"id": at})
+    return EntityRef.from_path(chain) if chain else None
+
+
+async def _rows_here(
+    body: ui.element, here_box: ui.element, empty: str, at: str, go: Callable[[str], None], *args: Any
+) -> list[tuple[ListedRow, EntityRef]] | None:
+    """The listed rows seen from ``at`` (an entity id; empty: the context; ``_listed``'s other
+    arguments follow), each with the entity it is seen from, and "Seen from" its path in
+    ``here_box`` (a code or a ``/`` there: ``go(entity id)``, to the page's address for it).
+    None: nothing to see from (``empty`` told), it failed (told in ``body``) or the client is
+    stopping."""
+    try:
+        here = await io(_here_entity, at) if at else app.context.entity
+    except Exception as e:  # noqa: BLE001 - told in the page (an id that is no entity...)
+        _error(body, e)
+        return None
+    here_box.clear()
+    if here is None:
+        with here_box:
+            ui.label(empty).classes("opacity-70")
+        body.clear()
+        return None
+    try:
+        rows = await io(_listed, here.id, *args)
+        chain = await io(_session().query, entities.path, {"id": here.id})
+    except Exception as e:  # noqa: BLE001 - told in the page
+        _error(body, e)
+        return None
+    if rows is None or not chain:  # the client is stopping
+        return None
+    with here_box, ui.row().classes("items-center gap-1 opacity-80 no-wrap"):
+        ui.label("Seen from")
+        EntityPath(_session(), chain, on_pick=lambda e: go(e.id), marker="ec-here")
+    above = {r.id for r in chain}
+    return [(r, _seen_from(r, here, above)) for r in rows]
+
+
+_KINDS = {"collections": ("collection", "Collections"), "views": ("view", "Views")}
+_ICONS = {"collection": "playlist_add_check", "view": "filter_list"}
+
+
+@app.page("/", title="Quick Access")
+async def home(at: str = "") -> None:
+    """The collections and the views ``at`` sees (an entity id; absent: the context), side by
+    side: a column's title opens its page (filters, New), a row its collection or view."""
     if not await app.modules_available(MODULES):
         return
-    ui.label("Entity Collections").classes("text-2xl")
-    here_label = ui.label("").classes("opacity-70").mark("ec-here")
-    with ui.row().classes("items-center gap-4 w-full"):
-        subtree = ui.switch("Also bound below").mark("ec-subtree")
-        kinds = ui.select({"": "Every type"}, value="", label="Collection type").classes("w-56").mark("ec-type")
-        containing = _entity_picker("Holding", multiple=False).mark("ec-containing")
-        ui.button("New collection", icon="playlist_add", on_click=lambda: new_collection(show)).mark(
-            "ec-new-collection"
-        )
-        ui.button("New view", icon="filter_list", on_click=lambda: new_view(show)).props("outline").mark("ec-new-view")
-    with ui.tabs().classes("w-full") as tabs:
-        tab_c = ui.tab("Collections").mark("ec-tab-collections")
-        tab_v = ui.tab("Views").mark("ec-tab-views")
-    with ui.tab_panels(tabs, value=tab_c).classes("w-full"):
-        with ui.tab_panel(tab_c):
-            body_c = ui.list().classes("w-full").mark("ec-collections")
-        with ui.tab_panel(tab_v):
-            body_v = ui.list().classes("w-full").mark("ec-views")
+    ui.label("Quick Access").classes("text-2xl")
+    here_box = ui.row()
+    bodies: dict[str, ui.list] = {}
+    with ui.grid(columns="repeat(auto-fit, minmax(20rem, 1fr))").classes("w-full gap-6"):
+        for page, (kind, title) in _KINDS.items():
+            with ui.column().classes("gap-1"):
+                ui.button(title, icon="chevron_right", on_click=partial(ui.navigate.to, _list_url(page, at))).props(
+                    "flat no-caps icon-right"
+                ).classes("text-lg").mark(f"ec-home-{page}")
+                bodies[kind] = ui.list().classes("w-full").mark(f"ec-{page}")
 
     async def show() -> None:
-        here = app.context.entity
-        if here is None:
-            here_label.text = "Pick a context (an entity) in the header: its collections and views show here."
-            body_c.clear()
-            body_v.clear()
+        empty = "Pick a context (an entity) in the header: its collections and views show here."
+        go = lambda entity_id: ui.navigate.to(_list_url("", entity_id))  # noqa: E731
+        rows = await _rows_here(bodies["collection"], here_box, empty, at, go, False, None, None)
+        if rows is None:
+            bodies["view"].clear()
             return
-        here_label.text = f"Seen from {here.label}"
-        picked = _picked_ids(containing)
-        try:
-            types: list[TypeRow] = await io(collections().types)
-            rows = await io(_listed, here.id, bool(subtree.value), kinds.value or None, picked[0] if picked else None)
-            above = {i for i in await io(_ancestor_ids, here.id)}
-        except Exception as e:  # noqa: BLE001 - told in the page
-            _error(body_c, e)
-            return
-        if rows is None:  # the client is stopping
-            return
-        kinds.set_options({"": "Every type", **{t.name: t.title for t in types}}, value=kinds.value)
-        for body, kind in ((body_c, "collection"), (body_v, "view")):
-            body.clear()
-            with body:
-                shown = [r for r in rows if r.kind == kind]
-                if not shown:
-                    ui.label(f"No {kind} here.").classes("opacity-60").mark(f"ec-no-{kind}")
-                for row in shown:
-                    _listed_row(row, _seen_from(row, here, above))
+        for kind, body in bodies.items():
+            _fill(body, kind, rows)
 
-    subtree.on_value_change(show)
-    kinds.on_value_change(show)
-    containing.on_value_change(show)
     await show()
     _follow(show)
 
 
-def _ancestor_ids(entity_id: str) -> list[str]:
-    return [r.id for r in _session().query(entities.path, {"id": entity_id})]
+def _fill(body: ui.element, kind: str, rows: list[tuple[ListedRow, EntityRef]]) -> None:
+    body.clear()
+    with body:
+        shown = [(r, at) for r, at in rows if r.kind == kind]
+        if not shown:
+            ui.label(f"No {kind} here.").classes("opacity-60").mark(f"ec-no-{kind}")
+        for row, at in shown:
+            _listed_row(row, at)
+
+
+@app.page("/collections", title="Collections")
+async def collections_page(at: str = "", below: str = "", type: str = "", holding: str = "") -> None:  # noqa: A002
+    """The collections ``at`` sees (an entity id; absent: the context); its filters are in the
+    URL (``below=1``, ``type``: a collection type, ``holding``: an entity id), so Back returns
+    to them."""
+    await _list_page("collections", at, below, type, holding)
+
+
+@app.page("/views", title="Views")
+async def views_page(at: str = "", below: str = "", holding: str = "") -> None:
+    """The views ``at`` sees (absent: the context); its filters are in the URL (``below=1``,
+    ``holding``)."""
+    await _list_page("views", at, below, "", holding)
+
+
+async def _list_page(page: str, at: str, below: str, collection_type: str, holding: str) -> None:
+    if not await app.modules_available(MODULES):
+        return
+    kind, title = _KINDS[page]
+    known = await io(collections().types) if kind == "collection" else []
+    picked = await org_resolve(_session(), [f"entity:{holding}"]) if holding else []
+    if known is None:  # the client is stopping
+        return
+    with ui.row().classes("items-center gap-3"):
+        ui.icon(_ICONS[kind]).classes("text-2xl opacity-80")
+        ui.label(title).classes("text-2xl")
+        if kind == "collection":
+            new = ui.button("New", icon="add", on_click=lambda: new_collection(show, at=seen["id"]))
+            new.mark("ec-new-collection")
+        else:
+            new = ui.button("New", icon="add", on_click=lambda: new_view(show, at=seen["id"])).mark("ec-new-view")
+        new.props("dense size=sm")
+    here_box = ui.row()
+    with ui.row().classes("items-center gap-4 w-full"):
+        subtree = ui.switch("Also bound below", value=below == "1").mark("ec-subtree")
+        kinds = None
+        if kind == "collection":
+            type_options = {"": "Every type", **{t.name: t.title for t in known}}
+            value = collection_type if collection_type in type_options else ""
+            kinds = ui.select(type_options, value=value, label="Collection type").classes("w-56").mark("ec-type")
+        containing = _entity_picker("Holding", multiple=False, clearable=True, value=picked).mark("ec-containing")
+    body = ui.list().classes("w-full").mark(f"ec-{page}")
+    here_url = _list_url(page, at, below == "1", collection_type if kinds is not None else "", holding)
+    seen: dict[str, str | None] = {"id": at or None}  # what New binds to (None: the context)
+
+    def go(entity_id: str | None = None) -> None:
+        """A filter changed, or "Seen from" walked: to its URL (Back returns here)."""
+        held = _picked_ids(containing)
+        type_name = (kinds.value or "") if kinds is not None else ""
+        url = _list_url(page, entity_id or at, bool(subtree.value), type_name, held[0] if held else "")
+        if url != here_url:
+            ui.navigate.to(url)
+
+    async def show() -> None:
+        empty = f"Pick a context (an entity) in the header: its {page} show here."
+        held = _picked_ids(containing)
+        type_name = (kinds.value or None) if kinds is not None else None
+        rows = await _rows_here(
+            body, here_box, empty, at, go, bool(subtree.value), type_name, held[0] if held else None
+        )
+        if rows is not None:
+            _fill(body, kind, rows)
+
+    for changing in (subtree, kinds, containing):
+        if changing is not None:
+            changing.on_value_change(lambda: go())
+    await show()
+    _follow(show)
 
 
 def _listed_row(row: ListedRow, at: EntityRef) -> None:
@@ -192,16 +314,51 @@ def _listed_row(row: ListedRow, at: EntityRef) -> None:
 # -- creating --------------------------------------------------------------------------------------------
 
 
-async def new_collection(reload: Reload | None = None, members: list[str] | None = None) -> str | None:
-    """The New collection dialog, bound to the current context; the new collection's id."""
-    here = app.context.entity
+class _BoundTo:
+    """A New dialog's title with the entity it binds to as a path: a code goes up, a ``/``
+    lists children; the dialog then binds to the one picked (``on_change``)."""
+
+    def __init__(
+        self, title: str, chain: list[EntityRow], on_change: Callable[[EntityRef], Awaitable[None]] | None = None
+    ) -> None:
+        self.entity = EntityRef.from_path(chain)
+        self._on_change = on_change
+        with ui.row().classes("items-center gap-1 no-wrap"):
+            ui.label(title).classes("text-lg")
+            self._holder = ui.row().classes("items-center text-lg")
+        self._draw(chain)
+
+    def _draw(self, chain: list[EntityRow]) -> None:
+        self._holder.clear()
+        with self._holder:
+            EntityPath(_session(), chain, on_pick=self._pick, marker="ec-bound-to")
+
+    async def _pick(self, entity: EntityRef) -> None:
+        chain = await io(_session().query, entities.path, {"id": entity.id})
+        if not chain:  # the client is stopping
+            return
+        self.entity = EntityRef.from_path(chain)
+        self._draw(chain)
+        if self._on_change is not None:
+            await self._on_change(self.entity)
+
+
+async def new_collection(
+    reload: Reload | None = None, members: list[str] | None = None, at: str | None = None
+) -> str | None:
+    """The New collection dialog, bound to ``at`` (an entity id; None: the current context);
+    the new collection's id."""
+    here = await io(_here_entity, at) if at else app.context.entity
     if here is None:
         ui.notify("Pick a context first: a collection is bound to an entity", type="warning")
         return None
     types: list[TypeRow] = await io(collections().types)
+    chain = await io(_session().query, entities.path, {"id": here.id})
+    if types is None or not chain:  # the client is stopping
+        return None
     by_name = {t.name: t for t in types}
     with ui.dialog() as dialog, ui.card().classes("w-[44rem] max-w-full").mark("ec-new-collection-dialog"):
-        ui.label(f"New collection on {here.label}").classes("text-lg")
+        bound = _BoundTo("New collection on", chain)
         kind = ui.select({t.name: t.title for t in types}, label="Type", value=next(iter(by_name), None))
         kind.classes("w-full").mark("ec-new-type")
         name = ui.input("Name").classes("w-full").mark("ec-new-name")
@@ -238,7 +395,7 @@ async def new_collection(reload: Reload | None = None, members: list[str] | None
             chosen = members if members is not None else _picked_ids(picker) if picker else []
             payload = {
                 "type": kind.value,
-                "root_id": here.id,
+                "root_id": bound.entity.id,
                 "name": (name.value or "").strip(),
                 "description": (description.value or "").strip(),
                 "attributes": values,
@@ -263,11 +420,10 @@ async def new_collection(reload: Reload | None = None, members: list[str] | None
 
 
 def _criteria(
-    types: str, status: str, text: str, depth: float | None, order: str, sources: list[Any]
+    types: list[str], status: str, text: str, depth: float | None, order: str, sources: list[Any]
 ) -> EntityViewCriteria:
-    names = [t.strip() for t in types.split(",") if t.strip()]
     return EntityViewCriteria(
-        types=names,
+        types=types,
         status=status.strip() or None,
         text=text.strip() or None,
         depth=int(depth) if depth else None,
@@ -303,20 +459,34 @@ def preview(root: str, criteria: EntityViewCriteria, limit: int = 100) -> list[E
     return rows[:limit]
 
 
-async def new_view(reload: Reload | None = None) -> str | None:
-    """The New view dialog: criteria with a preview from the current context."""
-    here = app.context.entity
+async def new_view(reload: Reload | None = None, at: str | None = None) -> str | None:
+    """The New view dialog: criteria with a preview from ``at`` (an entity id; None: the
+    current context)."""
+    here = await io(_here_entity, at) if at else app.context.entity
     if here is None:
         ui.notify("Pick a context first: a view is bound to an entity", type="warning")
         return None
     visible = await io(_listed, here.id, False, None, None)
+    chain = await io(_session().query, entities.path, {"id": here.id})
+    known_types = await io(_session().query, entities.entity_types)
+    if visible is None or not chain or known_types is None:  # the client is stopping
+        return None
     sources = {r.id: r.name for r in visible if r.kind == "collection"}
+    entity_types = {t.name: t.title for t in known_types}
+
+    async def rebound(entity: EntityRef) -> None:
+        """Bound elsewhere: the collections it sees, and no preview until asked again."""
+        listed = await io(_listed, entity.id, False, None, None) or []
+        source.set_options({"": "No collection", **{r.id: r.name for r in listed if r.kind == "collection"}}, value="")
+        found.clear()
+
     with ui.dialog() as dialog, ui.card().classes("w-[52rem] max-w-full").mark("ec-new-view-dialog"):
-        ui.label(f"New view on {here.label}").classes("text-lg")
+        bound = _BoundTo("New view on", chain, rebound)
         name = ui.input("Name").classes("w-full").mark("ec-view-name")
         description = ui.input("Description").classes("w-full")
         with ui.row().classes("w-full gap-2"):
-            types = ui.input("Entity types", placeholder="shot, asset").classes("grow").mark("ec-view-types")
+            types = ui.select(entity_types, label="Entity types", multiple=True, with_input=True, clearable=True)
+            types.classes("grow").props("use-chips").mark("ec-view-types")  # typed text filters the org's types
             status = ui.input("Status").classes("w-40").mark("ec-view-status")
             text = ui.input("Text").classes("w-40").mark("ec-view-text")
             depth = ui.number("Levels below", min=1, max=50).classes("w-32").mark("ec-view-depth")
@@ -339,7 +509,7 @@ async def new_view(reload: Reload | None = None) -> str | None:
                 in_collections.append({"collection_id": source.value, "member_attributes": filters})
             try:
                 return _criteria(
-                    types.value or "",
+                    list(types.value or []),
                     status.value or "",
                     text.value or "",
                     depth.value,
@@ -356,12 +526,12 @@ async def new_view(reload: Reload | None = None) -> str | None:
                 return
             found.clear()
             try:
-                rows = await io(preview, here.id, c)
+                rows = await io(preview, bound.entity.id, c)
             except Exception as e:  # noqa: BLE001 - told in the dialog
                 _error(found, e)
                 return
             with found:
-                ui.label(f"{len(rows)} entities below {here.label}").classes("text-sm opacity-70")
+                ui.label(f"{len(rows)} entities below {bound.entity.label}").classes("text-sm opacity-70")
                 for r in rows:
                     ui.label(f"{r.code} · {r.type}").classes("text-sm").mark(f"ec-preview-{r.code}")
 
@@ -370,7 +540,7 @@ async def new_view(reload: Reload | None = None) -> str | None:
             if c is None:
                 return
             payload = {
-                "root_id": here.id,
+                "root_id": bound.entity.id,
                 "name": (name.value or "").strip(),
                 "description": (description.value or "").strip(),
                 "criteria": c.model_dump(mode="json", exclude_defaults=True),
@@ -403,12 +573,163 @@ async def new_view(reload: Reload | None = None) -> str | None:
 # -- a collection at an entity ----------------------------------------------------------------------------
 
 
-def _load_collection(collection_id: str, at: str) -> tuple[Any, EntityRef, TypeRow | None, list[Any]]:
+class _Loaded(BaseModel):
+    """A collection page's data, read before the page is drawn."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    contents: Any
+    chain: list[EntityRow]
+    type_row: TypeRow | None
+    levels: list[Any]
+    labels: dict[str, str]  # member id -> its path, code or name (as the user chose)
+    icons: dict[str, str]  # entity type -> its icon
+
+
+def _member_paths(members: list[EntityRow]) -> dict[str, str]:
+    """Each member's readable path (``PX/EP01/SH010``), one ``entities.path`` per parent."""
+    parents: dict[str, str] = {}
+    out = {}
+    for m in members:
+        ids = [i for i in m.path.strip("/").split("/") if i]
+        parent = ids[-2] if len(ids) > 1 else ""
+        if parent and parent not in parents:
+            parents[parent] = "/".join(r.code for r in _session().query(entities.path, {"id": parent}))
+        out[m.id] = f"{parents[parent]}/{m.code}" if parent else m.code
+    return out
+
+
+def _load_collection(collection_id: str, at: str, label: str) -> _Loaded:
+    """The collection seen from ``at``, the path of ``at`` (root first), its type, its levels,
+    its members' labels (``label``: path, code or name) and the entity types' icons."""
     contents = collections().get_untyped(collection_id, at=at)
-    here = entity_ref(at)
     types = {t.name: t for t in collections().types()}
-    levels = collections().levels(EntityCollectionRef(collection_id, None), at=at)
-    return contents, here, types.get(contents.explain.type), levels
+    members = [m.entity for m in contents.explain.members]
+    if label == "path":
+        labels = _member_paths(members)
+    else:
+        labels = {m.id: (m.name or m.code) if label == "name" else m.code for m in members}
+    return _Loaded(
+        contents=contents,
+        chain=_session().query(entities.path, {"id": at}),
+        type_row=types.get(contents.explain.type),
+        levels=collections().levels(EntityCollectionRef(collection_id, None), at=at),
+        labels=labels,
+        icons={t.name: t.icon for t in _session().query(entities.entity_types)},
+    )
+
+
+def _description(text: str) -> None:
+    if text:
+        ui.label(text).classes("opacity-70 whitespace-pre-line").mark("ec-description")
+
+
+_OPS = {"eq": "=", "ne": "≠", "in": "in", "lt": "<", "le": "≤", "gt": ">", "ge": "≥", "contains": "contains"}
+
+
+def _conditions(filters: list[AttributeFilter]) -> str:
+    """``frames > 50, status in [ok, retake]``, ``notes is set``."""
+    out = []
+    for f in filters:
+        if f.op == "exists":
+            out.append(f"{f.path} is set")
+            continue
+        value = f"[{', '.join(map(str, f.value))}]" if isinstance(f.value, list) else str(f.value)
+        out.append(f"{f.path} {_OPS[f.op]} {value}")
+    return ", ".join(out)
+
+
+def _criteria_summary(criteria: EntityViewCriteria, names: dict[str, str]) -> None:
+    """The view's properties under its header: what it lists and in which order."""
+    shown: list[tuple[str, str]] = []
+    types = [criteria.type] if criteria.type else list(criteria.types)
+    shown.append(("Types", ", ".join(types) if types else "any"))
+    if criteria.text:
+        shown.append(("Text", f"“{criteria.text}” in code or name"))
+    if criteria.status:
+        shown.append(("Status", criteria.status))
+    if criteria.depth:
+        shown.append(("Depth", f"{criteria.depth} level{'s' if criteria.depth > 1 else ''} below"))
+    if criteria.attributes:
+        shown.append(("Attributes", _conditions(criteria.attributes)))
+    for source in criteria.in_collections:
+        text = names.get(source.collection_id, source.collection_id)
+        if source.member_attributes:
+            text += f" where {_conditions(source.member_attributes)}"
+        if source.attributes:
+            text += f" (when the collection's {_conditions(source.attributes)})"
+        shown.append(("In collection", text))
+    shown.append(("Order", ", ".join(criteria.order_by) if criteria.order_by else "path, code"))
+    with ui.row().classes("items-center gap-x-4 gap-y-0 text-sm opacity-70 mt-1").mark("ec-view-criteria"):
+        for key, value in shown:
+            with ui.row().classes("gap-1 no-wrap").mark(f"ec-view-prop-{key}"):
+                ui.label(f"{key}:").classes("font-medium")
+                ui.label(value)
+
+
+def _placement(p: dict[str, Any]) -> tuple[str, str]:
+    """A member placement's entity and where it goes (``after <id>``...), from a change's data."""
+    anchor = p.get("anchor")
+    if isinstance(anchor, dict):
+        side = "after" if "after" in anchor else "before"
+        return p["entity_id"], f"{side}:{anchor.get(side, '')}"
+    return p["entity_id"], str(anchor or "")
+
+
+def _change_entities(change: Any) -> set[str]:
+    """The entity ids a level change names (to show their paths)."""
+    found: set[str] = set()
+    for m in change.data.get("members", []):
+        if isinstance(m, str):
+            found.add(m)
+        else:
+            entity, where = _placement(m) if "anchor" in m else (m["entity_id"], "")
+            found.add(entity)
+            if ":" in where:
+                found.add(where.split(":", 1)[1])
+    return found
+
+
+def _change_lines(change: Any, named: dict[str, str]) -> list[str]:
+    """A level change in words (``Add PX / T1``, ``Set PX / T1: status = done``)."""
+
+    def who(entity_id: str) -> str:
+        return named.get(entity_id, entity_id)
+
+    def placed(m: dict[str, Any], verb: str) -> str:
+        entity, where = _placement(m)
+        if ":" in where:
+            side, other = where.split(":", 1)
+            return f"{verb} {who(entity)} {side} {who(other)}"
+        return f"{verb} {who(entity)}" + (f" to {where}" if verb == "Move" and where else "")
+
+    d, kind = change.data, change.kind
+    if kind == "Created":
+        return [f"Created with {', '.join(who(m) for m in d.get('members', [])) or 'no members'}"] + [
+            f"Set {k} = {v}" for k, v in d.get("attributes", {}).items()
+        ]
+    if kind == "MembersAdded":
+        return [placed(m, "Add") for m in d.get("members", [])]
+    if kind == "MembersMoved":
+        return [placed(m, "Move") for m in d.get("members", [])]
+    if kind == "MembersRemoved":
+        return [f"Remove {who(m)}" for m in d.get("members", [])]
+    if kind == "AttributesSet":
+        return [f"Set {k} = {v}" for k, v in d.get("values", {}).items()]
+    if kind == "AttributesUnset":
+        return [f"Unset {f}" for f in d.get("fields", [])]
+    if kind == "MemberAttributesSet":
+        return [f"Set {who(m['entity_id'])}: {k} = {v}" for m in d.get("members", []) for k, v in m["values"].items()]
+    if kind == "MemberAttributesUnset":
+        return [f"Unset {who(m['entity_id'])}: {f}" for m in d.get("members", []) for f in m["fields"]]
+    return [kind]
+
+
+def _seen_from_path(chain: list[EntityRow], root_id: str, go: Callable[[EntityRef], Any]) -> None:
+    """ "seen from" the entity's path: a code goes up, a ``/`` lists children (not above the root)."""
+    with ui.row().classes("items-center gap-1 opacity-80 no-wrap").mark("ec-seen-from"):
+        ui.label("seen from")
+        EntityPath(_session(), chain, on_pick=go, top=root_id, marker="ec-seen-from")
 
 
 def _change(collection_id: str, at: str, *operations: dict[str, Any]) -> Any:
@@ -421,60 +742,117 @@ async def collection_page(collection_id: str, at: str = "") -> None:
     if not await app.modules_available(MODULES):
         return
     body = ui.column().classes("w-full gap-4").mark("ec-collection")
+    host = ui.element()  # the dialogs: outside the body, which is drawn again on each change
+    filtered = {"text": ""}  # the members' filter, kept when the page is drawn again
 
     async def change(what: str, *operations: dict[str, Any]) -> None:
         if await send(what, partial(_change, collection_id, at, *operations)) is not None:
             await show()
 
+    async def relabel(e: Any) -> None:
+        """Members named by path, code or name: this user's choice, kept."""
+        member_display.save(MemberDisplay(label=e.value))
+        await show()
+
+    async def show_level(level: Any) -> None:
+        """A level's history: each change with who made it and when; Go to that level."""
+        history: list[Any] = []
+        if level.level is not None:  # a level the user may read
+            ref = EntityCollectionRef(collection_id, None)
+            try:
+                history = await io(partial(collections().level_history, ref, at=level.level)) or []
+            except Exception as e:  # noqa: BLE001 - told, the dialog still opens
+                ui.notify(f"No history: {e}", type="warning")
+        ids = set().union(*(_change_entities(c) for c in history)) if history else set()
+        found = await org_resolve(_session(), [f"entity:{i}" for i in sorted(ids)])
+        named = {s.id.removeprefix("entity:"): s.label for s in found}
+        with host, ui.dialog() as dialog, ui.card().classes("w-[40rem] max-w-full").mark("ec-level-dialog"):
+            ui.label(f"Changes at {level.label}").classes("text-lg")
+            with ui.column().classes("gap-2 max-h-96 overflow-auto w-full"):
+                if level.level is None:
+                    ui.label("You may not read this level.").classes("text-sm opacity-70")
+                for change in history:
+                    with ui.column().classes("gap-0").mark("ec-level-change"):
+                        ui.label(f"{change.at:%Y-%m-%d %H:%M} · {change.by_name or change.by}").classes(
+                            "text-xs opacity-70"
+                        )
+                        for text in _change_lines(change, named):
+                            ui.label(text).classes("text-sm")
+            with ui.row():
+                go = ui.button(f"Go to {level.label}", icon="arrow_forward", on_click=lambda: dialog.submit(True))
+                go.mark("ec-level-go")
+                if level.level is None:
+                    go.disable()
+                ui.button("Close", on_click=lambda: dialog.submit(False)).props("flat")
+        going = await dialog
+        dialog.delete()
+        if going and level.level is not None:
+            ui.navigate.to(collection_url(collection_id, level.level))
+
+    async def add_members() -> None:
+        """The Add dialog: entities picked in order, added last at this level."""
+        with host, ui.dialog() as dialog, ui.card().classes("w-[36rem] max-w-full").mark("ec-add-dialog"):
+            ui.label("Add members").classes("text-lg")
+            adding = _entity_picker("Members", multiple=True).classes("w-full").mark("ec-add-members")
+            with ui.row():
+                ui.button("Add", icon="add", on_click=lambda: dialog.submit(_picked_ids(adding))).mark("ec-add-confirm")
+                ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+        ids = await dialog
+        dialog.delete()
+        if ids:
+            await change("Not added", *[{"op": "add", "entity_id": i, "anchor": "last"} for i in ids])
+
     async def show() -> None:
         try:
-            loaded = await io(_load_collection, collection_id, at)
+            loaded = await io(_load_collection, collection_id, at, _my_member_label())
         except Exception as e:  # noqa: BLE001 - told in the page
             _error(body, e)
             return
         if loaded is None:
             return
-        contents, here, type_row, levels = loaded
+        contents, chain, type_row, levels = loaded.contents, loaded.chain, loaded.type_row, loaded.levels
+        here = EntityRef.from_path(chain)
         raw = contents.explain
         editable = raw.type_installed
         body.clear()
-        with body:
+        with body, ui.column().classes("w-full gap-0"):
             with ui.row().classes("items-center gap-3 w-full"):
+                ui.icon("playlist_add_check").classes("text-2xl opacity-80")  # as in the lists
                 ui.label(raw.name).classes("text-2xl").mark("ec-collection-name")
                 ui.badge(type_row.title if type_row else raw.type).props("outline")
-                ui.label(f"seen from {here.label}").classes("opacity-70").mark("ec-seen-from")
+                _seen_from_path(chain, raw.root_id, lambda e: ui.navigate.to(collection_url(collection_id, e.id)))
                 ui.space()
+                ui.toggle(
+                    {"path": "Path", "code": "Code", "name": "Name"}, value=_my_member_label(), on_change=relabel
+                ).props("dense no-caps size=sm").tooltip("How members are named").mark("ec-member-label")
                 with ui.button(icon="more_vert").props("flat round"):
                     ActionMenu(
                         collection_menu, item=EntityCollectionAt(EntityCollectionRef(raw.id, None, raw.name), here)
                     )
-            if raw.description:
-                ui.label(raw.description).classes("opacity-70")
+            _description(raw.description)
+        with body:
             if not editable:
                 ui.label("Its type's module is not installed in the org: read only.").classes("text-warning").mark(
                     "ec-read-only"
                 )
             _attributes_card(raw, type_row, at, editable, change)
-            _members(raw, type_row, here, editable, change)
-            if editable:
-                with ui.row().classes("items-center gap-2 w-full"):
-                    adding = _entity_picker("Add members", multiple=True).mark("ec-add-members")
-
-                    async def add() -> None:
-                        ids = _picked_ids(adding)
-                        if ids:
-                            await change("Not added", *[{"op": "add", "entity_id": i, "anchor": "last"} for i in ids])
-
-                    ui.button("Add", icon="add", on_click=add).props("flat").mark("ec-add")
+            _members(raw, type_row, here, change, loaded, add_members if editable else None, filtered)
             if raw.hidden:
                 ui.label(f"{raw.hidden} members you may not see").classes("text-sm opacity-60").mark("ec-hidden")
             for item in raw.ignored:
                 ui.label(f"{item.label}: {item.what}: {item.reason}").classes("text-sm opacity-60").mark("ec-ignored")
             with ui.expansion("Levels", icon="history").classes("w-full").mark("ec-levels"):
-                for level in levels:
+                for i, level in enumerate(levels):
                     n = len(level.operations) + len(level.attributes) + len(level.member_attributes)
-                    who = f" · {level.changed_by}" if level.changed_by else ""
-                    ui.label(f"{level.label}: {n} changes{who}").classes("text-sm")
+                    by = level.changed_by_name or level.changed_by  # not a member (a service): its id
+                    with ui.row().classes("items-center gap-1 text-sm"):
+                        ui.label(f"{level.label}:")
+                        count = ui.label(f"{n} changes").mark(f"ec-level-{i}-changes")
+                        if n:
+                            count.classes("cursor-pointer underline decoration-dotted")
+                            count.on("click", partial(show_level, level))
+                        if by:
+                            ui.label(f"· {by}")
 
     await show()
     _follow(show)
@@ -541,7 +919,25 @@ async def _form_dialog(schema: dict[str, Any], values: dict[str, Any], title: st
     return out or None
 
 
-def _members(raw: Any, type_row: TypeRow | None, here: EntityRef, editable: bool, change: Any) -> None:
+def _my_member_label() -> str:
+    try:
+        return member_display.load().label
+    except DocumentInvalid:  # damaged, or saved by another version of the app: the default
+        return MemberDisplay().label
+
+
+def _members(
+    raw: Any,
+    type_row: TypeRow | None,
+    here: EntityRef,
+    change: Any,
+    loaded: _Loaded,
+    add: Reload | None,
+    filtered: dict[str, str],
+) -> None:
+    """The members (drag to reorder, edit, reset, remove); ``add``: the Add dialog (None: read
+    only); ``filtered["text"]``: the filter typed (shown members contain it; no drag meanwhile)."""
+    editable = add is not None
     at = here.id
     fields = list(((type_row.member_schema if type_row else {}).get("properties") or {}).keys())
     order = [m.entity.id for m in raw.members]
@@ -553,13 +949,45 @@ def _members(raw: Any, type_row: TypeRow | None, here: EntityRef, editable: bool
         anchor: Any = "first" if e.new_index == 0 else {"after": new[e.new_index - 1]}
         await change("Not moved", {"op": "move", "entity_id": eid, "anchor": anchor})
 
-    ui.label(f"{len(raw.members)} members").classes("text-lg")
+    rows: list[tuple[ui.row, str]] = []
+
+    def apply_filter() -> None:
+        text = filtered["text"].strip().lower()
+        for row, haystack in rows:
+            row.set_visibility(text in haystack)
+        if text or not editable:  # dragging among hidden rows would misplace the move
+            sortable.disable()
+        else:
+            sortable.enable()
+        shown = sum(1 for row, _ in rows if row.visible)
+        count.set_text(f"{shown} of {len(rows)} members" if text else f"{len(rows)} members")
+
+    def typed(e: Any) -> None:
+        filtered["text"] = e.value or ""
+        apply_filter()
+
+    with ui.row().classes("items-center gap-2 w-full no-wrap"):
+        count = ui.label(f"{len(raw.members)} members").classes("text-lg whitespace-nowrap").mark("ec-count")
+        if add is not None:
+            ui.button("Add", icon="add", on_click=add).props("flat dense").mark("ec-add")
+        _filter_box(filtered["text"], typed)
     with Sortable(on_change=moved).classes("w-full").mark("ec-members") as sortable:
         for m in raw.members:
-            with ui.row().classes("items-center gap-3 w-full no-wrap cursor-move").mark(f"ec-member-{m.entity.code}"):
+            label = loaded.labels.get(m.entity.id, m.entity.code)
+            values = " ".join(str(v) for v in m.attributes.values())
+            haystack = f"{m.entity.code} {m.entity.name or ''} {label} {values}".lower()
+            with (
+                ui.row()
+                .classes("items-center gap-3 w-full no-wrap cursor-move")
+                .mark(f"ec-member-{m.entity.code}") as member_row
+            ):
+                rows.append((member_row, haystack))
                 ui.icon("drag_indicator").classes("opacity-50")
-                ui.label(m.entity.code).classes("w-32 font-medium")
-                ui.label(m.entity.type).classes("w-24 text-sm opacity-70")
+                with ui.row().classes("items-center gap-1 no-wrap min-w-32"):
+                    ui.icon(loaded.icons.get(m.entity.type) or "label").classes("opacity-70").tooltip(m.entity.type)
+                    ui.label(loaded.labels.get(m.entity.id, m.entity.code)).classes(
+                        "font-medium whitespace-nowrap"
+                    ).mark(f"ec-member-{m.entity.code}-label")
                 for field in fields:
                     source = m.sources.get(field)
                     with ui.column().classes("gap-0"):
@@ -591,9 +1019,9 @@ def _members(raw: Any, type_row: TypeRow | None, here: EntityRef, editable: bool
                     ActionMenu(
                         member_menu,
                         item=MemberAt(entity, here, collection=EntityCollectionRef(raw.id, None, raw.name)),
+                        also=[(member_entity, entity)],
                     )
-    if not editable:
-        sortable.disable()
+    apply_filter()
 
 
 async def _edit_member(member: Any, type_row: TypeRow, change: Any) -> None:
@@ -605,7 +1033,9 @@ async def _edit_member(member: Any, type_row: TypeRow, change: Any) -> None:
 # -- a view at an entity ------------------------------------------------------------------------------------
 
 
-def _column_title(column: ViewColumn) -> str:
+def _column_title(column: ViewColumn, names: dict[str, str]) -> str:
+    """A column's header; a collection column's is ``<collection name>.<field>`` (``names``:
+    collection id -> name; a collection not among them shows its field only)."""
     if column.title:
         return column.title
     if isinstance(column, EntityColumn):
@@ -614,11 +1044,67 @@ def _column_title(column: ViewColumn) -> str:
         return column.path
     if isinstance(column, SettingsColumn):
         return f"{column.key}.{column.field}"
-    return column.field
+    name = names.get(column.collection_id)
+    return f"{name}.{column.field}" if name else column.field
 
 
-def _load_view(view_id: str, at: str) -> tuple[Any, EntityRef]:
-    return views().table(EntityViewRef(view_id), at=at), entity_ref(at)
+def _load_view(
+    view_id: str,
+    at: str,
+    columns: list[ViewColumn] | None,
+    group_by: list[ViewColumn] | None,
+    schemas: dict[str, dict[str, Any]],
+) -> tuple[Any, list[EntityRow], dict[str, str], dict[str, dict[str, Any]]]:
+    """The table, the path of the entity it is seen from (root first), the names of the
+    collections visible from its root and their types' member schemas (by collection id;
+    ``schemas``: by type name, read once per page)."""
+    table = views().table(EntityViewRef(view_id), at=at, columns=columns, group_by=group_by)
+    chain = _session().query(entities.path, {"id": at})
+    visible = [r for r in _listed(table.root_id, False, None, None) if r.kind == "collection"]
+    names = {r.id: r.name for r in visible}
+    if visible and not schemas:
+        schemas.update({t.name: t.member_schema for t in collections().types()})
+    members = {r.id: schemas[r.type] for r in visible if r.type in schemas}
+    return table, chain, names, members
+
+
+# -- this user's layout of a view: columns, group by (a user document; absent: the view's default)
+
+
+Part = Literal["columns", "group_by"]
+
+
+def _my_layouts() -> ViewLayouts:
+    try:
+        return layouts.load()
+    except DocumentInvalid:  # damaged, or saved by another version of the app: the views' own
+        return ViewLayouts()
+
+
+def _mine(view_id: str, part: Part) -> list[ViewColumn] | None:
+    """This user's columns or grouping of the view, or None: the view's default."""
+    raw = getattr(_my_layouts().views.get(view_id, ViewLayout()), part)
+    if raw is None:
+        return None
+    try:
+        if part == "columns":
+            return list(contract.SetViewColumns.model_validate({"columns": raw}).columns)
+        return list(contract.SetViewGroupBy.model_validate({"group_by": raw}).group_by)
+    except ValidationError:  # a column the contract no longer takes: the view's default
+        return None
+
+
+def _set_mine(view_id: str, part: Part, columns: list[ViewColumn] | None) -> None:
+    """Keep this user's columns or grouping of the view; None: back to the view's default."""
+    chosen = dict(_my_layouts().views)
+    raw = None if columns is None else [c.model_dump(mode="json") for c in columns]
+    layout = chosen.get(view_id, ViewLayout()).model_copy(update={part: raw})
+    if layout.columns is None and layout.group_by is None:
+        chosen.pop(view_id, None)
+    else:
+        chosen[view_id] = layout
+    layouts.save(ViewLayouts(views=chosen))
+    state.changes += 1
 
 
 def _write_cell(table: Any, column: ViewColumn, row: Any, value: Any) -> Any:
@@ -666,44 +1152,70 @@ async def view_page(view_id: str, at: str = "") -> None:
     if not await app.modules_available(MODULES):
         return
     body = ui.column().classes("w-full gap-4").mark("ec-view")
+    collapsed: set[tuple[str, ...]] = set()  # the groups folded, kept while the grouping is the same
+    filtered = {"text": ""}  # the rows' filter, kept when the page is drawn again
+    grouped: dict[str, Any] = {"by": None}
+    schemas: dict[str, dict[str, Any]] = {}  # the collection types' member schemas, read once
 
     async def show() -> None:
+        mine = {part: _mine(view_id, part) for part in ("columns", "group_by")}
         try:
-            loaded = await io(_load_view, view_id, at)
+            loaded = await io(_load_view, view_id, at, mine["columns"], mine["group_by"], schemas)
         except Exception as e:  # noqa: BLE001 - told in the page
             _error(body, e)
             return
         if loaded is None:
             return
-        table, here = loaded
+        table, chain, names, member_schemas = loaded
+        here = EntityRef.from_path(chain)
+        if table.grouped_by != grouped["by"]:
+            grouped["by"] = table.grouped_by
+            collapsed.clear()
         body.clear()
-        with body:
+        with body, ui.column().classes("w-full gap-0"):
             with ui.row().classes("items-center gap-3 w-full"):
+                ui.icon("filter_list").classes("text-2xl opacity-80")  # as in the lists
                 ui.label(table.name).classes("text-2xl").mark("ec-view-name")
-                ui.label(f"seen from {here.label}").classes("opacity-70").mark("ec-seen-from")
+                _seen_from_path(chain, table.root_id, lambda e: ui.navigate.to(view_url(view_id, e.id)))
                 ui.space()
-                ui.button("Columns", icon="view_column", on_click=partial(_edit_columns, table, show)).props(
-                    "flat"
-                ).mark("ec-columns")
+                for part, label, icon, prefix in (
+                    ("group_by", "Group by", "segment", "ec-group"),
+                    ("columns", "Columns", "view_column", "ec-column"),
+                ):
+                    edit = partial(_edit_layout, table, part, mine[part] is not None, show)
+                    with ui.button(label, icon=icon, on_click=edit).props("flat").mark(f"{prefix}-button"):
+                        if mine[part] is not None:
+                            ui.badge("*").props("floating rounded").mark(f"{prefix}-yours")
+                            ui.tooltip("Only for you: Save as view default or Revert to default in its dialog")
                 with ui.button(icon="more_vert").props("flat round"):
                     ActionMenu(view_menu, item=EntityViewAt(EntityViewRef(table.id, table.name), here))
+            _description(table.description)
+            _criteria_summary(table.criteria, names)
+        with body:
             for problem in table.problems:
                 ui.label(problem).classes("text-warning").mark("ec-problem")
-            ui.label(f"{len(table.rows)} entities").classes("opacity-70").mark("ec-count")
-            with ui.grid(columns=len(table.columns) + 1).classes("w-full gap-x-4 gap-y-1 items-center"):
-                for column in table.columns:
-                    ui.label(_column_title(column)).classes("font-medium")
-                ui.label("")
-                for row in table.rows:
-                    for i, (column, cell) in enumerate(zip(table.columns, row.cells, strict=True)):
-                        _cell(table, column, row, cell, i, at, show)
-                    with ui.button(icon="more_vert").props("flat dense round"):
-                        ActionMenu(
-                            member_menu,
-                            item=MemberAt(
-                                EntityRef.from_row(row.entity), here, view=EntityViewRef(table.id, table.name)
-                            ),
-                        )
+            with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                count = ui.label("").classes("text-lg whitespace-nowrap").mark("ec-count")
+                _filter_box(filtered["text"], lambda e: typed(e.value))
+            holder = ui.column().classes("w-full")
+
+            def typed(value: str | None) -> None:
+                filtered["text"] = value or ""
+                draw()
+
+            def draw() -> None:
+                text = filtered["text"].strip().lower()
+                rows = [r for r in table.rows if text in _row_text(r)]
+                count.set_text(f"{len(rows)} of {len(table.rows)} entities" if text else f"{len(table.rows)} entities")
+                holder.clear()
+                with holder:
+                    _table(table, rows, names, member_schemas, here, at, show, collapsed, fold)
+
+            def fold(key: tuple[str, ...]) -> None:
+                collapsed.symmetric_difference_update({key})
+                draw()
+
+            draw()
             if table.hidden:
                 ui.label(f"{table.hidden} entities you may not see").classes("text-sm opacity-60")
 
@@ -711,25 +1223,168 @@ async def view_page(view_id: str, at: str = "") -> None:
     _follow(show)
 
 
-def _cell(table: Any, column: ViewColumn, row: Any, cell: Any, index: int, at: str, reload: Reload) -> None:
+def _cell_text(cell: Any) -> str:
+    return "" if not cell.present or cell.value is None else str(cell.value)
+
+
+def _filter_box(value: str, on_change: Callable[[Any], None]) -> ui.input:
+    """The filter: a capsule with a search icon, as the Entity Browser's search."""
+    box = (
+        ui.input(placeholder="Filter", value=value, on_change=on_change)
+        .props("dense outlined rounded clearable")
+        .classes("grow")  # as wide as the row leaves it
+        .mark("ec-filter")
+    )
+    with box.add_slot("prepend"):
+        ui.icon("search")
+    return box
+
+
+def _row_text(row: Any) -> str:
+    """What a view row's filter looks in: its code, name and cells, lower case."""
+    return " ".join([row.entity.code, row.entity.name or "", *(_cell_text(c) for c in row.cells)]).lower()
+
+
+def _table(
+    table: Any,
+    rows: list[Any],
+    names: dict[str, str],
+    member_schemas: dict[str, dict[str, Any]],
+    here: EntityRef,
+    at: str,
+    reload: Reload,
+    collapsed: set[tuple[str, ...]],
+    fold: Callable[[tuple[str, ...]], None],
+) -> None:
+    """``rows`` (the table's, filtered) under their group headers (outermost first, each with
+    its count, clicked to fold or unfold: ``collapsed`` are the folded ones' keys), then cells."""
+
+    def folded(key: tuple[str, ...], levels: int) -> bool:
+        return any(key[: m + 1] in collapsed for m in range(levels))
+
+    keys = [tuple(_cell_text(c) for c in row.groups) for row in rows]
+    counts = Counter(key[: n + 1] for key in keys for n in range(len(table.grouped_by)))
+    previous: tuple[str, ...] | None = None
+    # each column as wide as its content (a path never wraps), the row menu as small as it can be
+    template = f"repeat({len(table.shown_columns)}, auto) min-content"
+    with ui.grid(columns=template).classes("w-full gap-x-4 gap-y-1 items-center"):
+        for column in table.shown_columns:
+            ui.label(_column_title(column, names)).classes("font-medium")
+        ui.label("")
+        for row, key in zip(rows, keys, strict=True):
+            for n, column in enumerate(table.grouped_by):
+                if previous is not None and key[: n + 1] == previous[: n + 1] or folded(key, n):
+                    continue
+                value = key[n] or "(none)"
+                group = key[: n + 1]
+                header = ui.row().classes("items-center gap-1 font-medium mt-2 cursor-pointer no-wrap")
+                header.style(f"grid-column: 1 / -1; padding-left: {n * 1.5}rem").mark(f"ec-group-{n}-{value}")
+                header.on("click", partial(fold, group))
+                with header:
+                    ui.icon("chevron_right" if group in collapsed else "expand_more")
+                    ui.label(f"{_column_title(column, names)}: {value} ({counts[group]})")
+            previous = key
+            if folded(key, len(table.grouped_by)):
+                continue
+            for i, (column, cell) in enumerate(zip(table.shown_columns, row.cells, strict=True)):
+                _cell(table, names, member_schemas, column, row, cell, i, at, reload)
+            with ui.button(icon="more_vert").props("flat dense round").classes("justify-self-center"):
+                entity = EntityRef.from_row(row.entity)
+                ActionMenu(
+                    member_menu,
+                    item=MemberAt(entity, here, view=EntityViewRef(table.id, table.name)),
+                    also=[(member_entity, entity)],
+                )
+
+
+def _field_model(member_schema: dict[str, Any], field: str) -> type[BaseModel] | None:
+    """A model of one member field (its type's schema: a choice becomes a dropdown), or None."""
+    prop = (member_schema.get("properties") or {}).get(field)
+    if prop is None:
+        return None
+    schema = {"type": "object", "properties": {field: prop}}
+    if "$defs" in member_schema:
+        schema["$defs"] = member_schema["$defs"]
+    return model_from_schema(schema, "Field")
+
+
+def _cell(
+    table: Any,
+    names: dict[str, str],
+    member_schemas: dict[str, dict[str, Any]],
+    column: ViewColumn,
+    row: Any,
+    cell: Any,
+    index: int,
+    at: str,
+    reload: Reload,
+) -> None:
     marker = f"ec-cell-{row.entity.code}-{index}"
     text = "" if not cell.present or cell.value is None else str(cell.value)
-    with ui.row().classes("items-center gap-1 no-wrap"):
+    with ui.row().classes("items-center gap-1 no-wrap min-h-[1.5rem] rounded") as box:
         label = ui.label(text).mark(marker)
+        if isinstance(column, EntityColumn) and column.field == "path":
+            label.classes("whitespace-nowrap")
         if cell.source is not None and isinstance(column, (SettingsColumn, CollectionColumn)):
             ui.label(origin(cell.source, row.entity.id if isinstance(column, SettingsColumn) else at)).classes(
                 "text-xs opacity-60"
             )
-        if not cell.editable:
+        if not (cell.editable or cell.addable):
             return
-        label.classes("cursor-pointer underline decoration-dotted")
+        if cell.editable:
+            label.classes("underline decoration-dotted")
+        box.classes("cursor-pointer hover:bg-gray-500/10").mark(f"{marker}-edit")  # empty too: the whole cell
+
+        async def add() -> None:
+            """Not a member of the column's collection: add it (at the entity the view is seen
+            from) once confirmed; its cells then show the type's defaults, edited as any."""
+            assert isinstance(column, CollectionColumn)
+            chain = await io(_session().query, entities.path, {"id": row.entity.id})
+            if chain is None:  # the client is stopping
+                return
+            path = "/".join(r.code for r in chain)
+            name = names.get(column.collection_id, column.collection_id)
+            with ui.dialog() as dialog, ui.card().mark("ec-add-member-dialog"):
+                ui.label(f"The entity {path} is not in the collection {name}, add it?")
+                with ui.row():
+                    ui.button("Add", icon="add", on_click=lambda: dialog.submit(True)).mark("ec-add-member-yes")
+                    ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
+            added = await dialog
+            dialog.delete()
+            if not added:
+                return
+            op = {"op": "add", "entity_id": row.entity.id}
+            if await send("Not added", partial(_change, column.collection_id, table.entity_id, op)) is not None:
+                await reload()
 
         async def edit() -> None:
+            model = None
+            if isinstance(column, CollectionColumn):  # as in the collection: the type's field
+                model = _field_model(member_schemas.get(column.collection_id, {}), column.field)
             with ui.dialog() as dialog, ui.card().mark("ec-cell-dialog"):
-                ui.label(f"{row.entity.code}: {_column_title(column)}")
-                entry = ui.input(value=text).mark("ec-cell-input")
+                ui.label(f"{row.entity.code}: {_column_title(column, names)}")
+                if model is not None:
+                    assert isinstance(column, CollectionColumn)
+                    field = column.field
+                    try:
+                        start = model.model_validate({field: cell.value} if cell.present else {})
+                    except ValidationError:
+                        start = model()
+                    form = PydanticForm(start, show_submit=False).mark("ec-cell-form")
+
+                    def save() -> None:
+                        valid = form.validate()
+                        if valid is not None:
+                            dialog.submit(_Typed(valid.model_dump(mode="json", by_alias=True).get(field)))
+
+                else:
+                    entry = ui.input(value=text).mark("ec-cell-input")
+
+                    def save() -> None:
+                        dialog.submit(entry.value)
+
                 with ui.row():
-                    ui.button("Save", on_click=lambda: dialog.submit(entry.value)).mark("ec-cell-save")
+                    ui.button("Save", on_click=save).mark("ec-cell-save")
                     if isinstance(column, (SettingsColumn, CollectionColumn)) and cell.source is not None:
                         ui.button("Reset to inherited", on_click=lambda: dialog.submit(_RESET)).props("flat").mark(
                             "ec-cell-reset"
@@ -741,15 +1396,24 @@ def _cell(table: Any, column: ViewColumn, row: Any, cell: Any, index: int, at: s
                 return
             if answer is _RESET:
                 done = await send("Not reset", partial(_reset_cell, table, column, row))
+            elif isinstance(answer, _Typed):  # from the type's form: already its type
+                done = await send("Not saved", partial(_write_cell, table, column, row, answer.value))
             else:
                 done = await send("Not saved", partial(_write_cell, table, column, row, _typed(answer, cell.value)))
             if done is not None:
                 await reload()
 
-        label.on("click", edit)
+        box.on("click", edit if cell.editable else add)
 
 
 _RESET = object()
+
+
+@dataclass(frozen=True)
+class _Typed:
+    """A cell's new value from its type's form (no guessing from text)."""
+
+    value: Any
 
 
 def _typed(text: str, current: Any) -> Any:
@@ -765,65 +1429,161 @@ def _typed(text: str, current: Any) -> Any:
     return text
 
 
-class _ColumnForm(BaseModel):
-    kind: str = "entity"
-    field: str = ""
-    key: str = ""
-    path: str = ""
-    collection_id: str = ""
+_ENTITY_FIELDS = ["code", "name", "type", "status", "path"]
 
 
-async def _edit_columns(table: Any, reload: Reload) -> None:
-    columns: list[ViewColumn] = list(table.columns)
-    with ui.dialog() as dialog, ui.card().classes("w-[40rem]").mark("ec-columns-dialog"):
-        ui.label("Columns").classes("text-lg")
-        listing = ui.column().classes("w-full gap-1")
+class _Source(BaseModel):
+    """A collection a column can show: visible from the view's root, with its member fields."""
 
-        def show_list() -> None:
-            listing.clear()
+    name: str
+    fields: list[str]
+
+
+def _sources(root_id: str) -> dict[str, _Source]:
+    """The collections visible from ``root_id`` (blocking): id -> name and member fields."""
+    schemas = {t.name: t.member_schema for t in collections().types()}
+    return {
+        r.id: _Source(name=r.name, fields=list((schemas.get(r.type or "", {}).get("properties") or {}).keys()))
+        for r in _listed(root_id, False, None, None)
+        if r.kind == "collection"
+    }
+
+
+def _editor_label(column: ViewColumn, sources: dict[str, _Source]) -> str:
+    return f"{column.kind}: {_column_title(column, {i: s.name for i, s in sources.items()})}"
+
+
+def _column_editor(columns: list[ViewColumn], sources: dict[str, _Source], prefix: str, limit: int) -> None:
+    """Edit ``columns`` in place: drag to reorder, remove, add (markers ``<prefix>-...``).
+    Each kind shows its own inputs: entity a field; attribute a path; settings a key and a
+    field; collection one of ``sources`` and one of its member fields."""
+    listing = ui.column().classes("w-full gap-1")
+
+    def show_list() -> None:
+        listing.clear()
+        with listing, Sortable(on_change=moved).classes("w-full").mark(f"{prefix}-list"):
+            for i, column in enumerate(columns):
+                with ui.row().classes("items-center w-full no-wrap cursor-move").mark(f"{prefix}-row-{i}"):
+                    ui.icon("drag_indicator").classes("opacity-50")
+                    ui.label(_editor_label(column, sources))
+                    ui.space()
+                    ui.button(icon="close", on_click=partial(remove, i)).props("flat dense round").mark(
+                        f"{prefix}-remove-{i}"
+                    )
+        if not columns:
             with listing:
-                for i, column in enumerate(columns):
-                    with ui.row().classes("items-center w-full"):
-                        ui.label(f"{column.kind}: {_column_title(column)}")
-                        ui.space()
-                        ui.button(icon="close", on_click=partial(remove, i)).props("flat dense round").mark(
-                            f"ec-column-remove-{i}"
-                        )
+                ui.label("None").classes("opacity-60").mark(f"{prefix}-none")
 
-        def remove(i: int) -> None:
-            columns.pop(i)
+    def moved(e: SortableEventArguments) -> None:
+        columns.insert(e.new_index, columns.pop(e.old_index))
+        show_list()
+
+    def remove(i: int) -> None:
+        columns.pop(i)
+        show_list()
+
+    show_list()
+    with ui.row().classes("items-center gap-2 w-full"):
+        kind = (
+            ui.select(["entity", "attribute", "settings", "collection"], value="entity", label="Kind")
+            .classes("w-32")
+            .mark(f"{prefix}-kind")
+        )
+        entity_field = ui.select(_ENTITY_FIELDS, value="code", label="Field").classes("grow")
+        entity_field.mark(f"{prefix}-entity-field")
+        path = ui.input("Attribute path").classes("grow").tooltip("A dotted path").mark(f"{prefix}-path")
+        key = ui.input("Settings key").classes("grow").mark(f"{prefix}-key")
+        settings_field = ui.input("Field").classes("grow").mark(f"{prefix}-settings-field")
+        source = ui.select({i: s.name for i, s in sources.items()}, label="Collection").classes("grow")
+        source.mark(f"{prefix}-collection")
+        member_field = ui.select([], label="Member field").classes("grow").mark(f"{prefix}-member-field")
+        shown = {
+            "entity": [entity_field],
+            "attribute": [path],
+            "settings": [key, settings_field],
+            "collection": [source, member_field],
+        }
+
+        def show_inputs() -> None:
+            for name, inputs in shown.items():
+                for element in inputs:
+                    element.set_visibility(name == kind.value)
+
+        def pick_source() -> None:
+            fields = sources[source.value].fields if source.value in sources else []
+            member_field.set_options(fields, value=fields[0] if fields else None)
+
+        kind.on_value_change(show_inputs)
+        source.on_value_change(pick_source)
+        show_inputs()
+
+        def add() -> None:
+            if len(columns) >= limit:
+                ui.notify(f"At most {limit}", type="warning")
+                return
+            data = {
+                "entity": {"kind": "entity", "field": entity_field.value},
+                "attribute": {"kind": "attribute", "path": (path.value or "").strip()},
+                "settings": {
+                    "kind": "settings",
+                    "key": (key.value or "").strip(),
+                    "field": (settings_field.value or "").strip(),
+                },
+                "collection": {"kind": "collection", "collection_id": source.value, "field": member_field.value},
+            }[kind.value]
+            try:
+                columns.append(contract.SetViewColumns.model_validate({"columns": [data]}).columns[0])
+            except ValidationError as e:
+                ui.notify(e.errors()[0]["msg"], type="warning")
+                return
             show_list()
 
-        show_list()
-        with ui.row().classes("items-center gap-2 w-full"):
-            kind = (
-                ui.select(["entity", "attribute", "settings", "collection"], value="entity", label="Kind")
-                .classes("w-32")
-                .mark("ec-column-kind")
-            )
-            first = ui.input("field, path or key").classes("grow").mark("ec-column-first")
-            second = ui.input("field (settings, collection id)").classes("grow").mark("ec-column-second")
+        ui.button(icon="add", on_click=add).props("flat round").mark(f"{prefix}-add")
 
-            def add() -> None:
-                a, b = (first.value or "").strip(), (second.value or "").strip()
-                data = {
-                    "entity": {"kind": "entity", "field": a},
-                    "attribute": {"kind": "attribute", "path": a},
-                    "settings": {"kind": "settings", "key": a, "field": b},
-                    "collection": {"kind": "collection", "collection_id": b, "field": a},
-                }[kind.value]
-                try:
-                    columns.append(contract.SetViewColumns.model_validate({"columns": [data]}).columns[0])
-                except ValidationError as e:
-                    ui.notify(e.errors()[0]["msg"], type="warning")
-                    return
-                show_list()
 
-            ui.button(icon="add", on_click=add).props("flat round").mark("ec-column-add")
+_PARTS: dict[str, tuple[str, str, int, str]] = {
+    "columns": ("Columns", "ec-column", contract.MAX_COLUMNS, "Drag to reorder."),
+    "group_by": ("Group by", "ec-group", contract.MAX_GROUP_BY, "Outermost first; drag to reorder."),
+}
+
+
+async def _edit_layout(table: Any, part: Part, mine: bool, reload: Reload) -> None:
+    """The Columns or Group by dialog: Apply keeps them for this user only, Save as view
+    default sets them on the view for everyone (and drops this user's), Revert to default drops
+    this user's."""
+    title, prefix, limit, help_text = _PARTS[part]
+    columns: list[ViewColumn] = list(table.shown_columns if part == "columns" else table.grouped_by)
+    sources = await io(_sources, table.root_id)
+    if sources is None:  # the client is stopping
+        return
+    with ui.dialog() as dialog, ui.card().classes("w-[40rem]").mark(f"{prefix}-dialog"):
+        ui.label(title).classes("text-lg")
+        whose = "Yours, only for you." if mine else "The view's default."
+        ui.label(f"{whose} {help_text}").classes("text-sm opacity-70").mark(f"{prefix}-whose")
+        _column_editor(columns, sources, prefix, limit)
         with ui.row():
-            ui.button("Save", icon="check", on_click=lambda: dialog.submit(True)).mark("ec-columns-save")
-            ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
-    saved = await dialog
+            ui.button("Apply", icon="check", on_click=lambda: dialog.submit("apply")).mark(f"{prefix}-apply")
+            ui.button("Save as view default", icon="save", on_click=lambda: dialog.submit("default")).props(
+                "outline"
+            ).mark(f"{prefix}-save-default")
+            if mine:
+                ui.button("Revert to default", icon="undo", on_click=lambda: dialog.submit("revert")).props(
+                    "outline"
+                ).mark(f"{prefix}-revert")
+            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+    answer = await dialog
     dialog.delete()
-    if saved and await send("Not saved", partial(views().set_columns, EntityViewRef(table.id), columns)) is not None:
-        await reload()
+    if answer == "apply":
+        _set_mine(table.id, part, columns)
+    elif answer == "revert":
+        _set_mine(table.id, part, None)
+    elif answer == "default":
+        ref = EntityViewRef(table.id)
+        save = views().set_columns if part == "columns" else views().set_group_by
+        if await send("Not saved", partial(save, ref, columns)) is None:
+            return
+        _set_mine(table.id, part, None)  # the view's default is now the same
+        ui.notify(f"Saved as the view's {title.lower()}", type="positive")
+    else:
+        return
+    await reload()

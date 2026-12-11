@@ -15,7 +15,7 @@ SHOT = EntityRef("e1", "shot", "SH010", "PX / EP03 / SH010")
 
 
 def test_client_api_is_3():
-    assert CLIENT_API_VERSION == "3.3"
+    assert CLIENT_API_VERSION == "3.4"
     assert NiceApp("x").client_api == ">=3,<4"
 
 
@@ -23,7 +23,7 @@ def test_a_client_api_2_app_is_refused():
     report = load_plugins([EntryPoint("old", "nc_old_app:OldPlugin", ENTRY_POINT_GROUP)])
     assert report.loaded == []
     [refused] = report.refused
-    assert "client API" in refused.reason and "3.3" in refused.reason
+    assert "client API" in refused.reason and "3.4" in refused.reason
 
 
 async def test_on_context_change_and_context_entity():

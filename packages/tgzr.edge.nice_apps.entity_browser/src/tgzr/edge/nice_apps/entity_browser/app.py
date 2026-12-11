@@ -127,8 +127,13 @@ def use_as_context(ctx: ActionCtx) -> ActionResult:
     title="Show in Entity Browser",
     icon="view_column",
     # Where other apps show an entity: the users of a native app environment, a run's entity, a
-    # message's entity.
-    contexts=["native_apps.environment_user", "processes.entity", "messages.entity"],
+    # message's entity, a collection's member or a view's entity.
+    contexts=[
+        "native_apps.environment_user",
+        "processes.entity",
+        "messages.entity",
+        "entity_collections.member_entity",
+    ],
     item=EntityRef,
     tooltip="Open the Entity Browser on this entity (the context does not change)",
 )

@@ -1,4 +1,4 @@
-"""The Entity Collections actions (V3-D58, V3-D66).
+"""The Collections app's actions (V3-D58, V3-D66).
 
 - In the entity contexts (the entity browser's menu and details, Manage's Context page):
   **Add to collection...** (at the collection's root), **Remove from collection...** (at the
@@ -327,4 +327,4 @@ async def delete(ctx: ActionCtx) -> ActionResult | None:
         await io(lambda: app.context.session.command(ref, {}, aggregate_id=target))
     except Exception as e:  # noqa: BLE001 - told to the user
         return ActionResult.notify(str(e), type="warning")
-    return ActionResult.navigate(app.url("/"), notify=f"The {kind} is deleted")
+    return ActionResult.navigate(app.url(f"/{kind}s"), notify=f"The {kind} is deleted")

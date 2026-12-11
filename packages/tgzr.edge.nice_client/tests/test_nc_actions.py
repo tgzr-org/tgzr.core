@@ -226,7 +226,7 @@ def test_action_packages_from_entry_points_and_refusals():
     manager.actions.load_packages(eps)
     assert list(manager.actions.packages) == ["good"]
     refused = manager.actions.refused_packages
-    assert "this client provides 3.3" in refused["future"]
+    assert "this client provides 3.4" in refused["future"]
     assert "not an ActionPackage" in refused["wrong"] and refused["missing"].startswith("import failed")
 
 
@@ -280,3 +280,42 @@ def test_an_offered_widget_declares_all_its_parts():
         app.widget("a", options=TileOptions, item=EntityRef, offered_in=["x.y"])
     with pytest.raises(ValueError, match="options model"):
         app.widget("b", item=EntityRef, offered_in=["x.y"], options_for=lambda ref: TileOptions())
+
+
+async def test_a_menu_shows_another_context_s_actions_after_its_own(user: User, setup):
+    """``also``: a member's menu, then its entity's (an action written for an entity)."""
+    manager, _rt, _ = setup
+
+    @ui.page("/")
+    def page() -> None:
+        with ui.button("menu").mark("menu-button"):
+            ActionMenu("host.menu", item=ASSET, also=[("host.bar", SHOT)])
+
+    await user.open("/")
+    await user.should_see(marker="action-menu-contrib.first")  # host.bar's only
+    await user.should_see(marker="action-menu-studio.render")  # the shot, through host.bar
+    await user.should_not_see(marker="actions-none")
+
+
+async def test_many_menus_read_the_org_s_modules_once(user: User, setup):
+    """A page of rows, each with its menu: one read, then every menu shows the action."""
+    manager, rt, _ = setup
+    reads: list[int] = []
+
+    def read_org_modules() -> dict[str, str]:
+        reads.append(1)
+        rt._org_modules = (time.monotonic(), {"jobs": "1.2"})
+        return {"jobs": "1.2"}
+
+    rt.read_org_modules = read_org_modules  # type: ignore[method-assign]
+
+    @ui.page("/")
+    def page() -> None:
+        for n in range(5):
+            with ui.button(f"menu {n}"):
+                ActionMenu("host.menu", item=ASSET, also=[("host.bar", SHOT)])
+
+    await user.open("/")
+    await user.should_see(marker="action-menu-studio.jobs_only", retries=60)
+    assert len(user.find(marker="action-menu-studio.jobs_only").elements) == 5
+    assert len(reads) == 1

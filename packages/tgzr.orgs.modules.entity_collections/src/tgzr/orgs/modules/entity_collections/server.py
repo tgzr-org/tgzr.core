@@ -5,7 +5,7 @@
 - ``entity_collections.Level``: one stream per (collection, entity in the root's subtree);
   ``change`` applies operations in order and appends one event per run of one kind.
 - ``entity_collections.EntityView``: ``create``, ``rename``, ``set_criteria``, ``set_columns``,
-  ``delete``, on the root entity.
+  ``set_group_by`` (the default grouping), ``delete``, on the root entity.
 - **Types** are contributed to the extension point ``entity_collections.types`` as
   :class:`~.contract.EntityCollectionType` (``basic`` by this module).
 - Every event's access object is an entity (the root, or the level's entity): readers need
@@ -26,8 +26,8 @@ from tgzr.orgs.contract import NoParams, NoPayload
 from tgzr.orgs.contract.builtins import settings as settings_contract
 from tgzr.orgs.contract.builtins.entities import EntityRow, attribute_at, has_attribute
 from tgzr.orgs.contract.builtins.settings import FieldSource
-from tgzr.orgs.eventstore import AggregateNotFound
-from tgzr.orgs.org.auth import Forbidden
+from tgzr.orgs.eventstore import AggregateNotFound, EventFilter
+from tgzr.orgs.org.auth import Forbidden, Principal
 from tgzr.orgs.org.builtin.entities import matching, order_rows
 from tgzr.orgs.org.builtin.entities import tree as entities_tree
 from tgzr.orgs.org.levels import NotUnder, ancestors_of, chain, is_under, level_labels, level_name, validate_fields
@@ -62,6 +62,8 @@ from .contract import (
     EntityColumn,
     EntityViewCriteria,
     IgnoredItem,
+    LevelChange,
+    LevelHistoryParams,
     LevelRow,
     LevelsParams,
     ListedRow,
@@ -72,11 +74,13 @@ from .contract import (
     SettingsColumn,
     SetViewColumns,
     SetViewCriteria,
+    SetViewGroupBy,
     TypeRow,
     ViewColumn,
     ViewContents,
     ViewContentsParams,
     ViewTable,
+    ViewTableParams,
     ViewTableRow,
 )
 from .fold import Folded, Level, MemberOrder, fold_collection
@@ -262,6 +266,7 @@ class EntityView(OrgAggregate):
     Renamed = contract.EntityViewRenamed
     CriteriaChanged = contract.EntityViewCriteriaChanged
     ColumnsChanged = contract.EntityViewColumnsChanged
+    GroupByChanged = contract.EntityViewGroupByChanged
     Deleted = contract.EntityViewDeleted
 
     @event(Created)
@@ -272,6 +277,7 @@ class EntityView(OrgAggregate):
         criteria: dict[str, Any],
         description: str = "",
         columns: list[dict[str, Any]] | None = None,
+        group_by: list[dict[str, Any]] | None = None,
     ) -> None:
         self.root_id, self.name, self.description = root_id, name, description
         self.deleted = False
@@ -289,6 +295,10 @@ class EntityView(OrgAggregate):
 
     @event(ColumnsChanged)
     def _columns(self, root_id: str, columns: list[dict[str, Any]]) -> None:
+        pass
+
+    @event(GroupByChanged)
+    def _group_by(self, root_id: str, group_by: list[dict[str, Any]]) -> None:
         pass
 
     @event(Deleted)
@@ -344,6 +354,7 @@ views_table = Table(
     Column("description", String(2000), nullable=False),
     Column("criteria", JSON, nullable=False),
     Column("columns", JSON, nullable=False),
+    Column("group_by", JSON, nullable=False),
     Column("version", Integer, nullable=False),
 )
 
@@ -366,6 +377,7 @@ _VIEW_TOPICS = {
     contract.EntityViewRenamed.TOPIC,
     contract.EntityViewCriteriaChanged.TOPIC,
     contract.EntityViewColumnsChanged.TOPIC,
+    contract.EntityViewGroupByChanged.TOPIC,
     contract.EntityViewDeleted.TOPIC,
 }
 
@@ -429,6 +441,7 @@ class StateProjection(Projection):
                     description=d.get("description", ""),
                     criteria=d["criteria"],
                     columns=d.get("columns", []),
+                    group_by=d.get("group_by", []),
                     version=ev.aggregate_version,
                 )
             )
@@ -441,6 +454,8 @@ class StateProjection(Projection):
             values.update(name=d["name"], description=d.get("description", ""))
         elif ev.event_type == contract.EntityViewCriteriaChanged.TOPIC:
             values["criteria"] = d["criteria"]
+        elif ev.event_type == contract.EntityViewGroupByChanged.TOPIC:
+            values["group_by"] = d["group_by"]
         else:
             values["columns"] = d["columns"]
         conn.execute(update(t).where(t.c.id == vid).values(**values))
@@ -836,13 +851,14 @@ def create_view(ctx: CommandCtx, payload: CreateEntityView) -> EntityView:
         _check_root(conn, payload.root_id)
         _check_name(conn, views_table, payload.root_id, payload.name)
         _check_criteria(ctx.module, conn, payload.root_id, payload.criteria)
-        _check_columns(ctx, conn, payload.root_id, payload.columns)
+        _check_columns(ctx, conn, payload.root_id, [*payload.columns, *payload.group_by])
     return EntityView(
         root_id=payload.root_id,
         name=payload.name,
         description=payload.description,
         criteria=payload.criteria.model_dump(mode="json", exclude_defaults=True),
         columns=_dump_columns(payload.columns),
+        group_by=_dump_columns(payload.group_by),
     )
 
 
@@ -872,6 +888,15 @@ def set_view_columns(ctx: CommandCtx, agg: EntityView, payload: SetViewColumns) 
     with ctx.module.read_connection() as conn:
         _check_columns(ctx, conn, agg.root_id, payload.columns)
     agg._columns(root_id=agg.root_id, columns=_dump_columns(payload.columns))
+
+
+@module.command(contract.set_view_group_by, aggregate=EntityView, permission=PERM_WRITE, on=_on_existing(views_table))
+def set_view_group_by(ctx: CommandCtx, agg: EntityView, payload: SetViewGroupBy) -> None:
+    """Replace a view's default grouping (columns' kinds, outermost first)."""
+    _live(agg)
+    with ctx.module.read_connection() as conn:
+        _check_columns(ctx, conn, agg.root_id, payload.group_by)
+    agg._group_by(root_id=agg.root_id, group_by=_dump_columns(payload.group_by))
 
 
 @module.command(contract.delete_view, aggregate=EntityView, permission=PERM_WRITE, on=_on_existing(views_table))
@@ -986,6 +1011,18 @@ def contents_query(ctx: QueryCtx, params: ContentsParams) -> CollectionContents:
     return _Seen(ctx, collection, params.entity_id).contents(ctx)
 
 
+def _actor_names(ctx: QueryCtx, actors: Sequence[str]) -> dict[str, str]:
+    """Event actors (``<issuer>|<subject>``) that are members -> their display names."""
+    members: dict[str, str] = {}
+    for actor in set(actors):
+        issuer, _, subject = actor.partition("|")  # an issuer is a URL: the first "|" ends it
+        member = ctx.module.member_id(Principal(issuer=issuer, subject=subject, app=""))
+        if member is not None:
+            members[actor] = member
+    names = ctx.module.member_names(members.values())
+    return {actor: names[m] for actor, m in members.items() if m in names}
+
+
 @module.query(contract.levels, permission=PERM_READ, projections=(STATE_PROJECTION,))
 def levels_query(ctx: QueryCtx, params: LevelsParams) -> list[LevelRow]:
     """What each level holds, from the root down to the entity (for editors); the root's first
@@ -999,6 +1036,7 @@ def levels_query(ctx: QueryCtx, params: LevelsParams) -> list[LevelRow]:
         r.entity_id: r
         for r in ctx.conn.execute(select(t).where(t.c.collection_id == collection.id, t.c.entity_id.in_(ids)))
     }
+    names = _actor_names(ctx, [r.changed_by for lvl, r in rows.items() if r.changed_by and lvl in labels])
     out: list[LevelRow] = []
     for lvl in ids:
         readable = lvl in labels
@@ -1016,9 +1054,42 @@ def levels_query(ctx: QueryCtx, params: LevelsParams) -> list[LevelRow]:
                 attributes=attributes,
                 member_attributes=dict(r.member_attributes) if r is not None else {},
                 changed_by=r.changed_by if r is not None and readable else None,
+                changed_by_name=names.get(r.changed_by or "") if r is not None and readable else None,
                 changed_at=r.changed_at if r is not None else None,
             )
         )
+    return out
+
+
+MAX_HISTORY = 1000  # changes read for one level, oldest first
+_LEVEL_IDS = {"collection_id", "collection_type", "root_id", "entity_id"}
+
+
+@module.query(contract.level_history, permission=PERM_READ)
+def level_history_query(ctx: QueryCtx, params: LevelHistoryParams) -> list[LevelChange]:
+    """Every change made at one level, oldest first, with who made it and when (read from the
+    log: the level's stream; at the root, the collection's creation first)."""
+    _require(ctx, PERM_READ, params.entity_id)
+    collection = _collection_row(ctx.conn, params.collection_id)
+    _levels(ctx.conn, collection, params.entity_id)  # the root or below it, else refused
+    streams = [level_stream_id(collection.id, params.entity_id)]
+    events = list(ctx.module.read_events(after=0, limit=MAX_HISTORY, filter=EventFilter.of(stream_ids=streams)))
+    if params.entity_id == collection.root_id:
+        created = ctx.module.read_events(
+            after=0,
+            limit=1,
+            filter=EventFilter.of(event_types=[contract.EntityCollectionCreated.TOPIC], stream_ids=[collection.id]),
+        )
+        events = [*created, *events]
+    names = _actor_names(ctx, [e.actor for e in events])
+    out = []
+    for e in events:
+        if e.event_type == contract.EntityCollectionCreated.TOPIC:
+            data = {"members": e.data.get("members", []), "attributes": e.data.get("attributes", {})}
+        else:
+            data = {k: v for k, v in e.data.items() if k not in _LEVEL_IDS}
+        kind = e.event_type.rsplit(".", 1)[-1]
+        out.append(LevelChange(at=e.occurred_at, by=e.actor, by_name=names.get(e.actor), kind=kind, data=data))
     return out
 
 
@@ -1090,6 +1161,7 @@ class _Evaluated:
             entity_id=self.entity_id,
             criteria=self.criteria,
             columns=list(v.columns),
+            group_by=list(v.group_by),
             entities=self.rows,
             hidden=self.hidden,
             problems=self.problems,
@@ -1108,96 +1180,165 @@ def _allowed(ctx: QueryCtx, permission: str, entity_ids: Iterable[str]) -> set[s
     return {e for e in entity_ids if ctx.module.allows(ctx.principal, permission, _entity(e))}
 
 
+def _path_labels(conn: Any, rows: Sequence[EntityRow]) -> dict[str, str]:
+    """Each row's readable path: the codes from the org's top level, ``"/"`` between."""
+    ids = list({i for r in rows for i in r.path.strip("/").split("/") if i})
+    codes: dict[str, str] = {}
+    for n in range(0, len(ids), 500):
+        found = conn.execute(
+            select(entities_tree.c.id, entities_tree.c.code).where(entities_tree.c.id.in_(ids[n : n + 500]))
+        )
+        codes.update({r.id: r.code for r in found})
+    return {r.id: "/".join(codes.get(i, i) for i in r.path.strip("/").split("/") if i) for r in rows}
+
+
+class _Cells:
+    """The cells of a view's columns for its rows (the table's columns and its groups)."""
+
+    def __init__(self, ctx: QueryCtx, entity_id: str, rows: list[EntityRow], problems: list[str]) -> None:
+        self.ctx, self.entity_id, self.rows, self.problems = ctx, entity_id, rows, problems
+        self.ids = [r.id for r in rows]
+        self.entity_writable = _allowed(ctx, "entities:write", self.ids) if self.ids else set()
+        self._keys: dict[str, Any] | None = None
+        self._paths: dict[str, str] | None = None
+        self._seen: dict[str, _Seen | None] = {}
+
+    def of(self, columns: Sequence[ViewColumn]) -> dict[str, list[Cell]]:
+        cells: dict[str, list[Cell]] = {i: [] for i in self.ids}
+        for col in columns:
+            for r, cell in zip(self.rows, self.column(col), strict=True):
+                cells[r.id].append(cell)
+        return cells
+
+    def column(self, col: ViewColumn) -> list[Cell]:
+        ctx, rows = self.ctx, self.rows
+        if isinstance(col, EntityColumn):
+            if col.field == "path":
+                if self._paths is None:
+                    self._paths = _path_labels(ctx.conn, rows)
+                return [Cell(value=self._paths[r.id]) for r in rows]
+            return [
+                Cell(value=getattr(r, col.field), editable=col.field != "type" and r.id in self.entity_writable)
+                for r in rows
+            ]
+        if isinstance(col, AttributeColumn):
+            out = []
+            for r in rows:
+                present = has_attribute(r.attributes, col.path)
+                found = attribute_at(r.attributes, col.path)
+                out.append(
+                    Cell(value=found if present else None, present=present, editable=r.id in self.entity_writable)
+                )
+            return out
+        if isinstance(col, SettingsColumn):
+            if self._keys is None:
+                self._keys = {k.name: k for k in ctx.query(settings_contract.settings_keys)}
+            key = self._keys.get(col.key)
+            if key is None or not self.ids:
+                if key is None:
+                    self.problems.append(f"no settings key {col.key!r} is installed")
+                return [Cell(present=False) for _ in rows]
+            answers = {
+                a.entity_id: a
+                for a in ctx.query(settings_contract.effective_many, {"entity_ids": self.ids, "key": col.key})
+            }
+            writable = _allowed(ctx, key.write, self.ids)
+            out = []
+            for r in rows:
+                a = answers.get(r.id)
+                if a is None or col.field not in a.values:
+                    out.append(Cell(present=False))
+                else:
+                    out.append(
+                        Cell(value=a.values[col.field], source=a.sources.get(col.field), editable=r.id in writable)
+                    )
+            return out
+        assert isinstance(col, CollectionColumn)
+        if col.collection_id not in self._seen:
+            row = ctx.conn.execute(select(collections_table).where(collections_table.c.id == col.collection_id)).first()
+            try:
+                found_seen = _Seen(ctx, row, self.entity_id) if row is not None else None
+            except CommandRejected:
+                found_seen = None
+            self._seen[col.collection_id] = found_seen
+            if found_seen is None:
+                self.problems.append(f"the collection {col.collection_id} of a column is not seen from here")
+        seen = self._seen[col.collection_id]
+        writable = (
+            seen is not None
+            and seen.collection.type in installed_types(ctx.module)
+            and ctx.module.allows(ctx.principal, PERM_WRITE, _entity(self.entity_id))
+        )
+        ctype = installed_types(ctx.module).get(seen.collection.type) if seen is not None else None
+        out = []
+        for r in rows:
+            if seen is None or r.id not in seen.rows:
+                addable = (
+                    writable
+                    and seen is not None
+                    and ctype is not None
+                    and r.id not in seen.folded.members
+                    and not r.archived
+                    and ctype.accepts_type(r.type)
+                )
+                out.append(Cell(present=False, editable=False, addable=addable))
+                continue
+            values = seen.folded.member_attributes.get(r.id, {})
+            source = seen.folded.member_sources.get(r.id, {}).get(col.field)
+            out.append(
+                Cell(
+                    value=values.get(col.field),
+                    present=col.field in values,
+                    source=seen.source(source) if source is not None else None,
+                    editable=writable,
+                )
+            )
+        return out
+
+
+def _group_key(cells: Sequence[Cell]) -> tuple[Any, ...]:
+    """Rows sorted by their group values, outermost first: numbers, then text, empty last."""
+    key: list[Any] = []
+    for c in cells:
+        v = c.value if c.present else None
+        if v is None or v == "":
+            key.append((2, 0, ""))
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            key.append((0, v, ""))
+        else:
+            key.append((1, 0, str(v).lower()))
+    return tuple(key)
+
+
 @module.query(contract.view_table, permission=PERM_READ, projections=(STATE_PROJECTION,))
-def view_table_query(ctx: QueryCtx, params: ViewContentsParams) -> ViewTable:
+def view_table_query(ctx: QueryCtx, params: ViewTableParams) -> ViewTable:
     """A view's contents with its columns' values, their sources, and whether the caller may
-    edit each cell (each column writes where its data lives)."""
+    edit each cell (each column writes where its data lives); the columns ``params.columns``
+    (else the view's own), grouped by ``params.group_by`` (else the view's own), the rows
+    ordered by their group values."""
     _require(ctx, PERM_READ, params.entity_id)
     evaluated = _Evaluated(ctx, _view_row(ctx.conn, params.view_id), params.entity_id)
     contents = evaluated.contents(ctx)
     rows = contents.entities
-    ids = [r.id for r in rows]
-    columns: list[ViewColumn] = contents.columns
-    cells: dict[str, list[Cell]] = {i: [] for i in ids}
-    entity_writable = _allowed(ctx, "entities:write", ids) if ids else set()
     problems = list(contents.problems)
-    keys = (
-        {k.name: k for k in ctx.query(settings_contract.settings_keys)}
-        if any(isinstance(c, SettingsColumn) for c in columns)
-        else {}
-    )
-    seen_collections: dict[str, _Seen | None] = {}
-    for col in columns:
-        if isinstance(col, EntityColumn):
-            for r in rows:
-                editable = col.field != "type" and r.id in entity_writable
-                cells[r.id].append(Cell(value=getattr(r, col.field), editable=editable))
-        elif isinstance(col, AttributeColumn):
-            for r in rows:
-                present = has_attribute(r.attributes, col.path)
-                found = attribute_at(r.attributes, col.path)
-                cells[r.id].append(
-                    Cell(value=found if present else None, present=present, editable=r.id in entity_writable)
-                )
-        elif isinstance(col, SettingsColumn):
-            key = keys.get(col.key)
-            if key is None or not ids:
-                if key is None:
-                    problems.append(f"no settings key {col.key!r} is installed")
-                for r in rows:
-                    cells[r.id].append(Cell(present=False))
-                continue
-            answers = {
-                a.entity_id: a for a in ctx.query(settings_contract.effective_many, {"entity_ids": ids, "key": col.key})
-            }
-            writable = _allowed(ctx, key.write, ids)
-            for r in rows:
-                a = answers.get(r.id)
-                if a is None or col.field not in a.values:
-                    cells[r.id].append(Cell(present=False))
-                else:
-                    cells[r.id].append(
-                        Cell(value=a.values[col.field], source=a.sources.get(col.field), editable=r.id in writable)
-                    )
-        else:
-            seen = seen_collections.get(col.collection_id)
-            if col.collection_id not in seen_collections:
-                row = ctx.conn.execute(
-                    select(collections_table).where(collections_table.c.id == col.collection_id)
-                ).first()
-                try:
-                    seen = _Seen(ctx, row, params.entity_id) if row is not None else None
-                except CommandRejected:
-                    seen = None
-                seen_collections[col.collection_id] = seen
-                if seen is None:
-                    problems.append(f"the collection {col.collection_id} of a column is not seen from here")
-            writable = (
-                seen is not None
-                and seen.collection.type in installed_types(ctx.module)
-                and ctx.module.allows(ctx.principal, PERM_WRITE, _entity(params.entity_id))
-            )
-            for r in rows:
-                if seen is None or r.id not in seen.rows:
-                    cells[r.id].append(Cell(present=False, editable=False))
-                    continue
-                values = seen.folded.member_attributes.get(r.id, {})
-                source = seen.folded.member_sources.get(r.id, {}).get(col.field)
-                cells[r.id].append(
-                    Cell(
-                        value=values.get(col.field),
-                        present=col.field in values,
-                        source=seen.source(source) if source is not None else None,
-                        editable=writable,
-                    )
-                )
+    found = _Cells(ctx, params.entity_id, rows, problems)
+    shown = list(params.columns) if params.columns is not None else list(contents.columns)
+    cells = found.of(shown)
+    grouped_by = list(params.group_by) if params.group_by is not None else list(contents.group_by)
+    groups = found.of(grouped_by)
+    table_rows = [ViewTableRow(entity=r, cells=cells[r.id], groups=groups[r.id]) for r in rows]
+    if grouped_by:
+        table_rows.sort(key=lambda t: _group_key(t.groups))  # stable: the view's order within a group
     return ViewTable(
-        **contents.model_dump(exclude={"problems", "entities", "columns", "criteria"}),
+        **contents.model_dump(exclude={"problems", "entities", "columns", "group_by", "criteria"}),
         criteria=contents.criteria,
-        columns=columns,
+        columns=contents.columns,
+        group_by=contents.group_by,
+        shown_columns=shown,
+        grouped_by=grouped_by,
         entities=rows,
         problems=problems,
-        rows=[ViewTableRow(entity=r, cells=cells[r.id]) for r in rows],
+        rows=table_rows,
     )
 
 

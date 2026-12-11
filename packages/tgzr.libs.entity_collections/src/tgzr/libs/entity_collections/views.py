@@ -108,15 +108,18 @@ class EntityViews:
         name: str,
         criteria: EntityViewCriteria | None = None,
         columns: Sequence[ViewColumn] = (),
+        group_by: Sequence[ViewColumn] = (),
         description: str = "",
     ) -> EntityViewRef:
-        """Create a view bound to ``on`` (seen from there and below)."""
+        """Create a view bound to ``on`` (seen from there and below); ``group_by``: its
+        default grouping in the app's table, outermost first."""
         payload = {
             "root_id": entity_id(on),
             "name": name,
             "description": description,
             "criteria": (criteria or EntityViewCriteria()).model_dump(mode="json", exclude_defaults=True),
             "columns": [c.model_dump(mode="json") for c in columns],
+            "group_by": [c.model_dump(mode="json") for c in group_by],
         }
         result = self._io.command(contract.create_view, payload)
         return EntityViewRef(result.aggregate_id, name)
@@ -127,9 +130,22 @@ class EntityViews:
         params = {"view_id": ref.id, "entity_id": entity_id(at)}
         return EntityViewContents(ref, self._io.query(contract.view_contents, params, not_found=EntityViewNotFound))
 
-    def table(self, ref: EntityViewRef, *, at: EntityLike) -> ViewTable:
-        """The same with each column's value, its source and whether the caller may edit it."""
-        params = {"view_id": ref.id, "entity_id": entity_id(at)}
+    def table(
+        self,
+        ref: EntityViewRef,
+        *,
+        at: EntityLike,
+        columns: Sequence[ViewColumn] | None = None,
+        group_by: Sequence[ViewColumn] | None = None,
+    ) -> ViewTable:
+        """The same with each column's value, its source and whether the caller may edit it;
+        the columns ``columns`` (None: the view's own), grouped by ``group_by`` (None: the
+        view's own grouping), rows ordered by group."""
+        params: dict[str, Any] = {"view_id": ref.id, "entity_id": entity_id(at)}
+        if columns is not None:
+            params["columns"] = [c.model_dump(mode="json") for c in columns]
+        if group_by is not None:
+            params["group_by"] = [c.model_dump(mode="json") for c in group_by]
         return self._io.query(contract.view_table, params, not_found=EntityViewNotFound)
 
     def list(
@@ -160,6 +176,11 @@ class EntityViews:
     def set_columns(self, ref: EntityViewRef, columns: Sequence[ViewColumn]) -> None:
         payload = {"columns": [c.model_dump(mode="json") for c in columns]}
         self._io.command(contract.set_view_columns, payload, aggregate_id=ref.id, not_found=EntityViewNotFound)
+
+    def set_group_by(self, ref: EntityViewRef, group_by: Sequence[ViewColumn]) -> None:
+        """The view's default grouping (empty: not grouped)."""
+        payload = {"group_by": [c.model_dump(mode="json") for c in group_by]}
+        self._io.command(contract.set_view_group_by, payload, aggregate_id=ref.id, not_found=EntityViewNotFound)
 
     def delete(self, ref: EntityViewRef) -> None:
         self._io.command(contract.delete_view, {}, aggregate_id=ref.id, not_found=EntityViewNotFound)

@@ -9,7 +9,7 @@ description: Use tgzr entity collections and entity views (V3-D66), or write a c
 |---|---|
 | `tgzr.orgs.modules.entity_collections` | the org module: commands, events, queries, the `types` extension point, the `basic` type; its contract and fold import without the org (Python 3.10+) |
 | `tgzr.libs.entity_collections` | clients, no UI, Python 3.10+: `EntityCollections`, `EntityViews`, their services, `testing`; ships this skill |
-| `tgzr.edge.nice_apps.entity_collections` | the Entity Collections app (every member's desktop) |
+| `tgzr.edge.nice_apps.entity_collections` | the Collections app (every member's desktop) |
 
 ## Two concepts, unlinked
 
@@ -57,7 +57,7 @@ with cols.edit(week50, at=seq_id) as e:  # ONE command at the block's end; none 
 - `cols.get_untyped(id, at=...)` gives `dict` attributes for generic tools.
 
 ```python
-from tgzr.orgs.modules.entity_collections.contract import EntityViewCriteria, SettingsColumn
+from tgzr.orgs.modules.entity_collections.contract import EntityColumn, EntityViewCriteria, SettingsColumn
 
 views = EntityViews(session)
 retakes = views.create(
@@ -70,7 +70,16 @@ retakes = views.create(
 )
 views.get(retakes, at=seq_id)  # a sequence of EntityRow below seq_id
 views.table(retakes, at=seq_id)  # rows of cells: value, source, editable
+views.set_group_by(retakes, [EntityColumn(field="type")])  # the view's default grouping
+views.table(retakes, at=seq_id, group_by=[])  # grouped otherwise (here: not grouped)
+views.table(retakes, at=seq_id, columns=[EntityColumn(field="path")])  # other columns: shown_columns
 ```
+
+- **Columns** (and `group_by`, which takes the same kinds): `EntityColumn` (`code`, `name`,
+  `type`, `status`, `path`: the readable path, read-only), `AttributeColumn`, `SettingsColumn`,
+  `CollectionColumn`. Grouped, each table row has `groups` (one cell per `grouped_by` column)
+  and the rows are ordered by them, outermost first (empty values last), the view's order
+  within a group. At most 5 levels.
 
 - A source collection must be bound to the view's root or above (`SourceNotVisible`). It is
   folded **at the entity the view is seen from**.
@@ -150,4 +159,8 @@ sh010 = org.add("shot", "SH010", org.add("episode", "EP01", px), status="lightin
 cols = EntityCollections(org)  # the same fold and refusals as the org
 ```
 
-`FakeOrg` models no permissions, no settings columns and no `view_table`.
+`collections.level_history(ref, at=level)` lists every change made at one level, oldest first,
+with who made it and when (`LevelChange`: `at`, `by`, `by_name`, `kind`, `data`), read from the
+org's log.
+
+`FakeOrg` models no permissions, no settings columns, no `view_table` and no `level_history`.

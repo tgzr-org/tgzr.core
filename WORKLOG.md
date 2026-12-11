@@ -25,6 +25,11 @@ Working status for whoever continues (human or agent). The binding plan is
   an org-wide role granting `entities:write` without viewer on the parent's children, and
   **move** (and rename), which checks `entities:write` on the entity only, not on the new
   parent.
+- (owner, 2026-12-11) A proper org call for a member's name from an event actor
+  (`<issuer>|<subject>`). The entity collections' levels query resolves `changed_by_name` by
+  splitting the actor at its first `|` and building a throwaway `Principal` for
+  `ModuleContext.member_id` (`_actor_names` in its server.py); a `ModuleContext` method taking
+  the actor (or identity) is the module API change to make, then use it there.
 
 ## Status
 
@@ -131,6 +136,61 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
   concurrent run (timing); it passes alone.
 
 ## Next step
+
+**Built 2026-12-11, not committed: entity views' group by and path column (V3-D66 addendum).**
+- `tgzr.orgs.modules.entity_collections`: `EntityColumn(field="path")` (read-only, codes from the
+  top level); a view's default `group_by` (`set_group_by`, event `GroupByChanged` v1, `Created`
+  v1 gains `group_by`, migration `entity_collections_0002`); `view_table` takes `group_by` for
+  one call, rows get `groups` and are ordered by them; it takes `columns` for one call too
+  (`shown_columns`). Library: `table(columns=, group_by=)`,
+  `set_group_by`, `create(group_by=)`, FakeOrg.
+- App: Columns and Group by on a view's page, kept per user (user document `view_layouts`, a
+  `*` badge on the button), Save as view default and Revert to default in their dialog;
+  group headers with counts, folding on click; "seen from" is an `EntityPath`; the Columns dialog reorders by
+  dragging, and each column kind shows its own inputs (entity: a field select; collection: a
+  select of the collections visible from the view's root, then its member fields; the unused
+  `_ColumnForm` removed; a collection column's header is `<collection name>.<field>`); `send` now returns True for commands that give no result (Columns' Save reloads at
+  once). Earlier the same day: Holding clearable (`MentionPicker(clearable=)` in
+  `tgzr.libs.nice`), New view's entity types a completion select.
+- New shared widgets: `tgzr.libs.nice.controls.path_crumbs.PathCrumbs` (sections go up, each
+  `/` lists the children of the section before it: siblings, or below; no org) and `tgzr.edge.nice_client.entity_path.EntityPath` (it over the org's
+  entities, `top=`), next to the mentions pair; in the tgzr-nice-ui and tgzr-nice-app skills.
+  Client API raised to 3.4 for it (owner's OK); the Entity Collections app requires `>=3.4`.
+  A view's cells are edited by clicking anywhere in the cell (empty ones too); columns as wide
+  as their content, the row menu column minimal; the path column `PX/EP01/SH010` (no spaces,
+  no wrap). The collection page's "seen from" is an `EntityPath` too. A collection column's cell
+  of a non-member the caller may add has `Cell.addable`; clicking it asks "The entity <path> is
+  not in the collection <name>, add it?" and adds it at the entity the view is seen from.
+  Under a collection's and a view's name: its description; a view's also its properties
+  (types, text, status, depth, attribute filters, source collections, order).
+  A collection's members show their entity type's icon (no type column) and their path
+  (`PX/T1`), code or name: a Path / Code / Name toggle kept per user (user document
+  `member_display`); paths are read once per parent. The New collection and New view dialogs
+  title the entity they bind to as an `EntityPath`: walking it binds them elsewhere (the view's
+  source collections follow). The list's tab and filters are in the URL (`?tab=views&below=1&type=&holding=`: Back returns
+  to them); a level's `changed_by_name` (the member's display name, resolved in the org) shows
+  instead of the `<issuer>|<subject>` actor;
+  a collection's Add button sits by its member count and opens a dialog with the members input
+  (Path / Code / Name left of the page's action menu);
+  a level's change count opens a dialog listing its history (new query `level_history`, from
+  the log: each change in words with when and who), with Go to <level>;
+  a Filter input (clearable) after the count on a view (code, name, cells; "n of m") and a
+  collection (code, name, label, member values; no drag while filtering); a view's collection
+  cell is edited with its type's field (a choice: a dropdown), as in the collection;
+  the app is now "Collections"; the list's tabs became pages: Quick Access (`/`, collections and
+  views side by side, a column's title opens its page), `/collections` and `/views` (filters in
+  the URL, New); "Seen from" there is the path of `?at=` (absent: the context), walking it
+  changes the address, never the client's context; New binds to that entity;
+  a member's ⋮ menu (collection and view) also shows actions written for an entity, through the
+  new context `entity_collections.member_entity` (EntityRef) and `ActionMenu(..., also=[...])`
+  (nice_client, client API 3.4, unreleased): Show in Entity Browser, Browse Files;
+  action elements waiting for the org's modules now share one read (a page of rows with menus
+  read them once per row before, every 30 s); a view page reads the collection types once;
+  New beside the Collections/Views title, filters as wide as the row, icons before a
+  collection's and a view's name;
+  New collection and New view sit in their tab's panel.
+- Checked: the three packages' tests on SQLite and PostgreSQL (migrations included), ci lint,
+  types, skills, schemas, contracts, docs, py310, workspace. Not checked: the desktop by hand.
 
 **Built 2026-12-11, not committed: `tgzr.edge.nice_apps.demo_data` (60 members).** Demo entities
 to test entity collections with; no org module (the `entities` builtin only). Pages: **Create
