@@ -508,6 +508,14 @@ permissions; a remote UI body (`body_format="remote_ui"`) also needs
 `messages:send_ui`. Outside the desktop (reactions, reactors), use the
 command from `tgzr.orgs.modules.messages.contract`.
 
+## A page's state in the address (client API 3.4)
+
+A page that changes what it shows in place (a selection) puts it in the address so Back
+returns to the previous state: `push_address(app.url("/?entity=<id>"))` from
+`tgzr.edge.nice_client.address`. The page is not drawn again; Back draws the previous
+address's page (its query parameters differ). `replace=True` for the page's first state
+when its address did not say it. `ui.navigate.to` would draw the page again at once.
+
 ## An entity's path to walk (client API 3.4)
 
 `EntityPath` shows an entity's path (`PX / EP01 / SH010`): a code goes up to

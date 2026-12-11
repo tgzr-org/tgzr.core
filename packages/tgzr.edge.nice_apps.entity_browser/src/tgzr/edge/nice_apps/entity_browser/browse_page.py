@@ -31,6 +31,7 @@ from tgzr.edge.nice_apps.entity_browser.model import (
     visible,
 )
 from tgzr.edge.nice_client.actions import ActionBar, ActionContextMenu, has_candidates
+from tgzr.edge.nice_client.address import push_address
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.libs.nice.layout.resize_handle import resize_handle
 from tgzr.orgs.contract.builtins import entities
@@ -60,8 +61,9 @@ CSS = """
 
 @app.page("/", title="Browse")
 async def browse_page(entity: str | None = None) -> None:
-    """``?entity=<id>``: open on that entity (the Show in Entity Browser action); else on the
-    client's context."""
+    """``?entity=<id>``: open on that entity (the Show in Entity Browser action); ``?entity=``
+    (empty): on the org's roots; absent: on the client's context. Each selection goes to the
+    address (Back returns to the previous one)."""
     rt = app.context.runtime
     session = rt.require_session()
     # Handlers run in the slot of the element clicked, which a render deletes:
@@ -72,6 +74,7 @@ async def browse_page(entity: str | None = None) -> None:
     containers: set[str] = set()
     opts = current_settings()
     seen = state.revision
+    first = {"render": True}  # the address the page opened with is replaced, not pushed
     widths: list[int] = []  # per open column, once resized; the others use the default width
     search_type: str | None = None  # the search's type filter (this page only)
     found: SearchPage | None = None  # the results shown; None: the results pane is closed
@@ -260,7 +263,9 @@ async def browse_page(entity: str | None = None) -> None:
             asyncio.ensure_future(apply(before))
 
     async def open_context() -> bool:
-        """Open on ``?entity=``, else on the client's context."""
+        """Open on ``?entity=``, else on the client's context (``?entity=`` empty: the roots)."""
+        if entity == "":
+            return False
         entity_id = entity or (app.context.entity.id if app.context.entity is not None else None)
         if entity_id is None:
             return False
@@ -479,6 +484,10 @@ async def browse_page(entity: str | None = None) -> None:
         """Rebuild the path, the columns and the pane. Rebuilding the columns resets
         the horizontal scroll: it goes back to the right end, where the selected
         entity's column is (smoothly when ``scroll``: a new column)."""
+        selected = cols.selected
+        # The first address replaces the one the page was opened with (Back skips it).
+        push_address(app.url(f"/?entity={selected.id if selected else ''}"), replace=first["render"], client=client)
+        first["render"] = False
         crumbs.refresh()
         columns.refresh()
         results_pane.refresh()  # the selected result follows the selection

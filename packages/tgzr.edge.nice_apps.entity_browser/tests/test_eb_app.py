@@ -97,6 +97,26 @@ async def test_the_page_opens_on_the_entity_it_is_given(user: User, started):
     assert rt.context.entity is not None and rt.context.entity.id == ids["T1"]
 
 
+async def test_each_selection_is_in_the_address_and_back_returns_to_it(user: User, started):
+    """Back walks the selections (not straight out of the page); ``?entity=`` empty: the roots."""
+    rt, ids = started
+    await user.open(f"{URL}/?entity=")  # the roots, whatever the context
+    await user.should_see(marker="eb-item-PX")
+    await user.should_not_see(marker="eb-crumb-PX")
+    user.find(marker="eb-item-PX").click()
+    await until(lambda: user.back_history[-1] == f"{URL}/?entity={ids['PX']}", timeout=10)
+    await user.should_see(marker="eb-item-T1")
+    user.find(marker="eb-item-T1").click()
+    await until(lambda: user.back_history[-1] == f"{URL}/?entity={ids['T1']}", timeout=10)
+    await user.should_see(marker="eb-crumb-T1")
+    user.navigate.back()  # PX again
+    await user.should_not_see(marker="eb-crumb-T1", retries=60)
+    await user.should_see(marker="eb-crumb-PX")
+    user.navigate.back()  # the roots
+    await user.should_not_see(marker="eb-crumb-PX", retries=60)
+    await user.should_see(marker="eb-item-PX")
+
+
 @pytest.fixture
 def default_settings():
     """The test changes the saved settings: back to the defaults after it."""

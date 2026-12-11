@@ -34,3 +34,7 @@ Its own actions, in its two contexts and in the entity menus of Native Apps' Env
 **Make current** (the entity becomes the client's context; greyed out when it already is), and,
 in those other apps only, **Show in Entity Browser**: it opens the Browse page on
 the entity, `/apps/entity_browser/?entity=<id>`, without changing the client's context.
+
+The Browse page keeps its selection in the address: each entity selected pushes
+`?entity=<id>` (`?entity=` empty: the org's roots), so Back returns to the previous selection
+instead of leaving the page; without `?entity` the page opens on the client's context.

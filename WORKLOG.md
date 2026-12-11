@@ -30,6 +30,16 @@ Working status for whoever continues (human or agent). The binding plan is
   splitting the actor at its first `|` and building a throwaway `Principal` for
   `ModuleContext.member_id` (`_actor_names` in its server.py); a `ModuleContext` method taking
   the actor (or identity) is the module API change to make, then use it there.
+- (owner, 2026-12-11) Back without redrawing a page that keeps its state in the address
+  (the Entity Browser's `?entity=`, later the Collections pages' `?at=` and filters). Today
+  `push_address` (nice_client, client API 3.4) moves the address, and Back draws the page again
+  because `entity` is a page argument. The idea: the page stops declaring `entity` as an
+  argument (it reads `?entity=` from the address when it is built), a click calls
+  `ui.navigate.to` (NiceGUI then only pushes the history entry, the page's arguments did not
+  change), and one handler per client on the router's public `on_path_changed` does what a
+  click does on Back/Forward (open the columns down to that entity; empty: the roots). The
+  router has no way to remove a handler, hence one per client sent to the page shown. The
+  owner is not sure it is not too hacky: decide before doing it.
 
 ## Status
 
@@ -188,6 +198,9 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
   read them once per row before, every 30 s); a view page reads the collection types once;
   New beside the Collections/Views title, filters as wide as the row, icons before a
   collection's and a view's name;
+  the Entity Browser keeps its selection in the address (`?entity=<id>`, empty: the roots;
+  absent: the context), so Back walks the selections; new `nice_client.address.push_address`
+  (client API 3.4) moves the address and the sub pages' route without drawing again;
   New collection and New view sit in their tab's panel.
 - Checked: the three packages' tests on SQLite and PostgreSQL (migrations included), ci lint,
   types, skills, schemas, contracts, docs, py310, workspace. Not checked: the desktop by hand.
