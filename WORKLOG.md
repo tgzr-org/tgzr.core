@@ -63,6 +63,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | M8 Headless and farm | mostly built (handoff-2026-11-28-M8): V3-D48, V3-D52, V3-D53, jobs, job tokens, Deadline, reactor declarations/heartbeats/exports; open: the reactor supervisors, the end-to-end farm check with one trace |
 | After M8: settings (V3-D49) | core and admin UI editor built 2026-11-28; the client Manage view editor left |
 | ANDARTECH sub-folders + AppUI (V3-D69, V3-D70) | built 2026-12-12, released in 0.336.2 (handoff-2026-12-12-subfolders-appui); reply to ANDARTECH: `../andartech-reply-filespec-subpaths.md` |
+| Storage local folder marker (V3-D71) | built 2026-12-12, not committed, not released (handoff-2026-12-12-local-folder-marker); also fixes the `tgzr-naming` and `tgzr-native-apps` skill frontmatters broken in 0.336.2 |
 
 ## M1 progress (2026-11-23)
 

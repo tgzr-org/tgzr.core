@@ -4,6 +4,7 @@
   ``tgzr.storage.backends``), ``Entry``, the errors;
 - :mod:`.nas`: the NAS backend;
 - :mod:`.config`: this computer's configuration (local folders, client fields, the keyring);
+- :mod:`.local_folder`: the marker in each local folder (V3-D71);
 - :mod:`.storages`: ``Storages`` and ``Storage`` (browse, create, pull, push, delete, details);
 - :mod:`.stamps`: what a push records with a file in the storage (hash, pusher, time);
 - :mod:`.record`: this computer's record of each file's last copy (SQLite), the statuses;
@@ -20,6 +21,7 @@ from .plugin import (
     Conflict,
     Entry,
     InvalidPath,
+    LocalFolderClash,
     NoBackend,
     NotAllowed,
     NotConfigured,
@@ -43,6 +45,7 @@ __all__ = [
     "Entry",
     "InvalidPath",
     "Item",
+    "LocalFolderClash",
     "KeyringSecrets",
     "MemorySecrets",
     "NoBackend",

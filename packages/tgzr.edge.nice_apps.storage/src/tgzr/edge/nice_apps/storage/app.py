@@ -293,12 +293,16 @@ def _local_folder(storages: Storages, row: StorageRow) -> None:
             if folder is not None:
                 entry.value = str(folder)
 
-        def save() -> None:
+        async def save() -> None:
             raw = (entry.value or "").strip()
             if raw and not Path(raw).expanduser().is_absolute():
                 ui.notify("Give the whole path of a folder, e.g. /home/me/projects or D:\\projects", type="warning")
                 return
-            storages.config.set_local_root(row.name, str(Path(raw).expanduser()) if raw else None)
+            try:  # checks the folder, writes its marker (V3-D71); asks the org
+                await io(storages.set_local_root, row.name, str(Path(raw).expanduser()) if raw else None)
+            except StorageError as e:
+                ui.notify(str(e), type="negative", multi_line=True)
+                return
             ui.notify(f"{row.name}: local folder {'saved' if raw else 'forgotten'}", type="positive")
 
         ui.button(icon="folder", on_click=pick).props("flat dense").tooltip("Choose a folder")

@@ -169,7 +169,7 @@ async def admin(tmp_path, nas):
     core.reset()
 
 
-async def test_a_member_sets_this_computer_s_folder(user: User, member, tmp_path):
+async def test_a_member_sets_this_computer_s_folder(user: User, member, tmp_path, nas):
     _manager, storages, _org = member
     await user.open("/apps/storage")
     await user.should_see(marker="st-storage-projects")
@@ -179,9 +179,15 @@ async def test_a_member_sets_this_computer_s_folder(user: User, member, tmp_path
     user.find(marker="st-local-save-projects").click()
     assert storages.local_root("projects") is None  # refused: not a whole path
     local = tmp_path / "local"
+    user.find(marker="st-local-projects").clear().type(str(nas))
+    user.find(marker="st-local-save-projects").click()
+    await user.should_see("copy files onto themselves")  # the NAS folder itself (V3-D71)
+    assert storages.local_root("projects") is None
     user.find(marker="st-local-projects").clear().type(str(local))
     user.find(marker="st-local-save-projects").click()
+    await user.should_see("local folder saved")
     assert storages.local_root("projects") == local
+    assert (local / ".tgzr" / "local_folder.json").is_file()  # created with its marker
 
 
 async def test_browse_shows_where_items_are_and_acts_on_them(user: User, member, tmp_path, nas, monkeypatch):

@@ -285,3 +285,139 @@ def test_a_file_never_copied_from_here(storages, tmp_path, nas):
             s.pull("shots/sh040")
         assert refused.value.paths == ["shots/sh040/b.exr"]  # a.exr: same content, by its stamp
         assert s.browse("shots/sh040")[0].status == "in_sync"
+
+
+# -- the local folder's marker (V3-D71) ---------------------------------------------------------
+
+
+def test_setting_the_local_folder_writes_its_marker(storages, tmp_path):
+    from tgzr.libs.storage.local_folder import read_marker
+
+    local = tmp_path / "new" / "place"  # missing: created
+    storages.set_local_root("projects", str(local))
+    assert storages.local_root("projects") == local
+    marker = read_marker(local)
+    assert marker is not None
+    assert (marker.org, marker.storage, marker.storage_id, marker.type) == (
+        "https://org.test",
+        "projects",
+        "id-projects",
+        "nas",
+    )
+    assert len(marker.token) == 32 and marker.computer and marker.set_at is not None
+    with storages.storage("projects") as s:
+        assert [e.name for e in s.browse()] == ["shots", "readme.txt"]  # .tgzr never listed
+        (local / "a.txt").write_text("a")
+        assert s.push() == ["a.txt"]  # .tgzr never pushed
+    storages.set_local_root("projects", None)
+    assert storages.local_root("projects") is None and read_marker(local) is None
+    assert not (local / ".tgzr").exists()
+
+
+def test_the_old_folder_s_marker_goes_with_a_new_folder(storages, tmp_path):
+    from tgzr.libs.storage.local_folder import read_marker
+
+    storages.set_local_root("projects", tmp_path / "one")
+    storages.set_local_root("projects", tmp_path / "two")
+    assert read_marker(tmp_path / "one") is None and read_marker(tmp_path / "two") is not None
+
+
+@pytest.mark.parametrize("where", ["itself", "inside", "holds"])
+def test_a_local_folder_the_nas_sees_is_refused(storages, tmp_path, nas, where):
+    from tgzr.libs.storage import LocalFolderClash
+    from tgzr.libs.storage.local_folder import read_marker
+
+    local = {"itself": nas, "inside": nas / "shots", "holds": tmp_path}[where]
+    before = storages.local_root("projects")
+    with pytest.raises(LocalFolderClash, match="copy files onto themselves"):
+        storages.set_local_root("projects", str(local))
+    assert storages.local_root("projects") == before  # unchanged
+    assert read_marker(local) is None and not (local / ".tgzr").exists()  # removed
+
+
+def test_the_nas_folder_through_another_path_is_refused(storages, tmp_path, nas):
+    from tgzr.libs.storage import LocalFolderClash
+
+    link = tmp_path / "link"
+    link.symlink_to(nas, target_is_directory=True)
+    with pytest.raises(LocalFolderClash, match="NAS folder itself"):
+        storages.set_local_root("projects", str(link))
+
+
+def test_a_marker_seen_in_the_storage_is_refused(storages, tmp_path, nas, monkeypatch):
+    """The same share mounted twice: the NAS folder holds the marker just written (simulated by
+    copying it there as it is written)."""
+    from tgzr.libs.storage import LocalFolderClash, local_folder
+
+    write = local_folder.write_marker
+
+    def mirrored(folder, marker):
+        write(folder, marker)
+        write(nas, marker)
+
+    monkeypatch.setattr("tgzr.libs.storage.storages.write_marker", mirrored)
+    with pytest.raises(LocalFolderClash, match="reached through another path"):
+        storages.set_local_root("projects", str(tmp_path / "mount2"))
+
+
+@pytest.mark.parametrize("where", ["same", "inside", "holds"])
+def test_two_storages_never_share_a_local_folder(tmp_path, nas, where):
+    from tgzr.libs.storage import LocalFolderClash
+
+    org = FakeOrg([nas_row("projects", nas), nas_row("plates", tmp_path / "nas2")])
+    (tmp_path / "nas2").mkdir()
+    s = org.storages(tmp_path / "apps" / "storage", {"nas": NasBackend})
+    s.set_local_root("plates", tmp_path / "work" / "plates")
+    local = {
+        "same": tmp_path / "work" / "plates",
+        "inside": tmp_path / "work" / "plates" / "x",
+        "holds": tmp_path / "work",
+    }[where]
+    with pytest.raises(LocalFolderClash, match="storage 'plates'"):
+        s.set_local_root("projects", local)
+    assert s.local_root("projects") is None
+
+
+def test_a_marker_of_another_org_above_is_refused(storages, tmp_path):
+    from tgzr.libs.storage import LocalFolderClash
+    from tgzr.libs.storage.local_folder import new_marker, write_marker
+
+    write_marker(tmp_path / "theirs", new_marker("https://other.org", "renders", "id-x", "nas"))
+    with pytest.raises(LocalFolderClash, match="storage 'renders' of https://other.org"):
+        storages.set_local_root("projects", tmp_path / "theirs" / "mine")
+    with pytest.raises(LocalFolderClash, match="is the local folder of storage 'renders'"):
+        storages.set_local_root("projects", tmp_path / "theirs")
+
+
+def test_opening_checks_the_local_folder(storages, tmp_path, nas):
+    from tgzr.libs.storage import LocalFolderClash
+    from tgzr.libs.storage.local_folder import new_marker, read_marker, write_marker
+
+    local = tmp_path / "local"  # set without a marker (before V3-D71)
+    with storages.storage("projects") as s:
+        s.list()
+    assert read_marker(local) is not None and read_marker(local).storage == "projects"  # written
+    write_marker(local, new_marker("https://org.test", "plates", "id-plates", "nas"))
+    with pytest.raises(LocalFolderClash, match="local folder of storage 'plates'"):
+        storages.storage("projects").list()
+    # an admin points the NAS at the local folder: refused, and the marker kept
+    write_marker(local, new_marker("https://org.test", "projects", "id-projects", "nas"))
+    storages.session.rows[0] = nas_row("projects", local)
+    with pytest.raises(LocalFolderClash, match="NAS folder itself"):
+        storages.storage("projects").list()
+    assert read_marker(local) is not None
+
+
+def test_setting_twice_at_once_is_one_after_the_other(storages, tmp_path, nas):
+    """A double click on Save: two threads, each refused or saved cleanly."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tgzr.libs.storage import LocalFolderClash
+
+    with ThreadPoolExecutor(2) as pool:
+        refused = [pool.submit(storages.set_local_root, "projects", nas) for _ in range(2)]
+        for f in refused:
+            assert isinstance(f.exception(), LocalFolderClash)
+        saved = [pool.submit(storages.set_local_root, "projects", tmp_path / "here") for _ in range(2)]
+        assert [f.result() for f in saved] == [None, None]
+    assert storages.local_root("projects") == tmp_path / "here" and not (nas / ".tgzr").exists()

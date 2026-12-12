@@ -25,11 +25,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from tgzr.orgs.modules.storage.contract import Credentials, StorageType
 
 from .stamps import Stamp, file_sha256
+
+if TYPE_CHECKING:
+    from .local_folder import LocalMarker
 
 __all__ = [
     "BACKENDS_GROUP",
@@ -37,6 +40,7 @@ __all__ = [
     "Conflict",
     "Entry",
     "InvalidPath",
+    "LocalFolderClash",
     "NoBackend",
     "NotAllowed",
     "NotConfigured",
@@ -66,6 +70,11 @@ class NoBackend(StorageError):
 
 class NotConfigured(StorageError):
     """This computer misses something (the local folder, a client field)."""
+
+
+class LocalFolderClash(NotConfigured):
+    """This computer's local folder of a storage is the storage itself (or inside it, or holds
+    it), or belongs to another storage: pick another folder (V3-D71)."""
 
 
 class NotAllowed(StorageError):
@@ -155,6 +164,12 @@ class StorageBackend:
     def delete(self, path: str) -> None:
         """Delete the file, or the folder with its content, at ``path``."""
         raise NotImplementedError
+
+    def local_folder_problem(self, local: Path, marker: LocalMarker) -> str | None:
+        """Why this storage sees the local folder ``local`` (whose marker is ``marker``, at
+        ``.tgzr/local_folder.json``), or None. Pulls and pushes would copy files onto themselves.
+        The default cannot tell: None. Called with the backend built, before any operation."""
+        return None
 
     def close(self) -> None:
         """Release connections (called when the backend is replaced or the storage closed)."""

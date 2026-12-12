@@ -10,6 +10,7 @@ from typing import Any
 
 from tgzr.orgs.modules.storage.contract import NAS, Credentials, NasConfig, current_platform
 
+from .local_folder import LocalMarker, read_marker
 from .paths import local_path
 from .plugin import Entry, NotConfigured, NotFound, StorageBackend
 from .stamps import RESERVED, Stamp, sidecar_path
@@ -34,6 +35,21 @@ class NasBackend(StorageBackend):
         self.root = Path(root)
         if not self.root.is_dir():
             raise NotConfigured(f"{self.root} is not reachable from this computer: mount the NAS")
+
+    def local_folder_problem(self, local: Path, marker: LocalMarker) -> str | None:
+        """The local folder is the NAS folder, inside it or holds it (paths resolved), or the NAS
+        folder holds the local folder's marker (the same folder through another mount)."""
+        here, root = local.resolve(), self.root.resolve()
+        if here == root:
+            return f"{local} is the NAS folder itself"
+        if root in here.parents:
+            return f"{local} is inside the NAS folder {self.root}"
+        if here in root.parents:
+            return f"{local} holds the NAS folder {self.root}"
+        seen = read_marker(root)
+        if seen is not None and seen.token == marker.token:
+            return f"{local} is the NAS folder {self.root}, reached through another path"
+        return None
 
     def _path(self, path: str) -> Path:
         return local_path(self.root, path)

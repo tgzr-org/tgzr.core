@@ -1,6 +1,6 @@
 ---
 name: tgzr-storage
-description: Use tgzr storages (V3-D63), the org's named places apps move files to and from (a NAS, S3, FTP), or add a storage type. Use when an app, a script, a native app or a reactor pulls, pushes, lists, creates or deletes files in a storage (StorageService, tgzr.libs.storage.Storages), when configuring a storage on a computer (local folder, client fields, keyring), when writing a storage type (a StorageType contract, a StorageTypeProvider with its issue function contributed to storage.types, a StorageBackend with the tgzr.storage.backends entry point), when testing a backend (tgzr.libs.storage.testing.FakeOrg), or when reacting to storage.Storage events.
+description: Use tgzr storages (V3-D63), the org's named places apps move files to and from (a NAS, S3, FTP), or add a storage type. Use when an app, a script, a native app or a reactor pulls, pushes, lists, creates or deletes files in a storage (StorageService, tgzr.libs.storage.Storages), when configuring a storage on a computer (local folder and its .tgzr/local_folder.json marker, client fields, keyring), when writing a storage type (a StorageType contract, a StorageTypeProvider with its issue function contributed to storage.types, a StorageBackend with the tgzr.storage.backends entry point), when testing a backend (tgzr.libs.storage.testing.FakeOrg), or when reacting to storage.Storage events.
 ---
 
 # Storages for tgzr
@@ -30,6 +30,14 @@ the credentials at each use.
 
 Anything missing is an error that says what to do (`NotConfigured`, `NotAllowed`, `NoBackend`,
 `UnknownStorage`, `InvalidPath`, all `StorageError`). Never guess a path.
+
+**The local folder's marker** (V3-D71): `<local folder>/.tgzr/local_folder.json` (`org`,
+`storage`, `storage_id`, `type`, a random `token`, `computer`, `set_at`; no secrets), written by
+`tgzr.libs.storage` for every type (`tgzr.libs.storage.local_folder`). A local folder the
+storage itself sees (a NAS folder, inside it, holding it, or another mount of it), or one that
+is, holds or is inside another storage's local folder, is refused with `LocalFolderClash` (a
+`NotConfigured`): when it is set, and when the storage opens. A tool can read the marker to find
+a file's storage offline.
 
 ## Using storages
 
@@ -81,7 +89,7 @@ from tgzr.libs.storage import Storages, storages_folder
 from tgzr.orgs.connect.home import org_apps_dir
 
 storages = Storages(session.org_url, storages_folder(org_apps_dir(home, session.org_url)), session)
-storages.config.set_local_root("renders", "/work/renders")  # once per computer
+storages.set_local_root("renders", "/work/renders")  # once per computer: checked, created, marked
 with storages.storage("renders") as renders:  # closes the backend's connections
     renders.pull("shots/sh010")
 ```
@@ -172,6 +180,11 @@ github = "acme.storage_github_backend:GithubBackend"
 `Storage` does the rest: folder walks, the local folder, and renewing credentials (by
 building the backend again).
 
+**Optional:** `local_folder_problem(self, local: Path, marker: LocalMarker) -> str | None`, the
+reason the storage sees this computer's local folder (pulls and pushes would copy files onto
+themselves), or None; the default cannot tell. The NAS backend compares resolved paths and looks
+for the marker's `token` in its folder. Called once per `Storage`, the backend built.
+
 **Test a backend without an org:**
 
 ```python
@@ -179,7 +192,7 @@ from tgzr.libs.storage.testing import FakeOrg, row
 
 org = FakeOrg([row("code", "github", config)], credentials=Credentials(values={"token": "t"}))
 storages = org.storages(tmp_path / "cfg", {"github": GithubBackend})
-storages.config.set_local_root("code", str(tmp_path / "local"))
+storages.config.set_local_root("code", str(tmp_path / "local"))  # unchecked; the marker is written at opening
 with storages.storage("code") as s:
     assert s.pull("docs") == [...]
 ```

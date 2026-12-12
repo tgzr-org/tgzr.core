@@ -13,11 +13,16 @@ One way to decide each thing: the storage's definition and credentials come from
 each ``storage()`` call, credentials again before they expire), its backend from the
 installed plugins (by type), its local folder and client fields from this computer's
 configuration. A missing piece is an error saying what to do.
+
+The local folder holds a marker (:mod:`.local_folder`, V3-D71), written when it is set
+(:meth:`Storages.set_local_root`) and checked when the storage opens: a local folder the storage
+itself sees, or one of another storage, is refused (:class:`LocalFolderClash`).
 """
 
 from __future__ import annotations
 
 import tempfile
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,12 +34,14 @@ from tgzr.orgs.modules.storage import contract
 from tgzr.orgs.modules.storage.contract import Credentials, StorageRow
 
 from .config import ConfigFile, SecretStore
+from .local_folder import LocalMarker, find_marker_above, new_marker, read_marker, remove_marker, write_marker
 from .paths import child, local_path, storage_path
 from .plugin import (
     BrokenBackend,
     Conflict,
     Entry,
     InvalidPath,
+    LocalFolderClash,
     NoBackend,
     NotAllowed,
     NotConfigured,
@@ -146,6 +153,7 @@ class Storages:
             found, self.broken = load_backends()
             backends = found
         self.backends: dict[str, type[StorageBackend]] = dict(backends)
+        self._setting = threading.Lock()  # one set_local_root at a time (a double click)
 
     # -- definitions ------------------------------------------------------------------------
 
@@ -174,6 +182,91 @@ class Storages:
         root = self.config.load().of(name).local_root
         return Path(root) if root else None
 
+    def set_local_root(self, name: str, folder: str | Path | None) -> None:
+        """Set this computer's local folder of storage ``name`` (created when missing), or forget
+        it (None). Refused with :class:`LocalFolderClash`, the configuration unchanged, when the
+        folder is, holds or is inside another storage's local folder, or the storage sees it
+        (:meth:`StorageBackend.local_folder_problem`). Writes the folder's marker (V3-D71);
+        forgetting removes it. Asks the org for the storage's credentials."""
+        with self._setting:
+            self._set_local_root(name, folder)
+
+    def _set_local_root(self, name: str, folder: str | Path | None) -> None:
+        row = self.definition(name)
+        old = self.local_root(name)
+        if folder is None or str(folder) == "":
+            if old is not None:
+                found = read_marker(old)
+                if found is not None and found.storage_id == row.id and found.org == self.org_url:
+                    remove_marker(old)
+            self.config.set_local_root(name, None)
+            return
+        local = Path(folder).expanduser()
+        if not local.is_absolute():
+            raise NotConfigured(f"storage {name!r}: give the whole path of a folder, not {str(folder)!r}")
+        self._refuse_shared(name, row, local)
+        cls = self.backend_class(row.type)
+        storage_type = cls.type
+        local.mkdir(parents=True, exist_ok=True)
+        marker = new_marker(self.org_url, name, row.id, row.type)
+        write_marker(local, marker)
+        try:
+            with Storage(
+                self, row, cls, self._config_of(row, storage_type), self.config.client(name, storage_type.client), local
+            ) as storage:
+                storage.check_local_folder(marker)
+        except BaseException:
+            remove_marker(local)
+            raise
+        if old is not None and old.resolve() != local.resolve():
+            found = read_marker(old)
+            if found is not None and found.storage_id == row.id and found.org == self.org_url:
+                remove_marker(old)
+        self.config.set_local_root(name, str(local))
+
+    def _refuse_shared(self, name: str, row: StorageRow, local: Path) -> None:
+        """Refuse a folder that is, holds or is inside another storage's local folder: this
+        org's (this computer's configuration), or any marker in it or above it."""
+        here = local.resolve()
+        for other, entry in sorted(self.config.load().storages.items()):
+            if other == name or not entry.local_root:
+                continue
+            there = Path(entry.local_root).resolve()
+            if here == there:
+                how = "is"
+            elif there in here.parents:
+                how = "is inside"
+            elif here in there.parents:
+                how = "holds"
+            else:
+                continue
+            raise LocalFolderClash(
+                f"storage {name!r}: {local} {how} the local folder of storage {other!r} ({there}); "
+                "pick a separate folder"
+            )
+        mine = LocalMarker(org=self.org_url, storage=name, storage_id=row.id, type=row.type, token="")
+        found = read_marker(here)
+        if found is not None and not found.same_storage(mine):
+            raise LocalFolderClash(
+                f"storage {name!r}: {local} is the local folder of {found.describe()} "
+                f"(its {local / '.tgzr' / 'local_folder.json'}); pick another folder"
+            )
+        above = find_marker_above(here)
+        if above is not None and not above[1].same_storage(mine):
+            raise LocalFolderClash(
+                f"storage {name!r}: {local} is inside {above[0]}, the local folder of {above[1].describe()}; "
+                "pick a separate folder"
+            )
+
+    def _config_of(self, row: StorageRow, storage_type: Any) -> Any:
+        try:
+            return storage_type.config.model_validate(row.config)
+        except ValidationError as e:
+            raise StorageError(
+                f"storage {row.name!r}: its configuration does not fit this computer's {storage_type.title} backend "
+                f"({e.error_count()} problem(s)): update the backend's package"
+            ) from None
+
     # -- a storage ---------------------------------------------------------------------------
 
     def storage(self, name: str) -> Storage:
@@ -181,13 +274,7 @@ class Storages:
         row = self.definition(name)
         cls = self.backend_class(row.type)
         storage_type = cls.type
-        try:
-            config = storage_type.config.model_validate(row.config)
-        except ValidationError as e:
-            raise StorageError(
-                f"storage {name!r}: its configuration does not fit this computer's {storage_type.title} backend "
-                f"({e.error_count()} problem(s)): update the backend's package"
-            ) from None
+        config = self._config_of(row, storage_type)
         root = self.local_root(name)
         if root is None:
             raise NotConfigured(f"set the local folder of storage {name!r} on this computer (Storage > {name})")
@@ -220,6 +307,7 @@ class Storage:
         self._client = client
         self._backend: StorageBackend | None = None
         self._credentials: Credentials | None = None
+        self._checked = False  # the local folder (V3-D71), at the first backend
         self.record = Record(storages.folder / "sync.sqlite", row.id, local_root)
 
     def __enter__(self) -> Storage:
@@ -241,7 +329,38 @@ class Storage:
             self.close()
             self._credentials = self.storages.credentials(self.name)
             self._backend = self._class(self._config, self._credentials, self._client)
+            if not self._checked:
+                try:
+                    self.check_local_folder()
+                except BaseException:
+                    self.close()
+                    raise
         return self._backend
+
+    def check_local_folder(self, marker: LocalMarker | None = None) -> None:
+        """Refuse a local folder of another storage, or one this storage sees
+        (:class:`LocalFolderClash`; the marker stays). Without ``marker``, the folder's own;
+        a folder without one (created when missing) gets one."""
+        self._checked = True
+        if marker is None:
+            row = self.row
+            mine = new_marker(self.storages.org_url, row.name, row.id, row.type)
+            found = read_marker(self.local_root)
+            if found is None:
+                write_marker(self.local_root, mine)
+                found = mine
+            elif not found.same_storage(mine):
+                raise LocalFolderClash(
+                    f"storage {self.name!r}: its local folder {self.local_root} is the local folder of "
+                    f"{found.describe()}; set another one (Storage > {self.name})"
+                )
+            marker = found
+        problem = self.backend.local_folder_problem(self.local_root, marker)
+        if problem:
+            raise LocalFolderClash(
+                f"storage {self.name!r}: {problem}; pulls and pushes would copy files onto themselves. "
+                f"Set a local folder on this computer, outside the storage (Storage > {self.name})"
+            )
 
     @property
     def member_id(self) -> str | None:
