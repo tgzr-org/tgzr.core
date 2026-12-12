@@ -1,6 +1,6 @@
 ---
 name: tgzr-naming
-description: Use tgzr naming (V3-D64), which says where each entity's folders, files and DCC scene items go and which entity a path names, or write a naming scheme. Use when an app, a script, a DCC plugin or a reactor needs an entity's folder or a file name (NamingService, tgzr.libs.naming.Naming, FileSpec), finds the entity of a path (entity_of, Located), places entities in a Blender scene as collections (tgzr.dcc.blender.naming), chooses a top-level entity's scheme (the naming.scheme settings key), writes a scheme (a NamingScheme subclass with the tgzr.naming.schemes entry point, a SchemeProvider contributed to naming.schemes), or tests one (tgzr.libs.naming.testing).
+description: Use tgzr naming (V3-D64), which says where each entity's folders, files and DCC scene items go and which entity a path names, or write a naming scheme. Use when an app, a script, a DCC plugin or a reactor needs an entity's folder or a file name (NamingService, tgzr.libs.naming.Naming, FileSpec), finds the entity of a path (entity_of, Located), names files in an entity's sub-folders (FileSpec.folder, NamingScheme.sub_folders: work/ and pub/ folders), places entities in a Blender scene as collections (tgzr.dcc.blender.naming), chooses a top-level entity's scheme (the naming.scheme settings key), writes a scheme (a NamingScheme subclass with the tgzr.naming.schemes entry point, a SchemeProvider contributed to naming.schemes), or tests one (tgzr.libs.naming.testing).
 ---
 
 # Naming for tgzr
@@ -22,22 +22,27 @@ bring.
 POSIX, relative to a storage's root (combine with `tgzr.libs.storage.paths.local_path`):
 
 ```
-<top-level code>/<segments of each entity below the top-level entity>/<file name>
+<top-level code>/<segments of each entity below the top-level entity>/[<sub-folder>/...]<file name>
 PX/EP01/SH010/SH010-comp_main-v012.exr          (default)
 PX/episode_EP01/shot_SH010/SH010-comp-v012.exr  (typed)
+PX/EP01/SH010/anim/pub/anim/v003/<file name>    (a scheme giving tasks work/ and pub/)
 ```
 
 - The **top-level entity's folder is always its code**: a path finds its top-level entity,
   and so its scheme.
 - The **scheme names the rest**: one or more nested folders per entity (`shots/SH010` is
   allowed), and file names.
-- A **file always belongs to an entity** and lives in its folder.
+- A **file always belongs to an entity** and lives in its folder, or below one of the
+  entity's **sub-folders** when its scheme declares some (V3-D69): `sub_folders(chain)`, per
+  entity (for example `work` and `pub` for tasks only). `default` and `typed` declare none.
+  Below a sub-folder, every name is a file or folder of that entity (no entity lives there).
 - **Refused, never rewritten:**
   - `Unnameable`: a character Windows, macOS or Linux refuses (`<>:"/\|?*`, control
     characters), a name ending with a dot or a space, `CON`/`NUL`/`COM1`..., `.tgzr`, more than
     100 characters;
   - `Ambiguous`: two siblings whose folders are the same **without case**, or where one's
-    folders start with all of the other's;
+    folders start with all of the other's, or a child whose folder is one of its parent's
+    sub-folders;
   - `NoEntity`: no top-level entity matches, or the caller may not read the entity's ancestors;
   - `UnknownScheme`: the scheme's client package is not on this computer.
 
@@ -62,7 +67,15 @@ naming.check(top_level_id)  # a top-level entity's id: [Problem(entity, reason)]
   is set when the rest is one file name the scheme gave. A path that goes on below the deepest
   entity it reaches (folders that are not entities) raises `NoEntity`, with `e.located` set;
   pass `allow_partial_match=True` to get that deepest entity instead (`located.partial`).
-- `FileSpec(ext, name="", version=None)`: under `default` the name is
+- **Sub-folders:** `FileSpec(folder=("pub", "anim", "v003"), name=..., version=3, ext=...)`
+  puts the file below the entity's folder. `folder[0]` must be one of the entity's
+  sub-folders, spelled as the scheme gives it (otherwise `Unnameable`, naming the ones it has);
+  each segment is checked. On the way back, any name below a sub-folder belongs to the entity,
+  never a partial match: `located.folder` (`("pub", "anim_cache", "v003")`), `located.name`
+  (`"lola.abc"`, the last segment), `located.sub_folder` (`"pub"`), and `located.spec` with its
+  `folder` set when the scheme gave the name (`None` otherwise). An unknown folder anywhere
+  else is still a partial match, so a mistyped code is caught.
+- `FileSpec(ext, name="", version=None, folder=())`: under `default` the name is
   `<code>[-<name>][-v###].<ext>`. A `name` with `-`, or one that reads as a version (`v2`), is
   `Unnameable`. `_` is fine.
 - Without a session (`Naming(session)` directly): any object with `query(ref, params)` and
@@ -131,6 +144,10 @@ class MineScheme(DefaultScheme):  # or NamingScheme, with all five methods
 
 - A scheme is a **pure function** of the chain from the top-level entity to the entity (`EntityRow`:
   `type`, `code`, `name`, `attributes`): no network, no settings beyond `self.options`.
+- **Sub-folders** (optional): override `sub_folders(chain) -> tuple[str, ...]` (default `()`),
+  for example `("work", "pub") if chain[-1].type in ("shot_task", "asset_task") else ()`.
+  `file_name` gets the spec with its `folder`, so files may be named differently there;
+  `parse_file_name` gets the name only (`Naming` sets `folder` from the path).
 - `segments(entity, parents)` is never called for the top-level entity.
 - **Path → entity is not parsed.** `Naming` walks the tree and matches each child's
   `segments()`, so the way back always agrees with the way out. Only `parse_file_name` and
@@ -154,8 +171,10 @@ assert_round_trips(naming, [sh010], [FileSpec(name="comp", version=3, ext="exr")
 assert naming.check(px.id) == []
 ```
 
-`FakeTree` answers `entities.path`, `entities.children` and `settings.effective` for
+`assert_round_trips` also checks that a name the scheme did not give, below each of an
+entity's sub-folders, finds the entity (give specs with a `folder` only for entities that have
+it). `FakeTree` answers `entities.path`, `entities.children` and `settings.effective` for
 `naming.scheme`. `hidden` holds ids the caller may not read. Against a real org, see
 `tgzr.orgs.modules.naming`'s tests (`Naming(OrgSession(...))`).
 
-Design: `tgzr.pm.claude/V3/naming.md` (V3-D64).
+Design: `tgzr.pm.claude/V3/naming.md` (V3-D64, sub-folders V3-D69).

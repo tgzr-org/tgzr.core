@@ -1,6 +1,6 @@
 ---
 name: tgzr-native-apps
-description: Write a native app plugin for tgzr Native Apps (V3-D61), which runs an app such as Blender or Krita in an entity's context from the TGZR desktop, or use Native Apps from another app or a script. Use when creating a NativeApp plugin (the tgzr.native_apps entry point, versions with their Python, find_installs, executable_of, runtime_requirements, launch), its "Open in <App>" action (actions_for), configuring native apps per entity (the native_apps.settings key, cascading RequirementOps and EnvVarOps), running or opening a file with NativeAppsService or tgzr.libs.native_apps.NativeApps, batch work (entry=, runs_entries), understanding the environments Native Apps builds (requirements, manifest, update), testing a package inside an app without releasing it (editable packages), code inside the app reaching the org (script.current, the TGZR_NATIVE_APP_* variables), Blender startup hooks (tgzr.native_apps.blender.startup), or the agent's generic runs (POST /spawn, terminate, output) and the Processes app.
+description: Write a native app plugin for tgzr Native Apps (V3-D61), which runs an app such as Blender or Krita in an entity's context from the TGZR desktop, or use Native Apps from another app or a script. Use when creating a NativeApp plugin (the tgzr.native_apps entry point, versions with their Python, find_installs, executable_of, runtime_requirements, launch), its "Open in <App>" action (actions_for), configuring native apps per entity (the native_apps.settings key, cascading RequirementOps and EnvVarOps), running or opening a file with NativeAppsService or tgzr.libs.native_apps.NativeApps, batch work (entry=, runs_entries), understanding the environments Native Apps builds (requirements, manifest, update), testing a package inside an app without releasing it (editable packages), code inside the app reaching the org (script.current, the TGZR_NATIVE_APP_* variables, the "app" service runtime), talking to the artist inside the app (AppUI from tgzr.libs.app_ui, Blender's in tgzr.edge.native_apps.blender_ui), Blender startup hooks (tgzr.native_apps.blender.startup), or the agent's generic runs (POST /spawn, terminate, output) and the Processes app.
 ---
 
 # Native apps for tgzr
@@ -176,6 +176,24 @@ rows = current.session.query(tasks.board, {"parent_id": entity.id, "include_done
 
 `tgzr.orgs.contract`, `tgzr.orgs.connect` and `tgzr.libs.services` support Python 3.10 and up;
 a module contract used inside an app must support the app's Python too.
+
+**Services inside an app** (`TGZR_SERVICES=1`): `current.service(...)` loads the service
+packages for the runtime **`"app"`** (V3-D70), not `"script"`: a service package meant for
+native apps declares `runtimes=("script", "app")` (storage, entity collections) or no
+`runtimes` (naming). **Talking to the artist** is `AppUI` (`tgzr.libs.app_ui`), the same in
+every app: `notify`, `progress`, and `ask(form, *, title, values=None, on_done)` with a pydantic
+form (`bool`, `int`, `float`, `str`, `Literal`/`Enum`, `Path`) and a callback (`None`:
+cancelled). Inside Blender, `tgzr.edge.native_apps.blender_ui` provides it (popups, the
+progress bar, a dialog per `ask`); in background mode, and in scripts, it prints JSON lines
+and `ask` answers at once from `values` or raises `InputRequired`. A package using `AppUI` in
+Blender depends on `tgzr.edge.native_apps.blender_ui`:
+
+```python
+from tgzr.libs.app_ui import AppUI
+
+ui = current.service(AppUI)
+ui.ask(Publish, title="Publish", values={"frames": 100}, on_done=lambda answer: answer and publish(answer))
+```
 
 ## Running from another app or a script
 

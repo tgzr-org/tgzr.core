@@ -54,6 +54,8 @@ def test_every_package_the_hub_lists_has_hub_data():
         "tgzr.libs.storage": "a library; its service package serves scripts, the Storage app is on the hub",
         "tgzr.libs.naming": "a library installed by the naming module; its service package serves every runtime",
         "tgzr.libs.entity_collections": "a library; its service package serves scripts and DCCs, the Collections app is on the hub",
+        "tgzr.libs.app_ui": "a library; its service package serves scripts (AppUI's headless implementation)",
+        "tgzr.edge.native_apps.blender_ui": "installed inside Blender by Native Apps with the code using it, never on the desktop",
     }
     problems = []
     for pyproject in sorted((ROOT / "packages").glob("*/pyproject.toml")):

@@ -2,7 +2,10 @@
 
 Paths are POSIX and relative to a storage's root::
 
-    <top-level code>/<segments of each entity below the top-level entity>/<file name>
+    <top-level code>/<segments of each entity below the top-level entity>/[<sub-folder>/...]<file name>
+
+An entity's folder may hold sub-folders its scheme declares (``NamingScheme.sub_folders``,
+V3-D69): below one, every name is a file or folder of that entity.
 
 A top-level entity is an entity directly under the org root, whatever its type. Its folder is
 always its code: a path finds its top-level entity by its first segment, and so its scheme
@@ -56,18 +59,24 @@ class Session(Protocol):
 @dataclass(frozen=True)
 class Located:
     """What a path names: the deepest entity it reaches, what is left of the path below the
-    entity's folder (``""``: the folder itself), and the file's spec when ``rest`` is one
-    file name the scheme gave."""
+    entity's folder (``rest``, ``""``: the folder itself), split into ``folder`` (the segments
+    before the last one) and ``name`` (the last one: a file, or a folder, naming cannot tell),
+    and the file's spec when ``name`` is a file name the scheme gave (its ``folder`` set).
+    ``sub_folder``: the entity's sub-folder ``rest`` starts in (as spelled in the path), ``""``
+    when none."""
 
     entity: EntityRow
     rest: str = ""
     spec: Optional[FileSpec] = None  # noqa: UP045 - dataclass annotations read on Python 3.10
+    folder: tuple[str, ...] = ()
+    name: str = ""
+    sub_folder: str = ""
 
     @property
     def partial(self) -> bool:
         """The path goes on below the entity's folder with something the scheme did not name
-        (a folder that is no entity, a file of another name)."""
-        return bool(self.rest) and self.spec is None
+        (a folder that is no entity nor one of its sub-folders, a file of another name)."""
+        return bool(self.rest) and self.spec is None and not self.sub_folder
 
 
 @dataclass(frozen=True)
@@ -198,13 +207,49 @@ class Naming:
         chain = self.chain(entity_id)
         return "/".join(self._segments(self.scheme(chain[0].id), chain))
 
+    def _sub_folders(self, scheme: NamingScheme, chain: Sequence[EntityRow]) -> tuple[str, ...]:
+        """The entity's sub-folders, each checked."""
+        found = tuple(scheme.sub_folders(chain))
+        for s in found:
+            check_segment(s, f"a sub-folder of {describe(chain[-1])}")
+        return found
+
+    def _clash(self, scheme: NamingScheme, chain: Sequence[EntityRow], sub_folder: str) -> EntityRow | None:
+        """The child of ``chain[-1]`` whose folder starts with ``sub_folder``, if any."""
+        for child in self.children(chain[-1].id):
+            own = self._safe(scheme, child, chain)
+            if own and fold(own[0]) == fold(sub_folder):
+                return child
+        return None
+
+    def _ambiguous_sub_folder(self, entity: EntityRow, sub_folder: str, child: EntityRow) -> Ambiguous:
+        return Ambiguous(
+            f"{describe(child)} and the sub-folder {sub_folder!r} of {describe(entity)} would share a folder "
+            "(names are compared without case): rename the child, or choose other sub-folders in the scheme"
+        )
+
     def file(self, entity_id: str, spec: FileSpec) -> str:
-        """A file of the entity: its folder, then the scheme's file name."""
+        """A file of the entity: its folder, ``spec.folder`` (its first segment one of the
+        entity's sub-folders), then the scheme's file name."""
         chain = self.chain(entity_id)
         scheme = self.scheme(chain[0].id)
+        entity = chain[-1]
+        if spec.folder:
+            allowed = self._sub_folders(scheme, chain)
+            if spec.folder[0] not in allowed:
+                has = ", ".join(repr(s) for s in allowed) or "none"
+                raise Unnameable(
+                    f"{describe(entity)} has no sub-folder {spec.folder[0]!r} in the scheme {scheme.name!r} "
+                    f"(its sub-folders: {has})"
+                )
+            for s in spec.folder:
+                check_segment(s, f"a sub-folder of {describe(entity)}")
+            child = self._clash(scheme, chain, spec.folder[0])
+            if child is not None:
+                raise self._ambiguous_sub_folder(entity, spec.folder[0], child)
         name = scheme.file_name(chain, spec)
-        check_segment(name, f"a file of {describe(chain[-1])}")
-        return "/".join([*self._segments(scheme, chain), name])
+        check_segment(name, f"a file of {describe(entity)}")
+        return "/".join([*self._segments(scheme, chain), *spec.folder, name])
 
     # -- path -> entity ------------------------------------------------------------------
 
@@ -228,7 +273,10 @@ class Naming:
                 own = self._safe(scheme, child, chain)
                 if own and _starts(rest, own):
                     matches.append((child, own))
-            if not matches:
+            sub_folder = self._sub_folder_of(scheme, chain, rest[0])
+            if sub_folder and matches:
+                raise self._ambiguous_sub_folder(chain[-1], sub_folder, matches[0][0])
+            if not matches:  # also: a sub-folder of the entity, where no entity lives
                 break
             if len(matches) > 1:
                 names = ", ".join(describe(c) for c, _ in matches)
@@ -238,12 +286,23 @@ class Naming:
             used += len(own)
         return chain, used
 
+    def _sub_folder_of(self, scheme: NamingScheme, chain: Sequence[EntityRow], segment: str) -> str:
+        """``segment`` when it is one of ``chain[-1]``'s sub-folders (compared without case),
+        ``""`` otherwise (also when the scheme cannot name them: :meth:`check` says why)."""
+        try:
+            allowed = self._sub_folders(scheme, chain)
+        except Unnameable:
+            return ""
+        return segment if any(fold(s) == fold(segment) for s in allowed) else ""
+
     def entity_of(self, path: str, *, allow_partial_match: bool = False) -> Located:
-        """What a path names: the entity, and the file's spec when the path ends with one file
-        name the scheme gave. A path going on below with anything else (a folder that is no
-        entity, another file) is a partial match: :class:`NoEntity` (its ``located`` holds the
-        deepest entity), or that entity and the rest with ``allow_partial_match``.
-        :class:`NoEntity` when no top-level entity matches."""
+        """What a path names: the entity, and the file's spec when the path ends with a file
+        name the scheme gave, in the entity's folder or anywhere below one of its sub-folders.
+        Below a sub-folder, every name belongs to the entity. A path going on below with
+        anything else (a folder that is no entity nor a sub-folder, another file) is a partial
+        match: :class:`NoEntity` (its ``located`` holds the deepest entity), or that entity and
+        the rest with ``allow_partial_match``. :class:`NoEntity` when no top-level entity
+        matches."""
         parts = split_path(path)
         if not parts:
             raise NoEntity("an empty path names no entity")
@@ -251,8 +310,16 @@ class Naming:
         scheme = self.scheme(top_level.id)
         chain, used = self._walk(scheme, top_level, parts)
         rest = parts[used:]
-        spec = scheme.parse_file_name(chain, rest[0]) if len(rest) == 1 else None
-        located = Located(entity=chain[-1], rest="/".join(rest), spec=spec)
+        sub_folder = self._sub_folder_of(scheme, chain, rest[0]) if rest else ""
+        folder, name = tuple(rest[:-1]), (rest[-1] if rest else "")
+        spec = None
+        if name and (len(rest) == 1 or sub_folder):
+            spec = scheme.parse_file_name(chain, name)
+            if spec is not None and folder:
+                spec = spec.model_copy(update={"folder": folder})
+        located = Located(
+            entity=chain[-1], rest="/".join(rest), spec=spec, folder=folder, name=name, sub_folder=sub_folder
+        )
         if located.partial and not allow_partial_match:
             raise NoEntity(
                 f"{path!r}: no entity is named {'/'.join(parts[: used + 1])!r}; the deepest is {describe(chain[-1])}",
@@ -301,7 +368,8 @@ class Naming:
 
     def check(self, top_level_id: str) -> list[Problem]:
         """Every entity under the top-level entity ``top_level_id`` that cannot be named, and why
-        (the whole tree)."""
+        (the whole tree): unnameable folders and sub-folders, siblings sharing a folder, a child
+        sharing its parent's sub-folder."""
         top_level = self.chain(top_level_id)[0]
         scheme = self.scheme(top_level.id)
         problems: list[Problem] = []
@@ -313,6 +381,11 @@ class Naming:
         todo = [[top_level]]
         while todo:
             parents = todo.pop()
+            try:
+                sub_folders = self._sub_folders(scheme, parents)
+            except Unnameable as e:
+                problems.append(Problem(parents[-1], str(e)))
+                sub_folders = ()
             named: list[tuple[EntityRow, tuple[str, ...]]] = []
             for child in self.children(parents[-1].id):
                 try:
@@ -325,4 +398,7 @@ class Naming:
                     self._unique(child, own, named)
                 except Ambiguous as e:
                     problems.append(Problem(child, str(e)))
+                clash = next((s for s in sub_folders if fold(s) == fold(own[0])), None)
+                if clash is not None:
+                    problems.append(Problem(child, str(self._ambiguous_sub_folder(parents[-1], clash, child))))
         return problems

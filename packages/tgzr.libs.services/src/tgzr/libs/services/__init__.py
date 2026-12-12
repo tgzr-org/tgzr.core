@@ -20,7 +20,7 @@ Three kinds of provider exist, one resolution per process:
   integration's ``PROVIDES``, in a DCC;
 * **service packages**: a :class:`ServicePackage` given by an entry point of the
   ``tgzr.edge.services`` group, importing no UI toolkit. The client,
-  ``tgzr run --with-services`` and DCC runtimes load them.
+  ``tgzr run --with-services``, DCC runtimes and native apps load them.
 
 The rules are the same everywhere:
 
@@ -449,9 +449,10 @@ class ServicePackage:
             requires=(),
         )
 
-    ``runtimes``: where the package applies, among ``"client"``, ``"dcc"`` and
-    ``"script"`` (empty: everywhere). A package for one runtime is skipped
-    elsewhere, not refused (for example a printing UI for scripts only).
+    ``runtimes``: where the package applies, among ``"client"``, ``"dcc"``,
+    ``"script"`` and ``"app"`` (code inside a native app, V3-D70) (empty:
+    everywhere). A package for one runtime is skipped elsewhere, not refused (for
+    example a printing UI for scripts only).
     """
 
     name: str

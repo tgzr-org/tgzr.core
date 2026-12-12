@@ -194,3 +194,96 @@ def test_scenes_in_the_default_scheme(tree):
 
 def test_installed_schemes():
     assert load_schemes()["default"] is DefaultScheme
+
+
+# -- sub-folders (V3-D69) --------------------------------------------------------------------
+
+
+class Workspaces(DefaultScheme):
+    """Tasks hold ``work`` and ``pub``; nothing else has sub-folders."""
+
+    name = "workspaces"
+
+    def sub_folders(self, chain: Sequence[EntityRow]) -> tuple[str, ...]:
+        return ("work", "pub") if chain[-1].type == "task" else ()
+
+
+@pytest.fixture
+def tasks(tree):
+    tree.anim = tree.add("task", "anim", tree.sh010)
+    tree.modeling = tree.add("task", "modeling", tree.bob)
+    tree.set_scheme(tree.px.id, "workspaces")
+    return tree
+
+
+def test_files_in_a_task_s_sub_folders_round_trip(tasks):
+    naming = tasks.naming({**SCHEMES, "workspaces": Workspaces})
+    spec = FileSpec(folder=("pub", "anim", "v003"), name="anim", version=3, ext="blend")
+    assert naming.file(tasks.anim.id, spec) == "PX/EP01/SH010/anim/pub/anim/v003/anim-anim-v003.blend"
+    work = FileSpec(folder=("work",), version=2, ext="blend")
+    assert naming.file(tasks.anim.id, work) == "PX/EP01/SH010/anim/work/anim-v002.blend"
+    assert_round_trips(naming, [tasks.anim, tasks.modeling], [*FILES, spec, work])
+    assert_round_trips(naming, [tasks.px, tasks.sh010, tasks.bob], FILES)  # no sub-folders there
+
+
+def test_any_name_below_a_sub_folder_belongs_to_the_task(tasks):
+    naming = tasks.naming({**SCHEMES, "workspaces": Workspaces})
+    found = naming.entity_of("PX/EP01/SH010/anim/pub/anim_cache/v003/lola.abc")
+    assert (found.entity.id, found.folder, found.name, found.spec, found.partial, found.sub_folder) == (
+        tasks.anim.id,
+        ("pub", "anim_cache", "v003"),
+        "lola.abc",
+        None,
+        False,
+        "pub",
+    )
+    assert found.rest == "pub/anim_cache/v003/lola.abc"
+    found = naming.entity_of("px/ep01/sh010/ANIM/PUB/anim/v003/anim-anim-v003.blend")  # another case
+    assert found.spec == FileSpec(folder=("PUB", "anim", "v003"), name="anim", version=3, ext="blend")
+    assert naming.entity_of("PX/EP01/SH010/anim/work").sub_folder == "work"  # the sub-folder itself
+    # elsewhere, an unknown folder is still a partial match: a mistyped code is caught
+    with pytest.raises(NoEntity, match="SH01O"):
+        naming.entity_of("PX/EP01/SH01O/anim/pub/x.abc")
+    with pytest.raises(NoEntity):
+        naming.entity_of("PX/EP01/SH010/pub/x.abc")  # a shot has no sub-folder
+    with pytest.raises(NoEntity):
+        naming.entity_of("PX/EP01/SH010/anim/renders/x.exr")  # not one of the task's
+
+
+def test_sub_folders_are_the_scheme_s_and_checked(tasks):
+    naming = tasks.naming({**SCHEMES, "workspaces": Workspaces})
+    with pytest.raises(Unnameable, match=r"shot SH010 has no sub-folder 'pub'.*\(its sub-folders: none\)"):
+        naming.file(tasks.sh010.id, FileSpec(folder=("pub",), ext="blend"))
+    with pytest.raises(Unnameable, match="its sub-folders: 'work', 'pub'"):
+        naming.file(tasks.anim.id, FileSpec(folder=("renders",), ext="exr"))
+    with pytest.raises(Unnameable, match="its sub-folders"):
+        naming.file(tasks.anim.id, FileSpec(folder=("PUB",), ext="exr"))  # spelled as the scheme gives it
+    with pytest.raises(Unnameable, match="cannot be a file name"):
+        naming.file(tasks.anim.id, FileSpec(folder=("pub", "a:b"), ext="exr"))
+    # the default scheme gives none: a folder is refused there
+    tasks.set_scheme(tasks.px.id, "default")
+    with pytest.raises(Unnameable, match="its sub-folders: none"):
+        naming.file(tasks.anim.id, FileSpec(folder=("work",), ext="blend"))
+
+
+def test_a_child_sharing_a_sub_folder_is_ambiguous(tasks):
+    naming = tasks.naming({**SCHEMES, "workspaces": Workspaces})
+    clash = tasks.add("task", "Work", tasks.anim)  # a child of the task, coded like its sub-folder
+    with pytest.raises(Ambiguous, match="sub-folder 'work'"):
+        naming.file(tasks.anim.id, FileSpec(folder=("work",), ext="blend"))
+    with pytest.raises(Ambiguous, match="sub-folder 'work'"):
+        naming.entity_of("PX/EP01/SH010/anim/work/x.blend")
+    assert naming.file(tasks.anim.id, FileSpec(folder=("pub",), ext="blend"))  # the other one is fine
+    problems = naming.check(tasks.px.id)
+    assert [(p.entity.id, "sub-folder 'work'" in p.reason) for p in problems] == [(clash.id, True)]
+
+
+def test_a_sub_folder_the_scheme_cannot_name_is_a_problem(tasks):
+    class Broken(Workspaces):
+        def sub_folders(self, chain: Sequence[EntityRow]) -> tuple[str, ...]:
+            return ("con",) if chain[-1].type == "task" else ()
+
+    naming = tasks.naming({**SCHEMES, "workspaces": Broken})
+    with pytest.raises(Unnameable, match="reserved"):
+        naming.file(tasks.anim.id, FileSpec(folder=("con",), ext="blend"))
+    assert {p.entity.id for p in naming.check(tasks.px.id)} == {tasks.anim.id, tasks.modeling.id}

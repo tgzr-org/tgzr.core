@@ -14,6 +14,7 @@ members = [
     "tgzr-edge-naming-typed",
     "tgzr-edge-native-apps-blender",
     "tgzr-edge-native-apps-blender-example",
+    "tgzr-edge-native-apps-blender-ui",
     "tgzr-edge-nice-apps-demo-data",
     "tgzr-edge-nice-apps-discover",
     "tgzr-edge-nice-apps-entity-browser",
@@ -35,6 +36,7 @@ members = [
     "tgzr-edge-storage-ftp",
     "tgzr-edge-storage-s3",
     "tgzr-farm-deadline",
+    "tgzr-libs-app-ui",
     "tgzr-libs-entity-collections",
     "tgzr-libs-localserver",
     "tgzr-libs-naming",
@@ -3536,6 +3538,22 @@ name = "tgzr-edge-native-apps-blender-example"
 source = { editable = "packages/tgzr.edge.native_apps.blender_example" }
 
 [[package]]
+name = "tgzr-edge-native-apps-blender-ui"
+source = { editable = "packages/tgzr.edge.native_apps.blender_ui" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "tgzr-libs-app-ui" },
+    { name = "tgzr-libs-services" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tgzr-libs-app-ui", editable = "packages/tgzr.libs.app_ui" },
+    { name = "tgzr-libs-services", editable = "packages/tgzr.libs.services" },
+]
+
+[[package]]
 name = "tgzr-edge-nice-apps-demo-data"
 source = { editable = "packages/tgzr.edge.nice_apps.demo_data" }
 
@@ -3788,6 +3806,20 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
     { name = "tgzr-orgs-modules-jobs", editable = "packages/tgzr.orgs.modules.jobs" },
+]
+
+[[package]]
+name = "tgzr-libs-app-ui"
+source = { editable = "packages/tgzr.libs.app_ui" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "tgzr-libs-services" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tgzr-libs-services", editable = "packages/tgzr.libs.services" },
 ]
 
 [[package]]

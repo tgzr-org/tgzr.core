@@ -103,7 +103,10 @@ def assert_round_trips(
     scenes: Iterable[SceneSpec] = (SceneSpec(),),
 ) -> None:
     """For each entity: its folder names it back; each file spec gives a name that reads back
-    as the spec; each scene spec (below top-level entities) reads back as the entity and the spec."""
+    as the spec (``folder`` included: give specs with a ``folder`` only for entities with that
+    sub-folder); a name the scheme did not give, below each of the entity's sub-folders, reads
+    back as the entity (not a partial match); each scene spec (below top-level entities) reads
+    back as the entity and the spec."""
     files, scenes = list(files), list(scenes)
     for row in rows:
         folder = naming.folder(row.id)
@@ -113,6 +116,12 @@ def assert_round_trips(
             path = naming.file(row.id, spec)
             located = naming.entity_of(path)
             assert (located.entity.id, located.spec) == (row.id, spec), (path, located)
+        chain = naming.chain(row.id)
+        for sub_folder in naming.scheme(chain[0].id).sub_folders(chain):
+            path = f"{folder}/{sub_folder}/any/not-the-scheme's.bin"
+            located = naming.entity_of(path)
+            expected = (row.id, (sub_folder, "any"), "not-the-scheme's.bin", False)
+            assert (located.entity.id, located.folder, located.name, located.partial) == expected, (path, located)
         if row.parent_id is None:
             continue
         top_level = naming.chain(row.id)[0]

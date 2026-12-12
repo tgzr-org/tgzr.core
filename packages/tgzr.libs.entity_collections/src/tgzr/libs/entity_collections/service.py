@@ -182,5 +182,5 @@ SERVICES = ServicePackage(
         Provide(EntityCollectionsService, SessionEntityCollectionsService, ServicePriority.DEFAULT),
         Provide(EntityViewsService, SessionEntityViewsService, ServicePriority.DEFAULT),
     ),
-    runtimes=("script", "dcc"),  # the client's come from the Entity Collections app (cached)
+    runtimes=("script", "dcc", "app"),  # the client's come from the Entity Collections app (cached)
 )

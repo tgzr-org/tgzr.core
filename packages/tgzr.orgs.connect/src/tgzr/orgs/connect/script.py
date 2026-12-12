@@ -25,7 +25,9 @@ automatically.
 **Services** (``--with-services``, ``TGZR_SERVICES=1``): the service packages
 of the ``tgzr.edge.services`` entry point group are resolved on the first
 :meth:`ScriptContext.service` call, with a context giving their
-implementations this script's ``session`` and ``entity``.
+implementations this script's ``session`` and ``entity``. The packages for the
+runtime ``"script"``, or ``"app"`` inside a native app (``TGZR_NATIVE_APP``, set
+by Native Apps: Blender's ``AppUI``, not the printing one, V3-D70).
 """
 
 from __future__ import annotations
@@ -47,9 +49,17 @@ from tgzr.orgs.contract.builtins.entities import EntityRef
 
 from .agent import AgentLink, AgentTokens
 
-__all__ = ["ScriptContext", "current"]
+__all__ = ["NATIVE_APP_VAR", "ScriptContext", "current", "service_runtime"]
 
 S = TypeVar("S", bound=Service)
+
+
+NATIVE_APP_VAR = "TGZR_NATIVE_APP"  # the app's name, set by Native Apps in every run of an app
+
+
+def service_runtime() -> str:
+    """The service runtime of this process: ``"app"`` inside a native app, else ``"script"``."""
+    return "app" if os.environ.get(NATIVE_APP_VAR) else "script"
 
 
 class ScriptContext:
@@ -159,7 +169,7 @@ class ScriptContext:
         return self._services.get(contract)
 
     def _bind_services(self) -> ServiceRegistry:
-        found = load_service_packages(runtime="script")
+        found = load_service_packages(runtime=service_runtime())
         for name, reason in found.refused.items():
             self.warnings.append(f"service package {name} refused: {reason}")
         registry = ServiceRegistry(kind="service package")

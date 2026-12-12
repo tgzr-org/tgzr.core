@@ -7,7 +7,9 @@ without an org (``tgzr.libs.naming.testing``).
 
 - :meth:`NamingScheme.segments`: the entity's folders below its parent's (one or more).
 - :meth:`NamingScheme.file_name` / :meth:`NamingScheme.parse_file_name`: a file of the
-  entity, in its folder.
+  entity, in its folder or in one of its sub-folders.
+- :meth:`NamingScheme.sub_folders`: the sub-folders an entity's folder may hold (``work``,
+  ``pub``), per entity (V3-D69). Below one, every name is a file or folder of that entity.
 - :meth:`NamingScheme.scene_segments` / :meth:`NamingScheme.parse_scene`: the entity in a DCC
   scene (Blender: nested collections).
 
@@ -76,13 +78,15 @@ class NoEntity(NamingError):
 
 class FileSpec(BaseModel):
     """A file of an entity: ``name`` a label (``comp``, ``layout``), ``version``, ``ext``
-    without the dot."""
+    without the dot. ``folder``: the sub-path below the entity's folder (empty: in it), its
+    first segment one of the entity's :meth:`NamingScheme.sub_folders`."""
 
     model_config = ConfigDict(frozen=True)
 
     ext: str
     name: str = ""
     version: Optional[int] = Field(default=None, ge=0)  # noqa: UP045 - pydantic on Python 3.10
+    folder: tuple[str, ...] = ()
 
 
 class SceneSpec(BaseModel):
@@ -142,14 +146,23 @@ class NamingScheme(ABC):
         top-level entity to the parent. Never called for the top-level entity: its folder is
         its code."""
 
+    def sub_folders(self, chain: Sequence[EntityRow]) -> tuple[str, ...]:
+        """The sub-folders ``chain[-1]``'s folder may hold (``("work", "pub")``), none by
+        default. Below one, every name is a file or folder of that entity (no entity lives
+        there): a path into it is never a partial match. A pure function of the chain, like
+        :meth:`segments`: it may depend on the entity's type."""
+        return ()
+
     @abstractmethod
     def file_name(self, chain: Sequence[EntityRow], spec: FileSpec) -> str:
-        """A file of ``chain[-1]``, in its folder."""
+        """A file of ``chain[-1]``, in its folder, or in ``spec.folder`` below it (the scheme
+        may name a file differently there)."""
 
     @abstractmethod
     def parse_file_name(self, chain: Sequence[EntityRow], name: str) -> FileSpec | None:
         """What :meth:`file_name` gave ``name`` for ``chain[-1]``; ``None`` for a file the
-        scheme did not name."""
+        scheme did not name. ``folder`` is left empty: :class:`~tgzr.libs.naming.Naming`
+        sets it from the path."""
 
     @abstractmethod
     def scene_segments(self, chain: Sequence[EntityRow], spec: SceneSpec) -> tuple[str, ...]:

@@ -1,0 +1,39 @@
+[project]
+name = "tgzr.libs.app_ui"
+dynamic = ["version"]
+description = "The UI of code inside native apps (V3-D70): the AppUI contract (notify, progress, ask), its form subset and the headless implementation for background runs and scripts"
+readme = "README.md"
+requires-python = ">=3.10"  # runs inside native apps too: their embedded Python (V3-D34, V3-D61)
+license-files = ["LICENSE"]
+dependencies = [
+    "pydantic>=2.7",
+    "tgzr.libs.services",
+]
+
+[project.entry-points."tgzr.edge.services"]
+app_headless_ui = "tgzr.libs.app_ui:HEADLESS_UI"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/libs/app_ui/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]

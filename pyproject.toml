@@ -41,6 +41,7 @@ members = ["packages/*"]
 "tgzr.edge.naming.typed" = {workspace = true}
 "tgzr.edge.native_apps.blender" = {workspace = true}
 "tgzr.edge.native_apps.blender_example" = {workspace = true}
+"tgzr.edge.native_apps.blender_ui" = {workspace = true}
 "tgzr.edge.nice_apps.demo_data" = {workspace = true}
 "tgzr.edge.nice_apps.discover" = {workspace = true}
 "tgzr.edge.nice_apps.entity_browser" = {workspace = true}
@@ -62,6 +63,7 @@ members = ["packages/*"]
 "tgzr.edge.storage.ftp" = {workspace = true}
 "tgzr.edge.storage.s3" = {workspace = true}
 "tgzr.farm.deadline" = {workspace = true}
+"tgzr.libs.app_ui" = {workspace = true}
 "tgzr.libs.entity_collections" = {workspace = true}
 "tgzr.libs.localserver" = {workspace = true}
 "tgzr.libs.naming" = {workspace = true}

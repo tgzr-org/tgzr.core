@@ -131,5 +131,5 @@ class ScriptStorageService(BoundStorageService):
 SERVICES = ServicePackage(
     "tgzr.libs.storage",
     provides=(Provide(StorageService, ScriptStorageService, ServicePriority.DEFAULT),),
-    runtimes=("script",),
+    runtimes=("script", "app"),  # scripts and native apps (V3-D70)
 )

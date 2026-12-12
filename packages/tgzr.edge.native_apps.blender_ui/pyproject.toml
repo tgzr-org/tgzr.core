@@ -1,0 +1,41 @@
+[project]
+name = "tgzr.edge.native_apps.blender_ui"
+dynamic = ["version"]
+description = "AppUI inside Blender for Native Apps (V3-D70): popups, the progress bar and ask dialogs built from a pydantic form; the headless UI in background mode"
+readme = "README.md"
+requires-python = ">=3.10"  # runs on Blender's own Python (Blender 3.x: Python 3.10)
+license-files = ["LICENSE"]
+dependencies = [
+    "pydantic>=2.7",
+    "tgzr.libs.app_ui",
+    "tgzr.libs.services",
+]  # bpy comes with Blender
+
+# Loaded by tgzr.orgs.connect.script.current inside Blender started by Native Apps (runtime "app").
+[project.entry-points."tgzr.edge.services"]
+blender_app_ui = "tgzr.edge.native_apps.blender_ui:SERVICES"
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/native_apps/blender_ui/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
