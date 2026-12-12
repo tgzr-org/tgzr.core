@@ -140,14 +140,24 @@ def test_shutdown_is_for_the_command_line_and_needs_a_server(api, agent, fake_or
     with pytest.raises(AgentError) as e:  # not started by serve(): nothing to stop
         client.shutdown()
     assert e.value.status == 409
-    stopped = []
-    agent.stop_server = lambda: stopped.append(True)
+    stopped = threading.Event()
+    agent.stop_server = stopped.set
     child = agent.secrets.add(Principal("process", "p", {"org": fake_org.url, "client": "1"}))
     with pytest.raises(AgentError) as e:  # an org client or a spawned process may not stop the agent
         AgentClient(client.url, child, http=http).shutdown()
-    assert e.value.status == 403 and stopped == []
+    assert e.value.status == 403 and not stopped.is_set()
     client.shutdown()
-    assert stopped == [True]
+    assert stopped.wait(5)  # once the clients are stopped (none here)
+    assert agent.clients.closing_payload(done=True) == {"orgs": [], "forced": False, "done": True}
+
+
+def test_a_forced_shutdown_is_passed_to_the_clients(api, agent, monkeypatch):
+    client, _http = api
+    agent.stop_server = lambda: None
+    calls = []
+    monkeypatch.setattr(agent.clients, "close", lambda **kw: calls.append(kw))
+    client.shutdown(force=True)
+    assert calls and calls[0]["force"] is True
 
 
 def test_shutdown_stops_a_served_agent(tmp_path, memory_keyring):
@@ -371,3 +381,56 @@ def test_tgzr_reactors_supervise_needs_an_enrolled_host(tmp_path, memory_keyring
     home = ["--home-dir", str(tmp_path / "home")]
     assert cli.main([*home, "reactors", "supervise", "--org", "https://org.test"]) == 1
     assert "not enrolled" in capsys.readouterr().err
+
+
+def test_ctrl_c_stops_a_served_agent(tmp_path, memory_keyring):
+    """`tgzr --headless` in a terminal: a SIGINT closes the clients (killed) and the agent."""
+    import signal
+
+    from tgzr.edge.agent import server as server_module
+
+    home = tmp_path / "home"
+    servers = []
+    t = threading.Thread(target=serve, args=(home,), kwargs={"on_server": servers.append}, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 15
+    while instance(home) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert instance(home) is not None
+    servers[0].handle_exit(signal.SIGINT, None)  # what uvicorn's signal handler calls
+    t.join(15)
+    assert not t.is_alive()
+    assert not (home / "agent" / "instance.json").exists()
+    assert server_module._lock_free(home)
+
+
+def test_the_desktops_event_stream_ends_with_the_close(tmp_path, memory_keyring):
+    """The desktop's open stream gets the last `closing` event, then ends: the agent's
+    server does not wait for it (its 5 s graceful timeout)."""
+    home = tmp_path / "home"
+    t = threading.Thread(target=serve, args=(home,), daemon=True)
+    t.start()
+    deadline = time.monotonic() + 15
+    while instance(home) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    inst = instance(home)
+    assert inst is not None
+    client = AgentClient(inst.url, user_secret(create=False) or "")
+    seen: list[tuple[str, dict]] = []
+    connected = threading.Event()
+
+    def follow() -> None:
+        for event in client.client_events():
+            seen.append(event)
+            connected.set()
+
+    reader = threading.Thread(target=follow, daemon=True)
+    reader.start()
+    assert connected.wait(5)
+    t0 = time.monotonic()
+    client.shutdown()
+    reader.join(5)
+    t.join(5)
+    assert not reader.is_alive() and not t.is_alive()
+    assert time.monotonic() - t0 < 3
+    assert seen[-1] == ("closing", {"orgs": [], "forced": False, "done": True})

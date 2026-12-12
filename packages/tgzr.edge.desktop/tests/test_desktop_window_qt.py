@@ -23,6 +23,7 @@ class FakeAgent:
         self.started = []
         self.replies = []
         self.shutdowns = 0
+        self.forced = []
         self._stop = threading.Event()
 
     def client_events(self):
@@ -36,8 +37,9 @@ class FakeAgent:
     def client_shown(self, org, shown):
         self.shown.append((org, shown))
 
-    def shutdown(self):
+    def shutdown(self, force=False):
         self.shutdowns += 1
+        self.forced.append(force)
 
     def host_reply(self, rid, result=None, error=None):
         self.replies.append((rid, result))
@@ -263,10 +265,11 @@ def test_window_and_tray_use_the_tgzr_icon(window):
     assert not w.tray.icon().isNull()
 
 
-def test_tray_click_hides_then_shows_and_raises(window):
+def test_tray_click_hides_then_shows_and_raises(window, monkeypatch):
     from PySide6.QtWidgets import QSystemTrayIcon
 
     w, _agent, _app = window
+    monkeypatch.setattr(w, "in_front", lambda: True)
     w.show()
     assert w.isVisible()
     w.on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
@@ -587,6 +590,9 @@ def test_run_window_tells_the_startup_hooks_once_the_window_is_shown(tmp_path, m
         def raise_(self):
             pass
 
+        def interrupt(self):
+            pass
+
     def on_shown():
         seen.append(win_holder[0].visible if win_holder else None)
         QApplication.quit()
@@ -701,3 +707,108 @@ def test_profile_paths_are_resolved_for_chromium(tmp_path):
         w._quitting = True
         w.close()
         app.processEvents()
+
+
+def test_tray_click_raises_a_window_behind_others_instead_of_hiding_it(window, monkeypatch):
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    w, _agent, _app = window
+    w.show()
+    raised = []
+    monkeypatch.setattr(w, "in_front", lambda: False)  # another app's window is in front
+    monkeypatch.setattr(w, "activateWindow", lambda: raised.append(True))
+    w.on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert w.isVisible() and raised == [True]
+
+
+def test_just_deactivated_by_the_tray_click_counts_as_in_front(window):
+    import time
+
+    w, _agent, _app = window
+    w._deactivated_at = time.monotonic()
+    assert w.in_front()
+    w._deactivated_at = time.monotonic() - 5
+    assert w.isActiveWindow() or not w.in_front()
+
+
+@pytest.fixture
+def quitting(window, monkeypatch):
+    """Quit with a running agent: the process (pid 4242) exits when ``exited`` is set."""
+    from tgzr.edge.desktop import closing as closing_module
+    from tgzr.edge.desktop import window as window_module
+
+    exited = threading.Event()
+    quits: list[bool] = []
+    monkeypatch.setattr(window_module, "tray_available", lambda: True)
+    monkeypatch.setattr(window_module, "agent_pid", lambda home: 4242)
+    monkeypatch.setattr(closing_module, "pid_alive", lambda pid: not exited.is_set())
+    monkeypatch.setattr(window_module.QApplication, "quit", staticmethod(lambda: quits.append(True)))
+    w, agent, app = window
+    w.show()
+    yield w, agent, app, exited, quits
+    exited.set()
+
+
+def test_quit_waits_for_the_agent_and_shows_what_is_closing(quitting, capsys):
+    w, agent, app, exited, quits = quitting
+    w.quit()
+    assert not w.isVisible() and agent.forced == [False]
+    closing = w.closing
+    assert closing is not None and closing.isVisible() and quits == []
+    payload = {"orgs": [{"org": "https://a.example", "name": "Alpha", "state": "stopping"}], "done": False}
+    w.events.received.emit("closing", payload)
+    assert "Alpha: closing…" in closing.orgs.text()
+    payload = {"orgs": [{"org": "https://a.example", "name": "Alpha", "state": "stopped"}], "done": True}
+    w.events.received.emit("closing", payload)
+    assert "Alpha: closed" in closing.orgs.text()
+    assert quits == []  # the agent's process has not exited yet
+    exited.set()
+    assert _process(app, lambda: quits == [True])
+    err = capsys.readouterr().err
+    assert "tgzr: Alpha: closing…" in err and "tgzr: every org is closed" in err
+
+
+def test_close_now_kills_the_clients_then_quits_without_waiting(quitting):
+    w, agent, app, _exited, quits = quitting
+    w.quit()
+    w.closing.close_now.click()
+    assert agent.forced == [False, True] and quits == []
+    assert w.closing.close_now.text() == "Quit without waiting"
+    w.closing.close_now.click()
+    assert quits == [True] and agent.shutdowns == 2
+
+
+def test_ctrl_c_kills_the_clients_and_a_second_one_quits_at_once(quitting):
+    w, agent, _app, _exited, quits = quitting
+    w.interrupt()
+    assert agent.forced == [True] and w.closing.forced and quits == []
+    w.interrupt()
+    assert quits == [True] and agent.shutdowns == 1
+
+
+def test_quit_without_a_running_agent_quits_at_once(window, monkeypatch):
+    from tgzr.edge.desktop import window as window_module
+
+    quits: list[bool] = []
+    monkeypatch.setattr(window_module, "agent_pid", lambda home: None)
+    monkeypatch.setattr(window_module.QApplication, "quit", staticmethod(lambda: quits.append(True)))
+    w, _agent, _app = window
+    w.quit()
+    assert quits == [True] and w.closing is None
+
+
+def test_a_ctrl_c_wakes_the_event_loop(window):
+    import signal
+
+    from tgzr.edge.desktop.closing import watch_interrupts
+
+    _w, _agent, app = window
+    seen: list[bool] = []
+    previous = signal.getsignal(signal.SIGINT)
+    watch = watch_interrupts(lambda: seen.append(True))
+    try:
+        signal.raise_signal(signal.SIGINT)
+        assert _process(app, lambda: seen == [True])
+    finally:
+        watch.close()
+    assert signal.getsignal(signal.SIGINT) is previous

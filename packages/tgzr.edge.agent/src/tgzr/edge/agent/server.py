@@ -8,12 +8,16 @@
 * Writes ``<home>/agent/instance.json`` with the port and pid only, once it
   listens, and removes it when it stops.
 * Runs GC daily.
+* Stops: ``POST /shutdown`` (the desktop's Quit) stops every org client, then the
+  server; a SIGTERM too, and a SIGINT (Ctrl-C in the terminal of ``tgzr --headless``)
+  kills the org clients instead (runs are left alone). The lock is released last.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -91,6 +95,15 @@ def build_server(home: Path, agent: Agent | None = None, port: int = 0, secret: 
         app_name="the TGZR agent",
         public_paths={"/health"},
     )
+    clients = agent.clients
+
+    class AgentServer(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            # The clients start stopping now (a Ctrl-C kills them). The server's graceful
+            # stop waits for the desktop's events stream, which their last `closing` ends.
+            clients.close(force=sig == signal.SIGINT)
+            super().handle_exit(sig, frame)
+
     config = uvicorn.Config(
         app,
         host="127.0.0.1",
@@ -99,7 +112,7 @@ def build_server(home: Path, agent: Agent | None = None, port: int = 0, secret: 
         lifespan="off",
         timeout_graceful_shutdown=5,  # open SSE streams would hold a shutdown forever
     )
-    return uvicorn.Server(config), agent
+    return AgentServer(config), agent
 
 
 AGENT_LOG_BYTES = 2_000_000

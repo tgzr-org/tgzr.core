@@ -17,6 +17,9 @@ environments of the store). The process interface is in
   its badge itself (Host ``set_badge``).
 * **Desktop events:** :class:`EventHub` feeds ``GET /clients/events``; Host
   requests from clients reach the desktop through it (:class:`HostRequests`).
+* **The agent's exit:** :meth:`ClientManager.close` stops every client at the same
+  time (clean stops, or kills with ``force``), each client in its own process group;
+  ``closing`` events tell the desktop what is still stopping.
 """
 
 from __future__ import annotations
@@ -376,6 +379,10 @@ class ClientManager:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._badge_threads: dict[str, threading.Thread] = {}
+        # The agent's exit (close): org -> "stopping" | "stopped", None before it starts.
+        self._closing: dict[str, str] | None = None
+        self._close_forced = False
+        self._closed = threading.Event()
 
     # -- settings & files ---------------------------------------------------------
 
@@ -718,8 +725,18 @@ class ClientManager:
         with log.open("ab") as out:
             out.write(f"\n--- {_now()} starting {lock_hash[:12]}: {' '.join(argv)}\n".encode())
             out.flush()
+            from .agent import _own_group
+
+            # Its own process group: a Ctrl-C in the terminal of `tgzr --headless` reaches the
+            # agent only, which decides how its clients stop; a forced stop kills the group.
             c.popen = self.popen(
-                argv, env=env, cwd=str(self.agent.home), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT
+                argv,
+                env=env,
+                cwd=str(self.agent.home),
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                **_own_group(),
             )
         c.pid = getattr(c.popen, "pid", None)
         deadline = self.clock() + self.start_timeout
@@ -810,9 +827,30 @@ class ClientManager:
             except Exception:  # noqa: BLE001, S110
                 pass
 
-    def stop(self, org: str, reason: str = "") -> ManagedClient:
+    def _force_kill(self, c: ManagedClient) -> None:
+        """Kill the client now, with the processes it started (its process group, e.g. the
+        reloader's child): no clean stop, its apps' shutdown handlers do not run."""
+        popen = c.popen
+        if popen is None:
+            return
+        if isinstance(popen, subprocess.Popen):  # a real client leads its own process group
+            from .agent import _terminate_tree
+
+            _terminate_tree(popen.pid, group=True, force=True)
+        else:
+            popen.kill()
+        try:
+            popen.wait(STOP_GRACE)
+        except Exception:  # noqa: BLE001, S110 - killed: nothing more to do
+            pass
+
+    def stop(self, org: str, reason: str = "", *, force: bool = False) -> ManagedClient:
+        """Stop the org's client: a clean stop (``/_tgzr/shutdown``, then terminate, then
+        kill), or with ``force`` a kill at once."""
         c = self.client(org)
         c.stopping = True
+        if c.alive() and force:
+            self._force_kill(c)
         if c.alive():
             if c.port and c.link_secret:
                 try:
@@ -980,8 +1018,78 @@ class ClientManager:
 
         threading.Thread(target=monitor, name="client-monitor", daemon=True).start()
 
-    def shutdown(self) -> None:
-        self._stop.set()
-        for org in list(self._clients):
-            if self.client(org).alive():
-                self.stop(org, "the agent stopped")
+    # -- the agent's exit ---------------------------------------------------------------
+
+    def close(self, *, force: bool = False, then: Callable[[], None] | None = None) -> None:
+        """Stop every org client for the agent's exit (the desktop's Quit, a Ctrl-C), all at
+        the same time, in a thread; ``then`` runs once they are all stopped (it stops the
+        agent's server). ``force`` kills them instead of a clean stop. Called again while
+        closing, ``force`` kills the clients still running, and ``then`` is ignored.
+
+        The desktop follows it on ``GET /clients/events``: ``closing`` events
+        (:meth:`closing_payload`), the last one with ``done``, which ends the stream."""
+        with self._lock:
+            started = self._closing is not None
+            if not started:
+                self._closing = {}
+            if force:
+                self._close_forced = True
+        if not started:
+            threading.Thread(target=self._close_all, args=(then,), name="clients-close", daemon=True).start()
+        elif force:
+            with self._lock:
+                running = [c for c in self._clients.values() if c.alive()]
+            for c in running:
+                self._force_kill(c)
+
+    def shutdown(self, *, force: bool = False) -> None:
+        """:meth:`close` and wait until every client is stopped (the agent's last step)."""
+        self.close(force=force)
+        self._closed.wait()
+
+    def closing_payload(self, done: bool = False) -> dict[str, Any]:
+        """A ``closing`` event: each org whose client was running when the agent started to
+        close (``state``: ``stopping`` or ``stopped``), ``forced`` (killed, not stopped
+        cleanly) and ``done`` (every client stopped: the agent exits now)."""
+        with self._lock:
+            closing = dict(self._closing or {})
+            forced = self._close_forced
+        orgs = [{"org": o, "name": self.client(o).name or o, "state": state} for o, state in closing.items()]
+        return {"orgs": orgs, "forced": forced, "done": done}
+
+    def _publish_closing(self, done: bool = False) -> None:
+        self.hub.publish("closing", self.closing_payload(done))
+
+    def _close_all(self, then: Callable[[], None] | None) -> None:
+        try:
+            self._stop.set()  # the monitor and the badge watchers end
+            with self._lock:
+                running = [c for c in self._clients.values() if c.alive()]
+                self._closing = {c.org: "stopping" for c in running}
+            self._publish_closing()
+            threads = [
+                threading.Thread(target=self._close_one, args=(c,), name=f"close-{org_slug(c.org)}", daemon=True)
+                for c in running
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self._publish_closing(done=True)
+        finally:
+            self._closed.set()
+            if then is not None:
+                then()
+
+    def _close_one(self, c: ManagedClient) -> None:
+        try:
+            with self._lock:
+                force = self._close_forced
+            self.stop(c.org, "the agent stopped", force=force)
+        except Exception as e:  # noqa: BLE001 - the other clients still stop
+            print(f"tgzr agent: stopping {c.org}: {e}", file=sys.stderr)
+            self._force_kill(c)
+        with self._lock:
+            if self._closing is not None:
+                self._closing[c.org] = "stopped"
+        self._publish_closing()

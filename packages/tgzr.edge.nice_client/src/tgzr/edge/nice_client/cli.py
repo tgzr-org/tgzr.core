@@ -41,6 +41,7 @@ from tgzr.edge.nice_client import __version__
 log = logging.getLogger("tgzr.edge.nice_client")
 
 ENV_RELOAD = "TGZR_RELOAD_CLIENT"
+STOP_TIMEOUT = 2  # seconds the UI server waits for open connections when it stops
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -221,7 +222,10 @@ def _run(args: argparse.Namespace, rt: Any) -> None:
         cookie_secret=child.cookie_secret if child else None,
         give_up_after=None if child else GIVE_UP_AFTER,
     )
-    server = NoticeServer(uvicorn.Config(app, log_level="warning"), stop_message=None if child else STOPPED_MESSAGE)
+    # A bounded clean stop: an open connection (a page's WebSocket, a stream) must not hold
+    # the agent's Quit; the apps' shutdown handlers run after it.
+    config = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=STOP_TIMEOUT)
+    server = NoticeServer(config, stop_message=None if child else STOPPED_MESSAGE)
 
     def ready() -> None:
         log.info("ready on 127.0.0.1:%s (%s)", port, rt.org_url)

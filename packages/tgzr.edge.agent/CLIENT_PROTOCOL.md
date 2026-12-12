@@ -83,6 +83,11 @@ rail's Pop out) instead of the main window; the client still gets the same path.
 (optional on the client side: exit cleanly, 200). After 5 s the agent terminates
 the process, then kills it.
 
+The client runs in its own process group (a new session on POSIX, a new process
+group on Windows). When the agent exits, it stops every client at the same time;
+a forced exit (the desktop's Close now, a Ctrl-C) kills the client's whole process
+group at once, without this request (V3-D68).
+
 ## 5. Host service (DesktopHost)
 
 ```

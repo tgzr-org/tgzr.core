@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
@@ -51,11 +52,13 @@ from .cli import (
     remember_rail_hidden,
     with_path,
 )
+from .closing import ClosingWindow, agent_pid, say, watch_interrupts
 from .deeplink import DeepLinkError, allowed_navigation, clipboard_allowed, origin_of, parse_link
 
 __all__ = ["MainWindow", "OrgPage", "app_icon", "hand_over", "run_window"]
 
 ICON_PATH = Path(__file__).parent / "icons" / "tgzr.png"
+TRAY_CLICK_DELAY = 0.5  # seconds: deactivated this recently by a tray click, the window was in front
 
 
 def app_icon() -> QIcon:
@@ -293,6 +296,8 @@ class MainWindow(QMainWindow):
         self.rows: dict[str, dict[str, Any]] = {}
         self.current: str | None = None
         self._quitting = False
+        self.closing: ClosingWindow | None = None  # shown while TGZR quits
+        self._deactivated_at = 0.0  # when the window last stopped being the active one
         self._before_fullscreen: tuple[Qt.WindowState, bool] | None = None  # window state, rail visible
         self.setWindowTitle(self.title_for())
         self.resize(1400, 900)
@@ -538,6 +543,24 @@ class MainWindow(QMainWindow):
             org = self.current
             self.invoker.run(lambda: self.client.client_shown(org, False), lambda _r, _e: None)
 
+    def changeEvent(self, e: Any) -> None:  # noqa: N802
+        if e.type() == e.Type.ActivationChange and not self.isActiveWindow():
+            self._deactivated_at = time.monotonic()
+        super().changeEvent(e)
+
+    def in_front(self) -> bool:
+        """The window is the active one. A click on the tray icon may take the activation from
+        it first (Windows' taskbar does): just before the click counts as in front too."""
+        return self.isActiveWindow() or time.monotonic() - self._deactivated_at < TRAY_CLICK_DELAY
+
+    def raise_or_hide(self) -> None:
+        """The tray icon's click: hide the window when it is in front; otherwise (hidden,
+        minimized, or behind other windows) show it and bring it to the front."""
+        if self.isVisible() and not self.isMinimized() and self.in_front():
+            self.hide_to_tray()
+        else:
+            self.show_and_raise()
+
     def toggle_visible(self) -> None:
         """Hide the window when it is shown; show and raise it when hidden or minimized."""
         if self.isVisible() and not self.isMinimized():
@@ -586,7 +609,7 @@ class MainWindow(QMainWindow):
 
     def on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:  # a left click
-            self.toggle_visible()
+            self.raise_or_hide()
 
     def confirm_quit(self) -> bool:
         """The rail's Quit: a button is easier to hit by accident than the tray's menu item."""
@@ -602,18 +625,35 @@ class MainWindow(QMainWindow):
         self.quit()
         return True
 
-    def quit(self) -> None:
+    def quit(self, force: bool = False) -> None:
         """The tray's Quit: close TGZR for good and stop the agent with its org clients
-        (the close button only hides the window)."""
+        (the close button only hides the window). The windows close at once; the process
+        ends once the agent has exited, the "Closing TGZR" window showing what it waits for.
+        ``force`` (a Ctrl-C): kill the org clients instead of stopping them cleanly."""
+        if self.closing is not None:  # already quitting: Close now
+            self.closing.force()
+            return
         self._quitting = True
         for win in self.popouts:
             win.close()
         self.close()
+        pid = agent_pid(self.opts.home)
         try:
-            self.client.shutdown()
-        except Exception:  # noqa: BLE001, S110 - an agent before 0.307 has no /shutdown, or is gone
-            pass
-        QApplication.quit()
+            self.client.shutdown(force=force)
+        except Exception as e:  # noqa: BLE001 - not started by `tgzr agent`, or gone: nothing to wait for
+            say(f"the agent did not stop: {e}")
+            pid = None
+        if pid is None:
+            QApplication.quit()
+            return
+        self.closing = ClosingWindow(self.client, self.events, pid, forced=force)
+        self.closing.show()
+
+    def interrupt(self) -> None:
+        """A Ctrl-C in the terminal: quit, killing the org clients; a second one quits
+        without waiting for the agent."""
+        say("Ctrl-C")
+        self.quit(force=True)
 
     def show_manage(self, tab: int | None = None) -> None:
         self.stack.setCurrentWidget(self.manage)
@@ -717,6 +757,9 @@ class MainWindow(QMainWindow):
             e.ignore()
             self.hide_to_tray()
             return
+        if self._quitting:  # the agent stops every client: the events stream shows how far
+            super().closeEvent(e)
+            return
         self.events.stop()
         for org in list(self.buttons):
             try:
@@ -749,9 +792,13 @@ def run_window(opts: DesktopOptions, client: Any) -> int:
         app.setWindowIcon(app_icon())  # also the icon of pop-out windows and dialogs
         app.setQuitOnLastWindowClosed(False)  # the window hides to the tray; the tray's Quit ends TGZR
         window = MainWindow(opts, client)
-        window.show()
-        QTimer.singleShot(0, window.raise_)
-        QTimer.singleShot(0, startup.shown)  # e.g. the first-run splash closes now
-        return int(app.exec())
+        interrupts = watch_interrupts(window.interrupt)  # a Ctrl-C in the terminal quits, killing
+        try:
+            window.show()
+            QTimer.singleShot(0, window.raise_)
+            QTimer.singleShot(0, startup.shown)  # e.g. the first-run splash closes now
+            return int(app.exec())
+        finally:
+            interrupts.close()
     finally:
         lock.release()

@@ -191,9 +191,10 @@ class AgentClient:
     def host_reply(self, request_id: str, result: Any = None, error: str | None = None) -> None:
         self._json("POST", f"/clients/host/{request_id}/reply", {"result": result, "error": error})
 
-    def shutdown(self) -> None:
-        """``POST /shutdown``: stop the agent and its org clients."""
-        self._json("POST", "/shutdown")
+    def shutdown(self, *, force: bool = False) -> None:
+        """``POST /shutdown``: stop the org clients (``force``: kill them), then the agent.
+        Returns at once; ``closing`` events on :meth:`client_events` follow it."""
+        self._json("POST", "/shutdown", {"force": force})
 
     def desktop_open(self, link: str) -> bool:
         """Hand a deep link to the running desktop (an empty link only shows its window);

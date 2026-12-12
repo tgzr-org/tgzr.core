@@ -19,7 +19,8 @@
 | ``POST /clients/overlay``, ``POST /clients/restart`` | ``{org, packages}`` / ``{org}``: the user's packages overlay; restart (an org client: its own org only) |
 | ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``); ``GET`` rows add ``signed_in`` |
 | ``GET|POST /clients/settings`` | the warm clients budget (V3-D35) |
-| ``GET /clients/events`` | SSE for the desktop: ``clients``, ``host``, ``open`` |
+| ``GET /clients/events`` | SSE for the desktop: ``clients``, ``host``, ``open``, ``closing`` (the agent's exit; the stream ends after ``done``) |
+| ``POST /shutdown`` | ``{force}``: stop every org client at once (``force``: kill them), then the agent; answers at once |
 | ``POST /clients/ready|failed|host`` | from a client process (its per-process secret) |
 | ``POST /clients/host/{id}/reply``, ``POST /desktop/open`` | from the desktop |
 
@@ -652,18 +653,23 @@ def create_app(agent: Agent) -> Starlette:
                         yield b": keep-alive\n\n"
                         continue
                     yield f"event: {event}\ndata: {json.dumps(payload)}\n\n".encode()
+                    if event == "closing" and payload.get("done"):
+                        return  # the agent exits: an open stream would hold its server's stop
             finally:
                 hub.unsubscribe(q)
 
         return StreamingResponse(events(), media_type="text/event-stream", headers={"cache-control": "no-store"})
 
     async def shutdown(request: Request) -> Response:
-        """Stop the agent and its org clients (the desktop's tray Quit)."""
+        """Stop the org clients, all at once, then the agent (the desktop's Quit; ``force``:
+        kill the clients, its Ctrl-C). Answers at once: ``closing`` events on
+        ``GET /clients/events`` follow the clients until they are all stopped."""
         if denied := _user_only(request):
             return denied
         if agent.stop_server is None:
             return JSONResponse({"error": "this agent was not started by `tgzr agent`"}, status_code=409)
-        agent.stop_server()
+        force = bool((await _body(request)).get("force"))
+        await run_in_threadpool(lambda: agent.clients.close(force=force, then=agent.stop_server))
         return JSONResponse({"ok": True})
 
     async def desktop_open(request: Request) -> Response:

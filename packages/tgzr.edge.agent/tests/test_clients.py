@@ -484,3 +484,130 @@ def test_the_rows_say_which_ui_environments_failed_to_build(manager, agent):
     agent.ui.build_failed(ORG, h(70), "no version of acme-tools==0.320")
     [row] = [r for r in manager.rows() if r["org"] == ORG]
     assert row["ui_failed"] == {h(70): "no version of acme-tools==0.320"}
+
+
+# -- the agent's exit: every client at once, a forced stop kills ---------------------------
+
+
+def _closing_events(q) -> list[dict]:
+    out = []
+    while not q.empty():
+        event, payload = q.get_nowait()
+        if event == "closing":
+            out.append(payload)
+    return out
+
+
+def test_close_stops_every_client_at_once_and_says_so(manager):
+    asked: list[str] = []
+
+    def slow_shutdown(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/_tgzr/shutdown":
+            asked.append(str(request.url.port))
+            time.sleep(0.5)  # each client takes half a second to stop cleanly
+            return httpx.Response(200, json={"ok": True})
+        return link_transport(request)
+
+    manager.http = httpx.Client(transport=httpx.MockTransport(slow_shutdown))
+    manager.start(ORG)
+    manager.start(ORG_B)
+    q = manager.hub.subscribe()
+    done = threading.Event()
+    t0 = time.monotonic()
+    manager.close(then=done.set)
+    assert done.wait(3)
+    assert time.monotonic() - t0 < 0.9  # at the same time, not one after the other
+    assert len(asked) == 2 and [p.code for p in manager.popen.procs] == [0, 0]  # clean stops
+    events = _closing_events(q)
+    assert events[0]["orgs"] and {o["state"] for o in events[0]["orgs"]} == {"stopping"}
+    last = events[-1]
+    assert last["done"] and not last["forced"]
+    assert {o["org"]: o["state"] for o in last["orgs"]} == {ORG: "stopped", ORG_B: "stopped"}
+    assert manager.client(ORG).state == "stopped" and manager.client(ORG).message == "the agent stopped"
+    manager.shutdown()  # already closed: returns at once
+
+
+def test_a_forced_close_kills_the_clients_without_asking_them(manager):
+    asked: list[str] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return link_transport(request)
+
+    manager.start(ORG)
+    manager.start(ORG_B)
+    manager.http = httpx.Client(transport=httpx.MockTransport(record))
+    q = manager.hub.subscribe()
+    manager.shutdown(force=True)
+    assert "/_tgzr/shutdown" not in asked
+    assert [p.code for p in manager.popen.procs] == [-9, -9]
+    last = _closing_events(q)[-1]
+    assert last["done"] and last["forced"]
+
+
+def test_forcing_a_clean_close_kills_the_clients_still_stopping(manager):
+    release = threading.Event()
+
+    def stuck(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/_tgzr/shutdown":
+            release.wait(5)  # a client that does not stop
+            return httpx.Response(200, json={"ok": True})
+        return link_transport(request)
+
+    manager.start(ORG)
+    manager.http = httpx.Client(transport=httpx.MockTransport(stuck))
+    done = threading.Event()
+    manager.close(then=done.set)
+    time.sleep(0.1)
+    manager.close(force=True, then=lambda: pytest.fail("then is the first call's"))
+    assert manager.popen.procs[0].code == -9
+    release.set()
+    assert done.wait(3)
+    assert manager.closing_payload()["forced"]
+
+
+def test_clients_run_in_their_own_process_group(manager):
+    import sys
+
+    manager.start(ORG)
+    kw = manager.popen.calls[-1]
+    if sys.platform == "win32":  # pragma: no cover
+        assert kw["creationflags"]
+    else:
+        assert kw["start_new_session"] is True
+
+
+@pytest.mark.skipif(__import__("sys").platform == "win32", reason="process groups: POSIX here")
+def test_a_forced_stop_kills_the_clients_whole_process_group(manager, tmp_path):
+    """A real client with a child process (the reloader's): both are killed."""
+    import os
+    import subprocess
+    import sys
+
+    from tgzr.edge.agent.agent import _own_group
+    from tgzr.edge.agent.clients import ManagedClient
+    from tgzr.edge.home_manager import pid_alive
+
+    child_pid = tmp_path / "child.pid"
+    script = (
+        "import subprocess, sys, time, pathlib;"
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
+        f"pathlib.Path({str(child_pid)!r}).write_text(str(c.pid));"
+        "time.sleep(60)"
+    )
+    popen = subprocess.Popen([sys.executable, "-c", script], **_own_group())
+    deadline = time.monotonic() + 10
+    while not child_pid.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    child = int(child_pid.read_text())
+    c = ManagedClient(ORG, popen=popen, pid=popen.pid, state="running")
+    manager._force_kill(c)
+    assert popen.poll() is not None
+    deadline = time.monotonic() + 5
+    while pid_alive(child) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not pid_alive(child)
+    try:
+        os.waitpid(child, os.WNOHANG)
+    except ChildProcessError:
+        pass
