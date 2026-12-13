@@ -16,6 +16,7 @@ Refusals carry a stable ``reason`` (``contract.REASONS``).
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -24,7 +25,7 @@ from typing import Any
 from sqlalchemy import JSON, Column, DateTime, Integer, MetaData, String, Table, delete, insert, select, update
 from tgzr.orgs.contract import NoParams, NoPayload
 from tgzr.orgs.contract.builtins import settings as settings_contract
-from tgzr.orgs.contract.builtins.entities import EntityRow, attribute_at, has_attribute
+from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR, EntityRow, attribute_at, has_attribute
 from tgzr.orgs.contract.builtins.settings import FieldSource
 from tgzr.orgs.eventstore import AggregateNotFound, EventFilter
 from tgzr.orgs.org.auth import Forbidden, Principal
@@ -577,6 +578,22 @@ def _tree_rows(conn: Any, ids: Iterable[str]) -> dict[str, EntityRow]:
     return out
 
 
+_TOKEN = re.compile(r"[^\s()]+")
+
+
+def _named(ctx: QueryCtx, ignored: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """The entities named in what was skipped, by their readable path (``PX / EP01 / SH010``)
+    instead of their id; an entity gone, or that the caller may not read, keeps its id."""
+    tokens = {t for _lvl, what, _why in ignored for t in _TOKEN.findall(what)}
+    rows = _tree_rows(ctx.conn, tokens)
+    readable = _readable(ctx, rows)
+    paths = {i: p.replace("/", PATH_SEPARATOR) for i, p in _path_labels(ctx.conn, list(rows.values())).items()}
+    paths = {i: p for i, p in paths.items() if i in readable}
+    if not paths:
+        return ignored
+    return [(lvl, _TOKEN.sub(lambda m: paths.get(m.group(0), m.group(0)), what), why) for lvl, what, why in ignored]
+
+
 def _readable(ctx: QueryCtx, ids: Iterable[str]) -> set[str]:
     t = entities_tree
     wanted = list(dict.fromkeys(ids))
@@ -957,13 +974,14 @@ class _Seen:
             elif m not in readable:
                 self.hidden += 1
             elif row.archived:
-                self.ignored.append((collection.root_id, f"member {row.code}", "archived: hidden while it is"))
+                self.ignored.append((collection.root_id, f"member {m}", "archived: hidden while it is"))
             elif not _under_root(row, collection.root_id):
                 self.ignored.append(
-                    (collection.root_id, f"member {row.code}", "moved out of the root's subtree: hidden while it is")
+                    (collection.root_id, f"member {m}", "moved out of the root's subtree: hidden while it is")
                 )
             else:
                 self.rows[m] = row
+        self.ignored = _named(ctx, self.ignored)
 
     def source(self, level: str) -> FieldSource:
         return _source(level, self.labels, self.readable_levels)

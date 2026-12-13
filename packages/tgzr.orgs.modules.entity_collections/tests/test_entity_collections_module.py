@@ -634,3 +634,17 @@ def test_the_client_library_against_the_org(studio, issuer, client):
         criteria=EntityViewCriteria(in_collections=[review.members_where(week50, status="retake")]),
     )
     assert [e.code for e in views.get(retakes, at=studio.ep01)] == ["SH020"]
+
+
+def test_skipped_changes_name_their_entities_by_path(studio):
+    """Skipped changes ("already a member", "not a member any more") name the entity by its path."""
+    cid = studio.create(studio.px, [studio.sh010])
+    studio.change(cid, studio.ep01, {"op": "add", "entity_id": studio.sh020})
+    studio.change(cid, studio.ep01, {"op": "remove", "entity_id": studio.sh010})
+    studio.change(cid, studio.px, {"op": "add", "entity_id": studio.sh020})  # added above since
+    studio.change(cid, studio.px, {"op": "remove", "entity_id": studio.sh010})  # removed above too
+    c = studio.contents(cid, studio.ep01)
+    assert [(i.label, i.what, i.reason) for i in c.ignored] == [
+        ("EP01", "add PX / EP01 / SH020", "already a member (added above since)"),
+        ("EP01", "remove PX / EP01 / SH010", "not a member any more"),
+    ]
