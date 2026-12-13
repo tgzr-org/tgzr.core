@@ -34,6 +34,8 @@ from sqlalchemy import (
     Table,
     and_,
     delete,
+    exists,
+    false,
     func,
     insert,
     literal,
@@ -639,8 +641,21 @@ def _candidates(flt: EntityFilter, under: str | None, *, include_archived: bool)
     if flt.status is not None:
         stmt = stmt.where(tree.c.status == flt.status)
     if flt.text is not None:
-        like = f"%{flt.text.lower()}%"
-        stmt = stmt.where(or_(func.lower(tree.c.code).like(like), func.lower(tree.c.name).like(like)))
+        pieces = flt.path_pieces()
+        if not pieces:
+            stmt = stmt.where(false())  # only slashes: nothing to match
+        else:
+            *above, last = pieces
+            stmt = stmt.where(_names_like(tree, last))
+            for piece in above:  # a path: each piece matches one of the entity's ancestors
+                up = tree.alias()
+                stmt = stmt.where(
+                    exists(
+                        select(literal(1))
+                        .select_from(ancestors.join(up, up.c.id == ancestors.c.ancestor_id))
+                        .where(ancestors.c.descendant_id == tree.c.id, ancestors.c.depth > 0, _names_like(up, piece))
+                    )
+                )
     if under is not None:
         below = select(ancestors.c.descendant_id).where(ancestors.c.ancestor_id == under, ancestors.c.depth > 0)
         if flt.depth is not None:
@@ -651,6 +666,13 @@ def _candidates(flt: EntityFilter, under: str | None, *, include_archived: bool)
     if not include_archived:
         stmt = stmt.where(tree.c.archived.is_(False))
     return stmt
+
+
+def _names_like(table: Any, piece: str) -> Any:
+    """The code or the name contains ``piece`` (lowercase), without case; ``%`` and ``_`` are
+    plain characters."""
+    like = "%" + piece.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return or_(func.lower(table.c.code).like(like, escape="\\"), func.lower(table.c.name).like(like, escape="\\"))
 
 
 def _sort_value(value: Any) -> tuple[int, Any]:
@@ -721,7 +743,8 @@ def matching(
         raise CommandRejected(
             f"more than {CANDIDATES_LIMIT} entities to filter: narrow by type, status or text, or search lower in the tree"
         )
-    rows = [r for r in rows if flt.matches(r)]
+    rest = flt.model_copy(update={"text": None})  # the text, a path too, is SQL's (_candidates)
+    rows = [r for r in rows if rest.matches(r)]
     order = flt.order_by or default_order
     return order_rows(ctx.conn, rows, order, extra_keys) if order else rows
 

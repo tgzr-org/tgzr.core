@@ -70,6 +70,7 @@ def test_css_follows_the_theme():
     assert "html { font-size: 18.29px; }" in css  # headings (rem) scale with the base size: 16 * 16 / 14
     assert "--nicegui-default-padding: 2.0rem;" in css and "border-radius: 10px;" in css
     assert "box-shadow: none !important" in css
+    assert "body.body--dark { --jse-theme-color: #2f6dd0;" in css  # ui.json_editor in dark mode
     assert "letter-spacing" not in css  # tracking "normal" keeps Quasar's
     wide = theme_css(Theme(name="W", typography=Typography(tracking="wider")))
     assert "body, body * { letter-spacing: 0.05em !important; }" in wide

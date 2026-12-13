@@ -134,8 +134,17 @@ async def test_plugins_overview_and_settings(user: User, started):
     await user.open("/apps/manage/plugins")
     await user.should_see(marker="plugins-loaded")
     await user.should_see(marker="services")
+    rt = started[0]
+    rt.dev_repo, rt.lock_hash = "/work/tgzr.core", "dev"
     await user.open("/apps/manage")
     await user.should_see(marker="client-api")
+    await user.should_see("Home: none", marker="home-dir")  # tests: no home
+    await user.should_see("Dev repo: /work/tgzr.core", marker="home-dev-repo")
+    await user.should_see("tgzr 9.1", marker="home-tgzr")
+    await user.should_see("Agent 9.1 (Python 3.12.3)", marker="home-agent")
+    await user.should_see("tgzr.edge.home_manager 9.1")
+    await user.should_see("UI environment: the dev repo's", marker="home-ui-env")
+    await user.should_see(marker="home-client")
     await user.open("/apps/manage/settings")
     await user.should_see(marker="settings-form")
 

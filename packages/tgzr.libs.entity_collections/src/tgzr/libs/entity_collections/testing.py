@@ -439,7 +439,7 @@ class FakeOrg:
             if r.id != entity_id
             and self._under(r.id, entity_id)
             and not r.archived
-            and criteria.matches(r)
+            and criteria.matches(r, [self.rows[i] for i in self._ids_of(r.id)[:-1]])
             and (criteria.depth is None or r.depth - base <= criteria.depth)
         ]
         problems: list[str] = []

@@ -211,6 +211,49 @@ def test_search_with_a_filter_attributes_depth_and_order(studio):
         search(order_by=["nope"])
 
 
+def test_search_by_path(studio):
+    """``text`` with ``/``: the last piece matches the entity, each other one an ancestor (any
+    order, any depth), without case; spaces around pieces ignored."""
+    projects = [create(studio, "project", code) for code in ("projA", "projB", "projC")]
+    bobs = []
+    for p in projects:
+        e = create(studio, "episode", "E01", p, name="Assets")
+        bobs.append(create(studio, "shot", "SH001", e, name="bob"))
+    studio.catch_up()
+
+    def search(**params):
+        return [r.id for r in studio.queries.run(A, "entities", "search", params)]
+
+    assert sorted(search(text="bob")) == sorted(bobs)  # same code: by id
+    assert search(text="projB/bob") == [bobs[1]]
+    assert search(text="PROJB / assets / BOB") == [bobs[1]]  # the picker's " / ", any case
+    assert search(text="assets/projb/bob") == [bobs[1]]  # any order
+    assert search(text="projb//bob/") == [bobs[1]]  # empty pieces dropped
+    assert search(text="projB/E01") == [studio_row(studio, projects[1], "E01")]
+    assert search(text="projB/projB") == []  # an entity is not its own ancestor
+    assert search(text="nope/bob") == []
+    assert search(text="/") == []  # nothing to match
+    # the Python side (attributes, order_by) agrees with SQL
+    assert search(text="projB/bob", order_by=["code"]) == [bobs[1]]
+    assert search(text="projC/bob", attributes=[{"path": "x", "op": "exists"}]) == []
+    # % and _ are plain characters
+    assert search(text="proj_") == [] and search(text="%") == []
+
+
+def studio_row(org, parent: str, code: str) -> str:
+    (row,) = [r for r in org.queries.run(A, "entities", "children", {"parent_id": parent}) if r.code == code]
+    return row.id
+
+
+def test_codes_and_names_never_contain_a_slash(studio):
+    p = create(studio, "project", "P")
+    for kw in ({"code": "A/B"}, {"code": "AB", "name": "Lookdev / Lighting"}):
+        with pytest.raises(Exception, match="cannot contain '/'"):
+            studio.commands.execute(A, "entities.Entity", "create", {"type": "episode", "parent_id": p, **kw})
+    with pytest.raises(Exception, match="cannot contain '/'"):
+        studio.commands.execute(A, "entities.Entity", "rename", {"code": "P", "name": "1/2"}, p)
+
+
 def test_entity_events_carry_their_access_object(studio):
     p = create(studio, "project", "P")
     (ev,) = [e for e in studio.store.read(after=0, limit=1000) if e.stream_id == p]

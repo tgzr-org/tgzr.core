@@ -65,7 +65,9 @@ class AgentClient:
         self._json("POST", "/tokens/invalidate", {"org": org, "token": token or "", "for_app": for_app or ""})
 
     def health(self) -> dict[str, Any]:
-        """``GET /health``: ``{ok, version}`` (no version before 0.306)."""
+        """``GET /health``: ``{ok, version, versions, python}``: ``versions`` maps the tgzr
+        install's distributions to their versions, ``python`` is the agent's (both after
+        0.336.2; no ``version`` before 0.306)."""
         return self._json("GET", "/health")
 
     def environments(self) -> list[dict[str, Any]]:

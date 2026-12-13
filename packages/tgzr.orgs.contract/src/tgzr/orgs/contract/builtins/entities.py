@@ -18,6 +18,7 @@ from tgzr.orgs.contract.refs import CommandRef, NoPayload, QueryRef
 
 __all__ = [
     "ORG_PARENT",
+    "PATH_CHAR",
     "PATH_SEPARATOR",
     "TYPE_NAME_PATTERN",
     "ORDER_KEYS",
@@ -158,6 +159,17 @@ class UpdateEntityType(BaseModel):
     code_pattern: str | None = Field(default=None, max_length=200)
 
 
+PATH_CHAR = "/"
+"""Separates the pieces of a path search (``text``, :class:`EntityFilter`): never in an
+entity's code or name."""
+
+
+def _no_path_char(value: str) -> str:
+    if PATH_CHAR in value:
+        raise ValueError(f"{value!r}: an entity's code or name cannot contain {PATH_CHAR!r} (it separates paths)")
+    return value
+
+
 class CreateEntity(BaseModel):
     type: str = Field(pattern=TYPE_NAME_PATTERN)
     code: str = Field(min_length=1, max_length=100)
@@ -166,10 +178,14 @@ class CreateEntity(BaseModel):
     attributes: dict[str, Any] = Field(default_factory=dict[str, Any])
     status: str = Field(default="", max_length=50)
 
+    _no_slash = field_validator("code", "name")(_no_path_char)
+
 
 class RenameEntity(BaseModel):
     code: str = Field(min_length=1, max_length=100)
     name: str = Field(default="", max_length=200)
+
+    _no_slash = field_validator("code", "name")(_no_path_char)
 
 
 class MoveEntity(BaseModel):
@@ -316,7 +332,8 @@ _ORDER = re.compile(r"^-?(path|code|name|type|depth|attributes\.[A-Za-z0-9_-]+(\
 class EntityFilter(BaseModel):
     """Which entities (V3-D66): shared by ``entities.search`` and entity views.
 
-    Every field narrows: ``type`` or ``types``, ``text`` (code or name, case-insensitive),
+    Every field narrows: ``type`` or ``types``, ``text`` (code or name, case-insensitive; with
+    ``/``, a path: see :meth:`path_pieces`),
     ``status``, ``attributes`` (all must match), ``depth`` (levels below the entity searched
     under; None: any). ``order_by``: ``path`` (the tree's order: parents first, siblings by
     code), ``code``, ``name``, ``type``, ``depth``, ``attributes.<path>``; ``-`` first for
@@ -327,7 +344,10 @@ class EntityFilter(BaseModel):
     type: str | None = Field(default=None, description="Only the entities of this type")
     types: list[str] = Field(default_factory=list[str], max_length=50, description="Only these types")
     text: str | None = Field(
-        default=None, min_length=1, max_length=100, description="Matches code or name (case-insensitive)"
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="Matches code or name (case-insensitive); 'px/bob': bob below an entity matching px",
     )
     status: str | None = Field(default=None, max_length=50)
     attributes: list[AttributeFilter] = Field(default_factory=list[AttributeFilter], max_length=20)
@@ -353,19 +373,40 @@ class EntityFilter(BaseModel):
         """The types asked for (``type`` and ``types``); empty: any type."""
         return set(self.types) | ({self.type} if self.type else set())
 
-    def matches(self, row: EntityRow) -> bool:
+    def path_pieces(self) -> list[str]:
+        """``text`` split on ``/``, each piece stripped, empty ones dropped (lowercase): the last
+        matches the entity's code or name, each other one an ancestor's (any ancestor, any
+        order). Without ``/``: ``[text]``. Codes and names never contain ``/``."""
+        if self.text is None:
+            return []
+        return [p for p in (piece.strip().lower() for piece in self.text.split(PATH_CHAR)) if p]
+
+    def matches(self, row: EntityRow, ancestors: Sequence[EntityRow] | None = None) -> bool:
         """Whether ``row`` passes every condition but ``depth`` (which depends on the entity
-        searched under)."""
+        searched under). A path ``text`` (with ``/``) needs the entity's ``ancestors`` (a
+        :class:`ValueError` without them)."""
         wanted = self.wanted_types
         if wanted and row.type not in wanted:
             return False
         if self.status is not None and row.status != self.status:
             return False
-        if self.text is not None:
-            t = self.text.lower()
-            if t not in row.code.lower() and t not in row.name.lower():
+        pieces = self.path_pieces()
+        if pieces:
+            *above, last = pieces
+            if not _names(row, last):
                 return False
+            if above:
+                if ancestors is None:
+                    raise ValueError(f"text {self.text!r} is a path: matching it needs the entity's ancestors")
+                if not all(any(_names(a, piece) for a in ancestors) for piece in above):
+                    return False
+        elif self.text is not None:
+            return False  # only slashes: nothing to match
         return all(f.matches(row.attributes) for f in self.attributes)
+
+
+def _names(row: EntityRow, piece: str) -> bool:
+    return piece in row.code.lower() or piece in row.name.lower()
 
 
 class SearchParams(EntityFilter):

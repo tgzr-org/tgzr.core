@@ -476,7 +476,8 @@ body = MentionInput(suggest, label="Message")  # body.text keeps the tokens
 
 `org.lookup` (any member) gives member and group names (never emails) and a
 group's members; entities come from `entities.search`. Both only answer with
-what the user may read.
+what the user may read. Up to 50 of each; typing `projB/bob` finds bob below
+projB (V3-D72).
 
 A field prefilled with ids shows names with `org_resolve` (`org.lookup(ids=...)`
 for people and groups, the path for an entity; an id the org does not know keeps

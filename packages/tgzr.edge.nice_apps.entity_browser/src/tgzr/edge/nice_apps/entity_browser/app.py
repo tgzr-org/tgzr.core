@@ -15,6 +15,7 @@ from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.naming import NamingError, NamingService
 from tgzr.libs.nice.controls.pydantic_ui import ColorField
+from tgzr.orgs.contract.builtins import entities
 from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR
 from tgzr.orgs.modules.storage.contract import StorageItemRef
 
@@ -210,7 +211,7 @@ def settings_changed_elsewhere(value: Settings) -> None:
 
 class EntityTile(BaseModel):
     entity_id: str = Field(default="", description="The entity (its id)")
-    label: str = Field(default="", description="Its name on the tile (its path when added)")
+    label: str = Field(default="", description="Its name on the tile, as written (empty: its path, kept up to date)")
     color: Annotated[str, ColorField.Options()] = Field(
         default="", description="The icon's color (CSS); empty: the theme's"
     )
@@ -224,7 +225,7 @@ class EntityTile(BaseModel):
     options=EntityTile,
     item=EntityRef,
     offered_in=["entity_browser.entity_menu", "entity_browser.detail_pane"],
-    options_for=lambda ref: EntityTile(entity_id=ref.id, label=ref.path or ref.code or ref.id),
+    options_for=lambda ref: EntityTile(entity_id=ref.id),  # no label: its path, read when shown
 )
 def entity_tile(options: EntityTile) -> None:
     if not options.entity_id:
@@ -240,6 +241,38 @@ def entity_tile(options: EntityTile) -> None:
         icon = ui.icon("view_column").classes("text-4xl")
         if options.color:
             icon.style(f"color: {options.color}")
-        label = options.label or options.entity_id
-        ui.label(label.rsplit(PATH_SEPARATOR, 1)[-1]).classes("text-sm text-center leading-tight break-all")
-        ui.tooltip(label)
+        if options.label:  # the user's: shown whole, as written
+            ui.label(options.label).classes("text-sm text-center leading-tight break-all").mark("eb-tile-label")
+            ui.tooltip(options.label)
+        else:
+            _live_path(options.entity_id)
+
+
+def _live_path(entity_id: str) -> None:
+    """The entity's path, read from the org when the tile is shown (a rename or a move shows at
+    once): the codes above it small and dimmed, its own code below. Its id until the org
+    answered; an entity that cannot be read says so."""
+    above = ui.label("").classes("text-xs text-center leading-tight break-all opacity-60").mark("eb-tile-above")
+    own = ui.label(entity_id).classes("text-sm text-center leading-tight break-all").mark("eb-tile-code")
+    tip = ui.tooltip(entity_id)
+
+    async def named() -> None:
+        session = app.context.runtime.session
+        try:
+            chain = await io(session.q, entities.path, {"id": entity_id}) if session is not None else []
+        except Exception as e:  # noqa: BLE001 - gone, or not readable by this user
+            log.info("entity tile %s: %s", entity_id, e)
+            chain = []
+        if own.is_deleted:
+            return
+        if not chain:
+            own.set_text("Not available")
+            own.classes("text-warning")
+            tip.set_text(f"{entity_id} cannot be found: it was removed, or you may not read it")
+            return
+        codes = [r.code for r in chain]
+        above.set_text(PATH_SEPARATOR.join(codes[:-1]))
+        own.set_text(codes[-1])
+        tip.set_text(PATH_SEPARATOR.join(codes))
+
+    ui.timer(0.01, named, once=True)

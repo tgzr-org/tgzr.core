@@ -349,4 +349,34 @@ def test_the_entity_tile_is_offered_in_the_row_menu_and_the_details():
     ref = EntityRef(id="e1", code="SH010", path="PX / SH010")
     assert info.offered("entity_browser.entity_menu", ref) and info.offered("entity_browser.detail_pane", ref)
     assert not info.offered("processes.entity", ref)  # only the Entity Browser's own places
-    assert info.options_of(ref) == {"entity_id": "e1", "label": "PX / SH010", "color": ""}
+    assert info.options_of(ref) == {"entity_id": "e1", "label": "", "color": ""}  # its path, read when shown
+
+
+async def test_the_entity_tile_shows_its_live_path_or_the_user_s_label(user: User, started, org):
+    """No label: the path read when shown (a rename shows), its code emphasised; a label: as
+    written, whole; an entity that cannot be read says so."""
+    from nicegui import ui
+    from tgzr.orgs.org.auth import system_principal
+
+    _rt, ids = started
+    res = org.commands.execute(system_principal("test"), "entities.Entity", "rename", {"code": "T1b"}, ids["T1"])
+    wait_projection(org, "entities.tree", res.position)
+    info = app.widgets["entity"]
+
+    @ui.page("/tiles")
+    def tiles() -> None:
+        with ui.element().mark("tile-live"):
+            info.render("widget:entity_browser:entity", entity_id=ids["T1"])
+        with ui.element().mark("tile-label"):
+            info.render("widget:entity_browser:entity", entity_id=ids["T1"], label="Lookdev / Lighting")
+        with ui.element().mark("tile-gone"):
+            info.render("widget:entity_browser:entity", entity_id="nope")
+
+    await user.open("/tiles")
+
+    def texts(marker: str) -> list[str]:
+        return sorted(e.text for e in user.find(marker=marker).elements)  # elements: a set
+
+    await until(lambda: texts("eb-tile-code") == ["Not available", "T1b"])  # renamed since: the live path
+    assert texts("eb-tile-above") == ["", "PX"]
+    assert texts("eb-tile-label") == ["Lookdev / Lighting"]  # whole, as written

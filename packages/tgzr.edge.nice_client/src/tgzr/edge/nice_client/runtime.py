@@ -53,6 +53,7 @@ class ClientRuntime:
     window: WindowMode = "browser"
     desktop: bool = False  # a desktop window shows this client (TGZR_DESKTOP=1): Host kind "desktop"
     lock_hash: str = ""  # the UI environment this process runs in (TGZR_LOCK_HASH)
+    dev_repo: str = ""  # the repository this process runs from (TGZR_DEV_REPO, tgzr --dev-repo)
     context: ContextState = field(default_factory=ContextState)
     apps: NiceAppManager | None = None
     document_sync: DocumentSync | None = None

@@ -31,7 +31,10 @@ Two built-in modules of `tgzr.orgs.org` (namespaces reserved):
   `entities.path` (root first) and `entities.types`. Rows are only the
   entities the caller may read. `entities.search {text, type, under, limit,
   offset}` matches code or name, optionally one type and only the descendants
-  of `under`, shallowest first; `offset` pages through the results.
+  of `under`, shallowest first; `offset` pages through the results. A `text`
+  with `/` is a path (V3-D72): `"projB/bob"` (or `"projB / bob"`) is an entity
+  matching `bob` with an ancestor matching `projB` (pieces in any order, without
+  case). Codes and names never contain `/` (`create` and `rename` refuse it).
 - **Projections** you may join in your own queries: `entities_tree` (one row
   per entity, with a materialized `path`) and `entities_ancestors` (closure
   table: `ancestor_id`, `descendant_id`, `depth`, depth 0 is the entity itself).

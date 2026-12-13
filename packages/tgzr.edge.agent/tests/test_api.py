@@ -34,7 +34,9 @@ def test_the_api_needs_a_secret(api):
     assert http.get("/environments", headers={"authorization": "Bearer wrong"}).status_code == 403
     from tgzr.edge.agent._version import __version__
 
-    assert http.get("/health").json() == {"ok": True, "version": __version__}
+    health = http.get("/health").json()
+    assert health["ok"] is True and health["version"] == __version__
+    assert health["versions"]["tgzr.edge.agent"] == __version__ and health["python"].count(".") == 2
     assert client.health()["version"] == __version__
     assert http.get("/environments", headers={"host": "evil:1", "authorization": f"Bearer {USER}"}).status_code == 403
 

@@ -42,3 +42,41 @@ def test_from_path_reads_an_entities_path_result():
     assert EntityRef.from_path(chain) == EntityRef("e3", "shot", "SH010", "PX / EP03 / SH010", "Opening")
     with pytest.raises(ValueError, match="names no entity"):
         EntityRef.from_path([])
+
+
+def test_a_path_text_matches_the_entity_and_its_ancestors():
+    from tgzr.orgs.contract.builtins.entities import EntityFilter, EntityRow
+
+    def row(i: str, code: str, name: str = "") -> EntityRow:
+        return EntityRow(
+            id=i,
+            type="t",
+            code=code,
+            name=name or code,
+            parent_id=None,
+            path=f"/{i}",
+            depth=0,
+            status="",
+            archived=False,
+        )
+
+    px, assets, bob = row("1", "PX"), row("2", "assets"), row("3", "bob", "Bob")
+    assert EntityFilter(text="px / BOB").path_pieces() == ["px", "bob"]
+    assert EntityFilter(text="bob").matches(bob)
+    assert EntityFilter(text="px/bob").matches(bob, [px, assets])
+    assert EntityFilter(text="assets/px/bob").matches(bob, [px, assets])
+    assert not EntityFilter(text="py/bob").matches(bob, [px, assets])
+    assert not EntityFilter(text="//").matches(bob, [])
+    with pytest.raises(ValueError, match="needs the entity's ancestors"):
+        EntityFilter(text="px/bob").matches(bob)
+
+
+def test_codes_and_names_refuse_a_slash():
+    from pydantic import ValidationError
+    from tgzr.orgs.contract.builtins.entities import CreateEntity, RenameEntity
+
+    with pytest.raises(ValidationError, match="cannot contain '/'"):
+        CreateEntity(type="shot", code="SH/1")
+    with pytest.raises(ValidationError, match="cannot contain '/'"):
+        RenameEntity(code="SH1", name="a/b")
+    assert CreateEntity(type="shot", code="SH1", name="Bob the builder").name == "Bob the builder"

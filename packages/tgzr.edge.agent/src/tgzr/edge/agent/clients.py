@@ -716,6 +716,10 @@ class ClientManager:
                 "TGZR_CLIENT_WINDOW": window,
             }
         )
+        if c.options.get("dev_repo"):
+            env["TGZR_DEV_REPO"] = str(c.options["dev_repo"])  # shown in Manage > Overview
+        else:
+            env.pop("TGZR_DEV_REPO", None)
         if c.options.get("desktop", True) and window == "none":
             env["TGZR_DESKTOP"] = "1"
         else:

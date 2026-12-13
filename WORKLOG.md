@@ -64,6 +64,7 @@ Working status for whoever continues (human or agent). The binding plan is
 | After M8: settings (V3-D49) | core and admin UI editor built 2026-11-28; the client Manage view editor left |
 | ANDARTECH sub-folders + AppUI (V3-D69, V3-D70) | built 2026-12-12, released in 0.336.2 (handoff-2026-12-12-subfolders-appui); reply to ANDARTECH: `../andartech-reply-filespec-subpaths.md` |
 | Storage local folder marker (V3-D71) | built 2026-12-12, not committed, not released (handoff-2026-12-12-local-folder-marker); also fixes the `tgzr-naming` and `tgzr-native-apps` skill frontmatters broken in 0.336.2 |
+| Entity path search (V3-D72) and Manage > Overview Home section | built 2026-12-13, not committed, not released: no `/` in entity codes and names, `text` with `/` is a path, pickers up to 50 suggestions with each ancestor read once; Overview shows the home, dev repo and versions (agent `/health` gives `versions` and `python`, `TGZR_DEV_REPO` to clients); the entity tile shows its live path (no label) or the user's label whole; Processes shows a run's result collapsible, as a read-only JSON editor (`ui.json_editor` follows dark mode, `tgzr.libs.nice` theme CSS) |
 
 ## M1 progress (2026-11-23)
 

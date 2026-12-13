@@ -49,6 +49,16 @@ class FakeAgent:
             return httpx.Response(200, json={"access_token": self.token})
         if path == "/tokens/invalidate":
             return httpx.Response(200, json={})
+        if path == "/health":
+            return httpx.Response(
+                200,
+                json={
+                    "ok": True,
+                    "version": "9.1",
+                    "versions": {"tgzr.edge.desktop": "9.1", "tgzr.edge.agent": "9.1", "tgzr.edge.home_manager": "9.1"},
+                    "python": "3.12.3",
+                },
+            )
         if path == "/clients/ready":
             return httpx.Response(200, json={"ok": True})
         if path == "/clients/host":

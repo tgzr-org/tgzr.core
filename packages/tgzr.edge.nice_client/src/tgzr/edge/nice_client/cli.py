@@ -125,6 +125,7 @@ def build_runtime(args: argparse.Namespace, environ: dict[str, str] | None = Non
         window=window,
         desktop=env.get("TGZR_DESKTOP") == "1" and window == "none",
         lock_hash=env.get("TGZR_LOCK_HASH", ""),
+        dev_repo=env.get("TGZR_DEV_REPO", ""),
     )
     rt.ui_env = UiEnvironment(rt)
     return rt

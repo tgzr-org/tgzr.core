@@ -24,7 +24,7 @@ from tgzr.edge.nice_client.runtime import io
 from tgzr.orgs.contract.builtins import entities
 from tgzr.orgs.contract.builtins.entities import EntityRef
 
-from .runs import Run, describe, duration_text, state_of
+from .runs import Run, RunResult, describe, duration_text, state_of
 
 __all__ = ["app", "describe", "entity_context", "process_context", "state_of", "status_icon"]
 
@@ -171,7 +171,7 @@ def _tooltip(run: Run) -> str:
 async def page() -> None:
     selected: dict[str, Any] = {"id": None}
     # This page's view options: the current entity's runs only; long output lines wrapped.
-    options: dict[str, bool] = {"current_only": False, "wrap": False}
+    options: dict[str, bool] = {"current_only": False, "wrap": False, "result_open": False}
     seen: dict[str, Any] = {"rows": None}
     refs: dict[str, EntityRef | None] = {}  # entity id -> the entity (None: not readable)
     icons: dict[str, dict[str, str]] = {}  # "types": entity type -> icon, read once for this page
@@ -254,26 +254,55 @@ async def page() -> None:
                         f"proc-stop-{run.id}"
                     )
             seconds = run.duration()
-            result = await io(run.result_text) if run.entry else None
+            result = await io(run.result_value) if run.entry else None
             facts = [
                 ("State", run.state),
                 ("Started", run.started_text),
                 ("Duration", duration_text(seconds) if seconds is not None else "unknown"),
                 ("Command", " ".join(run.argv) or "-"),
                 *([("Entry", run.entry)] if run.entry else []),
-                *([("Result", result if result is not None else "none written")] if run.entry else []),
+                *([("Result", "none written")] if run.entry else []),
                 *([("Editable", f"{', '.join(run.editable)} (this computer only)")] if run.editable else []),
                 ("Process", f"{run.pid or '-'} (run {run.id})"),
             ]
             with ui.grid(columns="auto 1fr").classes("gap-x-4 gap-y-0 text-sm w-full"):
                 for name, value in facts:
                     ui.label(name).classes("opacity-70")
-                    value_label = ui.label(value).classes("break-all").mark(f"proc-fact-{name.lower()}")
                     if name == "Result" and result is not None:
-                        value_label.classes("font-mono")
+                        show_result(result)
+                        continue
+                    value_label = ui.label(value).classes("break-all").mark(f"proc-fact-{name.lower()}")
                     if name == "Editable":  # this computer's code: the info color, as its icon
                         value_label.classes("text-info")
             ActionBar(process_context, item=run).mark("proc-actions")
+
+    def show_result(result: RunResult) -> None:
+        """Collapsed to one line (what it holds); open: a read-only JSON editor, or the text.
+        Open or closed stays from run to run."""
+
+        def toggled(e: Any) -> None:
+            options["result_open"] = bool(e.value)
+
+        with (
+            ui.expansion(result.summary(), value=options["result_open"], on_value_change=toggled)
+            .classes("w-full min-w-0")
+            .props("dense header-class=q-px-none")
+            .mark("proc-fact-result")
+        ):
+            if result.kind == "json":
+                ui.json_editor(
+                    {
+                        "content": {"json": result.value},
+                        "readOnly": True,
+                        "mode": "tree",
+                        "mainMenuBar": False,
+                        "navigationBar": False,
+                    }
+                ).classes("w-full").style("max-height: 24rem").mark("proc-result-json")
+            else:
+                ui.label(result.text).classes("font-mono break-all whitespace-pre-wrap").style(
+                    "max-height: 24rem; overflow: auto"
+                ).mark("proc-result-text")
 
     def show_output(run: Run) -> None:
         output_box.clear()

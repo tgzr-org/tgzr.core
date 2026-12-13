@@ -10,6 +10,7 @@ No NiceGUI here: an action package (``tgzr.edge.actions``) contributing to the a
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -63,6 +64,32 @@ def duration_text(seconds: float) -> str:
     if s < 3600:
         return f"{s // 60} min {s % 60:02d} s"
     return f"{s // 3600} h {(s % 3600) // 60:02d} min"
+
+
+RESULT_LIMIT = 5_000_000  # bytes of a result file shown (larger: its size and path)
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """A run's result: ``kind`` ``"json"`` (``value`` parsed), ``"text"`` (not JSON: ``text``)
+    or ``"too_large"`` (``text`` says its size and path)."""
+
+    kind: Literal["json", "text", "too_large"]
+    value: Any
+    text: str
+
+    def summary(self) -> str:
+        """One line for the collapsed result: what it holds."""
+        if self.kind != "json":
+            first = self.text.strip().splitlines()[0] if self.text.strip() else "empty"
+            return first if len(first) <= 80 else first[:80] + " ..."
+        v = self.value
+        if isinstance(v, dict):
+            return f"{len(v)} key{'s' * (len(v) != 1)}: {', '.join(list(v)[:5])}{' ...' * (len(v) > 5)}"
+        if isinstance(v, list):
+            return f"{len(v)} item{'s' * (len(v) != 1)}"
+        shown = json.dumps(v)
+        return shown if len(shown) <= 80 else shown[:80] + " ..."
 
 
 @dataclass(frozen=True)
@@ -150,16 +177,23 @@ class Run:
             return None
         return (end - start).total_seconds()
 
-    def result_text(self, limit: int = 2000) -> str | None:
-        """What the run wrote to its result file (cut after ``limit`` characters); None when
-        it wrote nothing (blocking: a file read)."""
+    def result_value(self, limit: int = RESULT_LIMIT) -> RunResult | None:
+        """What the run wrote to its result file, parsed when it is JSON; None when it wrote
+        nothing (blocking: a file read). A file over ``limit`` bytes is not read."""
         if not self.result:
             return None
+        path = Path(self.result)
         try:
-            text = Path(self.result).read_text(encoding="utf-8", errors="replace")
+            size = path.stat().st_size
+            if size > limit:
+                return RunResult("too_large", None, f"{size / 1_000_000:.1f} MB, at {path}")
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return None
-        return text if len(text) <= limit else text[:limit] + " ..."
+        try:
+            return RunResult("json", json.loads(text), text)
+        except ValueError:
+            return RunResult("text", None, text)
 
     @property
     def started_text(self) -> str:

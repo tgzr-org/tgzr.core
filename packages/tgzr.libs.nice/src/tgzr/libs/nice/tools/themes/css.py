@@ -21,6 +21,9 @@ CHROME_CLASS_BASE = (
     ".tgzr-drawer { background: #fff; }\n"
     "body.body--dark .tgzr-drawer { background: var(--q-dark); color: #fff; }"
 )
+# NiceGUI's JSON editor (svelte-jsoneditor) has no dark theme of its own: its colors in dark mode,
+# for every ``ui.json_editor`` (its variables, as svelte-jsoneditor's ``jse-theme-dark``).
+JSON_EDITOR_DARK = "body.body--dark { --jse-theme-color: #2f6dd0; --jse-theme-color-highlight: #467cd2; --jse-background-color: #1e1e1e; --jse-text-color: #d4d4d4; --jse-text-color-inverse: #4d4d4d; --jse-main-border: 1px solid #4f4f4f; --jse-menu-color: #fff; --jse-modal-background: #2f2f2f; --jse-panel-background: #333333; --jse-panel-color: #d4d4d4; --jse-panel-color-readonly: #737373; --jse-panel-border: 1px solid #3c3c3c; --jse-panel-button-background-highlight: #464646; --jse-navigation-bar-background: #656565; --jse-navigation-bar-dropdown-color: #d4d4d4; --jse-context-menu-background: #4b4b4b; --jse-context-menu-background-highlight: #595959; --jse-context-menu-color: #d4d4d4; --jse-key-color: #9cdcfe; --jse-value-color: #d4d4d4; --jse-value-color-number: #b5cea8; --jse-value-color-boolean: #569cd6; --jse-value-color-null: #569cd6; --jse-value-color-string: #ce9178; --jse-value-color-url: #ce9178; --jse-delimiter-color: #949494; --jse-selection-background-color: #464646; --jse-hover-background-color: #343434; --jse-collapsed-items-background-color: #333333; --jse-collapsed-items-link-color: #b2b2b2; --jse-search-match-color: #724c27; --jse-search-match-outline: 1px solid #966535; --jse-search-match-active-color: #9f6c39; --jse-tag-background: #444444; --jse-tag-color: #bdbdbd; --jse-table-header-background: #333333; --jse-table-header-background-highlight: #424242; --jse-input-background: #3d3d3d; --jse-input-background-readonly: transparent; --jse-input-border: 1px solid #4f4f4f; }"
 # Font families bundled with tgzr.libs.nice (static_files, SIL OFL 1.1): a theme naming one
 # loads it from there, never from Google Fonts, so a page needs no internet access for it.
 BUNDLED_FONTS = ("Lato", "Advent Pro")
@@ -116,6 +119,7 @@ def theme_css(theme: Theme) -> str:
         parts.append(f'@import url("https://fonts.googleapis.com/css2?{families}&display=swap");')
 
     parts.append(CHROME_CLASS_BASE)  # before the palettes: their chrome rules win
+    parts.append(JSON_EDITOR_DARK)
     parts.append(_palette_css("light", light, theme))
     parts.append(_palette_css("dark", dark, theme))
     parts.extend(_patterns_css(theme))

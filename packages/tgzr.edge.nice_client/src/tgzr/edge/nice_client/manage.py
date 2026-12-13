@@ -27,6 +27,7 @@ It provides the :class:`~.host.Host` service and the
 from __future__ import annotations
 
 import json
+import platform
 from typing import Any
 
 from nicegui import ui
@@ -111,6 +112,41 @@ def _dump(value: Any) -> Any:
     if isinstance(value, list):
         return [_dump(v) for v in value]
     return value
+
+
+async def _home_section(runtime: ClientRuntime) -> None:
+    """This computer's tgzr: the home, the dev repo, the versions (the agent's install, this
+    client's environment)."""
+    from ._version import __version__
+
+    agent: dict[str, Any] = {}
+    if runtime.agent is not None:
+        try:
+            agent = await io(runtime.agent.client.health)
+        except Exception:  # noqa: BLE001 - shown as unknown
+            agent = {}
+    with ui.column().classes("gap-1").mark("home"):
+        ui.label("Home").classes("text-lg")
+        ui.label(f"Home: {runtime.home or 'none'}").mark("home-dir")
+        ui.label(f"Dev repo: {runtime.dev_repo or 'none'}").mark("home-dev-repo")
+        if runtime.agent is None:
+            ui.label("Agent: none (not started by the TGZR agent)").mark("home-agent")
+        elif not agent:
+            ui.label("Agent: not answering").mark("home-agent")
+        else:
+            versions: dict[str, str] = dict(agent.get("versions") or {})
+            if "tgzr.edge.desktop" in versions:
+                ui.label(f"tgzr {versions.pop('tgzr.edge.desktop')}").mark("home-tgzr")
+            versions.pop("tgzr.edge.agent", None)
+            python = f" (Python {agent['python']})" if agent.get("python") else ""
+            ui.label(f"Agent {agent.get('version', '?')}{python}").mark("home-agent")
+            for name, v in sorted(versions.items()):
+                ui.label(f"{name} {v}")
+        env = "the dev repo's" if runtime.lock_hash == "dev" else (runtime.lock_hash[:12] or "unknown")
+        ui.label(f"This client: tgzr.edge.nice_client {__version__} (Python {platform.python_version()})").mark(
+            "home-client"
+        )
+        ui.label(f"UI environment: {env}").mark("home-ui-env")
 
 
 def build_app() -> NiceApp:
@@ -261,6 +297,7 @@ def build_app() -> NiceApp:
                 ui.label(f"Subject: {me.get('subject', '')}").mark("whoami")
                 ui.label(f"Roles: {', '.join(me.get('roles', [])) or 'none'}").mark("roles")
                 ui.label(f"Groups: {', '.join(me.get('groups', [])) or 'none'}").mark("groups")
+            await _home_section(rt())
         entity = rt().context.entity
         ui.label(f"Context: {entity.label if entity else 'none'}").classes("mt-4").mark("overview-context")
 

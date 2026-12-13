@@ -55,15 +55,28 @@ def test_runs_are_described_for_people():
     assert Run.from_json(edited).editable == ["studio-tools", "acme"]
 
 
-def test_the_result_an_entry_wrote(tmp_path):
+def test_a_result_is_json_text_or_too_large(tmp_path):
+    from tgzr.edge.nice_apps.processes.runs import RunResult
+
     result = tmp_path / "result.json"
-    run = Run.from_json({"id": "r", "entry": "studio.batch:build", "result": str(result)})
-    assert run.result_text() is None  # nothing written
-    result.write_text('{"frames": 24}')
-    assert run.result_text() == '{"frames": 24}' and Run.from_json(run.to_json()) == run
-    result.write_text("x" * 30)
-    assert run.result_text(limit=10) == "x" * 10 + " ..."
-    assert Run.from_json({"id": "r"}).result_text() is None
+    run = Run.from_json({"id": "r", "entry": "e:f", "result": str(result)})
+    assert run.result_value() is None  # nothing written
+    result.write_text("[1, 2, 3]")
+    assert run.result_value() == RunResult("json", [1, 2, 3], "[1, 2, 3]")
+    assert run.result_value().summary() == "3 items"
+    result.write_text('{"a": 1}')
+    assert run.result_value().summary() == "1 key: a"
+    result.write_text('"done"')
+    assert run.result_value().summary() == '"done"'
+    result.write_text("plain\nlines")
+    assert run.result_value() == RunResult("text", None, "plain\nlines")
+    assert run.result_value().summary() == "plain"
+    assert run.result_value(limit=3).kind == "too_large"
+
+
+def test_the_result_file_is_kept_with_the_run(tmp_path):
+    run = Run.from_json({"id": "r", "entry": "studio.batch:build", "result": str(tmp_path / "result.json")})
+    assert Run.from_json(run.to_json()) == run
 
 
 class Runs:
@@ -267,9 +280,21 @@ async def test_an_entry_run_shows_its_entry_and_result(user: User, runs, tmp_pat
     [entry] = user.find(marker="proc-fact-entry").elements
     [written] = user.find(marker="proc-fact-result").elements
     assert entry.text == "studio.batch:build" and written.text == "none written"
-    result.write_text('{"frames": 24}')
+    result.write_text('{"frames": 24, "shots": ["SH010", "SH020"]}')
     user.find(marker="proc-r2").click()
     user.find(marker="proc-r1").click()
-    await user.should_see('{"frames": 24}', retries=60)
+    await user.should_see("2 keys: frames, shots", retries=60)  # collapsed: what it holds
     [written] = user.find(marker="proc-fact-result").elements
-    assert "font-mono" in written.classes
+    assert written.value is False  # closed by default
+    [editor] = user.find(marker="proc-result-json").elements  # read only, the parsed value
+    assert editor.props["properties"]["readOnly"] is True
+    assert editor.props["properties"]["content"]["json"] == {"frames": 24, "shots": ["SH010", "SH020"]}
+    written.set_value(True)  # opened: stays open for the next run shown
+    result.write_text("not json\nat all")
+    user.find(marker="proc-r2").click()
+    user.find(marker="proc-r1").click()
+    await user.should_see("not json", marker="proc-fact-result", retries=60)
+    [written] = user.find(marker="proc-fact-result").elements
+    assert written.value is True
+    [text] = user.find(marker="proc-result-text").elements
+    assert text.text == "not json\nat all" and "font-mono" in text.classes

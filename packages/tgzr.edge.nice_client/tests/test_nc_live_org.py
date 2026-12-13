@@ -179,6 +179,8 @@ async def test_org_suggest_offers_people_groups_and_entities(nc_live, issuer, or
     assert [s.label for s in await suggest("people", "", "layout")] == ["zed"]
     found = await suggest("entities", "T1", None)
     assert [(s.id, s.label) for s in found] == [(f"entity:{ids['T1']}", "PX / T1")]
+    found = await suggest("entities", "px / t1", None)  # a path (V3-D72)
+    assert [(s.id, s.label) for s in found] == [(f"entity:{ids['T1']}", "PX / T1")]
     # a field prefilled with ids shows names (an entity: its path); unknown ids stay as they are
     resolved = await org_resolve(rt.session, [f"entity:{ids['T1']}", "group:layout", f"member:{zed}", "member:ghost"])
     assert [(s.kind, s.label) for s in resolved] == [

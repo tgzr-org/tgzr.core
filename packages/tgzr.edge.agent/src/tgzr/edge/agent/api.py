@@ -34,10 +34,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import platform
 import queue
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as dist_version
 from typing import Any
 
 from starlette.applications import Starlette
@@ -140,11 +143,28 @@ def _env_payload(info: EnvInfo) -> dict[str, Any]:
     return {"status": info.status, **info.summary(), "python": str(info.python or "")}
 
 
+SHOWN_DISTRIBUTIONS = ("tgzr.edge.desktop", "tgzr.edge.agent", "tgzr.edge.home_manager")
+"""What ``GET /health`` reports in ``versions``: the tgzr install the agent runs in (the
+``tgzr`` command is ``tgzr.edge.desktop``); a distribution not installed is left out."""
+
+
+def installed_versions() -> dict[str, str]:
+    found: dict[str, str] = {}
+    for name in SHOWN_DISTRIBUTIONS:
+        try:
+            found[name] = dist_version(name)
+        except PackageNotFoundError:
+            continue
+    return found
+
+
 def create_app(agent: Agent) -> Starlette:
     async def health(request: Request) -> Response:
         from ._version import __version__
 
-        return JSONResponse({"ok": True, "version": __version__})
+        return JSONResponse(
+            {"ok": True, "version": __version__, "versions": installed_versions(), "python": platform.python_version()}
+        )
 
     async def _connection_refused(principal: Any, org: str, app: str) -> Response | None:
         """A service connection (cross-org.md): another org's token for one app, only for

@@ -126,7 +126,7 @@ class MentionInput(ui.element):
         placeholder: str | None = None,
         triggers: str = "@#",
         on_change: Callable[[str], Any] | None = None,
-        limit: int = 8,
+        limit: int = 50,
     ) -> None:
         super().__init__("div")
         _ensure_css()
