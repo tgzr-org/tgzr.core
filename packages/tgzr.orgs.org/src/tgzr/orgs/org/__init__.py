@@ -16,4 +16,4 @@ MODULE_API_VERSION = "2.3"
 
 # Version of the contract org clients (NiceApps) are written against: checked
 # against NiceApp(client_api=...) by tgzr.edge.nice_client (V3-D23), published in /info.
-CLIENT_API_VERSION = "3.4"  # keep equal to tgzr.edge.nice_client.plugins.CLIENT_API_VERSION
+CLIENT_API_VERSION = "3.5"  # keep equal to tgzr.edge.nice_client.plugins.CLIENT_API_VERSION

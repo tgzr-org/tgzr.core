@@ -501,7 +501,7 @@ def actions(s: SlideContext) -> None:
             "`ActionBar`, `ActionMenu`, `ActionContextMenu`, `ActionSlot`",
             "`@app.action(...)` in an app, or an `ActionPackage`",
             '`client_api=">=3.2,<4"`',
-            "Contexts today: `entity_browser.*`, `manage.context`",
+            "Contexts today: `entity_browser.*`, `manage.context`, `manage.entity_path` (every entity path)",
         ],
     )
 

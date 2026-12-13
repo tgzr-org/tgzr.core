@@ -58,3 +58,20 @@ async def test_nothing_below(simulate):
         await user.open("/")
         user.find(marker="path-under-0").click()
         await user.should_see(marker="path-no-child")
+
+
+async def test_each_enabled_section_gets_the_hook_in_the_row(simulate):
+    seen: list[tuple[int, str, str]] = []
+
+    def section(i: int, crumb: Crumb, element: ui.element) -> None:
+        seen.append((i, crumb.id, type(element).__name__))
+        ui.label(f"after {crumb.label}").mark(f"after-{i}")  # follows the section, in the row
+
+    def root():
+        PathCrumbs([PX, EP01, SH010], children=children, on_pick=lambda _c: None, section=section)
+
+    async with simulate(root) as user:
+        await user.open("/")
+        assert seen == [(1, "ep01", "Button"), (2, "sh010", "Label")]  # PX: disabled, inert
+        [after] = user.find(marker="after-2").elements
+        assert isinstance(after.parent_slot.parent, PathCrumbs)

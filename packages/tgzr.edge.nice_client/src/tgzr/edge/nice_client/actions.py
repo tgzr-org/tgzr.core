@@ -759,11 +759,20 @@ class ActionMenu(ui.menu, _MenuItems):
 
 
 class ActionContextMenu(ui.context_menu, _MenuItems):
-    """A menu context opened by a right click on its parent element (a row)."""
+    """A menu context opened by a right click on its parent element (a row). ``also``: as
+    :class:`ActionMenu`'s (client API 3.5)."""
 
-    def __init__(self, context: ActionContextInfo | str, *, item: Any = None, selection: Any = ()) -> None:
+    def __init__(
+        self,
+        context: ActionContextInfo | str,
+        *,
+        item: Any = None,
+        selection: Any = (),
+        also: Sequence[tuple[ActionContextInfo | str, Any]] = (),
+    ) -> None:
         super().__init__()
         self._init_actions(context, item, selection)
+        self._also = tuple(_Also(c, i, self) for c, i in also)
         self.refresh()
 
 

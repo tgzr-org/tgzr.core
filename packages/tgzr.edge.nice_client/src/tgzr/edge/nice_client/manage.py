@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 from tgzr.edge.nice_client.actions import ActionBar
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import ContextDocument, EntityRef
+from tgzr.edge.nice_client.entity_path import ENTITY_PATH_CONTEXT
 from tgzr.edge.nice_client.host import ClientHost, Host
 from tgzr.edge.nice_client.installer import ClientInstaller, PackageInstaller
 from tgzr.edge.nice_client.plugins import CLIENT_API_VERSION
@@ -181,6 +182,13 @@ def build_app() -> NiceApp:
 
     context_actions = app.action_context(
         "context", kind="toolbar", item=EntityRef, title="Context page", description="Actions on the current context"
+    )
+    app.action_context(  # placed by tgzr.edge.nice_client.entity_path, in every app (client API 3.5)
+        ENTITY_PATH_CONTEXT.split(".", 1)[1],
+        kind="menu",
+        item=EntityRef,
+        title="An entity in a path",
+        description="Each code of an entity's path (EntityPath): a right click, or the arrow after the last one",
     )
 
     def disabled_actions() -> set[str]:

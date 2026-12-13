@@ -108,9 +108,15 @@ def _already_the_context(ctx: ActionCtx) -> bool | str:
     "use_as_context",  # the id predates the title: users' switches and markers keep it
     title="Make current",
     icon="my_location",
-    # Its own contexts, and where other apps show an entity: a native app environment's users, a run's
-    # entity, a message's entity.
-    contexts=["entity_browser.*", "native_apps.environment_user", "processes.entity", "messages.entity"],
+    # Its own contexts, and where other apps show an entity: any entity path (manage.entity_path), a
+    # native app environment's users, a run's entity, a message's entity.
+    contexts=[
+        "entity_browser.*",
+        "manage.entity_path",
+        "native_apps.environment_user",
+        "processes.entity",
+        "messages.entity",
+    ],
     item=EntityRef,
     order=1000,  # first: this app's own
     enabled=_already_the_context,
@@ -127,9 +133,10 @@ def use_as_context(ctx: ActionCtx) -> ActionResult:
     "show_in_browser",
     title="Show in Entity Browser",
     icon="view_column",
-    # Where other apps show an entity: the users of a native app environment, a run's entity, a
-    # message's entity, a collection's member or a view's entity.
+    # Where other apps show an entity: any entity path, the users of a native app environment, a
+    # run's entity, a message's entity, a collection's member or a view's entity.
     contexts=[
+        "manage.entity_path",
         "native_apps.environment_user",
         "processes.entity",
         "messages.entity",

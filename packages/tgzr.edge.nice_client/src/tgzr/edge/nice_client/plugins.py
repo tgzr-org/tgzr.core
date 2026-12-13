@@ -57,7 +57,7 @@ from tgzr.libs.plugins import (
 log = logging.getLogger("tgzr.edge.nice_client.plugins")
 
 ENTRY_POINT_GROUP = "tgzr.edge.nice_client.plugins"
-CLIENT_API_VERSION = "3.4"  # 3.4: tgzr.edge.nice_client.entity_path (EntityPath), ActionMenu(also=), address.push_address; 3.3: widgets offered for items (item=, offered_in=, options_for=, widget_offers); 3.2: actions (V3-D58); 3.1: app.context.settings, ServicePackage, agent.run(background=, entry=) (0.328)
+CLIENT_API_VERSION = "3.5"  # 3.5: entity actions on EntityPath (manage.entity_path, actions=, also=), ActionContextMenu(also=); 3.4: tgzr.edge.nice_client.entity_path (EntityPath), ActionMenu(also=), address.push_address; 3.3: widgets offered for items (item=, offered_in=, options_for=, widget_offers); 3.2: actions (V3-D58); 3.1: app.context.settings, ServicePackage, agent.run(background=, entry=) (0.328)
 BUILTIN_APP_NAMES = ("apps", "manage")  # the client's own apps: no plugin may use these names
 
 

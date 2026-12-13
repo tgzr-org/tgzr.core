@@ -380,3 +380,51 @@ async def test_the_entity_tile_shows_its_live_path_or_the_user_s_label(user: Use
     await until(lambda: texts("eb-tile-code") == ["Not available", "T1b"])  # renamed since: the live path
     assert texts("eb-tile-above") == ["", "PX"]
     assert texts("eb-tile-label") == ["Lookdev / Lighting"]  # whole, as written
+
+
+async def test_an_entity_path_offers_each_code_s_actions(user: User, started):
+    """manage.entity_path (client API 3.5): a right click on each code, an arrow after the last;
+    codes above ``top`` inert; actions=None: no menu."""
+    from nicegui import ui
+    from tgzr.edge.nice_client.entity_path import EntityPath
+    from tgzr.orgs.contract.builtins import entities as entities_contract
+
+    rt, ids = started
+    session = rt.require_session()
+    chain = session.q(entities_contract.path, {"id": ids["T1"]})
+
+    @ui.page("/paths")
+    def paths() -> None:
+        EntityPath(session, chain, on_pick=lambda _e: None, marker="p-all")
+        EntityPath(session, chain, on_pick=lambda _e: None, marker="p-top", top=ids["T1"])
+        EntityPath(session, chain, on_pick=lambda _e: None, marker="p-none", actions=None)
+
+    await user.open("/paths")
+    await user.should_see(marker="p-all-crumb-1")
+
+    def menus_of(marker: str) -> list[ui.element]:
+        [crumb] = user.find(marker=marker).elements
+        return [c for c in crumb.descendants() if isinstance(c, ui.context_menu)]
+
+    [px_menu] = menus_of("p-all-crumb-0")  # PX, above T1: its own actions
+    items = {m for e in px_menu.descendants() for m in e._markers if m.startswith("action-menu-")}
+    assert {"action-menu-entity_browser.use_as_context", "action-menu-entity_browser.show_in_browser"} <= items
+    [t1_menu] = menus_of("p-all-crumb-1")
+    assert t1_menu.descendants()  # T1's
+    await user.should_see(marker="p-all-actions")  # the arrow after the last code
+    assert menus_of("p-top-crumb-0") == [] and menus_of("p-top-crumb-1") != []  # above top: inert
+    assert menus_of("p-none-crumb-0") == [] and menus_of("p-none-crumb-1") == []
+    await user.should_not_see(marker="p-none-actions")
+    # the arrow's menu: the same actions, run with that level's entity; PX's right-click menu: PX
+    from nicegui.testing.user_interaction import UserInteraction
+
+    def run_in(element: ui.element, action: str) -> None:
+        [item] = [e for e in element.descendants() if f"action-menu-{action}" in e._markers]
+        UserInteraction(user, {item}, None).click()
+
+    [arrow] = user.find(marker="p-all-actions").elements
+    run_in(arrow, "entity_browser.use_as_context")
+    await until(lambda: rt.context.entity is not None and rt.context.entity.id == ids["T1"])
+    assert rt.context.entity.path == "PX / T1"
+    run_in(px_menu, "entity_browser.use_as_context")
+    await until(lambda: rt.context.entity.id == ids["PX"])

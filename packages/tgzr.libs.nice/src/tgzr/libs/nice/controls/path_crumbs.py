@@ -13,8 +13,10 @@ before it (the next one's siblings; the last ``/``: what is below the path).
 ``on_pick`` gets the :class:`Crumb` chosen: a section of the path (not the last one, where the
 path already is) or one listed under a ``/``. A crumb with ``enabled=False`` shows but is not
 picked, nor are its children listed (above where the path may go). ``children`` is asked each
-time a ``/`` opens. The TGZR
-client gives one over the org's entities (``tgzr.edge.nice_client.entity_path``).
+time a ``/`` opens. ``section(i, crumb, element)`` runs right after each section's element is
+built, in the path's row (``with element:`` puts a right-click menu on it; what it adds
+directly follows the section). A disabled section gets none. The TGZR client gives
+one over the org's entities (``tgzr.edge.nice_client.entity_path``).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from typing import Any
 
 from nicegui import ui
 
-__all__ = ["Children", "Crumb", "PathCrumbs"]
+__all__ = ["Children", "Crumb", "PathCrumbs", "Section"]
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Crumb:
 
 
 Children = Callable[[Crumb], Awaitable[Sequence[Crumb]]]
+Section = Callable[[int, Crumb, ui.element], Any]
 
 
 class PathCrumbs(ui.row):
@@ -55,6 +58,7 @@ class PathCrumbs(ui.row):
         children: Children | None,
         on_pick: Callable[[Crumb], Any],
         marker: str = "path",
+        section: Section | None = None,
     ) -> None:
         super().__init__(wrap=False)
         self.classes("items-center gap-0")
@@ -67,12 +71,16 @@ class PathCrumbs(ui.row):
                 if i:
                     self._under(i - 1)
                 if i == len(self.path) - 1:  # where the path is
-                    ui.label(crumb.label).classes("font-medium px-1").mark(f"{marker}-crumb-{i}")
+                    label = ui.label(crumb.label).classes("font-medium px-1").mark(f"{marker}-crumb-{i}")
+                    if section is not None:
+                        section(i, crumb, label)
                     continue
                 button = ui.button(crumb.label, on_click=partial(self._pick, crumb))
                 button.props("flat dense no-caps").classes("px-1 min-h-0").mark(f"{marker}-crumb-{i}")
                 if not crumb.enabled:
                     button.disable()
+                elif section is not None:  # a disabled section stays inert (above where the path may go)
+                    section(i, crumb, button)
             if children is not None and self.path:
                 self._under(len(self.path) - 1)
 

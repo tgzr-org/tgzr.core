@@ -116,7 +116,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.4`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `3.5`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -456,8 +456,9 @@ package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=3.
 - **Tests:** `await run_action(manager, "studio_farm.submit_render", context="entity_browser.detail_pane",
   item=ref, answers={RenderForm: RenderForm()})` runs it with `ask` answered (None: a cancel);
   `NiceAppManager(report, action_packages=[package])` binds a package without an entry point.
-- Contexts the client offers: `manage.context` (the Context page), `entity_browser.detail_pane`,
-  `entity_browser.entity_menu`. Not actions: Messages' remote UI actions (V3-D45).
+- Contexts the client offers: `manage.context` (the Context page), `manage.entity_path` (every
+  entity path's codes, in every app: list it to act on any entity shown; client API 3.5),
+  `entity_browser.detail_pane`, `entity_browser.entity_menu`. Not actions: Messages' remote UI actions (V3-D45).
 
 ## Mentions
 
@@ -517,7 +518,7 @@ returns to the previous state: `push_address(app.url("/?entity=<id>"))` from
 address's page (its query parameters differ). `replace=True` for the page's first state
 when its address did not say it. `ui.navigate.to` would draw the page again at once.
 
-## An entity's path to walk (client API 3.4)
+## An entity's path to walk and act on (client API 3.4, actions 3.5)
 
 `EntityPath` shows an entity's path (`PX / EP01 / SH010`): a code goes up to
 that entity, each `/` lists the children of the code before it by name (the
@@ -535,6 +536,23 @@ await EntityPath.load(session, at, on_pick=...)  # or: it reads the path first
 `on_pick` gets an `EntityRef` (with its readable path). Codes above `top`
 show but are not picked. Markers: `entity-path-crumb-<i>`, `entity-path-under-<i>`,
 `entity-path-child-<code>` (`marker=` to change the prefix).
+
+**Actions** (client API 3.5, declare `client_api=">=3.5,<4"` to rely on them): a right click
+on each code opens that entity's actions, and an arrow after the last code
+(`entity-path-actions`) opens the same menu; items `action-menu-<id>`. Codes above `top` have
+none. `actions=` chooses the context:
+
+```python no-check
+from tgzr.edge.nice_client.entity_path import ENTITY_PATH_CONTEXT
+
+EntityPath(session, chain, on_pick=go)  # default: manage.entity_path, shared by every app
+EntityPath(session, chain, on_pick=go, actions="mine.run_entity", also=[(ENTITY_PATH_CONTEXT, None)])
+EntityPath(session, chain, on_pick=go, actions=None)  # no menu: a path only to walk
+```
+
+In `also`, an item `None` takes each code's entity. An action listing `manage.entity_path`
+(with `item=EntityRef`) appears on every entity path: Make current and Show in Entity Browser
+do.
 
 ## How your app looks in the hub
 
