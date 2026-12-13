@@ -254,19 +254,22 @@ async def test_current_only_shows_the_current_entity_s_runs(user: User, runs):
     await user.should_see(marker="proc-r2")
 
 
-async def test_the_output_lines_can_wrap(user: User, runs):
+async def test_the_output_lines_wrap_as_the_settings_say(user: User, runs):
+    await user.open("/apps/processes/settings")
+    await user.should_see(marker="proc-wrap")
+    user.find(marker="proc-wrap").click()
+    assert processes_module.current_prefs().wrap_lines  # saved: kept for the user
     await user.open("/apps/processes")
     await user.should_see(marker="proc-r1")
     user.find(marker="proc-r1").click()
-    await user.should_see(marker="proc-wrap")
+    await user.should_see(marker="proc-output")
     [output] = user.find(marker="proc-output").elements
-    assert "proc-wrap" not in output.classes
-    user.find(marker="proc-wrap").click()
     assert "proc-wrap" in output.classes
-    user.find(marker="proc-r2").click()  # the choice stays for another run
+    processes_module.prefs.delete()  # the default: not wrapped
+    user.find(marker="proc-r2").click()
     await user.should_see(marker="proc-entity-gone")
     [output] = user.find(marker="proc-output").elements
-    assert "proc-wrap" in output.classes
+    assert "proc-wrap" not in output.classes
 
 
 async def test_an_entry_run_shows_its_entry_and_result(user: User, runs, tmp_path):

@@ -18,15 +18,27 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from nicegui import ui
+from pydantic import BaseModel
 from tgzr.edge.nice_client.actions import ActionBar, ActionMenu
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 from tgzr.edge.nice_client.runtime import io
+from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.orgs.contract.builtins import entities
 from tgzr.orgs.contract.builtins.entities import EntityRef
 
 from .runs import Run, RunResult, describe, duration_text, state_of
 
-__all__ = ["app", "describe", "entity_context", "process_context", "state_of", "status_icon"]
+__all__ = [
+    "Prefs",
+    "app",
+    "current_prefs",
+    "describe",
+    "entity_context",
+    "prefs",
+    "process_context",
+    "state_of",
+    "status_icon",
+]
 
 log = logging.getLogger("tgzr.edge.nice_apps.processes")
 
@@ -38,6 +50,24 @@ app = NiceApp(
     client_api=">=3.2,<4",  # 3.2: action contexts
     layout=ShellLayout(left_drawer=Panel(open=False)),  # the list needs the width; its toggle stays
 )
+
+
+class Prefs(BaseModel):
+    """The user's settings for this app (the Settings page), kept in this org for them."""
+
+    wrap_lines: bool = False  # a run's long output lines wrapped
+
+
+prefs = app.document("prefs", Prefs)
+
+
+def current_prefs() -> Prefs:
+    try:
+        return prefs.load()
+    except DocumentInvalid as e:  # damaged, or saved by another version: the defaults
+        log.warning("processes: using the default settings: %s", e)
+        return Prefs()
+
 
 # Where other packages' actions show (V3-D58): part of this app's API.
 process_context = app.action_context(
@@ -70,6 +100,7 @@ CSS = """
 .nicegui-sub-pages:has(> .proc-page) { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .proc-page .q-splitter__panel { overflow: hidden; }
 .proc-wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.proc-output-box { flex: 1 0 0; min-height: 20rem; }
 """
 
 REFRESH = 2.0  # seconds between two looks at the runs
@@ -170,8 +201,9 @@ def _tooltip(run: Run) -> str:
 @app.page("/", title="Processes")
 async def page() -> None:
     selected: dict[str, Any] = {"id": None}
-    # This page's view options: the current entity's runs only; long output lines wrapped.
-    options: dict[str, bool] = {"current_only": False, "wrap": False, "result_open": False}
+    # This page's view options: the current entity's runs only; the result open (long output
+    # lines wrapped: a setting, the Settings page).
+    options: dict[str, bool] = {"current_only": False, "result_open": False}
     seen: dict[str, Any] = {"rows": None}
     refs: dict[str, EntityRef | None] = {}  # entity id -> the entity (None: not readable)
     icons: dict[str, dict[str, str]] = {}  # "types": entity type -> icon, read once for this page
@@ -209,8 +241,12 @@ async def page() -> None:
                 ui.list().props("dense separator").classes("w-full flex-1 min-h-0 overflow-y-auto").mark("proc-list")
             )
         with splitter.after, ui.column().classes("w-full h-full gap-2 px-3 pb-2 no-wrap"):
-            info_box = ui.column().classes("w-full gap-1 flex-none").mark("proc-details")
-            output_box = ui.column().classes("w-full flex-1 min-h-0 gap-1 no-wrap")
+            # the run's title stays; below it, everything scrolls together (an open result can be
+            # taller than the panel); the output fills what is left, at least ``proc-output-box``'s height
+            title_box = ui.column().classes("w-full gap-1 flex-none")
+            with ui.column().classes("w-full flex-1 min-h-0 gap-2 no-wrap overflow-y-auto").mark("proc-scroll"):
+                info_box = ui.column().classes("w-full gap-1 flex-none").mark("proc-details")
+                output_box = ui.column().classes("proc-output-box w-full gap-1 no-wrap")
     with info_box:
         ui.label("Select a process to see its details and output.").classes("opacity-70").mark("proc-select")
 
@@ -239,8 +275,9 @@ async def page() -> None:
         ref = await entity(run.entity_id)
         if "types" not in icons:
             icons["types"] = await io(type_icons)
+        title_box.clear()
         info_box.clear()
-        with info_box:
+        with title_box:
             with ui.row().classes("items-center gap-2 w-full no-wrap"):
                 icon, color = status_icon(run)
                 ui.icon(icon, color=color, size="md")
@@ -253,6 +290,7 @@ async def page() -> None:
                     ).tooltip("Asks it to stop; kills it, and what it started, after a few seconds").mark(
                         f"proc-stop-{run.id}"
                     )
+        with info_box:
             seconds = run.duration()
             result = await io(run.result_value) if run.entry else None
             facts = [
@@ -298,7 +336,9 @@ async def page() -> None:
                         "mainMenuBar": False,
                         "navigationBar": False,
                     }
-                ).classes("w-full").style("max-height: 24rem").mark("proc-result-json")
+                ).classes("w-full").style("max-height: 24rem; overflow: auto").mark(
+                    "proc-result-json"
+                )  # the editor draws its whole tree: the element itself scrolls
             else:
                 ui.label(result.text).classes("font-mono break-all whitespace-pre-wrap").style(
                     "max-height: 24rem; overflow: auto"
@@ -310,18 +350,9 @@ async def page() -> None:
         f = Follow(run.id)
         follow["current"] = f
         with output_box:
-            with ui.row().classes("items-center w-full flex-none"):
-                ui.label("Output").classes("font-medium")
-                ui.space()
-
-                def wrap(e: Any) -> None:
-                    options["wrap"] = bool(e.value)
-                    if f.lines is not None:
-                        f.lines.classes(add="proc-wrap") if options["wrap"] else f.lines.classes(remove="proc-wrap")
-
-                ui.switch("Wrap lines", value=options["wrap"], on_change=wrap).props("dense").mark("proc-wrap")
+            ui.label("Output").classes("font-medium flex-none")
             f.lines = ui.code("", language="text").classes("w-full flex-1 min-h-0 overflow-auto").mark("proc-output")
-            if options["wrap"]:
+            if current_prefs().wrap_lines:
                 f.lines.classes(add="proc-wrap")
 
     async def select(run: Run) -> None:

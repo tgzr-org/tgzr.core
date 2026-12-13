@@ -19,8 +19,11 @@ The page is split in two and fills the window: it never scrolls, the list and th
   cannot be read: the same button in the warning color, its menu saying it cannot be found.
   Then its facts (state, start, duration, command, the entry and what it wrote to its result
   file, editable packages, process), **Stop**, the
-  actions of the `processes.process` context, then its **output** (**Wrap lines** to wrap long lines)
-  (`output.log`), read from the agent by offset and followed while it runs.
+  actions of the `processes.process` context, then its **output**
+  (`output.log`), read from the agent by offset and followed while it runs. The title stays;
+  below it, everything scrolls together.
+- **Settings** (`/apps/processes/settings`, a user document kept for each member in the org):
+  **Wrap lines** wraps long output lines.
 - **Stop:** after a confirmation, the agent ends the run and the processes it started
   (`POST /processes/{id}/terminate`: asked to stop, killed after a few seconds).
 
