@@ -646,7 +646,8 @@ uv run tgzr.orgs.org run
   `TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.alpha.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'`.
   A publisher may list several indexes, its main one first (an index inheriting another).
   `modules install` pins a module to its publisher's main index when uv resolved it from
-  another one; `tgzr.orgs.org modules pin` does it for modules already installed.
+  another one; `tgzr.orgs.org modules pin` (or the admin UI's Modules page, Pin) does it for
+  modules already installed, also those locked from another index the publisher lists.
 - The module is installed editable: restart the org to load code changes.
 - **`edge_requirements` only works with published apps.** The org resolves
   them from its trusted indexes, never from a folder. Until your NiceApp is

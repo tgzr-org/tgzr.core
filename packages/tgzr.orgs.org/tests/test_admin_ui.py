@@ -448,6 +448,36 @@ async def test_modules_page_requests_an_install(env, monkeypatch):
     await env.user.should_see("in progress", retries=50)
 
 
+async def test_modules_page_shows_the_index_and_requests_a_pin(env, monkeypatch):
+    """A module locked from an index its publisher allows but not the main one: a warning, Pin."""
+    from tgzr.orgs.org.builtin import module_changes
+    from tgzr.orgs.org.module_ops import SUPERVISOR_ENV, ModuleOps
+    from tgzr.orgs.org.modules.loader import LoadedModule
+
+    main, other = "https://pi.example/tgzr/beta", "https://pi.example/studio/beta/+simple"
+    monkeypatch.setenv(SUPERVISOR_ENV, "4242")
+    monkeypatch.setattr(module_changes, "notify_supervisor", lambda: None)
+    lm = env.org.registry.modules["tasks"]
+    monkeypatch.setattr(env.org.settings, "trusted_publishers", {lm.module.publisher: [main, other]})
+    env.org.registry.modules["tasks"] = LoadedModule(lm.module, "tgzr.orgs.modules.tasks", f"registry:{other}")
+    lm = env.org.registry.modules["directory"]
+    env.org.registry.modules["directory"] = LoadedModule(lm.module, "tgzr.orgs.modules.directory", f"registry:{main}")
+    await env.sign_in()
+    await env.user.open("/adminui/modules")
+    await env.user.should_see(marker="modules-to-pin", retries=20)
+    [tasks] = env.user.find(marker="index-tasks").elements
+    assert "text-warning" in tasks.classes
+    await env.user.should_see("studio/beta", marker="index-tasks")
+    [directory] = env.user.find(marker="index-directory").elements
+    assert directory.text == "tgzr/beta"  # its main index: no warning
+    env.user.find(marker="pin-modules").click()
+    await env.user.should_see(marker="confirm-change")
+    env.user.find(marker="confirm-change").click()
+    ops = ModuleOps(env.org.settings.project_dir)
+    await _until(lambda: ops.pending() is not None, timeout=5)
+    assert ops.pending().op == "pin"
+
+
 async def test_modules_page_warns_about_home_plugin_conflicts(tmp_path, issuer, first_party_modules, monkeypatch):
     from tgzr.libs.package_management import ResolutionError
     from tgzr.orgs.org.modules import Module

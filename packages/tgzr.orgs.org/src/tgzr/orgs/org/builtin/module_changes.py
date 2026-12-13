@@ -183,9 +183,23 @@ def _uninstall(org: Org, p: RequestModuleChange) -> ModuleChange:
     )
 
 
+def _pin(org: Org) -> ModuleChange:
+    from tgzr.orgs.org.installer import needs_pin
+
+    s = org.settings
+    if not any(
+        needs_pin(lm.source.removeprefix("registry:"), s.publisher_indexes(lm.module.publisher))
+        for lm in org.registry.modules.values()
+        if lm.source.startswith("registry:")
+    ):
+        raise CommandRejected("every module comes from its publisher's main index: nothing to pin")
+    return ModuleChange(op="pin", requirement=None, namespace=None, distribution=None, index=None)
+
+
 @module.command(contract.request_module_change, aggregate=ModuleChange, permission=PERM_MODULES_ADMIN)
 def request(ctx: CommandCtx, payload: RequestModuleChange) -> ModuleChange:
-    """Install, upgrade or uninstall a module. The org restarts to apply it
+    """Install, upgrade or uninstall a module, or pin the modules to their publishers' main
+    indexes. The org restarts to apply it
     (it must run under the supervisor, 'tgzr.orgs.org run'); the outcome is
     recorded as ``org.ModuleChange.Completed``."""
     org: Org = ctx.module.org
@@ -202,6 +216,8 @@ def request(ctx: CommandCtx, payload: RequestModuleChange) -> ModuleChange:
             return _install(org, payload)
         case "upgrade":
             return _upgrade(org, payload)
+        case "pin":
+            return _pin(org)
         case _:
             return _uninstall(org, payload)
 

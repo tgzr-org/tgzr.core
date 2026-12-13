@@ -144,6 +144,29 @@ def test_uninstall(org, supervised):
     assert (op.op, op.namespace, op.distribution) == ("uninstall", "tasks", "tgzr.orgs.modules.tasks")
 
 
+def test_pin_needs_a_module_off_its_publishers_main_index(org, supervised, monkeypatch):
+    """Pin: a module locked from an index its publisher also allows, not its main one."""
+    with pytest.raises(CommandRejected, match="nothing to pin"):
+        _request(org, op="pin")
+    lm = org.registry.modules["tasks"]
+    monkeypatch.setattr(org.settings, "trusted_publishers", {lm.module.publisher: ["https://main.example", INDEX]})
+    _from_registry(org, "tasks", "tgzr.orgs.modules.tasks")  # locked from INDEX: allowed, not the main one
+    _request(org, op="pin")
+    org.catch_up()
+    op = _ops(org).pending()
+    assert op.op == "pin" and op.describe() == "pin the modules to their publishers' main indexes"
+
+
+def test_the_supervisor_applies_a_pin(tmp_path, monkeypatch):
+    from tgzr.orgs.org import installer, module_ops
+    from tgzr.orgs.org.installer import InstallReport
+    from tgzr.orgs.org.settings import OrgSettings
+
+    monkeypatch.setattr(installer, "pin", lambda settings: InstallReport(log=["pinned x to main (was other)"]))
+    result = module_ops.apply(OrgSettings(name="Acme", project_dir=tmp_path), ModuleOp("p1", "pin", actor="alice"))
+    assert result.ok and result.log == ["pinned x to main (was other)"]
+
+
 # -- after the restart --------------------------------------------------------------------
 
 

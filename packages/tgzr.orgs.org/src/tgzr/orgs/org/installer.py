@@ -196,18 +196,20 @@ def _index_name(indexes: Any, url: str, publisher: str) -> str:
     return name
 
 
+def needs_pin(registry: str | None, indexes: list[str]) -> bool:
+    """A module locked from ``registry`` that is not its publisher's main index (``indexes[0]``),
+    even when the publisher allows that index too (an index inheriting the main one)."""
+    return bool(registry and indexes) and _norm(registry or "") != _norm(indexes[0])
+
+
 def _pin_publishers(project: UVProject) -> list[str]:
-    """Pin each module locked from an index its publisher does not allow to the publisher's
-    main index (``[tool.uv.sources]``), then lock and sync. Lines for the report."""
+    """Pin each module locked from another index than its publisher's main one to that main
+    index (``[tool.uv.sources]``), then lock and sync. Lines for the report."""
     ok, out = _org(project, "modules", "sources")
     if not ok:
         raise InstallError(f"cannot list the modules' sources:\n{out}")
     rows = json.loads(next((ln for ln in reversed(out.splitlines()) if ln.strip()), "[]"))
-    wrong = [
-        r
-        for r in rows
-        if r["registry"] and r["indexes"] and _norm(r["registry"]) not in {_norm(u) for u in r["indexes"]}
-    ]
+    wrong = [r for r in rows if needs_pin(r["registry"], r["indexes"])]
     if not wrong:
         return []
     doc = tomlkit.parse(project.pyproject_path.read_text(encoding="utf-8"))

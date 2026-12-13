@@ -1750,6 +1750,13 @@ def _edge_result(r: EdgeRequirements, *, mark: str) -> None:
             ).classes("text-sm").mark(f"edge-plugin-{pl.name}")
 
 
+def _index_label(url: str) -> str:
+    """An index's short name: ``https://pi.example/tgzr/beta/+simple`` gives ``tgzr/beta``."""
+    parts = urllib.parse.urlsplit(url)
+    path = [x for x in parts.path.strip("/").split("/") if x not in ("", "+simple", "simple")]
+    return "/".join(path) or parts.netloc
+
+
 async def modules() -> None:
     """Installed modules (D47): details, update check, install, upgrade,
     uninstall; the home plugins they declare (D48)."""
@@ -1823,25 +1830,63 @@ async def modules() -> None:
         if history:
             _result_card(history[0])
 
+    def locked_from(lm: Any) -> tuple[str | None, str | None]:
+        """The index ``lm`` is locked from and, when it is not its publisher's main one, that one."""
+        from tgzr.orgs.org.installer import needs_pin
+
+        if not lm.source.startswith("registry:"):
+            return None, None
+        registry = lm.source.removeprefix("registry:")
+        indexes = n.settings.publisher_indexes(lm.module.publisher)
+        return registry, (indexes[0] if needs_pin(registry, indexes) else None)
+
     @ui.refreshable
     def module_list() -> None:
         busy = ops.pending() is not None
         can_change = supervised and not busy
+        to_pin = [ns for ns, lm in n.registry.modules.items() if locked_from(lm)[1]]
+        if to_pin:
+            with ui.card().classes("w-full").mark("modules-to-pin"):
+                ui.label(
+                    f"{len(to_pin)} module(s) locked from another index than their publisher's main one "
+                    f"({', '.join(to_pin)}). The org loads them only while trusted_publishers lists that index too. "
+                    "Pin re-locks them from their publisher's main index (kept in the org's pyproject.toml)."
+                ).classes("text-sm")
+                ui.button(
+                    "Pin to the main indexes",
+                    icon="push_pin",
+                    on_click=lambda: confirm(
+                        f"Pin {', '.join(to_pin)} to their publishers' main indexes? "
+                        "If one cannot be resolved there, nothing changes.",
+                        "Pin",
+                        {"op": "pin"},
+                    ),
+                ).props("" if can_change else "disable").mark("pin-modules")
         with ui.column().classes("w-full gap-0").mark("modules-list"):
             for ns, lm in n.registry.modules.items():
                 m = lm.module
                 d = m.describe()
                 u = updates.get(ns)
-                local = lm.source.startswith("local:")
                 builtin = lm.source in ("core", "builtin") or lm.distribution is None
                 with ui.row().classes("w-full items-center gap-4 border-b py-1 no-wrap").mark(f"module-{ns}"):
                     with ui.expansion(ns).classes("grow").props("dense"):
                         _module_details(lm, d)
                     ui.label(_distribution_version(lm.distribution) or m.version).classes("min-w-20")
                     ui.label(m.publisher).classes("min-w-28")
-                    ui.label("built in" if builtin else ("local" if local else "registry")).classes(
-                        "min-w-20 text-xs opacity-70"
-                    ).tooltip(lm.source)
+                    registry, main = locked_from(lm)
+                    if registry is None:
+                        ui.label("built in" if builtin else "local").classes("min-w-20 text-xs opacity-70").tooltip(
+                            lm.source
+                        )
+                    elif main is None:
+                        ui.label(_index_label(registry)).classes("min-w-20 text-xs opacity-70").tooltip(
+                            f"Locked from {registry}"
+                        ).mark(f"index-{ns}")
+                    else:
+                        with ui.row().classes("min-w-20 items-center gap-1 no-wrap text-warning").mark(f"index-{ns}"):
+                            ui.icon("warning", size="xs")
+                            ui.label(_index_label(registry)).classes("text-xs")
+                            ui.tooltip(f"Locked from {registry}, not from its publisher's main index {main}: Pin")
                     if u is None:
                         ui.label("").classes("min-w-36")
                     elif u.available:

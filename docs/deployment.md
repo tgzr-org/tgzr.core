@@ -355,7 +355,9 @@ The default trusts only `platform` modules from `https://pi.alpha.tgzr.net/tgzr/
 
 **An org installing from its own index** (`init --org-index`, the image's `TGZR_ORG_INDEX`), for example a studio index that inherits the platform's on devpi, resolves platform modules through that index too. Two ways to keep them trusted:
 
-- **Pin them to the platform's index (recommended):** `modules install` pins every module to its publisher's main index when uv resolved it from another one, and `tgzr.orgs.org modules pin` does it for the modules already installed (an org upgraded from before 0.330). The pins are `[tool.uv.sources]` entries in the org's `pyproject.toml`, so they survive upgrades.
+- **Pin them to the platform's index (recommended):** `modules install` pins every module to its publisher's main index when uv resolved it from another one, and `tgzr.orgs.org modules pin` does it for the modules already installed (an org upgraded from before 0.330). The admin UI's **Modules** page shows the index each module is locked from, warns about those not locked from their publisher's main index, and its **Pin to the main indexes** button does the same as `modules pin` (the org restarts, as for an install). The pins are `[tool.uv.sources]` entries in the org's `pyproject.toml`, so they survive upgrades: keep that file on a volume.
+
+  To go back from a list to the main index alone: while the list is set, pin (the admin UI or `modules pin`; a module locked from the other index is pinned even though the list allows it), then set the publisher to its main index alone and restart.
 - **Or list both indexes for the publisher:** a publisher takes a list, its main index first:
 
 ```sh

@@ -93,3 +93,31 @@ def test_modules_locked_from_another_index_are_pinned_to_their_publishers_main_o
     assert project.locked == project.synced == 1
     monkeypatch.setattr(installer, "_org", lambda project, *args: (True, "[]"))
     assert installer._pin_publishers(project) == [] and project.locked == 1  # nothing to pin: untouched
+
+
+def test_a_module_allowed_but_not_from_the_main_index_is_pinned_too(tmp_path, monkeypatch):
+    """platform trusts both indexes (the studio one inherits tgzr's): pin still moves a module
+    locked from the studio index to the main one, so the setting can go back to the main index."""
+    rows = [
+        {
+            "namespace": "messages",
+            "dist": "tgzr.orgs.modules.messages",
+            "publisher": "platform",
+            "registry": STUDIO + "/",
+            "indexes": [TGZR, STUDIO],
+        },
+        {
+            "namespace": "tasks",
+            "dist": "tgzr.orgs.modules.tasks",
+            "publisher": "platform",
+            "registry": TGZR,
+            "indexes": [TGZR, STUDIO],
+        },
+    ]
+    monkeypatch.setattr(installer, "_org", lambda project, *args: (True, json.dumps(rows)))
+    project = _Project(tmp_path)
+    project.pyproject_path.write_text(PYPROJECT)
+    lines = installer._pin_publishers(project)  # type: ignore[arg-type]
+    assert lines == [f"pinned tgzr.orgs.modules.messages (messages, publisher platform) to {TGZR} (was {STUDIO}/)"]
+    assert installer.needs_pin(STUDIO, [TGZR, STUDIO]) and not installer.needs_pin(TGZR + "/", [TGZR, STUDIO])
+    assert not installer.needs_pin(None, [TGZR]) and not installer.needs_pin(STUDIO, [])

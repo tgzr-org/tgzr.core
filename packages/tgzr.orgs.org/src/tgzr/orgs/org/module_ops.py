@@ -36,7 +36,7 @@ STATE_DIR = ".tgzr"
 REQUEST_FILE = "module-op.json"
 HISTORY_FILE = "module-ops.jsonl"
 
-Op = Literal["install", "upgrade", "uninstall"]
+Op = Literal["install", "upgrade", "uninstall", "pin"]
 
 
 def _now() -> str:
@@ -64,6 +64,8 @@ class ModuleOp:
     def describe(self) -> str:
         if self.op == "uninstall":
             return f"uninstall {self.namespace} ({self.distribution})"
+        if self.op == "pin":
+            return "pin the modules to their publishers' main indexes"
         return f"{self.op} {self.requirement}"
 
 
@@ -159,7 +161,7 @@ def notify_supervisor() -> None:
 
 def apply(settings: OrgSettings, op: ModuleOp) -> OpResult:
     """Run the installer for ``op``. Never raises: failures are results."""
-    from tgzr.orgs.org.installer import InstallError, install, uninstall
+    from tgzr.orgs.org.installer import InstallError, install, pin, uninstall
 
     started = _now()
     try:
@@ -167,6 +169,8 @@ def apply(settings: OrgSettings, op: ModuleOp) -> OpResult:
             if not (op.namespace and op.distribution):
                 raise InstallError("uninstall needs a namespace and a distribution")
             report = uninstall(settings, op.namespace, op.distribution)
+        elif op.op == "pin":
+            report = pin(settings)
         else:
             if not op.requirement:
                 raise InstallError(f"{op.op} needs a requirement")
