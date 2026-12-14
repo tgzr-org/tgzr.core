@@ -5,7 +5,9 @@ value the level sets (V3-D74).
 - ``choices``: a select of the hint's query rows;
 - ``schema_from``: a form of the schema the other field chose;
 - ``requirements``, ``env``: a list of operations, each a row of inputs;
-- ``map``: this level's entries; a model entry's fields each "set here" or left inherited.
+- ``map``: this level's entries; a model entry's fields each "set here" or left inherited. The
+  new entry's name is a select with ``x-tgzr-key-choices``, a plain entry's value with
+  ``x-tgzr-choices`` on the entries' schema.
 
 :func:`make_editor` picks the editor; ``value()`` validates and raises :class:`EditorInvalid`
 with what to fix. Hint rows (``Hints``) are read by the page before the editors are built.
@@ -227,7 +229,7 @@ class _EntryEditor:
     """One entry of a map at this level: a model entry's fields each set here or inherited;
     any other entry, one value."""
 
-    def __init__(self, info: FieldInfo, key: str, raw: Any, inherited: Any, marker: str) -> None:
+    def __init__(self, info: FieldInfo, key: str, raw: Any, inherited: Any, marker: str, hints: Hints) -> None:
         self.key = key
         self._info = info
         self._schema = info.item_schema()
@@ -235,10 +237,18 @@ class _EntryEditor:
         self._set: dict[str, ui.checkbox] = {}
         self._editors: dict[str, Editor] = {}
         if not self._fields:
+            query = str(info.entry_hint.get("query", ""))
+            kind = "choices" if query in hints.rows else "simple"
             entry = FieldInfo(
-                name="value", title=key, description="", kind="simple", schema=self._schema, root=info.root
+                name="value",
+                title=key,
+                description="",
+                kind=kind,
+                schema=self._schema,
+                root=info.root,
+                hint=info.entry_hint,
             )
-            self._single: Editor | None = SimpleEditor(entry, raw, f"{marker}-value")
+            self._single: Editor | None = make_editor(entry, raw, f"{marker}-value", hints)
             return
         self._single = None
         raw = raw if isinstance(raw, Mapping) else {}
@@ -252,7 +262,7 @@ class _EntryEditor:
                 with holder:
                     if sub.cascading:  # a simple field's form shows its own label
                         ui.label(sub.title).classes("text-xs opacity-70")
-                    editor = make_editor(sub, copy.deepcopy(start), f"{marker}-{sub.name}", Hints())
+                    editor = make_editor(sub, copy.deepcopy(start), f"{marker}-{sub.name}", hints)
                     self._editors[sub.name] = editor
                     ui.label(f"inherited: {format_value(inherited.get(sub.name, sub.default))}").classes(
                         "text-xs opacity-60"
@@ -288,8 +298,12 @@ class MapEditor(Editor):
         marker: str,
         inherited: Mapping[str, Any] | None = None,
         origins: Mapping[str, str] | None = None,
+        hints: Hints | None = None,
     ) -> None:
         super().__init__(info, marker)
+        self._hints = hints or Hints()
+        query = str(info.key_hint.get("query", ""))
+        self._key_rows: list[Any] | None = self._hints.rows.get(query) if query else None
         self._raw: dict[str, Any] = dict(value or {}) if isinstance(value, Mapping) else {}
         self._inherited = dict(inherited or {})
         self._origins = dict(origins or {})
@@ -297,7 +311,11 @@ class MapEditor(Editor):
         with ui.column().classes("w-full gap-2").mark(marker):
             self._list = ui.column().classes("w-full gap-2")
             with ui.row().classes("items-center gap-2"):
-                self._new = ui.input("New entry").props("dense").mark(f"{marker}-new")
+                if self._key_rows is not None:  # x-tgzr-key-choices: the entry names a query's row
+                    self._new: Any = ui.select({}, label="New entry").props("dense").classes("min-w-48")
+                else:
+                    self._new = ui.input("New entry").props("dense")
+                self._new.mark(f"{marker}-new")
                 ui.button("Add", icon="add", on_click=self._add_new).props("flat dense").mark(f"{marker}-add")
             self._others = ui.column().classes("w-full gap-0")
         self._draw()
@@ -327,7 +345,12 @@ class MapEditor(Editor):
                             "Remove from this level"
                         ).mark(f"{self.marker}-entry-{key}-remove")
                     self._entries[key] = _EntryEditor(
-                        self.info, key, self._raw[key], self._inherited.get(key), f"{self.marker}-entry-{key}"
+                        self.info,
+                        key,
+                        self._raw[key],
+                        self._inherited.get(key),
+                        f"{self.marker}-entry-{key}",
+                        self._hints,
                     )
         with self._others:
             others = [k for k in self._inherited if k not in self._raw]
@@ -341,6 +364,9 @@ class MapEditor(Editor):
                     ui.button("Change here", on_click=partial(self._add, key)).props("flat dense").mark(
                         f"{self.marker}-inherited-{key}-change"
                     )
+        if self._key_rows is not None:  # the names not set at this level yet
+            options = choices_of(self._key_rows, self.info.key_hint)
+            self._new.set_options({k: v for k, v in options.items() if k not in self._raw})
 
     def _add(self, key: str) -> None:
         self._capture()
@@ -356,7 +382,7 @@ class MapEditor(Editor):
         if key in self._raw:
             ui.notify(f"{key} is already set at this level", type="warning")
             return
-        self._new.value = ""
+        self._new.value = None if self._key_rows is not None else ""
         self._add(key)
 
     def _remove(self, key: str) -> None:
@@ -383,7 +409,7 @@ def make_editor(
     if info.kind in ("requirements", "env"):
         return OpsEditor(info, value, marker)
     if info.kind == "map":
-        return MapEditor(info, value, marker, inherited if isinstance(inherited, Mapping) else {}, origins)
+        return MapEditor(info, value, marker, inherited if isinstance(inherited, Mapping) else {}, origins, hints)
     query = str(info.hint.get("query", ""))
     if info.kind == "choices" and query in hints.rows:
         return ChoicesEditor(info, value, hints.rows[query], marker, on_change)

@@ -543,13 +543,11 @@ class SettingsPage:
         if self.key_row.levels == "top_level" and len(self.chain) > 1:
             self.writable = (False, f"{self.key_row.title} is set on the organization or a top-level entity only")
         self.hint_rows = {}
-        for info in self.fields:
-            query = str(info.hint.get("query", ""))
-            if query and query not in self.hint_rows:
-                try:
-                    self.hint_rows[query] = list(await io(self.s.q, query, {}) or [])
-                except FAILURES:
-                    pass  # the module is gone: the field is edited as JSON
+        for query in dict.fromkeys(q for info in self.fields for q in info.queries()):
+            try:
+                self.hint_rows[query] = list(await io(self.s.q, query, {}) or [])
+            except FAILURES:
+                pass  # the module is gone: the field is edited as JSON, the entry name typed
 
     async def render(self) -> None:
         if self.busy:

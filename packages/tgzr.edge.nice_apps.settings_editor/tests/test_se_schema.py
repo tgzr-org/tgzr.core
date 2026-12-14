@@ -7,6 +7,7 @@ from tgzr.edge.nice_apps.settings_editor.schema import choices_of, fields_of, fo
 from tgzr.orgs.contract.builtins.settings import LevelRow
 from tgzr.orgs.modules.naming.contract import NamingSettings, SchemeInfo
 from tgzr.orgs.modules.native_apps.contract import NativeAppsSettings
+from tgzr.orgs.modules.status.contract import StatusSettings
 
 
 def test_cascading_types_are_found_by_their_hint():
@@ -55,3 +56,11 @@ def test_a_map_inherited_from_the_levels_above():
     entries, origins = _inherited_map(levels, "apps")
     assert entries["blender"] == {"version": "5.3", "env": [{"op": "set", "name": "A"}, {"op": "set", "name": "B"}]}
     assert origins == {"blender": "EP01", "krita": "PX"}
+
+
+def test_a_map_names_its_entries_and_values_from_queries():
+    [by_type] = fields_of(StatusSettings.model_json_schema())
+    assert by_type.kind == "map"
+    assert by_type.key_hint == {"query": "entities.types", "value": "name", "label": "title"}
+    assert by_type.entry_hint["query"] == "status.schemes"
+    assert by_type.queries() == ["entities.types", "status.schemes"]

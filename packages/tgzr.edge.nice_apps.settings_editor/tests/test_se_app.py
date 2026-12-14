@@ -10,6 +10,7 @@ import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.naming.server
 import tgzr.orgs.modules.native_apps.server
+import tgzr.orgs.modules.status.server
 from nc_helpers import FakeAgent, client_runtime, until, wait_until
 from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui import ui
@@ -47,6 +48,7 @@ def first_party_modules():
         tgzr.orgs.modules.directory.server.module,
         tgzr.orgs.modules.naming.server.module,
         tgzr.orgs.modules.native_apps.server.module,
+        tgzr.orgs.modules.status.server.module,
         acme,
     ]
 
@@ -265,3 +267,28 @@ async def test_cascading_fields_are_edited_with_their_own_widgets(user: User, st
     )
     e = effective(org, ids["PX"], key=key)
     assert {k: s.label for k, s in e.entry_sources["apps"].items()} == {"krita": "the organization", "blender": "PX"}
+
+
+async def test_a_map_names_its_entries_and_values_from_queries(user: User, started, org):
+    """status.scheme: the entity type from entities.types (x-tgzr-key-choices), the scheme
+    from status.schemes (x-tgzr-choices on the entries)."""
+    rt, ids = started
+    key = "status.scheme"
+    await user.open(f"{URL}/?entity={ids['PX']}&key={key}")
+    await user.should_see(marker="se-field-by_type", retries=60)
+    user.find(marker="se-set-by_type").click()
+    await user.should_see(marker="se-edit-by_type-new", retries=20)
+    [new] = user.find(marker="se-edit-by_type-new").elements
+    assert isinstance(new, ui.select) and {"project", "task"} <= set(new.options)
+    new.set_value("task")
+    user.find(marker="se-edit-by_type-add").click()
+    await user.should_see(marker="se-edit-by_type-entry-task", retries=20)
+    [value] = user.find(marker="se-edit-by_type-entry-task-value").elements
+    assert isinstance(value, ui.select) and set(value.options) == {"basic", "production"}
+    value.set_value("production")
+    [new] = user.find(marker="se-edit-by_type-new").elements
+    assert "task" not in new.options  # set at this level now
+    user.find(marker="se-save").click()
+    await user.should_see(marker="se-save-dialog", retries=20)
+    user.find(marker="se-save-send").click()
+    await until(lambda: level_values(org, ids["PX"], key=key) == {"by_type": {"task": "production"}}, timeout=10)

@@ -26,6 +26,8 @@ from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.edge.nice_client.schema_model import model_from_schema
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.entity_collections import EntityCollectionAt, EntityViewAt, MemberAt
+from tgzr.libs.nice.controls.color_choice import ColorSelect, color_dot
+from tgzr.libs.nice.controls.inline_edit import show_pending
 from tgzr.libs.nice.controls.mentions import MentionPicker, Suggestion
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 from tgzr.libs.nice.data.sortable import Sortable
@@ -44,6 +46,7 @@ from tgzr.orgs.modules.entity_collections.contract import (
     TypeRow,
     ViewColumn,
 )
+from tgzr.orgs.modules.status import contract as status_contract
 
 from .app import (
     MODULES,
@@ -1054,10 +1057,10 @@ def _load_view(
     columns: list[ViewColumn] | None,
     group_by: list[ViewColumn] | None,
     schemas: dict[str, dict[str, Any]],
-) -> tuple[Any, list[EntityRow], dict[str, str], dict[str, dict[str, Any]]]:
+) -> tuple[Any, list[EntityRow], dict[str, str], dict[str, dict[str, Any]], Statuses]:
     """The table, the path of the entity it is seen from (root first), the names of the
-    collections visible from its root and their types' member schemas (by collection id;
-    ``schemas``: by type name, read once per page)."""
+    collections visible from its root, their types' member schemas (by collection id;
+    ``schemas``: by type name, read once per page) and the rows' statuses."""
     table = views().table(EntityViewRef(view_id), at=at, columns=columns, group_by=group_by)
     chain = _session().query(entities.path, {"id": at})
     visible = [r for r in _listed(table.root_id, False, None, None) if r.kind == "collection"]
@@ -1065,7 +1068,37 @@ def _load_view(
     if visible and not schemas:
         schemas.update({t.name: t.member_schema for t in collections().types()})
     members = {r.id: schemas[r.type] for r in visible if r.type in schemas}
-    return table, chain, names, members
+    return table, chain, names, members, _statuses(table)
+
+
+Statuses = dict[str, status_contract.EntityChoices]
+"""What each row's status may be, by entity id: only the rows whose type has a scheme."""
+
+
+def _statuses(table: Any) -> Statuses:
+    """The rows' status choices when the view shows or groups by the status and the org types
+    statuses (the ``status`` module, V3-D75); empty otherwise."""
+    shown = [*table.shown_columns, *table.grouped_by]
+    if not any(isinstance(c, EntityColumn) and c.field == "status" for c in shown):
+        return {}
+    if status_contract.NAMESPACE not in app.context.runtime.read_org_modules():  # cached
+        return {}
+    session = _session()
+    ids = [row.entity.id for row in table.rows]
+    found: Statuses = {}
+    for start in range(0, len(ids), status_contract.MAX_ENTITIES):
+        chunk = ids[start : start + status_contract.MAX_ENTITIES]
+        for choices in session.q(status_contract.choices, {"entity_ids": chunk}) or []:
+            if choices.scheme is not None:
+                found[choices.entity_id] = choices
+    return found
+
+
+def _status_color(statuses: Statuses, entity_id: str, code: str) -> str | None:
+    """The color of an entity's status in its scheme; None: no scheme, or not in it."""
+    choices = statuses.get(entity_id)
+    found = choices.find(code) if choices is not None else None
+    return found.color if found is not None else None
 
 
 # -- this user's layout of a view: columns, group by (a user document; absent: the view's default)
@@ -1135,6 +1168,24 @@ def _write_cell(table: Any, column: ViewColumn, row: Any, value: Any) -> Any:
     )
 
 
+def _read_back(write: Callable[[], Any], column: ViewColumn, row: Any) -> Any:
+    """``write`` (blocking), then wait until the org's projections holding the cell show it:
+    the view read next never shows the old value (read your writes)."""
+    done = write()
+    position = getattr(done, "position", None)
+    if position:
+        session = _session()
+        if isinstance(column, SettingsColumn):
+            session.query(settings.settings_keys, {}, min_position=int(position))
+        elif isinstance(column, CollectionColumn):
+            session.query(
+                contract.list_, {"entity_id": row.entity.id, "scope": "inherited"}, min_position=int(position)
+            )
+        else:  # the entity's own fields and attributes
+            session.query(entities.get_entity, {"id": row.entity.id}, min_position=int(position))
+    return done
+
+
 def _reset_cell(table: Any, column: ViewColumn, row: Any) -> Any:
     if isinstance(column, SettingsColumn):
         payload = {"entity_id": row.entity.id, "key": column.key, "fields": [column.field]}
@@ -1166,7 +1217,7 @@ async def view_page(view_id: str, at: str = "") -> None:
             return
         if loaded is None:
             return
-        table, chain, names, member_schemas = loaded
+        table, chain, names, member_schemas, statuses = loaded
         here = EntityRef.from_path(chain)
         if table.grouped_by != grouped["by"]:
             grouped["by"] = table.grouped_by
@@ -1209,7 +1260,7 @@ async def view_page(view_id: str, at: str = "") -> None:
                 count.set_text(f"{len(rows)} of {len(table.rows)} entities" if text else f"{len(table.rows)} entities")
                 holder.clear()
                 with holder:
-                    _table(table, rows, names, member_schemas, here, at, show, collapsed, fold)
+                    _table(table, rows, names, member_schemas, statuses, here, at, show, collapsed, fold)
 
             def fold(key: tuple[str, ...]) -> None:
                 collapsed.symmetric_difference_update({key})
@@ -1250,6 +1301,7 @@ def _table(
     rows: list[Any],
     names: dict[str, str],
     member_schemas: dict[str, dict[str, Any]],
+    statuses: Statuses,
     here: EntityRef,
     at: str,
     reload: Reload,
@@ -1282,12 +1334,14 @@ def _table(
                 header.on("click", partial(fold, group))
                 with header:
                     ui.icon("chevron_right" if group in collapsed else "expand_more")
+                    if isinstance(column, EntityColumn) and column.field == "status":
+                        color_dot(_status_color(statuses, row.entity.id, key[n]))
                     ui.label(f"{_column_title(column, names)}: {value} ({counts[group]})")
             previous = key
             if folded(key, len(table.grouped_by)):
                 continue
             for i, (column, cell) in enumerate(zip(table.shown_columns, row.cells, strict=True)):
-                _cell(table, names, member_schemas, column, row, cell, i, at, reload)
+                _cell(table, names, member_schemas, statuses, column, row, cell, i, at, reload)
             with ui.button(icon="more_vert").props("flat dense round").classes("justify-self-center"):
                 entity = EntityRef.from_row(row.entity)
                 ActionMenu(
@@ -1308,10 +1362,24 @@ def _field_model(member_schema: dict[str, Any], field: str) -> type[BaseModel] |
     return model_from_schema(schema, "Field")
 
 
+def _status_options(statuses: Statuses, entity_id: str, current: str) -> dict[str, tuple[str, str | None]] | None:
+    """The statuses an entity may have, {code: (label, color)} with ``""`` for none, when its
+    type has a scheme (V3-D75); None: any status, typed."""
+    choices = statuses.get(entity_id)
+    if choices is None:
+        return None
+    options: dict[str, tuple[str, str | None]] = {"": ("None", None)}
+    options.update({s.code: (s.label, s.color) for s in choices.statuses})
+    if current not in options:  # kept as it is until changed
+        options[current] = (f"{current} (not in the {choices.scheme} scheme)", None)
+    return options
+
+
 def _cell(
     table: Any,
     names: dict[str, str],
     member_schemas: dict[str, dict[str, Any]],
+    statuses: Statuses,
     column: ViewColumn,
     row: Any,
     cell: Any,
@@ -1321,7 +1389,12 @@ def _cell(
 ) -> None:
     marker = f"ec-cell-{row.entity.code}-{index}"
     text = "" if not cell.present or cell.value is None else str(cell.value)
+    status = isinstance(column, EntityColumn) and column.field == "status"
+    busy = {"on": False}  # a value written, the view not drawn again yet
+    dot: ui.icon | None = None
     with ui.row().classes("items-center gap-1 no-wrap min-h-[1.5rem] rounded") as box:
+        if status and row.entity.id in statuses:  # its scheme's color (V3-D75)
+            dot = color_dot(_status_color(statuses, row.entity.id, text)).mark(f"{marker}-color")
         label = ui.label(text).mark(marker)
         if isinstance(column, EntityColumn) and column.field == "path":
             label.classes("whitespace-nowrap")
@@ -1361,9 +1434,16 @@ def _cell(
             model = None
             if isinstance(column, CollectionColumn):  # as in the collection: the type's field
                 model = _field_model(member_schemas.get(column.collection_id, {}), column.field)
+            options = _status_options(statuses, row.entity.id, text) if status else None
             with ui.dialog() as dialog, ui.card().mark("ec-cell-dialog"):
                 ui.label(f"{row.entity.code}: {_column_title(column, names)}")
-                if model is not None:
+                if options is not None:  # the entity's scheme (V3-D75)
+                    choice = ColorSelect(options, value=text, label="Status").classes("min-w-48").mark("ec-cell-status")
+
+                    def save() -> None:
+                        dialog.submit(_Typed(choice.value or ""))
+
+                elif model is not None:
                     assert isinstance(column, CollectionColumn)
                     field = column.field
                     try:
@@ -1392,18 +1472,37 @@ def _cell(
                     ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
             answer = await dialog
             dialog.delete()
-            if answer is None:
+            if answer is None or busy["on"]:
                 return
             if answer is _RESET:
-                done = await send("Not reset", partial(_reset_cell, table, column, row))
-            elif isinstance(answer, _Typed):  # from the type's form: already its type
-                done = await send("Not saved", partial(_write_cell, table, column, row, answer.value))
+                write, what, asked = partial(_reset_cell, table, column, row), "Not reset", None
             else:
-                done = await send("Not saved", partial(_write_cell, table, column, row, _typed(answer, cell.value)))
-            if done is not None:
-                await reload()
+                value = answer.value if isinstance(answer, _Typed) else _typed(answer, cell.value)  # a form's: typed
+                write, what = partial(_write_cell, table, column, row, value), "Not saved"
+                asked = "" if value is None else str(value)
+            # The value asked for, dimmed, no clicks, until the view shows it (the inherited one
+            # once reset: unknown till then, the old one stays).
+            busy["on"] = True
+            if asked is not None:
+                label.set_text(asked)
+                if dot is not None:
+                    dot.set_text_color(_status_color(statuses, row.entity.id, asked))
+            undo = show_pending(box, f"{marker}-pending")
+            done = await send(what, partial(_read_back, write, column, row))
+            if done is None:  # refused (told): as it was
+                busy["on"] = False
+                label.set_text(text)
+                if dot is not None:
+                    dot.set_text_color(_status_color(statuses, row.entity.id, text))
+                undo()
+                return
+            await reload()  # draws the cell again
 
-        box.on("click", edit if cell.editable else add)
+        async def clicked() -> None:
+            if not busy["on"]:  # its write not shown yet
+                await (edit() if cell.editable else add())
+
+        box.on("click", clicked)
 
 
 _RESET = object()

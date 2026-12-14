@@ -326,6 +326,50 @@ section `i`), `<marker>-child-<label>`,
 `<marker>-no-child` (`marker="path"`). In a TGZR client,
 `tgzr.edge.nice_client.entity_path.EntityPath` walks the org's entities.
 
+## ColorSelect and color_dot
+
+Choices that each have a color (statuses): a select whose options show a dot of
+their color, and the dot alone. A color is what NiceGUI's `color=` takes (a
+Quasar name `green-7`, a Tailwind one, CSS); None: no dot.
+
+```python
+from tgzr.libs.nice.controls.color_choice import ColorSelect, color_dot
+
+color_dot("green-7")
+ColorSelect({"": ("None", None), "done": ("Done", "green")}, value="done", label="Status")
+```
+
+`ColorSelect` is a `ui.select` (`.value`, `.options`, `on_change`); the field
+shows the chosen option's dot.
+
+## InlineEdit and show_pending
+
+A value edited in place, written to the org: clicked, it becomes a select of
+its choices (a `ColorSelect`, opened at once) or a text input when there are
+none. Choosing, or Enter, saves; Escape, or leaving the input, cancels. While
+`save` runs, the value asked for shows dimmed with a spinner and takes no
+click; `save` returns False when refused (after telling the user why), and the
+old value comes back.
+
+```python
+from tgzr.libs.nice.controls.inline_edit import InlineEdit, show_pending
+
+
+async def save(code: str) -> bool:
+    ...  # the command, then read it back (min_position); False: refused, told
+    return True
+
+
+InlineEdit("todo", choices={"todo": ("To do", "grey")}, save=save, marker="eb-status")
+undo = show_pending(cell)  # the same waiting look for a value edited elsewhere (a dialog)
+```
+
+`choices=None`: any text. `fresh_choices=` (async) reads them again when an
+edit starts. `marker` prefixes the parts' markers: `-edit` (the control,
+clicked), `-text`, `-color`, `-select`, `-input`, `-pending`. In tests, wait
+for `-pending` to go before reading `-text`: it shows the value asked for
+while the write runs.
+
 ## resize_handle
 
 ```python

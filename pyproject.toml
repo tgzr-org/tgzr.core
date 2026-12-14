@@ -87,6 +87,7 @@ members = ["packages/*"]
 "tgzr.orgs.modules.naming" = {workspace = true}
 "tgzr.orgs.modules.naming_typed" = {workspace = true}
 "tgzr.orgs.modules.native_apps" = {workspace = true}
+"tgzr.orgs.modules.status" = {workspace = true}
 "tgzr.orgs.modules.storage" = {workspace = true}
 "tgzr.orgs.modules.storage_ftp" = {workspace = true}
 "tgzr.orgs.modules.storage_s3" = {workspace = true}

@@ -114,6 +114,25 @@ class ModuleContext:
             raise KeyError(f"module {self.namespace!r} declares no extension point {point!r}")
         return list(found)
 
+    def settings(self, ref: Any, entity_id: str | None, *, conn: Any = None) -> Any:
+        """A settings key's effective values at ``entity_id`` (None: the org root), as the key's
+        model (module API 2.4, V3-D75): the settings fold read on the org, from its projection.
+        No permission is checked: module code is trusted, as with :meth:`secret`. ``conn``: a
+        connection to read with (a query's ``ctx.conn``, for many calls); None: one of its own."""
+        from contextlib import nullcontext
+
+        from sqlalchemy import select
+        from tgzr.orgs.contract.cascading import fold_levels
+        from tgzr.orgs.org.builtin.settings import values_table as t
+        from tgzr.orgs.org.levels import chain
+
+        with nullcontext(conn) if conn is not None else self._org.read_engine.connect() as c:
+            levels = chain(c, entity_id)
+            rows = c.execute(select(t.c.level, t.c.data).where(t.c.key == ref.name, t.c.level.in_(levels)))
+            raw = {r.level: dict(r.data) for r in rows}
+        effective, _sources, _ignored = fold_levels(ref.model, [(lvl, raw[lvl]) for lvl in levels if lvl in raw])
+        return effective
+
     def secret(self, name: str) -> str:
         """The current value of the org's secret ``name`` (the ``secrets`` builtin), for module
         code on the org (a broker): no grant is checked, modules are trusted code. Raises

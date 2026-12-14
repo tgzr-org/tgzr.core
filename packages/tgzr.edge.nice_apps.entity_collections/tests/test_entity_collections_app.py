@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.entity_collections.server
+import tgzr.orgs.modules.status.server
 import tgzr.orgs.modules.tasks.server
 from nc_helpers import FakeAgent, client_runtime, until, wait_until
 from nc_live import *  # noqa: F403 - the live org fixtures
@@ -34,6 +35,7 @@ def first_party_modules():
         tgzr.orgs.modules.directory.server.module,
         tgzr.orgs.modules.tasks.server.module,
         tgzr.orgs.modules.entity_collections.server.module,
+        tgzr.orgs.modules.status.server.module,
     ]
 
 
@@ -398,6 +400,88 @@ async def test_an_empty_cell_is_edited_by_clicking_the_cell(user: User, started,
     user.find(marker="ec-cell-input").type("first take")
     user.find(marker="ec-cell-save").click()
     await user.should_see("first take", retries=60)
+
+
+async def test_a_status_cell_offers_the_scheme_of_the_entity(user: User, started, org):
+    """The status module (V3-D75): tasks follow the basic scheme, so T1's status is chosen,
+    with each status's color, which the cell then shows."""
+    rt, ids = started
+    org.commands.execute(
+        A,
+        "settings.Value",
+        "set",
+        {"entity_id": None, "key": "status.scheme", "values": {"by_type": {"task": "basic"}}},
+    )
+    org.catch_up()
+    vid = a_view(org, ids, [{"kind": "entity", "field": "status"}])
+    await user.open(f"{URL}/view/{vid}?at={ids['PX']}")
+    await user.should_see(marker="ec-cell-T1-0-edit", retries=60)
+    user.find(marker="ec-cell-T1-0-edit").click()
+    await user.should_see(marker="ec-cell-status", retries=60)
+    [choice] = user.find(marker="ec-cell-status").elements
+    assert list(choice.options) == ["", "todo", "in_progress", "done", "cancel"]
+    choice.set_value("in_progress")
+    user.find(marker="ec-cell-save").click()
+    await until(lambda: org.queries.run(A, "entities", "get", {"id": ids["T1"]}).status == "in_progress", timeout=10)
+    await until(lambda: user.find(marker="ec-cell-T1-0-color").elements.pop().text_color == "blue", timeout=10)
+
+
+async def test_a_cell_shows_the_value_asked_for_until_written(user: User, started, org, monkeypatch):
+    """While the write runs: the value asked for, with the pending mark, the cell taking no
+    click; refused: the old value again."""
+    import threading
+
+    from tgzr.edge.nice_apps.entity_collections import pages
+
+    rt, ids = started
+    org.commands.execute(
+        A,
+        "settings.Value",
+        "set",
+        {"entity_id": None, "key": "status.scheme", "values": {"by_type": {"task": "basic"}}},
+    )
+    org.catch_up()
+    go, refuse = threading.Event(), {"on": True}
+    real = pages._read_back
+
+    def held(write, column, row):
+        go.wait(10)
+        if refuse["on"]:
+            raise RuntimeError("refused for the test")
+        return real(write, column, row)
+
+    monkeypatch.setattr(pages, "_read_back", held)
+    vid = a_view(org, ids, [{"kind": "entity", "field": "status"}])
+    await user.open(f"{URL}/view/{vid}?at={ids['PX']}")
+
+    async def ask(code: str) -> None:
+        await user.should_see(marker="ec-cell-T1-0-edit", retries=60)
+        user.find(marker="ec-cell-T1-0-edit").click()
+        await user.should_see(marker="ec-cell-status", retries=60)
+        user.find(marker="ec-cell-status").elements.pop().set_value(code)
+        user.find(marker="ec-cell-save").click()
+        await user.should_see(marker="ec-cell-T1-0-pending", retries=60)
+
+    def shown() -> str:
+        return user.find(marker="ec-cell-T1-0").elements.pop().text
+
+    await ask("done")
+    assert shown() == "done"  # asked for, dimmed
+    assert user.find(marker="ec-cell-T1-0-color").elements.pop().text_color == "green"
+    user.find(marker="ec-cell-T1-0-edit").click()  # takes no click while written
+    await user.should_not_see(marker="ec-cell-status")
+    go.set()
+    await user.should_see("Not saved", retries=60)
+    await user.should_not_see(marker="ec-cell-T1-0-pending", retries=60)
+    assert shown() == ""  # refused: as it was
+
+    go.clear()
+    refuse["on"] = False
+    await ask("in_progress")
+    go.set()
+    await until(lambda: org.queries.run(A, "entities", "get", {"id": ids["T1"]}).status == "in_progress", timeout=10)
+    await user.should_not_see(marker="ec-cell-T1-0-pending", retries=60)
+    assert shown() == "in_progress"
 
 
 async def form_field(user: User, kind: type) -> Any:

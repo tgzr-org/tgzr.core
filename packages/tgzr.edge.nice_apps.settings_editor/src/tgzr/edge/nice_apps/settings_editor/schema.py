@@ -4,7 +4,9 @@ A key's schema comes from ``settings.keys``; the app has no module model. Each t
 gets a :class:`FieldInfo`: its title, its kind and the hint that drives its editor:
 
 - ``requirements``, ``env``: a cascading list of operations (``x-tgzr-cascading``);
-- ``map``: a cascading map of entries (``x-tgzr-cascading``);
+- ``map``: a cascading map of entries (``x-tgzr-cascading``); its entry names may be chosen from a
+  query's rows (``x-tgzr-key-choices`` on the field), and a plain entry's value too
+  (``x-tgzr-choices`` on the entries' schema);
 - ``choices``: a select of a query's rows (``x-tgzr-choices``);
 - ``schema_from``: an object whose schema is a query row's, chosen by another field
   (``x-tgzr-schema-from``);
@@ -22,6 +24,7 @@ from typing import Any, Literal
 __all__ = [
     "CASCADING",
     "CHOICES",
+    "KEY_CHOICES",
     "SCHEMA_FROM",
     "FieldInfo",
     "Kind",
@@ -34,6 +37,7 @@ __all__ = [
 
 CASCADING = "x-tgzr-cascading"
 CHOICES = "x-tgzr-choices"
+KEY_CHOICES = "x-tgzr-key-choices"
 SCHEMA_FROM = "x-tgzr-schema-from"
 
 Kind = Literal["requirements", "env", "map", "choices", "schema_from", "simple"]
@@ -67,6 +71,7 @@ class FieldInfo:
     root: dict[str, Any]  # the key's whole schema (for the $defs)
     default: Any = None
     hint: dict[str, Any] = field(default_factory=dict[str, Any])
+    key_hint: dict[str, Any] = field(default_factory=dict[str, Any])  # a map's entry names
 
     @property
     def cascading(self) -> bool:
@@ -80,6 +85,17 @@ class FieldInfo:
             extra = self.schema.get("additionalProperties")
             return resolve(extra, self.root) if isinstance(extra, dict) else {}
         return {}
+
+    @property
+    def entry_hint(self) -> dict[str, Any]:
+        """A map's plain entries' ``x-tgzr-choices`` (empty: none)."""
+        found = self.item_schema().get(CHOICES) if self.kind == "map" else None
+        return dict(found) if isinstance(found, dict) else {}  # pyright: ignore[reportUnknownArgumentType]
+
+    def queries(self) -> list[str]:
+        """The queries whose rows its hints need."""
+        hints = (self.hint, self.key_hint, self.entry_hint)
+        return [str(h["query"]) for h in hints if h.get("query")]
 
 
 def _kind(prop: dict[str, Any], resolved: dict[str, Any]) -> tuple[Kind, dict[str, Any]]:
@@ -111,6 +127,7 @@ def fields_of(schema: dict[str, Any]) -> list[FieldInfo]:
     for name, prop in (schema.get("properties") or {}).items():
         resolved = resolve(prop, schema)
         kind, hint = _kind(prop, resolved)
+        key_hint = prop.get(KEY_CHOICES, resolved.get(KEY_CHOICES)) if kind == "map" else None
         out.append(
             FieldInfo(
                 name=name,
@@ -122,6 +139,7 @@ def fields_of(schema: dict[str, Any]) -> list[FieldInfo]:
                 root=schema,
                 default=_default(prop, resolved, kind),
                 hint=hint,
+                key_hint=dict(key_hint) if isinstance(key_hint, dict) else {},  # pyright: ignore[reportUnknownArgumentType]
             )
         )
     return out

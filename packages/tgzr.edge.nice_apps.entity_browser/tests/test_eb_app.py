@@ -6,6 +6,9 @@ from __future__ import annotations
 from importlib.metadata import entry_points
 
 import pytest
+import tgzr.orgs.modules.directory.server
+import tgzr.orgs.modules.status.server
+import tgzr.orgs.modules.tasks.server
 from nc_helpers import FakeAgent, client_runtime, until, wait_projection
 from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui.testing import User
@@ -19,6 +22,16 @@ from tgzr.edge.nice_client.ui import build_ui, prepare
 from tgzr.edge.nice_client.user_documents import Stored
 
 URL = "/apps/entity_browser"
+
+
+@pytest.fixture
+def first_party_modules():
+    """The org's default modules, and the status module (V3-D75)."""
+    return [
+        tgzr.orgs.modules.directory.server.module,
+        tgzr.orgs.modules.tasks.server.module,
+        tgzr.orgs.modules.status.server.module,
+    ]
 
 
 def test_the_entry_point_is_declared():
@@ -428,3 +441,75 @@ async def test_an_entity_path_offers_each_code_s_actions(user: User, started):
     assert rt.context.entity.path == "PX / T1"
     run_in(px_menu, "entity_browser.use_as_context")
     await until(lambda: rt.context.entity.id == ids["PX"])
+
+
+def _system(org, aggregate: str, command: str, payload: dict, aggregate_id: str | None = None, projection: str = ""):
+    from tgzr.orgs.org.auth import system_principal
+
+    res = org.commands.execute(system_principal("test"), aggregate, command, payload, aggregate_id)
+    wait_projection(org, projection, res.position)
+
+
+def _tasks_follow_the_basic_scheme(org) -> None:
+    payload = {"entity_id": None, "key": "status.scheme", "values": {"by_type": {"task": "basic"}}}
+    _system(org, "settings.Value", "set", payload, projection="settings.values")
+
+
+def _status_shown(user: User) -> str:
+    try:
+        return user.find(marker="eb-status-text").elements.pop().text
+    except AssertionError:
+        return ""
+
+
+def _status_saved(user: User) -> str:
+    """The status shown once written (the value asked for shows while it is written)."""
+    try:
+        user.find(marker="eb-status-pending")
+        return ""
+    except AssertionError:
+        return _status_shown(user)
+
+
+async def test_the_status_is_edited_in_the_details_pane(user: User, started, org):
+    """In place: typed while the type has no status scheme, then chosen from its scheme
+    (V3-D75); Escape cancels."""
+    rt, ids = started
+    await user.open(f"{URL}/?entity={ids['T2']}")
+    await user.should_see("PX / T2", marker="eb-fact-path")
+    user.find(marker="eb-status-edit").click()
+    await user.should_see(marker="eb-status-input")
+    user.find(marker="eb-status-input").type("nope").trigger("keydown.escape")
+    await user.should_not_see(marker="eb-status-input")
+    assert _status_shown(user) == "—"
+    user.find(marker="eb-status-edit").click()
+    await user.should_see(marker="eb-status-input")
+    user.find(marker="eb-status-input").type("blocked").trigger("keydown.enter")
+    await until(lambda: _status_saved(user) == "blocked", timeout=10)
+    await user.should_not_see(marker="eb-status-color")
+
+    _tasks_follow_the_basic_scheme(org)
+    user.find(marker="eb-refresh").click()
+    await until(lambda: _status_shown(user) == "blocked (not in the basic scheme)", timeout=10)
+    user.find(marker="eb-status-edit").click()
+    await user.should_see(marker="eb-status-select", retries=60)
+    [choice] = user.find(marker="eb-status-select").elements
+    assert list(choice.options) == ["", "todo", "in_progress", "done", "cancel", "blocked"]
+    choice.set_value("done")
+    await until(lambda: _status_saved(user) == "Done", timeout=10)  # the label
+    [dot] = user.find(marker="eb-status-color").elements
+    assert dot.text_color == "green"
+
+
+async def test_icons_take_the_status_color_when_asked(user: User, started, org, default_settings):
+    rt, ids = started
+    _tasks_follow_the_basic_scheme(org)
+    _system(org, "entities.Entity", "change_status", {"status": "in_progress"}, ids["T1"], "entities.tree")
+    await user.open(f"{URL}/?entity={ids['PX']}")
+    await user.should_see(marker="eb-icon-T1")
+    [icon] = user.find(marker="eb-icon-T1").elements
+    assert icon.text_color is None  # off by default
+    save_settings(status_color_icons=True)
+    await until(lambda: user.find(marker="eb-icon-T1").elements.pop().text_color == "blue", timeout=10)
+    [other] = user.find(marker="eb-icon-T2").elements
+    assert other.text_color is None  # no status: the theme's

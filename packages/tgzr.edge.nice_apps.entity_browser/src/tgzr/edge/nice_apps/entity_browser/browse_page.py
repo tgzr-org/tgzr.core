@@ -1,6 +1,7 @@
 """The Browse page: the entities in columns (a column view), a top bar with
 the display options, the selected entity's path and a search field, and a
-details pane.
+details pane, where the status is edited in place (from its type's status scheme when it
+has one, V3-D75).
 
 Every org call goes through ``runtime.fetch``: not signed in, the org down or
 a refusal show on the page (in the messages row). The org filters every row by
@@ -10,9 +11,10 @@ read access, so the columns list what the user can read.
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from typing import Any
 
-from nicegui import run, ui
+from nicegui import background_tasks, run, ui
 from nicegui.events import KeyEventArguments
 from tgzr.edge.nice_apps.entity_browser.app import (
     app,
@@ -33,8 +35,10 @@ from tgzr.edge.nice_apps.entity_browser.model import (
 from tgzr.edge.nice_client.actions import ActionBar, ActionContextMenu, has_candidates
 from tgzr.edge.nice_client.address import push_address
 from tgzr.edge.nice_client.context import EntityRef
+from tgzr.libs.nice.controls.inline_edit import InlineEdit
 from tgzr.libs.nice.layout.resize_handle import resize_handle
 from tgzr.orgs.contract.builtins import entities
+from tgzr.orgs.modules.status import contract as status_contract
 
 MIN_WIDTH = 120
 
@@ -78,6 +82,15 @@ async def browse_page(entity: str | None = None) -> None:
     widths: list[int] = []  # per open column, once resized; the others use the default width
     search_type: str | None = None  # the search's type filter (this page only)
     found: SearchPage | None = None  # the results shown; None: the results pane is closed
+    # What each entity's status may be, by id (only those whose type has a status scheme):
+    # the selected one always, the rows shown when their icons take the status color. Read
+    # after the page is drawn (it never waits for them), then painted in place: the icons
+    # (their color) and the pane's status row, nothing else is drawn again.
+    statuses: dict[str, Any] = {}
+    asked: set[str] = set()  # read, or being read, since the last refresh
+    icons: dict[str, list[tuple[Any, Any]]] = {}  # entity id -> (icon, row) drawn
+    typed = {"statuses": False}  # the org has the status module (read once, below)
+    editing: dict[str, InlineEdit | None] = {"status": None}  # the pane's status row
 
     async def fetch(query: Any, params: dict[str, Any]) -> tuple[bool, Any]:
         with messages:
@@ -86,6 +99,68 @@ async def browse_page(entity: str | None = None) -> None:
     async def children(parent_id: str | None) -> tuple[bool, list[Any]]:
         ok, rows = await fetch(entities.children, {"parent_id": parent_id, "include_archived": opts.show_archived})
         return ok, rows or []
+
+    async def learn(rows: list[Any]) -> None:
+        """Read what these entities' statuses may be (V3-D75); a failure only loses the colors."""
+        if not typed["statuses"] or not rows:
+            return
+        ids = [r.id for r in rows]
+        for start in range(0, len(ids), status_contract.MAX_ENTITIES):
+            chunk = ids[start : start + status_contract.MAX_ENTITIES]
+            try:
+                found = await run.io_bound(session.q, status_contract.choices, {"entity_ids": chunk}) or []
+            except Exception:  # noqa: BLE001 - colors only: the next org call says if the org is down
+                return
+            for choices in found:
+                if choices.scheme is None:
+                    statuses.pop(choices.entity_id, None)
+                else:
+                    statuses[choices.entity_id] = choices
+
+    def status_of(row: Any) -> Any | None:
+        """The row's status in its scheme (a ``StatusDef``), or None: no scheme, or not in it."""
+        choices = statuses.get(row.id)
+        return choices.find(row.status) if choices is not None else None
+
+    def icon_color(row: Any) -> str | None:
+        found = status_of(row) if opts.status_color_icons else None
+        return found.color if found is not None else None
+
+    def status_icon(row: Any) -> ui.icon:
+        """The row's type icon, in its status color when asked; painted again when its
+        status choices come."""
+        icon = ui.icon(type_icon(row), color=icon_color(row))
+        icons.setdefault(row.id, []).append((icon, row))
+        return icon
+
+    def look_up_later() -> None:
+        """Read, without waiting, the status choices not read yet: the selected entity's, and
+        every row's shown when the icons take the status color."""
+        if not typed["statuses"]:
+            return
+        rows = [cols.selected] if cols.selected is not None else []
+        if opts.status_color_icons:
+            rows += [r for c in cols.columns for r in visible(c.rows, opts.show_archived)]
+            rows += [r for r, _chain in (found.found if found is not None else [])]
+        new = list({r.id: r for r in rows if r.id not in asked}.values())
+        if new:
+            asked.update(r.id for r in new)
+            background_tasks.create(paint_after(new), name="entity_browser statuses")
+
+    async def paint_after(rows: list[Any]) -> None:
+        await learn(rows)
+        ids = {r.id for r in rows}
+        for entity_id in ids:
+            drawn = [(icon, row) for icon, row in icons.get(entity_id, []) if not icon.is_deleted]
+            icons[entity_id] = drawn  # those drawn again since are gone
+            for icon, row in drawn:
+                icon.set_text_color(icon_color(row))
+        selected = cols.selected
+        edit = editing["status"]
+        if edit is not None and not edit.is_deleted and edit.state != "shown":
+            return  # being edited: its choices were read when the edit started
+        if selected is not None and selected.id in ids:
+            status_row.refresh()  # its last row: still the selected one, or drawn again since
 
     def is_container(row: Any) -> bool:
         return row.type in containers
@@ -170,6 +245,7 @@ async def browse_page(entity: str | None = None) -> None:
             if not cols.replace_rows(level, rows):
                 break
             level += 1
+        asked.clear()  # read again (a scheme set or changed meanwhile); the colors stay till then
         render()
 
     def scope() -> Any | None:
@@ -223,6 +299,7 @@ async def browse_page(entity: str | None = None) -> None:
             found_rows.append((row, chain))
         found = SearchPage(text, under, type_, page, per_page, found_rows, more)
         results_pane.refresh()
+        look_up_later()
 
     def close_results() -> None:
         nonlocal found
@@ -343,7 +420,7 @@ async def browse_page(entity: str | None = None) -> None:
                             .mark(f"eb-item-{row.code}")
                         ):
                             with ui.item_section().props("avatar").classes("min-w-0"):
-                                ui.icon(type_icon(row))
+                                status_icon(row).mark(f"eb-icon-{row.code}")
                             with ui.item_section():
                                 ui.item_label(label(row, opts.label)).classes(
                                     "truncate" + (" opacity-50 italic" if row.archived else "")
@@ -425,12 +502,67 @@ async def browse_page(entity: str | None = None) -> None:
                         .mark(f"eb-result-{row.code}")
                     ):
                         with ui.item_section().props("avatar").classes("min-w-0"):
-                            ui.icon(type_icon(row))
+                            status_icon(row)
                         with ui.item_section():
                             ui.item_label(label(row, opts.label)).classes(
                                 "truncate" + (" opacity-50 italic" if row.archived else "")
                             )
                             ui.item_label(code_path(chain) if chain else row.code).props("caption").classes("truncate")
+
+    def status_choices(row: Any) -> dict[str, tuple[str, str | None]] | None:
+        """What the row's status may be, {code: (label, color)}, when its type has a scheme
+        (V3-D75); None: any status, typed. A status outside the scheme is kept until changed."""
+        choices = statuses.get(row.id)
+        if choices is None:
+            return None
+        options: dict[str, tuple[str, str | None]] = {s.code: (s.label, s.color) for s in choices.statuses}
+        if row.status and row.status not in options:
+            options[row.status] = (f"{row.status} (not in the {choices.scheme} scheme)", None)
+        return options
+
+    async def fresh_choices(row: Any) -> dict[str, tuple[str, str | None]] | None:
+        """Read again when an edit starts: the edit offers what the org takes now."""
+        if typed["statuses"]:
+            asked.add(row.id)
+            await learn([row])
+        return status_choices(row)
+
+    async def save_status(row: Any, chosen: str) -> bool:
+        """Write the status, read it back, then show it in place: the pane's status row and the
+        icons (the rest of the page is not drawn again). False: refused, told."""
+        try:
+            done = await run.io_bound(session.c, entities.change_status, {"status": chosen}, aggregate_id=row.id)
+            # read your write: the row the page keeps has the new status
+            fresh = await run.io_bound(
+                partial(session.q, entities.get_entity, {"id": row.id}, min_position=done.position)
+            )
+        except Exception as e:  # noqa: BLE001 - told: a refusal (not in the scheme, no permission), the org down
+            with notices:  # the pane may be drawn again meanwhile
+                ui.notify(f"Status not changed: {e}", type="negative", multi_line=True)
+            return False
+        cols.update_row(fresh)
+        if found is not None:
+            found.update_row(fresh)
+        drawn = [(icon, fresh) for icon, _old in icons.get(fresh.id, []) if not icon.is_deleted]
+        icons[fresh.id] = drawn
+        for icon, _row in drawn:
+            icon.set_text_color(icon_color(fresh))
+        selected = cols.selected
+        if selected is not None and selected.id == fresh.id:
+            status_row.refresh(fresh)
+        return True
+
+    @ui.refreshable
+    def status_row(row: Any) -> None:
+        """The pane's status: its label and color once its scheme is read, edited in place."""
+        editing["status"] = InlineEdit(
+            row.status,
+            choices=status_choices(row),
+            fresh_choices=partial(fresh_choices, row),
+            save=partial(save_status, row),
+            hint="Click to change" if row.status else "Click to set",
+            marker="eb-status",  # eb-status-edit, -text, -color, -select, -input, -pending
+        )
 
     @ui.refreshable
     def details() -> None:
@@ -448,18 +580,22 @@ async def browse_page(entity: str | None = None) -> None:
             row = path[-1]
             t = types.get(row.type)
             with ui.row().classes("items-center gap-2"):
-                ui.icon(type_icon(row)).classes("text-2xl")
+                status_icon(row).classes("text-2xl")
                 ui.label(row.name or row.code).classes("text-xl").mark("eb-details-title")
             facts = [
                 ("Code", row.code),
                 ("Type", t.title if t is not None and t.title else row.type),
-                ("Status", row.status or "—"),
                 ("Path", code_path(path)),
             ]
             if row.archived:
                 facts.append(("Archived", "yes"))
-            with ui.grid(columns="auto 1fr").classes("gap-x-3 gap-y-1"):
-                for key, value in facts:
+            with ui.grid(columns="auto 1fr").classes("gap-x-3 gap-y-1 items-center"):
+                for key, value in facts[:2]:
+                    ui.label(key).classes("opacity-60")
+                    ui.label(str(value)).classes("break-all").mark(f"eb-fact-{key.lower()}")
+                ui.label("Status").classes("opacity-60")
+                status_row(row)
+                for key, value in facts[2:]:
                     ui.label(key).classes("opacity-60")
                     ui.label(str(value)).classes("break-all").mark(f"eb-fact-{key.lower()}")
                 ui.label("ID").classes("opacity-60")
@@ -488,12 +624,14 @@ async def browse_page(entity: str | None = None) -> None:
         # The first address replaces the one the page was opened with (Back skips it).
         push_address(app.url(f"/?entity={selected.id if selected else ''}"), replace=first["render"], client=client)
         first["render"] = False
+        icons.clear()  # all drawn again below
         crumbs.refresh()
         columns.refresh()
         results_pane.refresh()  # the selected result follows the selection
         details.refresh()
         search_box.props["placeholder"] = placeholder()
         scroll_to_end(smooth=scroll)
+        look_up_later()
 
     def scroll_to_end(smooth: bool = True) -> None:
         if len(cols.columns) > 1:
@@ -529,6 +667,7 @@ async def browse_page(entity: str | None = None) -> None:
                     "eb-refresh"
                 )
         messages = ui.column().classes("w-full gap-1")
+        notices = ui.element("div").classes("hidden")  # never drawn again: the notifications' parent
         # The search results above the columns (they push them down), and the details
         # pane on the right, the full height: the results never cover it.
         with ui.row().classes("w-full flex-1 min-h-0 gap-0 no-wrap"):
@@ -548,6 +687,10 @@ async def browse_page(entity: str | None = None) -> None:
     search_box.on("clear", close_results)
     ui.keyboard(escape, ignore=["input", "textarea"])
 
+    try:
+        typed["statuses"] = status_contract.NAMESPACE in await run.io_bound(rt.read_org_modules)
+    except Exception:  # noqa: BLE001 - untyped statuses: the next org call says if the org is down
+        typed["statuses"] = False
     ok, rows = await fetch(entities.entity_types, {})
     if ok:
         types = {t.name: t for t in rows}

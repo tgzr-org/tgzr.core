@@ -64,7 +64,16 @@ from tgzr.orgs.contract.builtins.entities import (
 )
 from tgzr.orgs.eventstore import AggregateNotFound
 from tgzr.orgs.org.access import ACCESS_EVENT_TYPES, BUILTIN_MODEL, AccessClosure, access_md
-from tgzr.orgs.org.modules import CommandCtx, CommandRejected, Module, OrgAggregate, Projection, QueryCtx, event
+from tgzr.orgs.org.modules import (
+    CommandCtx,
+    CommandRejected,
+    Module,
+    OrgAggregate,
+    Projection,
+    QueryCtx,
+    StatusCheck,
+    event,
+)
 
 NAMESPACE = "entities"
 PERM_READ = "entities:read"
@@ -81,6 +90,8 @@ module = Module(
         PERM_WRITE: {"entity": "editor"},
         # entities:admin (types): org admins only (org:self#admin grants everything).
     },
+    # Modules typing statuses (module API 2.4, V3-D75): checked on create and change_status.
+    extension_points={"status_checks": StatusCheck},
 )
 
 TEMPLATES: dict[str, list[DefineEntityType]] = {
@@ -505,6 +516,14 @@ def remove_type(ctx: CommandCtx, etype: EntityType, payload: NoPayload) -> None:
         etype._remove()
 
 
+def _check_status(ctx: CommandCtx, entity_type: str, at: str | None, status: str) -> None:
+    """The modules' status checks (``entities.status_checks``, V3-D75), each with its own
+    module's context; ``at``: the entity, or its parent when it is being created."""
+    commands = ctx.module.org.commands
+    for found in ctx.module.contributions("status_checks"):
+        found.check(commands.module_context(found.namespace), entity_type, at, status)
+
+
 def _parent_on(ctx: Any, payload: Any, aggregate_id: str | None) -> str:
     """Creating is checked on the parent entity (``org:self`` at the top level)."""
     return entity_object(payload.parent_id) if payload.parent_id else "org:self"
@@ -516,6 +535,7 @@ def create_entity(ctx: CommandCtx, payload: CreateEntity) -> Entity:
     _check_parent(ctx, payload.type, payload.parent_id)
     _check_code(ctx, payload.type, payload.code)
     _check_attributes(ctx, payload.type, payload.attributes)
+    _check_status(ctx, payload.type, payload.parent_id, payload.status)
     return Entity(
         type=payload.type,
         code=payload.code,
@@ -558,6 +578,7 @@ def change_attributes(ctx: CommandCtx, entity: Entity, payload: ChangeAttributes
 
 @module.command(contract.change_status, aggregate=Entity, permission=PERM_WRITE, on=entity_on)
 def change_status(ctx: CommandCtx, entity: Entity, payload: ChangeStatus) -> None:
+    _check_status(ctx, entity.type, entity.id, payload.status)
     entity._set_status(status=payload.status)
 
 

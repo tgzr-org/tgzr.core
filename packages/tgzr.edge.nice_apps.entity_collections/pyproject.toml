@@ -10,6 +10,7 @@ license-files = ["LICENSE"]
 dependencies = [
     "tgzr.libs.entity_collections",  # the client API, its services' contracts, the action items
     "tgzr.orgs.modules.entity_collections",  # the contract only
+    "tgzr.orgs.modules.status",  # the contract only: a status cell offers the entity's status scheme (V3-D75)
     "tgzr.libs.nice",  # Sortable (drag to reorder), PydanticForm, the tiles' color option
 ]
 

@@ -187,8 +187,56 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
   version and `test_installer.py` then fails on a version mismatch.
 - `test_nc_live_org.py::test_environments_through_the_agent_api` can fail under a full
   concurrent run (timing); it passes alone.
+- The Entity Collections app's postgres tests fail about one run in three, on a different test
+  each time (NiceGUI `list.remove(x): x not in list`); seen on 0.338 too (2026-12-14).
 
 ## Next step
+
+**Built 2026-12-14, not committed: entity statuses typed by schemes (V3-D75).** Design:
+`tgzr.pm.claude/V3/status.md`, handoff `handoff-2026-12-14-status-schemes.md`.
+- Owner's change the same day: "status scheme", not "workflow" (a workflow is another thing that
+  uses statuses); a status has a `code`, a `label`, a `color` and a `meaning` (`not_started`,
+  `in_progress`, `waiting`, `done`, `error`, `omitted`). After it: status (8), Settings app and
+  Entity Collections app 76 passed, the known postgres flake once (passes alone); ruff, pyright.
+- Then status colors: `tgzr.libs.nice.controls.color_choice` (`ColorSelect`, `color_dot`); the
+  collections views show the status color in status cells, group headers and the cell's select;
+  the Entity Browser edits the status in the details pane (label + color shown) and has the
+  option `status_color_icons` (off by default: icons in the status color). The browser's
+  dialog lives in a holder never redrawn, and reads its write back (`min_position`) before
+  refreshing. Checked: entity_browser, entity_collections, status, settings_editor, libs.nice
+  (280 passed; the known collections flake twice, green when rerun); the select looked at in
+  headless Chromium (dots in the options and the field); ruff, pyright.
+- Then the browser made fast again (it waited for `status.choices` before drawing each click):
+  it draws first, then reads the choices in the background and paints in place (icon colors,
+  the pane's `status_row` refreshable; the pane and its action bar are not drawn again). The
+  status module is known from `rt.read_org_modules` (cached). On the org, `status.choices`
+  folds once per level (the parent's, or the entity's own when it sets `status.scheme`) on the
+  query's connection: `ModuleContext.settings(..., conn=)`. Checked: entity_browser + org API
+  (74 passed), status (10), collections status cell.
+- Then the edit waits visibly (owner's ask): `tgzr.libs.nice.controls.inline_edit`
+  (`InlineEdit`, `show_pending`): a value edited in place (a `ColorSelect` opened at once, or
+  an input; choose or Enter saves, Escape cancels), the value asked for dimmed with a spinner
+  and no clicks while written, the old one back when refused. The Entity Browser's status is
+  edited in place with it (no dialog); after the write it reads the entity back and updates
+  the kept rows, the icons and the status row (nothing else is drawn again). The Entity
+  Collections view keeps its dialog; the cell then shows the value asked for, pending, takes no
+  click, reads its write back (`_read_back`: the query over the projection holding the cell,
+  `min_position`) and only then reloads the view; refused, the old value. `_statuses` uses the
+  cached `rt.read_org_modules`. Checked: entity_browser (51), entity_collections (50), libs.nice
+  `test_inline_edit` (3); the control looked at in headless Chromium (popup opens by itself,
+  dimmed pending, Escape, Enter); ruff, pyright.
+- New org module `tgzr.orgs.modules.status` (64th wheel): the `status.schemes` extension point
+  (`SchemeProvider`; `basic` and `production` shipped), the key `status.scheme` (`by_type`,
+  entity type -> scheme, a `CascadingMap`), the queries `status.schemes` and `status.choices`.
+  The org refuses a status outside the entity's scheme on create and `change_status`.
+- Module API 2.4 (`tgzr.orgs.org`): `ModuleContext.settings(ref, entity_id)`, the extension point
+  `entities.status_checks` (`StatusCheck`). Client API unchanged (3.5).
+- Settings app: the `x-tgzr-key-choices` hint (a map's entry names from a query), `x-tgzr-choices`
+  on map entries. Entity Collections: a status cell offers the entity's scheme.
+- Checked: orgs.org, status, naming, native_apps, entity_collections module, tools/tests (789
+  passed); status (7), Settings app (19 + schema), Entity Collections app (green but the known
+  postgres flake); ruff, pyright, workspace, skills, schemas, contracts, docs, py310. Not
+  hand-checked in the desktop.
 
 **Released in 0.338 (2026-12-14): the Settings app (V3-D74).** Not hand-checked yet in the desktop app. Design: `tgzr.pm.claude/V3/settings.md`
 ("The Settings app"), handoff `handoff-2026-12-14-settings-app.md`.

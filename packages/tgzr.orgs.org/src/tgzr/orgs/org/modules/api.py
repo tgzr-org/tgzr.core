@@ -244,6 +244,18 @@ SETTINGS_LEVELS = ("all", "top_level")
 
 
 @dataclass(frozen=True)
+class StatusCheck:
+    """A check of entity statuses (module API 2.4, V3-D75), contributed to the ``entities``
+    builtin's extension point ``entities.status_checks``. ``namespace`` is the contributing
+    module's: ``check(ctx, entity_type, at, status)`` runs with its context, ``at`` being the
+    entity, or its parent when it is being created (None: the org root). It raises
+    ``CommandRejected`` to refuse the status. Called on ``create`` and ``change_status`` only."""
+
+    namespace: str
+    check: Callable[[Any, str, str | None, str], None]
+
+
+@dataclass(frozen=True)
 class SettingsKey:
     """A settings key a module declares (V3-D49, settings.md): ``ref`` names it and
     carries its model (from the module's contract); ``read`` and ``write`` may name

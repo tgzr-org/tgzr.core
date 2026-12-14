@@ -22,6 +22,9 @@ class Settings(BaseModel):
         default=240, ge=160, le=480, description="Default column width, in pixels (drag a column's edge to resize it)"
     )
     show_details: bool = Field(default=True, description="Show the details pane")
+    status_color_icons: bool = Field(
+        default=False, description="Color each entity's icon with its status color (when its type has a status scheme)"
+    )
     search_limit: int = Field(default=50, ge=1, le=500, description="Search results per page")
     search_under_selected: bool = Field(default=False, description="Search only under the selected entity")
     context_in_header: bool = Field(default=True, description="Show the context in the header, on every page")
@@ -64,6 +67,10 @@ class SearchPage:
     per_page: int
     found: list[tuple[Any, list[Any] | None]]  # (row, its entities.path when read)
     more: bool  # a next page exists
+
+    def update_row(self, row: Any) -> None:
+        """The same entity read again (its status changed): every result showing it."""
+        self.found = [(row if r.id == row.id else r, chain) for r, chain in self.found]
 
     def summary(self) -> str:
         """``Nothing found``, ``3 found``, or the page's range when there are pages: ``51–100``."""
@@ -129,6 +136,13 @@ class Columns:
             del self.columns[level + 1 :]
             return False
         return True
+
+    def update_row(self, row: Any) -> None:
+        """The same entity read again (its status changed): wherever it is listed, or a parent."""
+        for column in self.columns:
+            column.rows = [row if r.id == row.id else r for r in column.rows]
+            if column.parent is not None and column.parent.id == row.id:
+                column.parent = row
 
     @property
     def path(self) -> list[Any]:

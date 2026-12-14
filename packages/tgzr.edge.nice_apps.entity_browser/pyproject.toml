@@ -11,6 +11,7 @@ dependencies = [
     "tgzr.libs.nice",
     "tgzr.libs.naming",  # Show in Entity Browser on a storage item: the entity of its path (V3-D64)
     "tgzr.orgs.modules.storage",  # the contract only: StorageItemRef, the storage browser's item
+    "tgzr.orgs.modules.status",  # the contract only: the status schemes' choices and colors (V3-D75)
 ]
 
 [project.entry-points."tgzr.edge.nice_client.plugins"]

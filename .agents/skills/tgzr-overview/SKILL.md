@@ -76,6 +76,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.orgs.org` | the org server, CLI, admin UI, and the module API (`tgzr.orgs.org.modules`) |
 | `tgzr.orgs.modules.directory`, `tgzr.orgs.modules.tasks` | first-party modules (contract-first: `contract.py` + `server.py`), and reference code |
 | `tgzr.orgs.modules.jobs` | farm-neutral jobs: attempt fencing, job tokens (V3-D33), the watchdog; the `tgzr-farm-jobs` skill |
+| `tgzr.orgs.modules.status` | entity statuses typed by schemes (V3-D75): the `status.schemes` extension point (`basic`, `production`), the `status.scheme` key (entity type -> scheme, cascading), the org refusing statuses outside the scheme, `status.choices` for GUIs |
 | `tgzr.orgs.contract` | the light contract (pydantic only): `DomainEvent`, `CommandRef` / `QueryRef`, envelopes, problem documents; what module contracts import |
 | `tgzr.orgs.eventstore` | the event store and aggregates under the org |
 | `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream), a script's context (`script.current`) |

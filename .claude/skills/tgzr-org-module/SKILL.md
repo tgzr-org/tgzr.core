@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 2,
-`MODULE_API_VERSION = "2.3"`):
+`MODULE_API_VERSION = "2.4"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=2,<3",  # org module API versions you support (this org provides 2.3); 2.3 features need ">=2.3,<3"
+    org_api=">=2,<3",  # org module API versions you support (this org provides 2.4); 2.4 features need ">=2.4,<3"
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -477,7 +477,9 @@ module = Module(
   `{"x-tgzr-choices": {"query", "value", "label"}}` (a select of a query's rows, no params) and
   `{"x-tgzr-schema-from": {"field", "query", "match", "schema"}}` (this object field's schema is
   the query row's `schema` attribute, the row whose `match` equals `field`'s value), as
-  `naming.scheme` does. `settings.overrides {key}` lists the readable levels setting a key (with
+  `naming.scheme` does. On a `CascadingMap` field, `{"x-tgzr-key-choices": {"query", "value",
+  "label"}}` picks a new entry's name from a query's rows, and `x-tgzr-choices` on the map's
+  value type picks a plain entry's value (`status.scheme`, V3-D75). `settings.overrides {key}` lists the readable levels setting a key (with
   their ancestors); `settings.effective` gives `entry_sources` per `CascadingMap` entry.
 - **Evolution:** additive only (a new field with a default, a wider type). A removed field is
   ignored and reported; an incompatible change needs a new key. No personal data, no secrets.
@@ -555,6 +557,14 @@ and they are never in a projection or a log. A contract field names one with `Se
 `ctx.module.secret(name)` and checks that it exists with `ctx.module.has_secret(name)`.
 Prefer giving clients short-lived credentials derived from a secret (a broker) over the
 secret itself.
+
+**Settings on the org and status checks (API 2.4, V3-D75).** `ctx.module.settings(ref,
+entity_id)` gives a settings key's effective values at an entity (None: the org root) as its
+model, folded on the org without a permission check (trusted code). A module that types entity
+statuses requires `entities` and contributes to the builtin's `entities.status_checks`: `StatusCheck(namespace="mine", check=fn)`, where `fn(ctx, entity_type, at,
+status)` gets your module's context and raises `CommandRejected`; `at` is the entity, or its
+parent on create. The `status` module does this (`tgzr.orgs.modules.status`): to ship a
+scheme, require `status` and contribute a `SchemeProvider` to `status.schemes`.
 
 ## Rules the org enforces
 
