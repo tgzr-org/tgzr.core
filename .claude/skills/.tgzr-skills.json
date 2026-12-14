@@ -35,8 +35,8 @@
     },
     "tgzr-naming": {
       "distribution": "tgzr.libs.naming",
-      "version": "0.336.2.dev1+g848ea1e89.d20261212",
-      "digest": "65f6da9b7160baf0576e29cbe29fcaf03197d3f7284013acf1a3f96711bf0091"
+      "version": "0.337.2.dev1+g6220cdb2d.d20261213",
+      "digest": "feed21175a7995f4d7b7c5c22f3a47f8d0fd595744227344728bd0b012a0c972"
     },
     "tgzr-native-apps": {
       "distribution": "tgzr.libs.native_apps",

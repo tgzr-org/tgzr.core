@@ -16,8 +16,9 @@ module: it uses the `entities` builtin only.
   `chars/alice`, `chars/bob`, `sets/kitchen`, `props/table`, `props/glass`, `props/chair`,
   `bg/sunset`. The dialog says what it will create, or that everything exists.
 
-Every created shot gets the `shot_task` entities `anim`, `render`, `comp`; every created asset
-the `asset_task` entities `mod`, `rig`, `surf`.
+Every created shot gets the `task` entities `anim`, `render`, `comp`; every created asset the
+`task` entities `modeling`, `rig`, `surf`. There is one `task` type, as everywhere in tgzr: an app
+tells a shot task from an asset task by its ancestors' types.
 
 Episodes and shots continue after the highest existing code under the current entity (`EP03`
 then `EP04`; `SH030` then `SH040`). Their dialogs ask for a confirmation naming the entity's
@@ -25,21 +26,21 @@ path. Each entity is one `entities.Entity.create` command, parents first; a refu
 run and says how many were created.
 
 The page says which entity types are missing (or do not accept their parent) and links to
-**Entity Types** (`/apps/demo_data/types`). There, **Create episodic project entity types**
-defines the missing ones (an org admin's command):
+**Entity Types** (`/apps/demo_data/types`). There, **Set up episodic project entity types**
+defines the missing ones and adds the missing parents to the defined ones, keeping their other
+parents (org admin commands):
 
 | type | under |
 |---|---|
 | `project` | the organization |
 | `episode` | `project` |
 | `shot` | `episode` |
-| `shot_task` | `shot` |
 | `assets` | `project` |
 | `asset_type` | `assets` |
 | `asset` | `asset_type` |
-| `asset_task` | `asset` |
+| `task` | `shot`, `asset` |
 
-A type that exists but does not accept its parent is changed in the org's admin pages
-(Entities).
+An org made from the `minimal` template has `task` under `project`: the page adds `shot` and
+`asset`, and `task` stays allowed under `project`.
 
 The plans (codes, names, the tree) are pure: `tgzr.edge.nice_apps.demo_data.plan`.

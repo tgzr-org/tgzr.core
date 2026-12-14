@@ -45,6 +45,33 @@ Working status for whoever continues (human or agent). The binding plan is
   archived, so `children`, views, the tasks board and collection members hide them), and
   `entities.search` excludes archived entities by default (`include_archived` to see them).
   Open points are listed in V3-D67 (restoring under an archived ancestor, indexes).
+- (owner, 2026-12-14) After an org module upgrade, the desktop sometimes needs two restarts
+  ("update available" stays after the first). Cause: the client's own check
+  (`UiEnvironment.check`, nice_client `ui_env.py`) sees the org's new UI lock but never tells
+  the agent. On Restart, the agent's `ClientManager.restart` (edge.agent `clients.py`) has no
+  pending environment to accept; `start` → `refresh_ui_lock` only then learns the new lock,
+  `prefetch_in_background`s it without waiting, and starts the old `current`. The chip comes
+  back (`agent_target != running`), and the second restart accepts the built pending env. One
+  restart is enough only when the agent had already refreshed and prefetched (a client start
+  after the upgrade). Plan:
+  1. Agent `restart()` refreshes the UI lock first; if the target is not current, builds it in
+     the foreground (or waits for an in-flight prefetch of the same hash, no second build),
+     makes it current, then starts. A failed build is recorded as today and the current env
+     starts, with the reason shown.
+  2. (Follow-up, if restarts feel slow) the client's check asks the agent to refresh and
+     prefetch in the background (new endpoint, e.g. `POST /clients/refresh`; 404 from an old
+     agent: nothing more shown), so Restart is usually instant. Protocol change:
+     `CLIENT_PROTOCOL.md`.
+  3. The chip says "update available" / "preparing update" / "restart to update".
+  4. Agent tests: new org lock with nothing prefetched → one restart runs it; restart during a
+     prefetch of the same lock waits for it; failed build → current env + failure reported;
+     (with 2) a client check triggers the prefetch.
+  5. Fix the `ui_env.py` docstring ("The agent prefetches it" is not true today).
+  The fix is in the agent: desktops get it with the TGZR executables.
+- (owner, 2026-12-14) The Entity Browser's entity tile (the "entity" widget, Add to Home
+  Screen; `EntityTile` in entity_browser `app.py`) gets an `icon` option next to `color`
+  (empty: `view_column`, as today). tgzr.libs.nice's pydantic_ui has a `ColorField` but no
+  icon picker: a plain text field (a Material icon name), or an `IconField` there first.
 
 ## Status
 

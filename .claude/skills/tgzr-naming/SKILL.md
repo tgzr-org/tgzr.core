@@ -145,7 +145,7 @@ class MineScheme(DefaultScheme):  # or NamingScheme, with all five methods
 - A scheme is a **pure function** of the chain from the top-level entity to the entity (`EntityRow`:
   `type`, `code`, `name`, `attributes`): no network, no settings beyond `self.options`.
 - **Sub-folders** (optional): override `sub_folders(chain) -> tuple[str, ...]` (default `()`),
-  for example `("work", "pub") if chain[-1].type in ("shot_task", "asset_task") else ()`.
+  for example `("work", "pub") if chain[-1].type == "task" else ()`.
   `file_name` gets the spec with its `folder`, so files may be named differently there;
   `parse_file_name` gets the name only (`Naming` sets `folder` from the path).
 - `segments(entity, parents)` is never called for the top-level entity.

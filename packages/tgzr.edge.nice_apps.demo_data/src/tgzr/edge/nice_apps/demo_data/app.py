@@ -7,7 +7,8 @@ collections, views, browsers).
                         (picked in the header), after a confirmation naming its path; **Create
                         Assets** in the current entity's project (the missing ones only)
 ``/types`` Entity Types the episodic project entity types (:data:`.plan.EPISODIC_TYPES`) and
-                        **Create episodic project entity types** for the missing ones
+                        **Set up episodic project entity types**: defines the missing ones, adds
+                        the missing parents to the defined ones (``task``: shot, asset)
 =====================  ===========================================================================
 
 Each entity is one ``entities.Entity.create`` command, sent in order (parents first); the org
@@ -133,6 +134,11 @@ def _define(spec: entities.DefineEntityType) -> None:
     state.wrote(result.position)
 
 
+def _update_type(type_id: str, update: entities.UpdateEntityType) -> None:
+    result = _session().command(entities.update_type, update, aggregate_id=type_id)
+    state.wrote(result.position)
+
+
 async def _read_types() -> list[EntityTypeRow] | str:
     """The org's entity types, or why they cannot be read."""
     try:
@@ -207,10 +213,10 @@ async def create_page() -> None:
         with body:
             if problems:
                 with ui.card().classes("w-full").mark("dd-missing-types"):
-                    ui.label("Missing entity types").classes("font-medium text-warning")
+                    ui.label("Entity types to set up").classes("font-medium text-warning")
                     for name, problem in problems.items():
                         ui.label(problem).mark(f"dd-problem-{name}")
-                    ui.link("Create them on the Entity Types page", app.url("/types")).mark("dd-types-link")
+                    ui.link("Set them up on the Entity Types page", app.url("/types")).mark("dd-types-link")
             if here is None:
                 ui.label("No current entity: pick one in the header to add episodes, shots or assets.").classes(
                     "opacity-70"
@@ -431,34 +437,36 @@ async def types_page() -> None:
         assert not isinstance(rows, str)
         problems = plan.type_problems(rows)
         missing = plan.missing_types(rows)
+        extended = plan.extended_types(rows)
         with body:
             for spec in plan.EPISODIC_TYPES:
                 with ui.row().classes("items-center gap-3"):
                     ui.icon(spec.icon)
-                    ui.label(f"{spec.title} ({spec.name}), under {plan.PARENT[spec.name]}").classes("w-72")
+                    ui.label(f"{spec.title} ({spec.name}), under {', '.join(plan.PARENTS[spec.name])}").classes("w-72")
                     status = problems.get(spec.name, "defined").removeprefix(f"{spec.name}: ")
                     ui.label(status).classes("text-positive" if spec.name not in problems else "text-warning").mark(
                         f"dd-type-{spec.name}"
                     )
-            if any(name not in {s.name for s in missing} for name in problems):
-                ui.label(
-                    "A defined type that does not accept its parent is changed in the org's admin pages (Entities)."
-                ).classes("text-sm opacity-70").mark("dd-change-in-admin")
+            if extended:
+                ui.label("A defined type keeps its other parents: the missing ones are added to it.").classes(
+                    "text-sm opacity-70"
+                ).mark("dd-parents-added")
 
             async def define() -> None:
                 button.set_enabled(False)
-                for spec in missing:
-                    try:
+                try:
+                    for spec in missing:
                         await io(_define, spec)
-                    except Exception as e:  # noqa: BLE001 - a refusal (not an admin): told
-                        ui.notify(f"{spec.name} was not defined: {e}", type="negative", multi_line=True)
-                        break
+                    for type_id, update in extended:
+                        await io(_update_type, type_id, update)
+                except Exception as e:  # noqa: BLE001 - a refusal (not an admin): told
+                    ui.notify(f"The entity types were not set up: {e}", type="negative", multi_line=True)
                 else:
-                    ui.notify("Episodic project entity types created", type="positive")
+                    ui.notify("Episodic project entity types set up", type="positive")
                 await show()
 
-            button = ui.button("Create episodic project entity types", icon="add", on_click=define)
-            button.mark("dd-define-types").set_enabled(bool(missing))
+            button = ui.button("Set up episodic project entity types", icon="add", on_click=define)
+            button.mark("dd-define-types").set_enabled(bool(missing or extended))
 
     await show()
     _following(show)

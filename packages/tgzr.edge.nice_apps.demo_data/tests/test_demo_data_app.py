@@ -46,8 +46,11 @@ def started(nc_live, org, issuer):
 
 
 def define_episodic(org) -> None:
-    for spec in plan.missing_types(org.queries.run(A, "entities", "types", {})):
+    rows = org.queries.run(A, "entities", "types", {})
+    for spec in plan.missing_types(rows):
         org.commands.execute(A, "entities.EntityType", "define", spec)
+    for type_id, update in plan.extended_types(rows):
+        org.commands.execute(A, "entities.EntityType", "update", update, aggregate_id=type_id)
     org.catch_up()
 
 
@@ -71,8 +74,12 @@ async def test_the_types_page_creates_the_episodic_types(user: User, started):
     await user.open(f"{URL}/types")
     await user.should_see(marker="dd-define-types", retries=60)
     await user.should_see("not defined")
+    await user.should_see("not allowed under shot, asset (allowed under: project)")  # the minimal task
+    await user.should_see(marker="dd-parents-added")
     user.find(marker="dd-define-types").click()
     await until(lambda: not plan.type_problems(rt.session.query(entities.entity_types)), timeout=10)
+    [task] = [r for r in rt.session.query(entities.entity_types) if r.name == "task"]
+    assert task.allowed_parents == ["project", "shot", "asset"]
     await user.should_not_see("not defined", retries=60)
     await user.should_see(marker="dd-define-types", retries=60)
     assert not user.find(marker="dd-define-types").elements.pop().enabled
@@ -100,7 +107,7 @@ async def test_create_a_project_with_episodes_and_shots(user: User, started, org
     set_number(user, "dd-project-episodes", 2)
     set_number(user, "dd-project-shots", 3)
     user.find(marker="dd-project-create").click()
-    await user.should_see("Created 1 project, 2 episodes, 6 shots, 18 shot tasks", retries=100)
+    await user.should_see("Created 1 project, 2 episodes, 6 shots, 18 tasks", retries=100)
     await until(lambda: codes(rt, None, "project") == ["DEMO", "PX"], timeout=10)
     project = child(rt, None, "project", "DEMO")
     await until(lambda: codes(rt, project, "episode") == ["EP01", "EP02"], timeout=10)
@@ -120,9 +127,9 @@ async def test_episodes_and_shots_continue_under_the_current_entity(user: User, 
     await user.should_see(marker="dd-episode-dialog", retries=60)
     set_number(user, "dd-count", 2)
     set_number(user, "dd-shots", 1)
-    await user.should_see("Create 2 episodes, 2 shots, 6 shot tasks (EP01 to EP02) under PX?", retries=60)
+    await user.should_see("Create 2 episodes, 2 shots, 6 tasks (EP01 to EP02) under PX?", retries=60)
     user.find(marker="dd-children-create").click()
-    await user.should_see("Created 2 episodes, 2 shots, 6 shot tasks under PX", retries=100)
+    await user.should_see("Created 2 episodes, 2 shots, 6 tasks under PX", retries=100)
     await until(lambda: codes(rt, ids["PX"], "episode") == ["EP01", "EP02"], timeout=10)
 
     episode = child(rt, ids["PX"], "episode", "EP02")
@@ -131,12 +138,12 @@ async def test_episodes_and_shots_continue_under_the_current_entity(user: User, 
     user.find(marker="dd-create-shots").click()
     await user.should_see(marker="dd-shot-dialog", retries=60)
     set_number(user, "dd-count", 2)
-    await user.should_see("Create 2 shots, 6 shot tasks (SH020 to SH030) under PX / EP02?", retries=60)
+    await user.should_see("Create 2 shots, 6 tasks (SH020 to SH030) under PX / EP02?", retries=60)
     user.find(marker="dd-children-create").click()
-    await user.should_see("Created 2 shots, 6 shot tasks under PX / EP02", retries=100)
+    await user.should_see("Created 2 shots, 6 tasks under PX / EP02", retries=100)
     await until(lambda: codes(rt, episode, "shot") == ["SH010", "SH020", "SH030"], timeout=10)
     shot = child(rt, episode, "shot", "SH030")
-    await until(lambda: codes(rt, shot, "shot_task") == ["anim", "comp", "render"], timeout=10)
+    await until(lambda: codes(rt, shot, "task") == ["anim", "comp", "render"], timeout=10)
 
 
 async def test_a_parent_the_type_does_not_accept_is_told(user: User, started, org):
@@ -167,9 +174,9 @@ async def test_create_assets_in_the_current_project(user: User, started, org):
     await user.open(URL)
     await user.should_see(marker="dd-context", retries=60)
     user.find(marker="dd-create-assets").click()
-    await user.should_see("Create 1 assets entity, 4 asset types, 7 assets, 21 asset tasks under PX?", retries=60)
+    await user.should_see("Create 1 assets entity, 4 asset types, 7 assets, 21 tasks under PX?", retries=60)
     user.find(marker="dd-assets-create").click()
-    await user.should_see("Created 1 assets entity, 4 asset types, 7 assets, 21 asset tasks under PX", retries=100)
+    await user.should_see("Created 1 assets entity, 4 asset types, 7 assets, 21 tasks under PX", retries=100)
 
     await until(lambda: codes(rt, ids["PX"], "assets") == ["assets"], timeout=10)
     assets = child(rt, ids["PX"], "assets", "assets")
@@ -177,7 +184,7 @@ async def test_create_assets_in_the_current_project(user: User, started, org):
     props = child(rt, assets, "asset_type", "props")
     await until(lambda: codes(rt, props, "asset") == ["chair", "glass", "table"], timeout=10)
     table = child(rt, props, "asset", "table")
-    await until(lambda: codes(rt, table, "asset_task") == ["mod", "rig", "surf"], timeout=10)
+    await until(lambda: codes(rt, table, "task") == ["modeling", "rig", "surf"], timeout=10)
 
     # again: nothing left to create
     await user.should_not_see(marker="dd-assets-dialog", retries=60)
