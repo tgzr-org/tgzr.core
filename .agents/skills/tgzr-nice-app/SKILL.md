@@ -438,6 +438,14 @@ package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=3.
 # pyproject.toml: [project.entry-points."tgzr.edge.actions"]  studio_farm = "studio_farm.actions:package"
 ```
 
+**Tools for your module's settings key** (V3-D74): the Settings app
+(`tgzr.edge.nice_apps.settings_editor`) offers `settings_editor.key_toolbar` (above a key's tab)
+and `settings_editor.compare_toolbar` (above its Compare table, selection: the selected children
+as `EntityRef`). Their item is `SettingsKeyAt(key, at, has_changes)` from
+`tgzr.orgs.contract.builtins.settings` (`at`: the level, None for the org root). Filter on your
+key with `when=lambda ctx: ctx.item.key == "acme.project"`; actions see saved values only, so
+refuse with `enabled=lambda ctx: "Save first" if ctx.item.has_changes else True` when it matters.
+
 - **The host renders actions** from `title`, `icon`, `tooltip`, `group` (menu sections) and `order`
   (higher first, ties by id); only a `widget=True` action renders itself (`render(ctx)`).
 - **Matching:** `contexts` (names or globs), `item` (the context's item type), `entity_types`,

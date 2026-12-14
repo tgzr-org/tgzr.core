@@ -1,0 +1,32 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Settings"
+tagline = "See the settings each entity inherits, where each value comes from, and change them"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["production", "customization"]
+provides = [
+    "A tab per setting the organization's modules declare, beside the entity tree, which marks where each one is set",
+    "Each value's origin (set here, inherited from a level, or the default), and every level that sets it",
+    "A comparison of the children of an entity, and staged edits saved at once with a message",
+]
+description = """
+The settings modules declare (frame rates, naming schemes, native apps...) are set on the
+organization and overridden lower in the entity tree. Pick an entity to see what it gets and
+from where; change a value where you may, then save your changes at once.
+"""
+
+[actions."settings_editor.edit"]
+title = "Edit settings"
+contexts = ["entity_browser.*", "manage.entity_path", "manage.context"]
+
+[action_contexts."settings_editor.compare_toolbar"]
+title = "Settings comparison"
+kind = "toolbar"
+item = "SettingsKeyAt"
+selection = "many"
+
+[action_contexts."settings_editor.key_toolbar"]
+title = "Settings key"
+kind = "toolbar"
+item = "SettingsKeyAt"
+selection = "none"

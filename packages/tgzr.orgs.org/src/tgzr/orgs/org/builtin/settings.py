@@ -33,10 +33,12 @@ from tgzr.orgs.contract.builtins.settings import (
     KeyRow,
     LevelRow,
     LevelsParams,
+    OverrideRow,
+    OverridesParams,
     SetSettings,
     UnsetSettings,
 )
-from tgzr.orgs.contract.cascading import fold_levels
+from tgzr.orgs.contract.cascading import entry_sources, fold_levels
 from tgzr.orgs.org.auth import AUTHENTICATED, Forbidden
 from tgzr.orgs.org.builtin.entities import tree as entities_tree
 from tgzr.orgs.org.levels import ORG_ROOT, chain, level_labels, level_name, validate_fields
@@ -286,22 +288,26 @@ _name = level_name
 def _effective(
     key: SettingsKey, entity_id: str | None, levels: Sequence[str], raw: Mapping[str, Any], labels: Mapping[str, str]
 ) -> EffectiveSettings:
-    effective, sources, ignored = fold(key.model, [(lvl, dict(raw[lvl].data)) for lvl in levels if lvl in raw])
+    held = [(lvl, dict(raw[lvl].data)) for lvl in levels if lvl in raw]
+    effective, sources, ignored = fold(key.model, held)
     readable = set(labels) | {ORG_ROOT}
+
+    def source(lvl: str) -> FieldSource:
+        return FieldSource(level=lvl if lvl in readable else None, label=_name(lvl, labels))
+
     return EffectiveSettings(
         key=key.name,
         entity_id=entity_id,
         values=effective.model_dump(mode="json"),
-        sources={
-            name: FieldSource(
-                level=sources[name] if sources[name] in readable else None, label=_name(sources[name], labels)
-            )
-            for name in sources
-        },
+        sources={name: source(lvl) for name, lvl in sources.items()},
         ignored=[
             IgnoredField(level=lvl if lvl in readable else None, label=_name(lvl, labels), field=f, reason=why)
             for lvl, f, why in ignored
         ],
+        entry_sources={
+            name: {entry: source(lvl) for entry, lvl in entries.items()}
+            for name, entries in entry_sources(key.model, held).items()
+        },
     )
 
 
@@ -350,6 +356,20 @@ def effective_many_query(ctx: QueryCtx, params: EffectiveManyParams) -> list[Eff
     return [_effective(key, e, levels, raw, labels) for e, levels in chains.items()]
 
 
+def _actor_names(ctx: QueryCtx, actors: Sequence[str]) -> dict[str, str]:
+    """Event actors (``<issuer>|<subject>``) that are members -> their display names."""
+    from tgzr.orgs.org.auth import Principal
+
+    members: dict[str, str] = {}
+    for actor in set(actors):
+        issuer, _, subject = actor.partition("|")  # an issuer is a URL: the first "|" ends it
+        member = ctx.module.member_id(Principal(issuer=issuer, subject=subject, app=""))
+        if member is not None:
+            members[actor] = member
+    names = ctx.module.member_names(members.values())
+    return {actor: names[m] for actor, m in members.items() if m in names}
+
+
 @module.query(contract.settings_levels, permission=AUTHENTICATED, projections=(VALUES_PROJECTION,))
 def levels_query(ctx: QueryCtx, params: LevelsParams) -> list[LevelRow]:
     """The raw values of each level, from the org root to the entity (for editors)."""
@@ -358,6 +378,9 @@ def levels_query(ctx: QueryCtx, params: LevelsParams) -> list[LevelRow]:
     chain = _chain(ctx.conn, params.entity_id)
     raw = _raw(ctx, chain, params.key)
     labels = _labels(ctx, chain)
+    names = _actor_names(
+        ctx, [r.changed_by for lvl, r in raw.items() if r.changed_by and (lvl == ORG_ROOT or lvl in labels)]
+    )
     out: list[LevelRow] = []
     for lvl in chain:
         readable = lvl == ORG_ROOT or lvl in labels
@@ -370,6 +393,35 @@ def levels_query(ctx: QueryCtx, params: LevelsParams) -> list[LevelRow]:
                 values=dict(r.data) if r is not None else {},
                 changed_by=r.changed_by if r is not None and readable else None,
                 changed_at=changed_at,
+                changed_by_name=names.get(r.changed_by or "") if r is not None and readable else None,
             )
         )
     return out
+
+
+@module.query(contract.settings_overrides, permission=AUTHENTICATED, projections=(VALUES_PROJECTION,))
+def overrides_query(ctx: QueryCtx, params: OverridesParams) -> list[OverrideRow]:
+    """Every level the caller may read that sets fields of a key (V3-D74: the Settings app's tree
+    marks): the org root first, then the entities by depth. Each entity level carries its
+    ancestors, from the top level down."""
+    from tgzr.orgs.org.levels import ancestors_of
+
+    key = _key(ctx, params.key)
+    permission = key.read or PERM_READ
+    t = values_table
+    rows = {r.level: r for r in ctx.conn.execute(select(t.c.level, t.c.data).where(t.c.key == params.key))}
+    out: list[OverrideRow] = []
+    root = rows.pop(ORG_ROOT, None)
+    if root is not None and ctx.module.allows(ctx.principal, permission, ORG_ROOT):
+        out.append(OverrideRow(level=ORG_ROOT, label=_name(ORG_ROOT, {}), fields=sorted(root.data)))
+    if not rows:
+        return out
+    e = entities_tree
+    visible = ctx.conn.execute(
+        select(e.c.id, e.c.code).where(e.c.id.in_(list(rows)), ctx.visible(e.c.id, permission))
+    ).all()
+    entity_rows = [
+        OverrideRow(level=v.id, label=v.code, fields=sorted(rows[v.id].data), ancestors=ancestors_of(ctx.conn, v.id))
+        for v in visible
+    ]
+    return out + sorted(entity_rows, key=lambda r: (len(r.ancestors), r.label))

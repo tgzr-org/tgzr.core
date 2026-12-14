@@ -41,11 +41,25 @@ _SCHEME = re.compile(SCHEME_PATTERN)
 class NamingSettings(BaseModel):
     """A top-level entity's naming: the scheme's name and its options (the scheme's own model)."""
 
+    # The hints build the Settings app's form (V3-D74): a select of the installed schemes, and
+    # the chosen scheme's options form.
     scheme: str = Field(
-        default=DEFAULT_SCHEME, pattern=SCHEME_PATTERN, description="The naming scheme of the top-level entity"
+        default=DEFAULT_SCHEME,
+        pattern=SCHEME_PATTERN,
+        description="The naming scheme of the top-level entity",
+        json_schema_extra={"x-tgzr-choices": {"query": "naming.schemes", "value": "name", "label": "title"}},
     )
     options: dict[str, Any] = Field(
-        default_factory=dict[str, Any], description="The scheme's options; set with the scheme, at the same level"
+        default_factory=dict[str, Any],
+        description="The scheme's options; set with the scheme, at the same level",
+        json_schema_extra={
+            "x-tgzr-schema-from": {
+                "field": "scheme",
+                "query": "naming.schemes",
+                "match": "name",
+                "schema": "options_schema",
+            }
+        },
     )
 
 

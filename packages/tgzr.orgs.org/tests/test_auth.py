@@ -153,7 +153,7 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 105  # 71 commands + 32 queries + 2 pages: update when modules change
+    assert len(routes) == 106  # 71 commands + 33 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
         "command settings.Value.unset",
@@ -170,6 +170,7 @@ def all_routes(org):
         "query settings.effective",  # settings:read is checked on the entity (V3-D49)
         "query settings.effective_many",  # on each entity (V3-D66)
         "query settings.levels",
+        "query settings.overrides",  # only the levels the caller may read (V3-D74)
         "query user_documents.list",
         "query user_documents.get",
     ]

@@ -15,10 +15,12 @@ and reads the effective values for an entity (``None``: the org root)::
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
+from tgzr.orgs.contract.builtins.entities import EntityRef
 from tgzr.orgs.contract.refs import CommandRef, NoParams, QueryRef
 
 __all__ = [
@@ -30,10 +32,14 @@ __all__ = [
     "KeyRow",
     "LevelRow",
     "LevelsParams",
+    "OverrideRow",
+    "OverridesParams",
     "SetSettings",
+    "SettingsKeyAt",
     "UnsetSettings",
     "effective_many",
     "effective_settings",
+    "settings_overrides",
     "set_settings",
     "settings_keys",
     "settings_levels",
@@ -106,6 +112,8 @@ class EffectiveSettings(BaseModel):
     values: dict[str, Any]  # the effective model, in its JSON form
     sources: dict[str, FieldSource]  # only the fields set somewhere (the others are defaults)
     ignored: list[IgnoredField] = Field(default_factory=list[IgnoredField])
+    # Per CascadingMap field, per entry: the last level that set it (V3-D74)
+    entry_sources: dict[str, dict[str, FieldSource]] = Field(default_factory=dict[str, dict[str, FieldSource]])
 
 
 class LevelRow(BaseModel):
@@ -114,6 +122,33 @@ class LevelRow(BaseModel):
     values: dict[str, Any]
     changed_by: str | None = None
     changed_at: datetime | None = None
+    changed_by_name: str | None = Field(default=None, description="The member's display name (None: not a member)")
+
+
+class OverridesParams(BaseModel):
+    key: str
+
+
+class OverrideRow(BaseModel):
+    """A level that sets fields of a key (``settings.overrides``, V3-D74)."""
+
+    level: str  # an entity id, or "org:self"
+    label: str
+    fields: list[str]
+    ancestors: list[str] = Field(default_factory=list[str])  # entity ids, from the top level down
+
+
+@dataclass(frozen=True)
+class SettingsKeyAt:
+    """A settings key seen from a level: the item of the Settings app's action contexts
+    (``settings_editor.key_toolbar``, ``settings_editor.compare_toolbar``; V3-D74).
+
+    ``key`` is the key's name (``"native_apps.settings"``), ``at`` the level (None: the org
+    root). ``has_changes``: the editor holds staged edits; actions see the saved values only."""
+
+    key: str
+    at: EntityRef | None = None
+    has_changes: bool = False
 
 
 set_settings = CommandRef[SetSettings]("settings.Value.set", creates=True)
@@ -122,3 +157,4 @@ settings_keys = QueryRef[NoParams, list[KeyRow]]("settings.keys")
 effective_settings = QueryRef[EffectiveParams, EffectiveSettings]("settings.effective")
 effective_many = QueryRef[EffectiveManyParams, list[EffectiveSettings]]("settings.effective_many")
 settings_levels = QueryRef[LevelsParams, list[LevelRow]]("settings.levels")
+settings_overrides = QueryRef[OverridesParams, list[OverrideRow]]("settings.overrides")

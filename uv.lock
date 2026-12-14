@@ -30,6 +30,7 @@ members = [
     "tgzr-edge-nice-apps-native-apps",
     "tgzr-edge-nice-apps-orgs-connections",
     "tgzr-edge-nice-apps-processes",
+    "tgzr-edge-nice-apps-settings-editor",
     "tgzr-edge-nice-apps-storage",
     "tgzr-edge-nice-brandings-example",
     "tgzr-edge-nice-client",
@@ -3705,6 +3706,16 @@ source = { editable = "packages/tgzr.edge.nice_apps.orgs_connections" }
 [[package]]
 name = "tgzr-edge-nice-apps-processes"
 source = { editable = "packages/tgzr.edge.nice_apps.processes" }
+
+[[package]]
+name = "tgzr-edge-nice-apps-settings-editor"
+source = { editable = "packages/tgzr.edge.nice_apps.settings_editor" }
+dependencies = [
+    { name = "tgzr-libs-nice" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" }]
 
 [[package]]
 name = "tgzr-edge-nice-apps-storage"

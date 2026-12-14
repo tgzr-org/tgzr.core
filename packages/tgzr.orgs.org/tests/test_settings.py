@@ -214,6 +214,36 @@ def test_cascading_fields_add_up_down_the_tree(tree):
     # EP03 inherits only the org's and the project's
     other = ToolsSettings.model_validate(tree.effective(A, tree.sh030, key="acme.tools").values)
     assert other.tools.root["blender"].requirements.apply() == ["numpy>=1.26"] and len(other.env.root) == 1
+    # each entry of a CascadingMap names the last level that set it (V3-D74)
+    assert {k: v.label for k, v in e.entry_sources["tools"].items()} == {"blender": "EP01", "krita": "EP01"}
+    assert {k: v.label for k, v in tree.effective(A, tree.sh030, key="acme.tools").entry_sources["tools"].items()} == {
+        "blender": "PX"
+    }
+    assert "env" not in e.entry_sources  # not a map
+
+
+def test_overrides_list_the_levels_setting_a_key(tree):
+    """The Settings app's tree marks (V3-D74): every readable level setting fields of a key."""
+    tree.set(A, None, {"fps": 24})
+    tree.set(A, tree.sh010, {"fps": 25, "color_space": "sRGB"})
+    tree.set(A, tree.ep03, {"fps": 30})
+    tree.set(A, tree.ep01, {"url": "x"}, key="acme.tracker")  # another key
+    rows = tree.org.queries.run(A, "settings", "overrides", {"key": "acme.shot"})
+    assert [(r.label, r.fields) for r in rows] == [
+        ("the organization", ["fps"]),
+        ("EP03", ["fps"]),
+        ("SH010", ["color_space", "fps"]),
+    ]
+    assert rows[0].level == "org:self" and rows[0].ancestors == []
+    assert rows[2].level == tree.sh010 and rows[2].ancestors == [tree.px, tree.ep01]
+    # unset to nothing: the level is gone
+    tree.unset(A, tree.ep03, ["fps"])
+    assert [r.label for r in tree.org.queries.run(A, "settings", "overrides", {"key": "acme.shot"})] == [
+        "the organization",
+        "SH010",
+    ]
+    with pytest.raises(CommandRejected, match="unknown settings key"):
+        tree.org.queries.run(A, "settings", "overrides", {"key": "acme.nope"})
 
 
 def test_unknown_keys_fields_and_invalid_values_are_refused(tree):

@@ -30,7 +30,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, Generic, Literal, TypeVar, get_args
+from typing import Any, Generic, Literal, TypeVar, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, field_validator, model_validator
 
@@ -43,6 +43,7 @@ __all__ = [
     "RequirementOps",
     "cascade_field",
     "cascade_values",
+    "entry_sources",
     "fold_levels",
     "is_cascading",
 ]
@@ -55,9 +56,15 @@ def _canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+HINT = "x-tgzr-cascading"
+"""The JSON Schema key naming a cascading type (``requirements``, ``env``, ``map``): editors
+built from a key's schema find these types by it (V3-D74)."""
+
+
 class Cascading:
     """A settings type that cascades: :meth:`cascade_raw` combines the inherited raw (JSON)
-    value with a level's raw value. Subclasses are pydantic models."""
+    value with a level's raw value. Subclasses are pydantic models, and say which kind they are
+    in their JSON Schema (:data:`HINT`)."""
 
     @classmethod
     def cascade_raw(cls, inherited: Any, value: Any) -> Any:
@@ -117,6 +124,26 @@ def fold_levels(
     return model.model_validate(values), sources, ignored
 
 
+def entry_sources(model: type[BaseModel], levels: Sequence[tuple[str, Mapping[str, Any]]]) -> dict[str, dict[str, str]]:
+    """Per :class:`CascadingMap` field of ``model``, per entry, the last level that set it
+    (``levels`` as for :func:`fold_levels`). Fields no level sets are left out."""
+    out: dict[str, dict[str, str]] = {}
+    fields = model.model_fields
+    for level, raw in levels:
+        for name, value in raw.items():
+            info = fields.get(name)
+            if info is None or not _is_map(info.annotation) or not isinstance(value, Mapping):
+                continue
+            entries = cast(Mapping[Any, Any], value)
+            for entry in entries:
+                out.setdefault(name, {})[str(entry)] = level
+    return out
+
+
+def _is_map(annotation: Any) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, CascadingMap)
+
+
 # -- requirements --------------------------------------------------------------------------------
 
 
@@ -166,6 +193,8 @@ class RequirementOp(BaseModel):
 
 class RequirementOps(RootModel[list[RequirementOp]], Cascading):
     """Requirement operations, applied in order; they cascade by concatenation."""
+
+    model_config = ConfigDict(json_schema_extra={HINT: "requirements"})
 
     root: list[RequirementOp] = Field(default_factory=list[RequirementOp])
 
@@ -254,6 +283,8 @@ class EnvVarOp(BaseModel):
 class EnvVarOps(RootModel[list[EnvVarOp]], Cascading):
     """Environment variable operations, applied in order; they cascade by concatenation."""
 
+    model_config = ConfigDict(json_schema_extra={HINT: "env"})
+
     root: list[EnvVarOp] = Field(default_factory=list[EnvVarOp])
 
     @classmethod
@@ -300,6 +331,8 @@ class CascadingMap(RootModel[dict[str, V]], Cascading, Generic[V]):
     """A mapping whose entries cascade one by one: a level's entry is added, or combined
     with the inherited entry of the same key (a model entry field by field: its cascading
     fields add up, its other fields replace; any other entry replaces)."""
+
+    model_config = ConfigDict(json_schema_extra={HINT: "map"})
 
     root: dict[str, V] = Field(default_factory=dict)
 

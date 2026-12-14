@@ -93,6 +93,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.edge.native_apps.blender` | the Blender native app plugin, its Open in Blender action and its startup script |
 | `tgzr.edge.native_apps.blender_example` | an example of tools inside Blender: a startup hook adding a Hello TGZR menu and side panel tab, to copy |
 | `tgzr.edge.nice_apps.processes` | the Processes NiceApp: the runs the agent started for the org, their output, Kill |
+| `tgzr.edge.nice_apps.settings_editor` | the Settings NiceApp (V3-D74): a tab per settings key, the entity tree marking where the open key is set, the key at a level as a Form (each field's origin and cascade), a Cascade (fields against levels) or a Compare (the children); staged edits saved with a message; forms from the keys' JSON Schemas and hints |
 | `tgzr.libs.nice` | NiceGUI elements and tools: pydantic forms, remote_ui, themes, sortable |
 | `tgzr.libs.package_management` | uv driven from Python, index reading, the hub's `Catalog` (D70) |
 | `tgzr.libs.plugins` | `PluginManager`: plugins discovered through entry points; `packaging` only, runs inside DCCs (V3-D50) |

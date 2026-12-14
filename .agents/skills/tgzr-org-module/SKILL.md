@@ -470,6 +470,15 @@ module = Module(
   them with `tgzr.orgs.org.levels` (`chain(conn, entity_id, root=...)`, `level_labels`,
   `level_name`, `validate_fields`) and `tgzr.orgs.contract.cascading.fold_levels`, as
   `tgzr.orgs.modules.entity_collections` does.
+- **Editing (V3-D74):** members edit keys in the client's **Settings** app
+  (`tgzr.edge.nice_apps.settings_editor`), whose forms come from `settings.keys`' JSON Schemas;
+  ship no UI per key. Cascading types are recognised by their `x-tgzr-cascading` schema entry.
+  Give a field more with hints in `Field(json_schema_extra=...)`:
+  `{"x-tgzr-choices": {"query", "value", "label"}}` (a select of a query's rows, no params) and
+  `{"x-tgzr-schema-from": {"field", "query", "match", "schema"}}` (this object field's schema is
+  the query row's `schema` attribute, the row whose `match` equals `field`'s value), as
+  `naming.scheme` does. `settings.overrides {key}` lists the readable levels setting a key (with
+  their ancestors); `settings.effective` gives `entry_sources` per `CascadingMap` entry.
 - **Evolution:** additive only (a new field with a default, a wider type). A removed field is
   ignored and reported; an incompatible change needs a new key. No personal data, no secrets.
 - Clients: `session.settings(project, entity_id)`, `ctx.settings(project)` in a DCC or a script,

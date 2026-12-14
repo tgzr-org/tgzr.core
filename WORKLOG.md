@@ -189,7 +189,21 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
-**Built 2026-12-11, not committed: entity views' group by and path column (V3-D66 addendum).**
+**Built 2026-12-14, not committed: the Settings app (V3-D74).** Design: `tgzr.pm.claude/V3/settings.md`
+("The Settings app"), handoff `handoff-2026-12-14-settings-app.md`.
+- New package `tgzr.edge.nice_apps.settings_editor` (63rd wheel, client API 3.5): a tab per key,
+  the entity tree with the open key's marks, Form / Cascade / Compare, staged edits saved once,
+  `access.check` for write, Edit settings action, contexts `settings_editor.key_toolbar` and
+  `settings_editor.compare_toolbar` (item `SettingsKeyAt`).
+- `settings` builtin: `settings.overrides`, `entry_sources` in `effective`, `changed_by_name` in
+  `levels` (additive). Contract: `SettingsKeyAt`, `OverrideRow`; cascading types carry
+  `x-tgzr-cascading` in their JSON Schema; `naming.scheme` carries `x-tgzr-choices` and
+  `x-tgzr-schema-from`.
+- Checked: the app's tests (17), the affected packages' fast tests, ruff, pyright, workspace,
+  schemas, contracts, docs, skills, py310; the page looked at in headless Chromium (Form, Cascade,
+  Compare, native apps editing, naming read-only). Not hand-checked in the desktop.
+
+**Built 2026-12-11 (released in 0.337): entity views' group by and path column (V3-D66 addendum).**
 - `tgzr.orgs.modules.entity_collections`: `EntityColumn(field="path")` (read-only, codes from the
   top level); a view's default `group_by` (`set_group_by`, event `GroupByChanged` v1, `Created`
   v1 gains `group_by`, migration `entity_collections_0002`); `view_table` takes `group_by` for
