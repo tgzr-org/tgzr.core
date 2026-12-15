@@ -1,6 +1,6 @@
 ---
 name: tgzr-nice-ui
-description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon) and Sortable (drag-and-drop lists). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
+description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon), Sortable (drag-and-drop lists) and juice (festive effects such as fireworks, poppers, a wave through tiles, bursts and bounces). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
 ---
 
 # tgzr.libs.nice: NiceGUI elements and tools
@@ -354,9 +354,11 @@ old value comes back.
 ```python
 from tgzr.libs.nice.controls.inline_edit import InlineEdit, show_pending
 
+
 async def save(code: str) -> bool:
     ...  # the command, then read it back (min_position); False: refused, told
     return True
+
 
 InlineEdit("todo", choices={"todo": ("To do", "grey")}, save=save, marker="eb-status")
 undo = show_pending(cell)  # the same waiting look for a value edited elsewhere (a dialog)
@@ -401,3 +403,26 @@ Each direct child can be dragged to another position, or into another
 `Sortable` with the same `group`. The item is moved on the server side first,
 then `on_change` runs (on a move between two containers, the source and then
 the target are notified).
+
+## juice: festive effects
+
+For a moment worth celebrating (a first sign-in, a finished checklist), not for
+every click. `juice()` is the page's one `Juice`: a canvas over the whole window
+(above dialogs, under notifications) that never takes a click, plus springs on
+the page's own elements. With reduced motion (the system's, unless
+`Juice.reduced` is set) every effect is a short glow.
+
+```python
+from tgzr.libs.nice.tools.juice import juice
+
+juice().fireworks()  # 1 to 5 rockets
+juice().poppers()  # ribbons from the bottom corners
+juice().squash(clock)  # the wind-up, just before another effect
+juice().wave(clock, "[data-tile]")  # targets: a CSS selector or elements
+juice().bounce(box)  # squash and stretch (a checkbox)
+juice().hop(row, 0.6)  # jump and shine (a row, a card)
+juice().burst(box, "sparks")  # or "stars", "popper"
+```
+
+Effects are sent to the browser (`run_method`): in NiceGUI's user simulation,
+patch `Juice.run_method` to see which ones a page played.

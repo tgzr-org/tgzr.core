@@ -1,5 +1,6 @@
 """The home screen's own widgets: an app shortcut (``widget:home_screen:app``),
-a clock, a help button, a link to the home screen's settings, and the
+a clock (showing the welcome until "Getting started" is done), the Welcome
+widget, a help button, a link to the home screen's settings, and the
 context (client API 3): the picked entity with quick actions."""
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from nicegui import ui
 from pydantic import BaseModel, Field
 from tgzr.edge.nice_apps.home_screen.app import app
 from tgzr.edge.nice_apps.home_screen.help import help_dialog
+from tgzr.edge.nice_apps.home_screen.welcome import welcome_tile, welcome_widget
 from tgzr.libs.nice.controls.pydantic_ui import ColorField
 
 TILE = "no-underline text-inherit w-full h-full flex flex-col items-center justify-center gap-1"
@@ -58,6 +60,12 @@ class ClockOptions(BaseModel):
     options=ClockOptions,
 )
 def clock(options: ClockOptions) -> None:
+    """The time; the welcome instead while the user's layout shows it (:mod:`.welcome`)."""
+    if not welcome_tile():
+        clock_face(options)
+
+
+def clock_face(options: ClockOptions) -> None:
     """Fits its text to the tile: the root is a CSS size container and the font
     size is in container units, so the browser resizes it with no round trip
     (the min-height keeps it visible where the parent gives no height)."""
@@ -91,6 +99,16 @@ def clock(options: ClockOptions) -> None:
 
     tick()
     ui.timer(1.0, tick)
+
+
+@app.widget(
+    "welcome",
+    title="Welcome",
+    icon="celebration",
+    description="A celebration, and the first steps to take.",
+)
+def welcome() -> None:
+    welcome_widget()
 
 
 @app.widget("help", title="Help", icon="help_outline", description="How to use the home screen.")

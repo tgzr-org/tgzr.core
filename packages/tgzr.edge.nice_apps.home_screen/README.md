@@ -14,10 +14,20 @@ the app makes itself the client's **launcher** (its `/`), in place of the builti
 - **Widgets**: any app's `@app.widget`, plus the home's own:
   - **App shortcut** (`widget:home_screen:app`): opens an app;
   - **Clock** (`widget:home_screen:clock`, 2x1): the time with its seconds and the
-    date (both options, on by default);
+    date (both options, on by default). Until every step of **Getting started** is
+    ticked, it shows "Welcome, <name>! Start here →" instead (see Welcome below);
+  - **Welcome** (`widget:home_screen:welcome`): the same celebration and **Getting
+    started**, whenever you want them;
   - **Help** (`widget:home_screen:help`): opens a popup explaining how to use the
     home screen (also **Home screen help** in the header's ⋮ menu);
   - **Home screen settings** (`widget:home_screen:settings`): opens the settings page.
+- **Welcome**: a click on the clock's welcome (or the Welcome widget) celebrates
+  (the tile squashes, the tiles hop in a wave from it, fireworks, from
+  `tgzr.libs.nice.tools.juice`) and opens **Getting started** ("Welcome to <org>"):
+  first steps you tick when you consider them done, each tick celebrated, the last
+  one with fireworks. Then the clock shows the time again; **Show the welcome
+  message on the clock** in the settings brings it back. The welcome and the
+  ticked steps are part of the synced layout (`show_welcome`, `welcome_steps`).
 - **Default layout**: until you change anything, the dock holds Help at the left,
   the Clock in the center and Settings at the right, and the first screen holds a
   shortcut per installed app, then one for the client's Manage app.

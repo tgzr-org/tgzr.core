@@ -42,6 +42,10 @@ log = logging.getLogger("tgzr.edge.nice_apps.home_screen")
 CSS = """
 .home-area { height: calc(100dvh - 8.5rem); overflow: hidden; }  /* home_grid.js fits it to the window */
 .home-swipe-area { touch-action: pan-y; }
+.home-welcome-pulse { position: absolute; inset: 2px; border-radius: inherit; pointer-events: none;
+  border: 2px solid var(--q-primary); animation: home-welcome-pulse 1.8s ease-out infinite; }
+@keyframes home-welcome-pulse { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .home-welcome-pulse { animation: none; opacity: .6; } }
 .home-editing [data-tile] { touch-action: none; }
 .home-cell-edit { border: 1px dashed currentColor; border-radius: 8px; opacity: .35; cursor: pointer;
                   display: flex; align-items: center; justify-content: center; }
@@ -605,6 +609,15 @@ class HomePage:
         dialog.delete()
         if where is not None:
             self.apply(model.move_to_screen, placement_id, where, **_limits(p.widget))
+
+
+def save_here(doc: HomeScreens) -> None:
+    """Save a change a widget made and already shows (the welcome), without redrawing this
+    window's home page; other windows and machines follow it as usual."""
+    save_layout(doc)
+    page = pages.get(ui.context.client.id)
+    if page is not None:
+        page.doc, page.seen = doc, state.revision
 
 
 @app.page("/", title="Home")

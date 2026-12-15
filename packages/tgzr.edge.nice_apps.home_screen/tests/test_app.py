@@ -16,7 +16,7 @@ from nicegui import ui
 from nicegui.testing import User
 from pydantic import BaseModel
 from tgzr.edge.nice_apps.home_screen import app as home_app
-from tgzr.edge.nice_apps.home_screen import model
+from tgzr.edge.nice_apps.home_screen import model, welcome
 from tgzr.edge.nice_apps.home_screen.app import home_screens, state
 from tgzr.edge.nice_apps.home_screen.home_page import pages
 from tgzr.edge.nice_apps.home_screen.model import DOCK, HomeScreens
@@ -89,7 +89,7 @@ async def test_first_run_shows_a_shortcut_per_app(user: User, manager):
     await user.should_not_see(marker="home-toolbar")
     # The dock: help at the left, the clock in the center, the settings at the right.
     await user.should_see(marker="home-help")
-    await user.should_see(marker="home-clock")
+    await user.should_see(marker="home-welcome")  # the clock, showing the welcome until clicked
     await user.should_see(marker="home-settings-shortcut")
     assert [(p.widget, p.col) for p in page().doc.dock] == [
         ("widget:home_screen:help", 0),
@@ -119,7 +119,7 @@ async def test_the_settings_widget_opens_the_settings(user: User, manager):
 
 
 async def test_the_clock_shows_the_seconds_and_the_date_unless_turned_off(user: User, manager):
-    doc = HomeScreens(screens=[model.Screen(id="s1")])
+    doc = HomeScreens(show_welcome=False, screens=[model.Screen(id="s1")])
     doc, p = model.place(doc, "s1", "widget:home_screen:clock", 0, 0, (2, 1))
     home_screens.save(doc)
     await user.open("/apps/home_screen")
@@ -138,6 +138,83 @@ async def test_the_clock_shows_the_seconds_and_the_date_unless_turned_off(user: 
     [label] = user.find(marker="home-clock").elements
     assert re.fullmatch(r"\d\d:\d\d", label.text)
     await user.should_not_see(marker="home-clock-date")
+
+
+@pytest.fixture
+def effects(monkeypatch) -> list[tuple[str, tuple]]:
+    """The juice effects the page asked the browser for, in order."""
+    from tgzr.libs.nice.tools.juice import Juice
+
+    calls: list[tuple[str, tuple]] = []
+    monkeypatch.setattr(Juice, "run_method", lambda self, name, *args, **kwargs: calls.append((name, args)))
+    monkeypatch.setattr(welcome, "DIALOG_DELAY", 0.05)
+    return calls
+
+
+async def test_the_welcome_celebrates_and_stays_until_every_step_is_ticked(user: User, manager, effects):
+    await user.open("/apps/home_screen")
+    await user.should_see("Welcome!")  # no session in the tests: no name to greet
+    await user.should_not_see(marker="home-clock")
+    user.find(marker="home-welcome").click()
+    assert [name for name, _ in effects] == ["squash", "wave", "fireworks"]
+    assert effects[1][1][1] == "[data-tile]"  # the wave goes through the home's tiles
+    await user.should_see(marker="home-welcome-dialog")
+    await user.should_see("Welcome")  # no session: no org name
+    await user.should_see("0 of 5 done")
+    await user.should_see(marker="home-welcome")  # still the welcome on the clock
+    # A tick is saved at once, without redrawing the home page, and celebrated.
+    effects.clear()
+    user.find(marker="home-welcome-check-theme").elements.pop().value = True
+    await user.should_see("1 of 5 done")
+    assert saved().welcome_steps == ["theme"] and saved().show_welcome is True
+    assert [name for name, _ in effects] == ["bounce", "hop", "burst"]
+    # Unticking is saved too, without an effect.
+    effects.clear()
+    user.find(marker="home-welcome-check-theme").elements.pop().value = False
+    await user.should_see("0 of 5 done")
+    assert saved().welcome_steps == [] and effects == []
+    # The last step: fireworks, the welcome goes off and the clock shows the time.
+    for step in welcome.STEPS:
+        effects.clear()
+        user.find(marker=f"home-welcome-check-{step.id}").elements.pop().value = True
+    await user.should_see("5 of 5 done")
+    assert [name for name, _ in effects] == ["bounce", "fireworks"]
+    assert saved().show_welcome is False
+    assert sorted(saved().welcome_steps) == sorted(s.id for s in welcome.STEPS)
+    await user.should_see(marker="home-clock", retries=30)  # the home page follows the change (1 s timer)
+
+
+async def test_the_welcome_widget_celebrates_and_opens_getting_started(user: User, manager, effects):
+    doc = HomeScreens(show_welcome=False, screens=[model.Screen(id="s1")])
+    doc, _ = model.place(doc, "s1", "widget:home_screen:welcome", 0, 0, (1, 1))
+    home_screens.save(doc)
+    await user.open("/apps/home_screen")
+    await user.should_see(marker="home-welcome-widget")
+    user.find(marker="home-welcome-widget").click()
+    assert [name for name, _ in effects] == ["squash", "wave", "fireworks"]
+    await user.should_see(marker="home-welcome-dialog")
+    await user.should_see("Tell everyone how TGZR rocks ✨")
+    # Done from the widget while the welcome is off: the fireworks, the welcome stays off.
+    for step in welcome.STEPS:
+        effects.clear()
+        user.find(marker=f"home-welcome-check-{step.id}").elements.pop().value = True
+    assert [name for name, _ in effects] == ["bounce", "fireworks"]
+    assert saved().show_welcome is False
+
+
+async def test_the_settings_switch_shows_the_welcome_again(user: User, manager, effects):
+    home_screens.save(HomeScreens(show_welcome=False, welcome_steps=["hub"]))
+    await user.open("/apps/home_screen/settings")
+    switch = user.find(marker="home-settings-welcome").elements.pop()
+    assert switch.value is False
+    switch.value = True
+    assert saved().show_welcome is True and saved().welcome_steps == ["hub"]  # the ticks are kept
+    await user.open("/apps/home_screen")
+    await user.should_see(marker="home-welcome")
+    user.find(marker="home-welcome").click()
+    await user.should_see(marker="home-welcome-dialog")
+    assert user.find(marker="home-welcome-check-hub").elements.pop().value is True
+    await user.should_see("1 of 5 done")
 
 
 async def test_edit_mode_add_edit_move_delete_undo(user: User, manager):

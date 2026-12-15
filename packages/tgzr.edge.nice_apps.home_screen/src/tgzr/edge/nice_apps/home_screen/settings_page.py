@@ -100,6 +100,11 @@ def settings_page() -> None:
             lambda v: apply(model.set_appearance, tile_opacity=v / 100),
         )
         ui.switch(
+            "Show the welcome message on the clock",
+            value=doc.show_welcome,
+            on_change=lambda e: apply(model.set_welcome, e.value),
+        ).mark("home-settings-welcome")
+        ui.switch(
             "Dock in the theme's chrome color",
             value=doc.dock_chrome,
             on_change=lambda e: apply(model.set_appearance, dock_chrome=e.value),

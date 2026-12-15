@@ -86,6 +86,10 @@ class HomeScreens(BaseModel):
         le=SIZE_RANGE[1],
         description="Size of the widgets' content (text, icons), in percent",
     )
+    show_welcome: bool = Field(
+        default=True, description="The clock shows the welcome until every step of Getting started is ticked"
+    )
+    welcome_steps: list[str] = Field(default=[], description="The welcome checklist's steps the user ticked")
     dock: list[Placement] = []
     screens: list[Screen] = []
 
@@ -328,6 +332,22 @@ def set_appearance(
     if dock_chrome is not None:
         update["dock_chrome"] = dock_chrome
     return doc.model_copy(deep=True, update=update)
+
+
+# -- welcome ----------------------------------------------------------------------------
+
+
+def set_welcome(doc: HomeScreens, show: bool) -> HomeScreens:
+    """Show the welcome message on the clock again, or hide it (once clicked)."""
+    return doc.model_copy(deep=True, update={"show_welcome": bool(show)})
+
+
+def set_welcome_step(doc: HomeScreens, step: str, done: bool) -> HomeScreens:
+    """Tick (``done``) or untick a step of the welcome checklist."""
+    if not step:
+        raise LayoutError("A welcome step needs a name.")
+    steps = [s for s in doc.welcome_steps if s != step] + ([step] if done else [])
+    return doc.model_copy(deep=True, update={"welcome_steps": steps})
 
 
 # -- screens --------------------------------------------------------------------------

@@ -155,3 +155,18 @@ def test_appearance():
         model.set_appearance(doc, size=300)
     with pytest.raises(LayoutError, match="from 48 to 320 pixels"):
         model.set_appearance(doc, dock_height=20)
+
+
+def test_the_welcome_is_shown_until_hidden_and_keeps_the_ticked_steps():
+    doc = HomeScreens()
+    assert doc.show_welcome is True and doc.welcome_steps == []
+    hidden = model.set_welcome(doc, False)
+    assert hidden.show_welcome is False and doc.show_welcome is True  # a new document
+    doc = model.set_welcome_step(hidden, "pin", True)
+    doc = model.set_welcome_step(doc, "hub", True)
+    doc = model.set_welcome_step(doc, "pin", True)  # once
+    assert doc.welcome_steps == ["hub", "pin"]
+    assert model.set_welcome_step(doc, "hub", False).welcome_steps == ["pin"]
+    assert model.set_welcome(doc, True).welcome_steps == ["hub", "pin"]
+    with pytest.raises(model.LayoutError):
+        model.set_welcome_step(doc, "", True)
