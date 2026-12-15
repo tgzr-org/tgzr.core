@@ -21,6 +21,7 @@ from tgzr.libs.package_management.catalog import (
     read_distribution,
     read_wheel,
 )
+from tgzr.libs.package_management.index import IndexUnavailable
 from tgzr.libs.package_management.org_modules import unmet_modules
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
@@ -251,8 +252,44 @@ def test_a_plain_simple_index():
             )
         return httpx.Response(404)
 
-    listing = list_projects("https://pkgs.test/simple", httpx.Client(transport=httpx.MockTransport(handler)), limit=1)
-    assert listing.names == ["a-b"] and listing.simple_url == "https://pkgs.test/simple"
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    listing = list_projects("https://pkgs.test/simple", client, limit=2)
+    assert listing.names == ["a-b", "c"] and listing.simple_url == "https://pkgs.test/simple"
+    # More projects than the limit: a public index (pypi.org), not a publisher's.
+    with pytest.raises(IndexUnavailable, match="more than 1 projects"):
+        list_projects("https://pkgs.test/simple", client, limit=1)
+
+
+def test_a_huge_simple_root_is_refused_without_reading_it_all():
+    sent = []
+
+    def chunks():
+        for _ in range(100):  # 100 x 64 KB: more than MAX_LISTING_BYTES
+            sent.append(1)
+            yield b'<a href="/simple/x/">x</a>' * 2500
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if str(req.url) == "https://pypi.test/simple/":
+            return httpx.Response(200, content=chunks(), headers={"content-type": "text/html"})
+        return httpx.Response(404)
+
+    with pytest.raises(IndexUnavailable, match="not a publisher's index"):
+        list_projects("https://pypi.test/simple", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert len(sent) < 100  # stopped reading past the cap
+
+
+def test_refresh_records_a_refused_index_as_its_error(tmp_path: Path):
+    def handler(req: httpx.Request) -> httpx.Response:
+        if str(req.url) == "https://pkgs.test/simple/":
+            names = [{"name": f"p{i}"} for i in range(3)]
+            return httpx.Response(
+                200, json={"projects": names}, headers={"content-type": "application/vnd.pypi.simple.v1+json"}
+            )
+        return httpx.Response(404)
+
+    catalog = Catalog(tmp_path, max_projects=2)
+    report = catalog.refresh("https://pkgs.test/simple", httpx.Client(transport=httpx.MockTransport(handler)))
+    assert "more than 2 projects" in report.error and report.read == 0
 
 
 def test_refresh_reads_each_release_once(tmp_path: Path):

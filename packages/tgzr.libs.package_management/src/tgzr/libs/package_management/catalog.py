@@ -22,7 +22,8 @@ network beyond the index (no homepage, favicon or remote image is fetched):
 :class:`Catalog` crawls indexes into a disk cache. A wheel is read once: its
 entry is kept under its sha256, so only new releases are downloaded. devpi
 stages list their own projects (not their bases'); other indexes are read
-through their simple API root, capped.
+through their simple API root, refused when it lists more than
+:data:`MAX_PROJECTS` (pypi.org is not a publisher's index).
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ import email.parser
 import enum
 import hashlib
 import io
+import json
 import posixpath
 import re
 import threading
@@ -109,7 +111,8 @@ ASSET_TYPES = {
 MAX_ICON_BYTES = 512 * 1024
 MAX_SCREENSHOT_BYTES = 4 * 1024 * 1024
 MAX_WHEEL_BYTES = 50 * 1024 * 1024  # bigger wheels are not read (not products we can show)
-MAX_PROJECTS = 500  # per index read through its simple root
+MAX_PROJECTS = 500  # an index read through its simple root and listing more is refused
+MAX_LISTING_BYTES = 2 * 1024 * 1024  # a bigger simple root is refused without reading it all
 # The catalog's reader: bump it whenever reading a wheel changes (a new hub data field, a new kind).
 # An entry read by an older reader is read again (another org's older hub may have read it first:
 # the cache is shared by every client of the home, and a release is otherwise read once).
@@ -736,9 +739,12 @@ class ProjectList:
 def list_projects(index_url: str, http: httpx.Client, *, limit: int = MAX_PROJECTS) -> ProjectList:
     """The projects on an index. A devpi stage gives its own projects (not
     its bases'), its pages under ``+simple``; another index its simple root,
-    at most ``limit`` names. Raises :class:`IndexUnavailable`."""
+    refused when it lists more than ``limit`` projects (or is bigger than
+    :data:`MAX_LISTING_BYTES`): a public index such as pypi.org is not a
+    publisher's. Raises :class:`IndexUnavailable`."""
     base = index_url.rstrip("/")
     stage = base.removesuffix("/+simple")
+    too_many = f"{index_url}: lists more than {limit} projects, not a publisher's index (a devpi stage lists its own)"
     try:
         r = http.get(stage, headers={"Accept": "application/json"}, follow_redirects=True)
         if r.status_code == 200 and "json" in r.headers.get("content-type", ""):
@@ -746,16 +752,35 @@ def list_projects(index_url: str, http: httpx.Client, *, limit: int = MAX_PROJEC
             if isinstance(result, dict) and result.get("type") == "stage":
                 names = sorted({str(canonicalize_name(p)) for p in result.get("projects", [])})
                 return ProjectList(stage + "/+simple", names)
-        r = http.get(base + "/", headers={"Accept": JSON_ACCEPT}, follow_redirects=True)
+        with http.stream("GET", base + "/", headers={"Accept": JSON_ACCEPT}, follow_redirects=True) as r:
+            if r.is_error:
+                raise IndexUnavailable(f"{index_url}: HTTP {r.status_code}")
+            body = _download_capped(r, MAX_LISTING_BYTES)
+            if body is None:
+                raise IndexUnavailable(too_many)
+            content_type = r.headers.get("content-type", "")
+        if "json" in content_type:
+            names = [p.get("name", "") for p in json.loads(body).get("projects", [])]
+        else:
+            names = re.findall(r"<a\s[^>]*>([^<]+)</a>", body.decode("utf-8", "replace"), re.IGNORECASE)
     except (httpx.HTTPError, ValueError) as e:
         raise IndexUnavailable(f"{index_url}: {e}") from e
-    if r.is_error:
-        raise IndexUnavailable(f"{index_url}: HTTP {r.status_code}")
-    if "json" in r.headers.get("content-type", ""):
-        names = [p.get("name", "") for p in r.json().get("projects", [])]
-    else:
-        names = re.findall(r"<a\s[^>]*>([^<]+)</a>", r.text, re.IGNORECASE)
-    return ProjectList(base, sorted({str(canonicalize_name(n.strip())) for n in names if n.strip()})[:limit])
+    unique = sorted({str(canonicalize_name(n.strip())) for n in names if n.strip()})
+    if len(unique) > limit:
+        raise IndexUnavailable(too_many)
+    return ProjectList(base, unique)
+
+
+def _download_capped(r: httpx.Response, cap: int) -> bytes | None:
+    """``r``'s body, or None as soon as it is bigger than ``cap``."""
+    if int(r.headers.get("content-length") or 0) > cap:
+        return None
+    buf = bytearray()
+    for chunk in r.iter_bytes():
+        buf += chunk
+        if len(buf) > cap:
+            return None
+    return bytes(buf)
 
 
 def _pick_wheel(files: list[IndexFile]) -> IndexFile | None:
@@ -778,14 +803,10 @@ class _TooBig(Exception):
 def _download(http: httpx.Client, url: str, cap: int) -> bytes:
     with http.stream("GET", url, follow_redirects=True) as r:
         r.raise_for_status()
-        if int(r.headers.get("content-length") or 0) > cap:
-            raise _TooBig
-        buf = bytearray()
-        for chunk in r.iter_bytes():
-            buf += chunk
-            if len(buf) > cap:
-                raise _TooBig
-    return bytes(buf)
+        data = _download_capped(r, cap)
+    if data is None:
+        raise _TooBig
+    return data
 
 
 # -- the catalog --------------------------------------------------------------------------
