@@ -31,6 +31,16 @@ def _org(**kw):
     return Org(_settings(), **kw)
 
 
+def _installed_registry(settings: OrgSettings):
+    """The modules the org would load: its built-in ones and the installed ones, checked as
+    the org checks them (an installed module may require a built-in one, as status requires
+    entities)."""
+    from tgzr.orgs.org.builtin import BUILTIN_MODULES
+    from tgzr.orgs.org.modules.loader import build_registry
+
+    return build_registry(settings, builtins=BUILTIN_MODULES)
+
+
 @click.group()
 @click.option("--project-dir", type=click.Path(file_okay=False, path_type=Path), envvar="TGZR_ORG_PROJECT_DIR")
 @click.option("-v", "--verbose", is_flag=True)
@@ -466,13 +476,14 @@ def modules_list() -> None:
 @modules.command("check")
 def modules_check() -> None:
     """Load every installed module and run the trust and compatibility checks."""
-    from tgzr.orgs.org.modules.loader import ModuleLoadError, build_registry
+    from tgzr.orgs.org.modules.loader import ModuleLoadError
 
     try:
-        reg = build_registry(_settings())
+        reg = _installed_registry(_settings())
     except ModuleLoadError as e:
         raise click.ClickException(str(e)) from e
-    click.echo("modules ok: " + (", ".join(f"{n} {lm.module.version}" for n, lm in reg.modules.items()) or "none"))
+    installed = [f"{n} {lm.module.version}" for n, lm in reg.modules.items() if lm.source != "core"]
+    click.echo("modules ok: " + (", ".join(installed) or "none"))
 
 
 @modules.command("install")
@@ -1268,9 +1279,7 @@ def _report_token(settings: OrgSettings, token: str) -> bool:
         _err(f"  member       {rec.id} ({rec.email or 'erased'}, {rec.state})")
     _err(f"  roles        {', '.join(sorted(principal.roles)) or '(none)'}")
     try:
-        from tgzr.orgs.org.modules.loader import build_registry
-
-        reg = build_registry(settings)
+        reg = _installed_registry(settings)
         perms = sorted(
             {c.permission for c in reg.commands.values()}
             | {q.permission for q in reg.queries.values()}

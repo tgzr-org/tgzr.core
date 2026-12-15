@@ -74,6 +74,30 @@ def test_cli_lifecycle_sqlite(tmp_path, monkeypatch):
     assert "/commands" in spec["paths"] and "/events/stream" in spec["paths"]
 
 
+def test_modules_check_sees_the_builtin_modules(tmp_path, monkeypatch):
+    """An installed module may require a built-in one (status requires entities): the org loads
+    them together, and so must 'modules check', which install and pin run (0.339.1 fix)."""
+    import importlib.metadata
+
+    import tgzr.orgs.org.modules.loader as loader
+
+    def entry_points(**kw):
+        eps = importlib.metadata.entry_points(**kw)
+        if kw.get("group") == loader.ENTRY_POINT_GROUP:
+            return [ep for ep in eps if ep.dist is not None and ep.dist.name == "tgzr.orgs.modules.status"]
+        return eps
+
+    monkeypatch.setattr(loader, "entry_points", entry_points)
+    for k in [k for k in os.environ if k.startswith("TGZR_ORG_")]:
+        monkeypatch.delenv(k)
+    monkeypatch.setenv("TGZR_ORG_ALLOW_LOCAL_MODULES", "true")  # no uv.lock in this project
+    monkeypatch.chdir(tmp_path)
+    res = CliRunner().invoke(main, ["--project-dir", str(tmp_path), "modules", "check"])
+    assert res.exit_code == 0, res.output
+    assert res.output.startswith("modules ok: status ")
+    assert "entities" not in res.output  # built-in modules are checked, not listed
+
+
 # -- sign-in tooling ------------------------------------------------------------
 
 
