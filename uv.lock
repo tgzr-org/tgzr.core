@@ -32,6 +32,7 @@ members = [
     "tgzr-edge-nice-apps-processes",
     "tgzr-edge-nice-apps-settings-editor",
     "tgzr-edge-nice-apps-storage",
+    "tgzr-edge-nice-apps-talky",
     "tgzr-edge-nice-brandings-example",
     "tgzr-edge-nice-client",
     "tgzr-edge-storage-ftp",
@@ -3739,6 +3740,20 @@ requires-dist = [
     { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
     { name = "tgzr-libs-storage", editable = "packages/tgzr.libs.storage" },
     { name = "tgzr-orgs-modules-storage", editable = "packages/tgzr.orgs.modules.storage" },
+]
+
+[[package]]
+name = "tgzr-edge-nice-apps-talky"
+source = { editable = "packages/tgzr.edge.nice_apps.talky" }
+dependencies = [
+    { name = "tgzr-libs-nice" },
+    { name = "tgzr-orgs-modules-talky" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
+    { name = "tgzr-orgs-modules-talky", editable = "packages/tgzr.orgs.modules.talky" },
 ]
 
 [[package]]

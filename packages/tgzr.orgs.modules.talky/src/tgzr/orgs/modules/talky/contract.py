@@ -336,7 +336,9 @@ class ConversationInfo(BaseModel):
     """What the panel shows when a member asks about an entity."""
 
     asked_entity_id: str
+    asked_entity_name: str = ""
     entity_id: str | None  # where the conversation shown lives: the entity, a visible ancestor, or None
+    entity_name: str = ""  # the conversation's entity's name
     exists: bool  # the asked entity has its own conversation
     is_ancestor: bool  # the conversation shown is an ancestor's
     can_post: bool  # in the conversation shown (or the asked entity when there is none)
@@ -348,6 +350,8 @@ class ConversationInfo(BaseModel):
     level: NotifyLevel | None  # the caller's level, None when not following
     followers: int
     unread: int
+    read_until: datetime | None = None  # the caller's read marker in the conversation shown
+    me: str | None = None  # the caller's member id (their own messages)
 
 
 class TimelineParams(BaseModel):

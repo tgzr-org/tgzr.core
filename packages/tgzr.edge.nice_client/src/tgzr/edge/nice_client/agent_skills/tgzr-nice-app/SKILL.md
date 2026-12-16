@@ -468,6 +468,11 @@ refuse with `enabled=lambda ctx: "Save first" if ctx.item.has_changes else True`
 - Contexts the client offers: `manage.context` (the Context page), `manage.entity_path` (every
   entity path's codes, in every app: list it to act on any entity shown; client API 3.5),
   `entity_browser.detail_pane`, `entity_browser.entity_menu`. Not actions: Messages' remote UI actions (V3-D45).
+- Talky (`tgzr.edge.nice_apps.talky`, V3-D76) adds "Talk about…" to every context whose item is
+  an `EntityRef`, and offers `talky.composer` (a toolbar beside the message box, item:
+  `tgzr.edge.nice_apps.talky.ConversationRef` with `entity_id` and `asked_entity_id`) and `talky.message` (a message's menu, item:
+  `tgzr.edge.nice_apps.talky.MessageRef` with `id`, `entity_id`, `author`, `mine`, `deleted`,
+  `thread_root`).
 
 ## Mentions
 

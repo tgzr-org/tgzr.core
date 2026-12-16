@@ -1,0 +1,68 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Talky"
+tagline = "Conversations about the work, right where the work is"
+publisher = "TGZR"
+topics = ["communication", "productivity"]
+provides = [
+    "“Talk about…” on any entity: its conversation opens in the right drawer",
+    "Markdown, images, mentions of people, groups and entities, reactions, replies and side threads",
+    "Who is typing and who is online",
+    "Notifications when you are mentioned",
+]
+description = """
+Talk about a shot, an asset or a project without leaving the page you are on. Each entity has
+its conversation; when it has none yet, you see the closest one above it and can start one.
+Mention people, groups and entities, react, reply and open small side threads. Images need
+your agreement to the organization's terms of use.
+
+Installed for every member with the organization's *Talky* module.
+"""
+
+# What it needs from your organization (V3-D40): the hub marks whether you have it.
+[permissions]
+"talky:read" = "Read an entity's conversation"
+"talky:post" = "Post, react and follow"
+
+
+[services.requires]
+"tgzr.edge.nice_client.host.Host" = "The desktop: notifications"
+
+[actions."talky.copy"]
+title = "Copy text"
+contexts = ["talky.message"]
+
+[actions."talky.delete"]
+title = "Delete"
+contexts = ["talky.message"]
+
+[actions."talky.edit"]
+title = "Edit"
+contexts = ["talky.message"]
+
+[actions."talky.react"]
+title = "React…"
+contexts = ["talky.message"]
+
+[actions."talky.reply"]
+title = "Reply"
+contexts = ["talky.message"]
+
+[actions."talky.talk_about"]
+title = "Talk about…"
+contexts = ["*"]
+
+[actions."talky.thread"]
+title = "Open thread"
+contexts = ["talky.message"]
+
+[action_contexts."talky.composer"]
+title = "Talky composer"
+kind = "toolbar"
+item = "ConversationRef"
+selection = "none"
+
+[action_contexts."talky.message"]
+title = "Talky message"
+kind = "menu"
+item = "MessageRef"
+selection = "none"

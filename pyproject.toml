@@ -59,6 +59,7 @@ members = ["packages/*"]
 "tgzr.edge.nice_apps.processes" = {workspace = true}
 "tgzr.edge.nice_apps.settings_editor" = {workspace = true}
 "tgzr.edge.nice_apps.storage" = {workspace = true}
+"tgzr.edge.nice_apps.talky" = {workspace = true}
 "tgzr.edge.nice_brandings.example" = {workspace = true}
 "tgzr.edge.nice_client" = {workspace = true}
 "tgzr.edge.storage.ftp" = {workspace = true}

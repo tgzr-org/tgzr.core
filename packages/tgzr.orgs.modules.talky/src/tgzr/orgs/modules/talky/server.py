@@ -124,7 +124,7 @@ module = Module(
     ],
     live_topics={"typing": LiveTopic(read=PERM_READ, publish=PERM_POST)},
     blob_purposes={"attachments": BlobPurpose(write=PERM_POST, read=PERM_READ)},
-    # edge_requirements=edge_requirements once tgzr.edge.nice_apps.talky exists (M3)
+    edge_requirements=edge_requirements,
 )
 
 
@@ -886,9 +886,12 @@ def conversation_for(ctx: QueryCtx, params: contract.EntityParams) -> Conversati
         else None
     )
     followers = int(ctx.conn.execute(select(func.count()).where(f.c.entity_id == here)).scalar_one()) if shown else 0
+    names = _entity_names(ctx, [asked] + ([shown] if shown else []))
     return ConversationInfo(
         asked_entity_id=asked,
+        asked_entity_name=names.get(asked, ""),
         entity_id=shown,
+        entity_name=names.get(shown, "") if shown else "",
         exists=shown == asked,
         is_ancestor=shown is not None and shown != asked,
         can_post=_may(ctx, PERM_POST, here),
@@ -900,6 +903,8 @@ def conversation_for(ctx: QueryCtx, params: contract.EntityParams) -> Conversati
         level=level,  # type: ignore[arg-type]
         followers=followers,
         unread=_unread(ctx, me, shown) if me is not None and shown is not None else 0,
+        read_until=_marker(ctx, me, shown) if me is not None and shown is not None else None,
+        me=me,
     )
 
 
