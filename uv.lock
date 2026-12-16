@@ -64,6 +64,7 @@ members = [
     "tgzr-orgs-modules-storage",
     "tgzr-orgs-modules-storage-ftp",
     "tgzr-orgs-modules-storage-s3",
+    "tgzr-orgs-modules-talky",
     "tgzr-orgs-modules-tasks",
     "tgzr-orgs-org",
     "tgzr-orgs-reactors-example",
@@ -4322,6 +4323,25 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'org'", specifier = ">=1.34" },
     { name = "tgzr-orgs-modules-storage", editable = "packages/tgzr.orgs.modules.storage" },
     { name = "tgzr-orgs-modules-storage", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.storage" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-talky"
+source = { editable = "packages/tgzr.orgs.modules.talky" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
 ]
 provides-extras = ["org"]
 

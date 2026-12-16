@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "description": "A moderator erases every message posted before ``before``.",
+  "properties": {
+    "before": {
+      "format": "date-time",
+      "title": "Before",
+      "type": "string"
+    },
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "entity_id",
+    "before",
+    "by"
+  ],
+  "title": "ConversationPruned",
+  "type": "object",
+  "x-tgzr-event-type": "talky.Conversation.Pruned",
+  "x-tgzr-schema-version": 1
+}

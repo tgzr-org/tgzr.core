@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "member": {
+      "title": "Member",
+      "type": "string"
+    }
+  },
+  "required": [
+    "entity_id",
+    "member"
+  ],
+  "title": "ConversationUnfollowed",
+  "type": "object",
+  "x-tgzr-event-type": "talky.Conversation.Unfollowed",
+  "x-tgzr-schema-version": 1
+}

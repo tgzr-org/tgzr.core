@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "description": "An entity's conversation, started by the reaction to its first message (stream ``talky.Conversation``).",
+  "properties": {
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "entity_id"
+  ],
+  "title": "ConversationStarted",
+  "type": "object",
+  "x-tgzr-event-type": "talky.Conversation.Started",
+  "x-tgzr-schema-version": 1
+}

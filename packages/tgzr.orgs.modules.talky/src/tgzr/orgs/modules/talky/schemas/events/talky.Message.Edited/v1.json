@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "title": "Body",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "data_subject": {
+      "title": "Data Subject",
+      "type": "string"
+    },
+    "mentions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Mentions",
+      "type": "array",
+      "x-tgzr-personal": true
+    },
+    "notified": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notified",
+      "type": "array"
+    }
+  },
+  "required": [
+    "data_subject",
+    "body"
+  ],
+  "title": "MessageEdited",
+  "type": "object",
+  "x-tgzr-data-subject": "data_subject",
+  "x-tgzr-event-type": "talky.Message.Edited",
+  "x-tgzr-schema-version": 1
+}

@@ -91,6 +91,7 @@ members = ["packages/*"]
 "tgzr.orgs.modules.storage" = {workspace = true}
 "tgzr.orgs.modules.storage_ftp" = {workspace = true}
 "tgzr.orgs.modules.storage_s3" = {workspace = true}
+"tgzr.orgs.modules.talky" = {workspace = true}
 "tgzr.orgs.modules.tasks" = {workspace = true}
 "tgzr.orgs.org" = {workspace = true}
 "tgzr.orgs.reactors.example" = {workspace = true}

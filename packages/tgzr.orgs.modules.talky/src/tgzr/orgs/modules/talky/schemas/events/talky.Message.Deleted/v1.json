@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "description": "Deleted by its author or a moderator: its key is erased.",
+  "properties": {
+    "by": {
+      "title": "By",
+      "type": "string"
+    }
+  },
+  "required": [
+    "by"
+  ],
+  "title": "MessageDeleted",
+  "type": "object",
+  "x-tgzr-event-type": "talky.Message.Deleted",
+  "x-tgzr-schema-version": 1
+}

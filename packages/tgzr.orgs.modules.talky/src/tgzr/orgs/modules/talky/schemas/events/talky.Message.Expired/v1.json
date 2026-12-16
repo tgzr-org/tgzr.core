@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "Erased by retention or a prune: its key is erased and it disappears.",
+  "properties": {
+    "reason": {
+      "enum": [
+        "retention",
+        "prune"
+      ],
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "reason"
+  ],
+  "title": "MessageExpired",
+  "type": "object",
+  "x-tgzr-event-type": "talky.Message.Expired",
+  "x-tgzr-schema-version": 1
+}

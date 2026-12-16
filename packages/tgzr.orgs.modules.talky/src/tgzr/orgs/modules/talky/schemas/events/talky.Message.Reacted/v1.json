@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "emoji": {
+      "title": "Emoji",
+      "type": "string"
+    },
+    "member": {
+      "title": "Member",
+      "type": "string"
+    }
+  },
+  "required": [
+    "member",
+    "emoji"
+  ],
+  "title": "MessageReacted",
+  "type": "object",
+  "x-tgzr-event-type": "talky.Message.Reacted",
+  "x-tgzr-schema-version": 1
+}

@@ -72,6 +72,11 @@ class ModuleContext:
         self._own_purpose(purpose)
         self._org.blob_links.link(sha256, purpose, obj, uploader)
 
+    def blob_linked(self, sha256: str, purpose: str, obj: str) -> bool:
+        """Is the blob linked to this module's ``purpose`` on ``obj`` (uploaded for it)?"""
+        self._own_purpose(purpose)
+        return (purpose, obj) in self._org.blob_links.links(sha256)
+
     def release_blob(self, sha256: str, purpose: str, obj: str) -> bool:
         """Remove a link of this module's purpose; the org deletes the blob when none is left.
         True when the blob was deleted."""
@@ -114,6 +119,39 @@ class ModuleContext:
 
         with self._org.read_engine.connect() as conn:
             return group_member_ids(conn, group)
+
+    def member_allows(self, member_id: str, permission: str, obj: str = "org:self") -> bool:
+        """May the member ``member_id`` use ``permission`` on ``obj``, as if they called (their
+        roles and relations)? False for a member who is not active. For deciding who a mention
+        may notify (V3-D76)."""
+        rec = next((r for r in self._org.member_book.records() if r.id == member_id), None)
+        if rec is None or rec.state != "active" or rec.issuer is None or rec.subject is None:
+            return False
+        from tgzr.orgs.org.auth import Principal
+
+        roles = frozenset(rec.roles)
+        principal = Principal(
+            issuer=rec.issuer,
+            subject=rec.subject,
+            app="module",
+            roles=roles,
+            permissions=self._org.roles.permissions_for(roles),
+        )
+        return bool(self._org.decide(principal, permission, obj).allowed)
+
+    def erase_subjects(self, subject_ids: Iterable[str]) -> int:
+        """Crypto-shred data subjects this module owns (ids starting with ``<namespace>:`` or
+        ``<namespace>-``, such as ``talky-message:<id>``) without
+        rebuilding projections: the module deletes its own rows (an event its projection handles).
+        For retention of module data such as messages (V3-D76). Returns how many keys existed."""
+        ids = list(subject_ids)
+        foreign = [s for s in ids if not s.startswith((self.namespace + ":", self.namespace + "-"))]
+        if foreign:
+            raise OwnershipError(f"module {self.namespace!r} may only erase its own data subjects, not {foreign[:3]}")
+        keystore = self._org.keystore
+        if keystore is None:
+            raise OwnershipError("this org has no key store (master_key): nothing to erase")
+        return sum(1 for s in ids if keystore.erase(s))
 
     def allows(self, principal: Principal, permission: str, obj: str = "org:self") -> bool:
         """May ``principal`` use ``permission`` on ``obj``? Roles and relation bindings (the

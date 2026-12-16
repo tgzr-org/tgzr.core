@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "description": "A member read further.",
+  "properties": {
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "member": {
+      "title": "Member",
+      "type": "string"
+    },
+    "read_until": {
+      "format": "date-time",
+      "title": "Read Until",
+      "type": "string"
+    }
+  },
+  "required": [
+    "member",
+    "entity_id",
+    "read_until"
+  ],
+  "title": "ReadMarkerAdvanced",
+  "type": "object",
+  "x-tgzr-event-type": "talky.ReadMarker.Advanced",
+  "x-tgzr-schema-version": 1
+}

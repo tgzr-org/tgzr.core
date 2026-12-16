@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "description": "A member follows an entity's conversation, at a notification level.",
+  "properties": {
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "level": {
+      "default": "mentions",
+      "enum": [
+        "all",
+        "mentions",
+        "none"
+      ],
+      "title": "Level",
+      "type": "string"
+    },
+    "member": {
+      "title": "Member",
+      "type": "string"
+    }
+  },
+  "required": [
+    "entity_id",
+    "member"
+  ],
+  "title": "ConversationFollowed",
+  "type": "object",
+  "x-tgzr-event-type": "talky.Conversation.Followed",
+  "x-tgzr-schema-version": 1
+}

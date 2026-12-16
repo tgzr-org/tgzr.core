@@ -1,0 +1,127 @@
+{
+  "$defs": {
+    "Attachment": {
+      "properties": {
+        "content_type": {
+          "maxLength": 100,
+          "title": "Content Type",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sha256",
+        "content_type",
+        "size"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A message in an entity's conversation (stream ``talky.Message``).",
+  "properties": {
+    "asked_entity_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Asked Entity Id"
+    },
+    "attachments": {
+      "items": {
+        "$ref": "#/$defs/Attachment"
+      },
+      "title": "Attachments",
+      "type": "array",
+      "x-tgzr-personal": true
+    },
+    "author": {
+      "title": "Author",
+      "type": "string"
+    },
+    "body": {
+      "title": "Body",
+      "type": "string",
+      "x-tgzr-personal": true
+    },
+    "data_subject": {
+      "title": "Data Subject",
+      "type": "string"
+    },
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "mentions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Mentions",
+      "type": "array",
+      "x-tgzr-personal": true
+    },
+    "notified": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notified",
+      "type": "array"
+    },
+    "reply_to": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reply To"
+    },
+    "thread_root": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Thread Root"
+    }
+  },
+  "required": [
+    "data_subject",
+    "entity_id",
+    "author",
+    "body"
+  ],
+  "title": "MessagePosted",
+  "type": "object",
+  "x-tgzr-data-subject": "data_subject",
+  "x-tgzr-event-type": "talky.Message.Posted",
+  "x-tgzr-schema-version": 1
+}

@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "description": "How far a member has read an entity's conversation (stream ``talky.ReadMarker``).",
+  "properties": {
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    },
+    "member": {
+      "title": "Member",
+      "type": "string"
+    },
+    "read_until": {
+      "format": "date-time",
+      "title": "Read Until",
+      "type": "string"
+    }
+  },
+  "required": [
+    "member",
+    "entity_id",
+    "read_until"
+  ],
+  "title": "ReadMarkerRead",
+  "type": "object",
+  "x-tgzr-event-type": "talky.ReadMarker.Read",
+  "x-tgzr-schema-version": 1
+}

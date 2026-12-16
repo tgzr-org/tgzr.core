@@ -371,6 +371,9 @@ follows one pattern; `tgzr.orgs.modules.messages` is the reference.
   `ctx.module.allows(principal, "tickets:admin")` for a check that depends on
   the payload (a stricter rule for some values; the declared permission is
   still checked first).
+- **Another member's permission:** `ctx.module.member_allows(member_id, "talky:read",
+  "entity:42")` decides as if that member called (their roles and relations); False for a
+  member who is not active. Use it to notify only members who may read what notifies them.
 - **Members' permissions:** a third-party module cannot use `authenticated`
   (built-in modules only). Bind a permission to the org's members instead:
   `Module(..., permissions={"tickets:read": {"org": "member"}})`.
@@ -382,6 +385,11 @@ follows one pattern; `tgzr.orgs.modules.messages` is the reference.
   delivers its events to that member only (and the org's event admins).
 - **Personal data per owner:** set the event's `DATA_SUBJECT` to the owner's
   field, so erasing a member erases their copies and nobody else's.
+- **Personal data per item** (a message that retention or its author deletes): give the
+  event a `data_subject` field of the module's own, `<namespace>-<kind>:<id>` (such as
+  `talky-message:<id>`), and erase it with `ctx.module.erase_subjects([...])` from a reaction
+  to the deleting event. That erases the keys only, without rebuilding projections: the
+  projection deletes or blanks the rows itself on that event.
 - **Fan-out in a reaction** on the creating event: dispatch one creating
   command per member (a permission only the module's reaction holds), and
   check ownership in the member's commands (raise `AggregateNotFound` for
@@ -604,6 +612,8 @@ module = Module(..., blob_purposes={"attachments": BlobPurpose(write="talky:post
 - `ctx.release_blob(sha256, purpose, obj)` when the message goes: the org deletes the blob
   with its last link. `ctx.link_blob(...)` links a stored blob to another object. A module
   uses only its own purposes.
+- `ctx.module.blob_linked(sha256, purpose, obj)` in the command that references a blob: it
+  refuses a blob uploaded for another place.
 
 ## Requiring terms of use (V3-D78)
 
