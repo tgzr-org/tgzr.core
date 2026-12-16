@@ -61,6 +61,23 @@ class ModuleContext:
     def read_events(self, after: int = 0, limit: int = 100, filter: EventFilter | None = None) -> Sequence[StoredEvent]:
         return self._bus.store.read(after=after, limit=limit, filter=filter)
 
+    # -- blob links (V3-D79) -------------------------------------------------------------------
+
+    def _own_purpose(self, purpose: str) -> None:
+        if not purpose.startswith(self.namespace + "."):
+            raise OwnershipError(f"module {self.namespace!r} may not use the blob purpose {purpose!r}")
+
+    def link_blob(self, sha256: str, purpose: str, obj: str, uploader: str = "module") -> None:
+        """Link a stored blob to one of this module's purposes on ``obj`` (a forwarded image)."""
+        self._own_purpose(purpose)
+        self._org.blob_links.link(sha256, purpose, obj, uploader)
+
+    def release_blob(self, sha256: str, purpose: str, obj: str) -> bool:
+        """Remove a link of this module's purpose; the org deletes the blob when none is left.
+        True when the blob was deleted."""
+        self._own_purpose(purpose)
+        return self._org.blob_links.release(sha256, purpose, obj)
+
     # -- people (V3-D45): read-only facts about the org's members, for every module -------------
 
     def member_id(self, principal: Principal) -> str | None:
@@ -168,6 +185,14 @@ class CommandCtx:
     def member_id(self) -> str | None:
         """The calling member's id (None for a service): ``module.member_id(principal)``."""
         return self.module.member_id(self.principal)
+
+    def link_blob(self, sha256: str, purpose: str, obj: str) -> None:
+        """``module.link_blob`` with the caller as the uploader (V3-D79)."""
+        self.module.link_blob(sha256, purpose, obj, self.principal.actor)
+
+    def release_blob(self, sha256: str, purpose: str, obj: str) -> bool:
+        """``module.release_blob`` (V3-D79)."""
+        return self.module.release_blob(sha256, purpose, obj)
 
     def require_agreement(self, name: str) -> None:
         """Refuse this command unless the calling member agreed to the current version of the

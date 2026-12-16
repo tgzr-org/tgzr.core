@@ -56,7 +56,7 @@
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
       "version": "0.339.dev1+g0fc1473c6",
-      "digest": "64d7f086932efc1107f2325f6b5433659a5b9bc1fea5e7a320c260683fe66543"
+      "digest": "111a5bbc2db0d710630754d1cca335669aec22fb5ed4d711c63bce2d4ff0efa2"
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",

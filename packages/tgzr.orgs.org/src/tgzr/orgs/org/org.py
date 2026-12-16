@@ -195,6 +195,10 @@ class Org:
         self.blobs = None
         if settings.blob_store == "local":
             self.blobs = LocalBlobStore(settings.blob_dir, settings.max_blob_bytes)
+        # Blob links (V3-D79): which purpose and object each blob serves.
+        from tgzr.orgs.org.blob_links import BlobLinks
+
+        self.blob_links = BlobLinks(self.engine, self.read_engine, self.blobs)
         self._started = False
         self._lagging_since: dict[str, float] = {}
         # tgzr.libs.telemetry setup, set by 'tgzr.orgs.org run' (None in tests and tools).

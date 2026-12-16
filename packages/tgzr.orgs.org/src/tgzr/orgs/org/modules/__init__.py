@@ -5,6 +5,7 @@ module API version bump.
 """
 
 from tgzr.orgs.eventstore import EventFilter, StoredEvent
+from tgzr.orgs.org.blob_links import BlobPurpose
 from tgzr.orgs.org.domain import OrgAggregate, event
 from tgzr.orgs.org.live import LiveTopic
 from tgzr.orgs.org.modules.api import (
@@ -21,6 +22,7 @@ from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, QueryCtx, R
 from tgzr.orgs.org.projections import Projection
 
 __all__ = [
+    "BlobPurpose",
     "CommandCtx",
     "CommandRejected",
     "EdgeInfo",

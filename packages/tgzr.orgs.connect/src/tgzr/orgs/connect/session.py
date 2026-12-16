@@ -513,6 +513,30 @@ class OrgSession:
             read_timeout=read_timeout,
         )
 
+    # -- blobs (V3-D79) ---------------------------------------------------------------------
+
+    def put_blob(
+        self, data: bytes, content_type: str, *, purpose: str | None = None, obj: str | None = None
+    ) -> dict[str, Any]:
+        """Upload bytes (``POST /blobs``); returns ``{"sha256", "size", "content_type"}``. With
+        ``purpose`` and ``obj`` the org checks the purpose's write permission on ``obj`` and links
+        the blob there (V3-D79); without, the upload needs ``org:blobs:write``."""
+        if (purpose is None) != (obj is None):
+            raise ValueError("put_blob: give both purpose and obj, or neither")
+        params = {"for": f"{purpose}@{obj}"} if purpose is not None else None
+        url = f"{self.org_url}/blobs"
+        r = self.http.post(url, content=data, params=params, headers=self._headers({"Content-Type": content_type}))
+        if r.status_code == 401:
+            self.tokens.invalidate()
+            r = self.http.post(url, content=data, params=params, headers=self._headers({"Content-Type": content_type}))
+        if not r.is_success:
+            raise ProblemError(_problem_from(r, "POST"))
+        return dict(r.json())
+
+    def get_blob(self, sha256: str) -> bytes:
+        """Download a blob's bytes (``GET /blobs/{sha256}``)."""
+        return self._request("GET", f"/blobs/{sha256}", safe_to_retry=True).content
+
     # -- the live channel (V3-D77) -----------------------------------------------------------
 
     def live_stream(self, topics: list[tuple[str, str]], *, read_timeout: float = 60.0) -> LiveStream:

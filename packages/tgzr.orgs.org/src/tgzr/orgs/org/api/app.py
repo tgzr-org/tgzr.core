@@ -652,10 +652,28 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     if org.blobs is not None:
 
         @app.post("/blobs", tags=["org"], response_model=BlobRef, status_code=201, operation_id="put_blob")
-        async def put_blob(request: Request, p: Auth) -> BlobRef:
-            """Upload raw bytes (any Content-Type); returns the content address to
-            reference from events. Requires ``org:blobs:write``."""
-            p.require(PERM_BLOBS_WRITE)
+        async def put_blob(
+            request: Request,
+            p: Auth,
+            for_: Annotated[str | None, Query(alias="for", description="<purpose>@<object> (V3-D79)")] = None,
+        ) -> BlobRef:
+            """Upload raw bytes (any Content-Type); returns the content address to reference
+            from events. With ``for=<purpose>@<object>`` (V3-D79): needs the purpose's write
+            permission on the object, and links the blob there. Without: ``org:blobs:write``."""
+            link: tuple[str, str] | None = None
+            if for_ is None:
+                p.require(PERM_BLOBS_WRITE)
+            else:
+                purpose_name, sep, obj = for_.partition("@")
+                purpose = org.registry.blob_purposes.get(purpose_name)
+                if not sep or not obj or purpose is None:
+                    known = ", ".join(sorted(org.registry.blob_purposes)) or "none"
+                    raise ProblemError.of(
+                        ProblemCode.VALIDATION, f"for={for_!r}: write <purpose>@<object> with a known purpose ({known})"
+                    )
+                if not org.decide(p, purpose.write, obj).allowed:
+                    raise Forbidden(purpose.write, obj)
+                link = (purpose_name, obj)
             writer = org.blobs.begin()
             try:
                 async for chunk in request.stream():
@@ -665,12 +683,20 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
             except BaseException:
                 writer.abort()
                 raise
-            return writer.commit(request.headers.get("content-type", "application/octet-stream"))
+            ref = writer.commit(request.headers.get("content-type", "application/octet-stream"))
+            if link is not None:
+                org.blob_links.link(ref.sha256, link[0], link[1], p.actor)
+            return ref
 
         @app.get("/blobs/{sha256}", tags=["org"], operation_id="get_blob", response_class=StreamingResponse)
         def get_blob(sha256: str, p: Auth) -> StreamingResponse:
-            """Download a blob by its SHA-256. Requires ``org:blobs:read``."""
-            p.require(PERM_BLOBS_READ)
+            """Download a blob by its SHA-256. Requires ``org:blobs:read``, or the read
+            permission of one of the blob's purposes on that link's object (V3-D79)."""
+            if not p.allows(PERM_BLOBS_READ):
+                links = org.blob_links.links(sha256)
+                purposes = org.registry.blob_purposes
+                if not any(pn in purposes and org.decide(p, purposes[pn].read, obj).allowed for pn, obj in links):
+                    raise Forbidden(PERM_BLOBS_READ)
             found = org.blobs.open(sha256)
             if found is None:
                 raise HTTPException(404, "no such blob")
@@ -688,6 +714,8 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
                     "Content-Length": str(ref.size),
                     "ETag": f'"{ref.sha256}"',
                     "X-Content-Type-Options": "nosniff",
+                    # V3-D76: a blob opened in a tab never runs scripts on the org's origin (SVG).
+                    "Content-Security-Policy": "sandbox",
                 },
             )
 

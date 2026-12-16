@@ -90,6 +90,8 @@ class ModuleRegistry:
     contributions: dict[str, list[Any]] = field(default_factory=dict)
     # Live topics (V3-D77): "<namespace>.<name>" -> LiveTopic.
     live_topics: dict[str, Any] = field(default_factory=dict)
+    # Blob purposes (V3-D79): "<namespace>.<name>" -> BlobPurpose.
+    blob_purposes: dict[str, Any] = field(default_factory=dict)
 
     def add(self, lm: LoadedModule) -> None:
         m = lm.module
@@ -108,6 +110,8 @@ class ModuleRegistry:
         self.reactions.extend(m.reactions.values())
         for pn, pg in m.pages.items():
             self.pages[(m.namespace, pn)] = pg
+        for bn, purpose in m.blob_purposes.items():
+            self.blob_purposes[f"{m.namespace}.{bn}"] = purpose
         for tn, topic in m.live_topics.items():
             self.live_topics[f"{m.namespace}.{tn}"] = topic
         for point in m.extension_points:

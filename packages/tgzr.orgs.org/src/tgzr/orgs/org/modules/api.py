@@ -73,6 +73,7 @@ from pydantic import BaseModel, TypeAdapter
 from tgzr.libs.package_management.resolve import Target
 from tgzr.orgs.contract import CommandRef, NoPayload, QueryRef
 from tgzr.orgs.org.auth import AUTHENTICATED
+from tgzr.orgs.org.blob_links import BlobPurpose
 from tgzr.orgs.org.domain import OrgAggregate, event_types
 from tgzr.orgs.org.live import LiveTopic
 from tgzr.orgs.org.projections import Projection
@@ -348,6 +349,9 @@ class Module:
     # Live topics (V3-D77): name -> LiveTopic(read=, publish=), named "<namespace>.<name>";
     # fire-and-forget signals on /live/stream, never stored (typing indicators...).
     live_topics: Mapping[str, LiveTopic] = field(default_factory=dict)
+    # Blob purposes (V3-D79): name -> BlobPurpose(write=, read=), named "<namespace>.<name>";
+    # uploads with ?for=<purpose>@<object> are checked and linked, reads follow the links.
+    blob_purposes: Mapping[str, BlobPurpose] = field(default_factory=dict)
 
     aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
     commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
@@ -422,6 +426,12 @@ class Module:
                         f"{ns}: {type_name}#{rel} takes subject kinds among "
                         f"{sorted(SUBJECT_KINDS - {'*'})}, got {list(kinds)}"
                     )
+        self.blob_purposes = dict(self.blob_purposes)
+        for name, purpose in self.blob_purposes.items():
+            if not NAME_RE.match(name):
+                raise ModuleDefinitionError(f"{ns}: blob purpose {name!r}: write a name like 'attachments'")
+            if not isinstance(purpose, BlobPurpose):
+                raise ModuleDefinitionError(f"{ns}: blob purpose {name!r} needs a BlobPurpose, got {purpose!r}")
         self.live_topics = dict(self.live_topics)
         for name, topic in self.live_topics.items():
             if not NAME_RE.match(name):

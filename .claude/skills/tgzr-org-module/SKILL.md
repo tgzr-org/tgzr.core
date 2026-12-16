@@ -575,7 +575,9 @@ events. Declare each topic with the permissions to subscribe and to publish on a
 from tgzr.orgs.org.modules import LiveTopic, Module
 
 module = Module(
-    namespace="talky", version="1.0.0", publisher="platform",
+    namespace="talky",
+    version="1.0.0",
+    publisher="platform",
     live_topics={"typing": LiveTopic(read="talky:read", publish="talky:post")},  # talky.typing
 )
 ```
@@ -583,6 +585,25 @@ module = Module(
 Clients subscribe with `GET /live/stream?topic=talky.typing@entity:42` and publish with
 `POST /live/publish`; the org checks the permission on the object (`Org.decide`). Nothing is
 replayed. `publish=None` keeps a topic for the org. `org.presence@org:self` is built in.
+
+## Blobs for a place (V3-D79)
+
+Files your module's users upload (images in a message) follow the access of where they are used.
+Declare a purpose; clients upload with it and the org links each blob to the object:
+
+```python
+from tgzr.orgs.org.modules import BlobPurpose
+
+module = Module(..., blob_purposes={"attachments": BlobPurpose(write="talky:post", read="talky:read")})
+```
+
+- Upload: `POST /blobs?for=talky.attachments@entity:42` (`session.put_blob(data, type,
+  purpose="talky.attachments", obj="entity:42")`): the write permission on the object.
+- Read: `GET /blobs/{sha256}` for whoever holds the read permission on a linked object (or
+  `org:blobs:read`).
+- `ctx.release_blob(sha256, purpose, obj)` when the message goes: the org deletes the blob
+  with its last link. `ctx.link_blob(...)` links a stored blob to another object. A module
+  uses only its own purposes.
 
 ## Requiring terms of use (V3-D78)
 
