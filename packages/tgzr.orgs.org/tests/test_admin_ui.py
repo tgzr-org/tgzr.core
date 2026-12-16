@@ -159,6 +159,7 @@ async def test_callback_signs_in_and_shows_overview(env):
         "secrets",
         "settings",
         "tasks",
+        "terms",
         "user_documents",
     ]
     status = env.user.find(marker="status").elements.pop()

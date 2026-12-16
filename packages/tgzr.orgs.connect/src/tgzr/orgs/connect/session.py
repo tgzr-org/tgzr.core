@@ -62,6 +62,7 @@ __all__ = [
     "ACCESS_REVOKED_EVENT",
     "AccessRevoked",
     "EventStream",
+    "LiveStream",
     "OrgSession",
     "QueryResult",
     "idempotency_key_for",
@@ -512,6 +513,26 @@ class OrgSession:
             read_timeout=read_timeout,
         )
 
+    # -- the live channel (V3-D77) -----------------------------------------------------------
+
+    def live_stream(self, topics: list[tuple[str, str]], *, read_timeout: float = 60.0) -> LiveStream:
+        """Follow live topics (``GET /live/stream``): each item is a signal ``{"topic", "object",
+        "sender", "data", "ts"}``. Nothing is replayed: after a reconnect only new signals come."""
+        return LiveStream(self, topics, read_timeout=read_timeout)
+
+    def live_publish(self, topic: str, obj: str, data: Mapping[str, Any] | None = None) -> None:
+        """Send a signal on ``topic`` about ``obj`` (``POST /live/publish``); nothing is stored."""
+        self._request(
+            "POST",
+            "/live/publish",
+            safe_to_retry=False,
+            json_body={"topic": topic, "object": obj, "data": dict(data or {})},
+        )
+
+    def live_presence(self) -> list[str]:
+        """The members online now (``GET /live/presence``)."""
+        return list(self._request("GET", "/live/presence", safe_to_retry=True).json()["online"])
+
 
 def _shutdown_socket(response: httpx.Response) -> None:
     """Wake a reader blocked on ``response`` in another thread. Closing the response
@@ -712,6 +733,103 @@ class EventStream(Iterator[StoredEvent]):
             return None  # already delivered (a server resending after a reconnect)
         self.position = position
         return event
+
+
+class LiveStream(Iterator[dict[str, Any]]):
+    """Live signals (V3-D77): iterate it to get each signal as a dict. Reconnects with backoff
+    on network errors and at once on ``401``/``tgzr.token_expired``; raises
+    :class:`AccessRevoked` on ``tgzr.access_revoked``. :meth:`close` (any thread) ends it.
+    ``connected`` is True once the org opened the stream."""
+
+    def __init__(self, session: OrgSession, topics: list[tuple[str, str]], *, read_timeout: float = 60.0) -> None:
+        self.session = session
+        self.topics = list(topics)
+        self.read_timeout = read_timeout
+        self.connected = False
+        self.reconnects = 0
+        self._closed = threading.Event()
+        self._response: httpx.Response | None = None
+        self._frames: Generator[dict[str, Any], None, None] = self._run()
+
+    def __iter__(self) -> LiveStream:
+        return self
+
+    def __next__(self) -> dict[str, Any]:
+        return next(self._frames)
+
+    def close(self) -> None:
+        self._closed.set()
+        response = self._response
+        if response is not None:
+            _shutdown_socket(response)
+            try:
+                response.close()
+            except Exception:  # noqa: BLE001 - closing from another thread may race the reader
+                pass
+        try:
+            self._frames.close()
+        except ValueError:
+            pass
+
+    @property
+    def closed(self) -> bool:
+        return self._closed.is_set()
+
+    def _run(self) -> Generator[dict[str, Any], None, None]:
+        s = self.session
+        url = f"{s.org_url}/live/stream"
+        delay = 0.5
+        refused_tokens = 0
+        timeout = httpx.Timeout(s.timeout, read=self.read_timeout)
+        params = tuple(("topic", f"{t}@{o}") for t, o in self.topics)
+        while not self._closed.is_set():
+            reconnect_now = False
+            try:
+                headers = s._headers({"Accept": "text/event-stream", "Cache-Control": "no-store"})  # pyright: ignore[reportPrivateUsage]
+                with s.http.stream("GET", url, params=params, headers=headers, timeout=timeout) as r:
+                    self._response = r
+                    if r.status_code == 401:
+                        r.read()
+                        refused_tokens += 1
+                        if refused_tokens > 1:
+                            raise ProblemError(_problem_from(r, "GET"))
+                        s.tokens.invalidate()
+                        continue
+                    if not r.is_success:
+                        r.read()
+                        if r.status_code in _RETRY_STATUSES:
+                            self._closed.wait(_retry_after(r) or delay)
+                            delay = min(delay * 2, 30.0)
+                            continue
+                        raise ProblemError(_problem_from(r, "GET"))
+                    refused_tokens = 0
+                    self.connected = True
+                    for frame in iter_sse(r.iter_lines()):
+                        if self._closed.is_set():
+                            return
+                        if isinstance(frame, SseComment):
+                            continue
+                        if frame.event == TOKEN_EXPIRED_EVENT:
+                            s.tokens.invalidate()
+                            reconnect_now = True
+                            break
+                        if frame.event == ACCESS_REVOKED_EVENT:
+                            raise AccessRevoked(s.org_url, None)
+                        if frame.data:
+                            delay = 0.5
+                            yield json.loads(frame.data)
+            except (httpx.TransportError, httpx.StreamError):
+                if self._closed.is_set():
+                    return
+            finally:
+                self._response = None
+                self.connected = False
+            if self._closed.is_set():
+                return
+            self.reconnects += 1
+            if not reconnect_now:
+                self._closed.wait(delay * random.uniform(0.5, 1.0))
+                delay = min(delay * 2, 30.0)
 
 
 def _add_note(error: BaseException, note: str) -> None:

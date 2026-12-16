@@ -145,6 +145,10 @@ class Org:
         # Set when the server is asked to stop (serve): long-lived responses (event streams)
         # end by themselves, so the stop does not wait for them.
         self.stopping = threading.Event()
+        # The live channel (V3-D77): typing, presence; never stored.
+        from tgzr.orgs.org.live import LiveHub
+
+        self.live = LiveHub(f"{settings.name}:{settings.pg_schema}", self.engine)
         # Farm job tokens (V3-D33), signed with the org's own key.
         from tgzr.orgs.org.job_tokens import JobTokens, load_or_create_key
 
@@ -288,6 +292,7 @@ class Org:
         self.followers.start()
         self._started = True
         self.links.start()
+        self.live.start()
 
     def seed_entity_types(self) -> list[str]:
         """Define the template's entity types while the org has none (V3-D36)."""
@@ -429,6 +434,7 @@ class Org:
 
     def stop(self) -> None:
         if self._started:
+            self.live.stop()
             self.links.stop()
             self.followers.stop()
             self._started = False

@@ -6,6 +6,7 @@ module API version bump.
 
 from tgzr.orgs.eventstore import EventFilter, StoredEvent
 from tgzr.orgs.org.domain import OrgAggregate, event
+from tgzr.orgs.org.live import LiveTopic
 from tgzr.orgs.org.modules.api import (
     CommandRejected,
     EdgeInfo,
@@ -25,6 +26,7 @@ __all__ = [
     "EdgeInfo",
     "EnvContext",
     "EventFilter",
+    "LiveTopic",
     "Module",
     "ModuleContext",
     "ModuleDefinitionError",

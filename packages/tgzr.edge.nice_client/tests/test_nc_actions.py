@@ -226,7 +226,7 @@ def test_action_packages_from_entry_points_and_refusals():
     manager.actions.load_packages(eps)
     assert list(manager.actions.packages) == ["good"]
     refused = manager.actions.refused_packages
-    assert "this client provides 3.5" in refused["future"]
+    assert "this client provides 3.6" in refused["future"]
     assert "not an ActionPackage" in refused["wrong"] and refused["missing"].startswith("import failed")
 
 

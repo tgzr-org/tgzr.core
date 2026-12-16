@@ -51,7 +51,18 @@ ENTRY_POINT_GROUP = "tgzr.orgs.modules"
 # always loaded, skip the publisher and provenance checks, and no other module
 # may claim them.
 RESERVED_NAMESPACES = frozenset(
-    {"org", "edge_requirements", "user_documents", "entities", "access", "environments", "links", "settings", "secrets"}
+    {
+        "org",
+        "edge_requirements",
+        "user_documents",
+        "entities",
+        "access",
+        "environments",
+        "links",
+        "settings",
+        "secrets",
+        "terms",
+    }
 )
 
 
@@ -77,6 +88,8 @@ class ModuleRegistry:
     pages: dict[tuple[str, str], PageSpec] = field(default_factory=dict)
     # Extension points (V3-D63): "<namespace>.<point>" -> the items contributed, in load order.
     contributions: dict[str, list[Any]] = field(default_factory=dict)
+    # Live topics (V3-D77): "<namespace>.<name>" -> LiveTopic.
+    live_topics: dict[str, Any] = field(default_factory=dict)
 
     def add(self, lm: LoadedModule) -> None:
         m = lm.module
@@ -95,6 +108,8 @@ class ModuleRegistry:
         self.reactions.extend(m.reactions.values())
         for pn, pg in m.pages.items():
             self.pages[(m.namespace, pn)] = pg
+        for tn, topic in m.live_topics.items():
+            self.live_topics[f"{m.namespace}.{tn}"] = topic
         for point in m.extension_points:
             self.contributions.setdefault(f"{m.namespace}.{point}", [])
         for key, items in m.contributes.items():

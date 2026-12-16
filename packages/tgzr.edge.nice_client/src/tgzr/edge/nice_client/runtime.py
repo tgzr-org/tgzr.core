@@ -22,6 +22,7 @@ from tgzr.orgs.connect.home import org_apps_dir, org_slug
 if TYPE_CHECKING:
     from tgzr.edge.nice_client.agent import ClientAgent
     from tgzr.edge.nice_client.app_manager import NiceAppManager
+    from tgzr.edge.nice_client.live import LiveClient
     from tgzr.edge.nice_client.session import ClientSession
     from tgzr.edge.nice_client.ui_env import UiEnvironment
     from tgzr.edge.nice_client.user_documents import DocumentPush, DocumentSync
@@ -58,6 +59,7 @@ class ClientRuntime:
     apps: NiceAppManager | None = None
     document_sync: DocumentSync | None = None
     document_push: DocumentPush | None = None
+    live: LiveClient | None = None  # the live channel (V3-D77), set by ui.prepare
     ui_env: UiEnvironment | None = None
     theme_manager: ThemeManager | None = None
     branding: Branding | None = None

@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "terms_version": {
+      "title": "Terms Version",
+      "type": "integer"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "title",
+    "text",
+    "terms_version"
+  ],
+  "title": "Set",
+  "type": "object",
+  "x-tgzr-event-type": "terms.Terms.Set",
+  "x-tgzr-schema-version": 1
+}

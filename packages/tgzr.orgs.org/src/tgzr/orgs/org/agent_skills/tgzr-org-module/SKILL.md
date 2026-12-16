@@ -566,6 +566,34 @@ status)` gets your module's context and raises `CommandRejected`; `at` is the en
 parent on create. The `status` module does this (`tgzr.orgs.modules.status`): to ship a
 scheme, require `status` and contribute a `SchemeProvider` to `status.schemes`.
 
+## Live topics (V3-D77)
+
+Signals that must never be stored (typing indicators) go through the org's live channel, not
+events. Declare each topic with the permissions to subscribe and to publish on an object:
+
+```python
+from tgzr.orgs.org.modules import LiveTopic, Module
+
+module = Module(
+    namespace="talky",
+    version="1.0.0",
+    publisher="platform",
+    live_topics={"typing": LiveTopic(read="talky:read", publish="talky:post")},  # talky.typing
+)
+```
+
+Clients subscribe with `GET /live/stream?topic=talky.typing@entity:42` and publish with
+`POST /live/publish`; the org checks the permission on the object (`Org.decide`). Nothing is
+replayed. `publish=None` keeps a topic for the org. `org.presence@org:self` is built in.
+
+## Requiring terms of use (V3-D78)
+
+A command that needs the member's agreement to named terms calls
+`ctx.require_agreement("uploaded_images")`: it raises `CommandRejected` with the reason
+`agreement_required` unless the calling member agreed to the current version (services are
+never asked; retired terms require nothing). Clients ask first with
+`await app.require_agreement(name)`. Org admins add terms (`terms.Terms.create`).
+
 ## Rules the org enforces
 
 - **Namespacing:** permissions are `tickets:*`, projections `tickets.*`,

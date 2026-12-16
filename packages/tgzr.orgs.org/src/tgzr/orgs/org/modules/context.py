@@ -169,6 +169,13 @@ class CommandCtx:
         """The calling member's id (None for a service): ``module.member_id(principal)``."""
         return self.module.member_id(self.principal)
 
+    def require_agreement(self, name: str) -> None:
+        """Refuse this command unless the calling member agreed to the current version of the
+        terms ``name`` (V3-D78): ``CommandRejected`` with the reason ``agreement_required``."""
+        from tgzr.orgs.org.builtin.terms import require_agreement
+
+        require_agreement(self, name)
+
 
 class QueryCtx:
     def __init__(self, module: ModuleContext, principal: Principal, conn: Connection):

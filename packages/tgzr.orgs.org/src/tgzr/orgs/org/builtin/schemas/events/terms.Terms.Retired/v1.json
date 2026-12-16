@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "title": "Retired",
+  "type": "object",
+  "x-tgzr-event-type": "terms.Terms.Retired",
+  "x-tgzr-schema-version": 1
+}

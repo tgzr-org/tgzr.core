@@ -34,6 +34,7 @@ from nicegui import ui
 from tgzr.edge.nice_client.app_manager import call
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
+from tgzr.edge.nice_client.live import LiveClient
 from tgzr.edge.nice_client.manage import ThemeDocument
 from tgzr.edge.nice_client.runtime import SIGNED_OUT, TITLE, ClientRuntime, current_path, io
 from tgzr.edge.nice_client.session import NotSignedIn, OrgUnavailable, Profile, QueryFailed
@@ -146,8 +147,18 @@ def prepare(rt: ClientRuntime, *, give_up_after: float | None = GIVE_UP_AFTER) -
             dispatch=_in_event_loop,
         )
 
+        # The live channel (V3-D77): typing and presence for the apps' @on_live.
+        if rt.live is not None:
+            rt.live.stop()
+        live = rt.live = LiveClient(
+            rt.session,
+            handlers=lambda: [h for a in apps.apps for h in a.live_handlers],
+            dispatch=_in_event_loop,
+        )
+
         def on_change(signed_in: bool) -> None:
             push.follow(signed_in)
+            live.follow(signed_in)
             if signed_in:
                 sync.request(0)
 
@@ -447,6 +458,17 @@ class ShellView:
 
     def toggle(self, name: str) -> None:
         self._element(name).toggle()
+
+    def show_right_panel(self, app_name: str) -> bool:
+        """Open the right drawer on ``app_name``'s tab (client API 3.6). False when that app
+        has no right panel, or the panels are hidden (signed out, presenting)."""
+        if app_name not in self.right or self.presenting or not self.signed_in or self.app is None:
+            return False
+        self.right_tabs.set_value(app_name)
+        if not self.right_drawer.value:
+            self.right_drawer.value = True
+            self._remember("right_drawer", True)
+        return True
 
     def set_presenting(self, on: bool) -> None:
         """Hide the header, the drawers and their toggles (a slide show, a full-page

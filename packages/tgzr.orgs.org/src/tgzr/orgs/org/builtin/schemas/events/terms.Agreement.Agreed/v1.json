@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "member": {
+      "title": "Member",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "terms_version": {
+      "title": "Terms Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "member",
+    "name",
+    "terms_version"
+  ],
+  "title": "Agreed",
+  "type": "object",
+  "x-tgzr-event-type": "terms.Agreement.Agreed",
+  "x-tgzr-schema-version": 1
+}

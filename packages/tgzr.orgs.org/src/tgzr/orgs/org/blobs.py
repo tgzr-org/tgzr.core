@@ -7,6 +7,9 @@ immutable; the same content is stored once.
 Backends: ``local`` (disk). An S3-compatible backend fits the same
 :class:`BlobStore` protocol and is a follow-up.
 
+Blobs are immutable but can be deleted (V3-D76: a module's retention removes the
+blobs nothing references anymore; the module tracks its references).
+
 Blobs are NOT covered by crypto-shredding: modules must not put personal data
 in blobs (or must keep it in encrypted personal event fields instead).
 """
@@ -39,6 +42,7 @@ class BlobRef(BaseModel):
 class BlobStore(Protocol):
     def begin(self) -> BlobWriter: ...
     def open(self, sha256: str) -> tuple[BinaryIO, BlobRef] | None: ...
+    def delete(self, sha256: str) -> bool: ...
 
 
 class BlobWriter:
@@ -98,3 +102,14 @@ class LocalBlobStore:
             return None
         ref = BlobRef(**json.loads(path.with_suffix(".json").read_text()))
         return open(path, "rb"), ref  # noqa: SIM115 (caller closes)
+
+    def delete(self, sha256: str) -> bool:
+        """Remove a blob and its metadata; False when it was not there. The caller makes
+        sure nothing references it anymore (content addressing shares identical files)."""
+        if not SHA256_RE.match(sha256):
+            return False
+        path = self.root / sha256[:2] / sha256[2:4] / sha256
+        existed = path.is_file()
+        path.unlink(missing_ok=True)
+        path.with_suffix(".json").unlink(missing_ok=True)
+        return existed

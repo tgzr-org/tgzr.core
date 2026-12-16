@@ -695,6 +695,9 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
 
     add_hosts_routes(app, org, Depends(principal))
     add_stream_route(app, org, Depends(principal))
+    from tgzr.orgs.org.api.live import add_live_routes
+
+    add_live_routes(app, org, Depends(principal))
     add_links_routes(app, org, Depends(principal))
 
     # Order matters: outermost first.

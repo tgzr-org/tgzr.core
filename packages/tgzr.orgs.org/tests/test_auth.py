@@ -106,6 +106,10 @@ SAMPLE_PAYLOADS = {
     ("secrets.Secret", "create"): {"name": "x1", "value": "v"},
     ("secrets.Secret", "set_value"): {"value": "v"},
     ("secrets.Secret", "delete"): {},
+    ("terms.Terms", "create"): {"name": "x1", "title": "t", "text": "x"},
+    ("terms.Terms", "edit"): {"name": "x1", "title": "t", "text": "x"},
+    ("terms.Terms", "retire"): {"name": "x1"},
+    ("terms.Agreement", "agree"): {"name": "uploaded_images", "version": 1},
 }
 SAMPLE_PARAMS = {
     ("entities", "get"): {"id": "x"},
@@ -120,6 +124,8 @@ SAMPLE_PARAMS = {
         "python_platform": "x86_64-unknown-linux-gnu",
     },
     ("secrets", "reveal"): {"name": "x1"},
+    ("terms", "get"): {"name": "uploaded_images"},
+    ("terms", "status"): {"name": "uploaded_images"},
     ("environments", "context"): {"python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"},
 }
 
@@ -153,10 +159,11 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 106  # 71 commands + 33 queries + 2 pages: update when modules change
+    assert len(routes) == 113  # 75 commands + 36 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
         "command settings.Value.unset",
+        "command terms.Agreement.agree",  # each member agrees for themselves (V3-D78)
         "command user_documents.Document.create",
         "command user_documents.Document.replace",
         "command user_documents.Document.delete",
@@ -171,6 +178,9 @@ def all_routes(org):
         "query settings.effective_many",  # on each entity (V3-D66)
         "query settings.levels",
         "query settings.overrides",  # only the levels the caller may read (V3-D74)
+        "query terms.list",  # terms are shown to every member before they agree (V3-D78)
+        "query terms.get",
+        "query terms.status",
         "query user_documents.list",
         "query user_documents.get",
     ]

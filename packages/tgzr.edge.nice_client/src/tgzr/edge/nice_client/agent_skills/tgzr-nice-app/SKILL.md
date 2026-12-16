@@ -25,7 +25,7 @@ Every page belongs to an app, and the shell frames the **shown app**:
   from `q-page` (its min-height), never from a fixed header height.
 - **Left drawer**: the shown app's pages that have a `title` and no path
   parameter.
-- **Right drawer**: vertical tabs, one per app with a `@right_panel`.
+- **Right drawer**: vertical tabs, one per app with a `@right_panel`; `app.show_right_panel()` opens it on the app's tab (client API 3.6).
 - Both drawers are **resizable** by dragging their inner edge (220 and 300 px
   at first, 160 to 640 px); the width is the window's until the client
   restarts. Lay a right panel out for any width in that range.
@@ -116,7 +116,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.5`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `3.6`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -131,6 +131,7 @@ a `@setup` handler raises, or a service it requires cannot be given (see
 | `@app.header` | in the header on **every** page, whichever app is shown; called with `(shown: NiceApp, path: str)` | both |
 | `@app.on_org_events(*stream_types, debounce=0.3)` | the org's new events of those stream types (`"messages.Delivery"`), those received within `debounce` together, as a list of `StoredEvent`; only events the user may read arrive; one SSE connection per client serves every app (V3-D45). Refresh state and let pages follow | both |
 | `@app.header_menu` | in the header's ⋮ menu while one of the app's pages is shown | both |
+| `@app.on_live(topic)` | client API 3.6 (V3-D77): each live signal of `topic` (`{"topic", "object", "sender", "data", "ts"}`), never stored, for the objects watched with `app.context.live.watch(topic, object)` (`unwatch` to stop; `publish(topic, object, data)` is blocking; `online`: member ids online). `org.presence` needs no watch. One `/live/stream` per client | both |
 | `@app.right_panel` | the app's tab in the right drawer, re-rendered on **every** page; called with `(tab: ui.tab, shown: NiceApp, path: str)` inside the tab's panel; the panel and the tab's children are cleared before each call | both |
 | `@app.widget(name, title=, icon=, description=, size=, min_size=, max_size=, options=, item=, offered_in=, options_for=)` | a renderer other apps embed by id: `widget:<app>:<name>` | sync only |
 
@@ -849,3 +850,17 @@ An org installs apps in its members' clients through a module's
 `tgzr.edge.nice_client`. The org resolves it against its trusted indexes,
 its UI lock (V3-D22) includes it, and each client offers a restart. Publish the app to the
 same trusted index as the module (`tgzr-packaging-release` skill).
+
+## Terms of use (client API 3.6, V3-D78)
+
+Before a command that requires an agreement (the org refuses it with the reason
+`agreement_required`), ask for it:
+
+```python
+if not await app.require_agreement("uploaded_images"):
+    return  # the member declined: do not upload
+```
+
+It reads the member's status (`terms.status`), shows the terms in a dialog when the current
+version was not agreed to, and records the agreement. In a headless client it raises
+`tgzr.edge.nice_client.terms.AgreementRequired`. Org admins add terms; `uploaded_images` is built in.

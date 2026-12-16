@@ -124,6 +124,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 from tgzr.edge.nice_client.actions import Action, ActionContextInfo, make_action
+from tgzr.edge.nice_client.live import LiveHandler
 from tgzr.edge.nice_client.services import (
     Provision,
     Service,
@@ -140,6 +141,7 @@ if TYPE_CHECKING:
     from tgzr.edge.nice_client.app_manager import NiceAppManager
     from tgzr.edge.nice_client.context import EntityRef
     from tgzr.edge.nice_client.host import Host
+    from tgzr.edge.nice_client.live import LiveClient
     from tgzr.edge.nice_client.runtime import ClientRuntime
     from tgzr.edge.nice_client.session import ClientSession
     from tgzr.edge.nice_client.shell import Shell
@@ -317,6 +319,13 @@ class AppContext:
         self.runtime.context.set(entity)
 
     @property
+    def live(self) -> LiveClient:
+        """The live channel (V3-D77, client API 3.6): ``watch``, ``unwatch``, ``publish``, ``online``."""
+        if self.runtime.live is None:
+            raise RuntimeError("no live channel: it needs a signed-in client with its UI prepared")
+        return self.runtime.live
+
+    @property
     def host(self) -> Host:
         from tgzr.edge.nice_client.host import Host
 
@@ -385,6 +394,7 @@ class NiceApp:
         self.right_panel_handlers: list[Callable[[Any, NiceApp, str], Any]] = []
         self.context_handlers: list[Callable[[Any], Any]] = []
         self.org_event_handlers: list[OrgEventHandler] = []
+        self.live_handlers: list[LiveHandler] = []
         self.pages: dict[str, PageInfo] = {}
         self.widgets: dict[str, WidgetInfo] = {}
         self.documents: dict[str, UserDocument[Any]] = {}
@@ -504,6 +514,36 @@ class NiceApp:
             return fn
 
         return decorate
+
+    def on_live(self, topic: str) -> Callable[[F], F]:
+        """Follow a live topic (V3-D77, client API 3.6): the handler (sync or async) gets each
+        signal ``{"topic", "object", "sender", "data", "ts"}`` in the client's event loop, for
+        the objects watched with ``app.context.live.watch(topic, object)``. ``org.presence``
+        needs no watch. Signals are never stored: a client that was not connected missed them."""
+        if not topic or "@" in topic:
+            raise ValueError(f"app {self.name!r}: on_live needs a topic like 'talky.typing', got {topic!r}")
+
+        def decorate(fn: F) -> F:
+            self.live_handlers.append(LiveHandler(topic, fn))
+            return fn
+
+        return decorate
+
+    # -- shell (client API 3.6) ------------------------------------------------------------
+
+    def show_right_panel(self) -> bool:
+        """Open the right drawer on this app's tab, in the window running the caller (an action,
+        a page handler). False when there is no such window or panel. Client API 3.6."""
+        view = self.context.runtime.view()
+        return bool(view is not None and view.show_right_panel(self.name))
+
+    async def require_agreement(self, name: str) -> bool:
+        """Make sure the signed-in member agreed to the current version of the terms ``name``
+        (V3-D78, client API 3.6): when not, show the terms in a dialog. True once agreed, False
+        when the member declined. Call it before a command that requires the agreement."""
+        from tgzr.edge.nice_client.terms import require_agreement
+
+        return await require_agreement(self.context, name)
 
     def page(self, path: str = "/", *, title: str | None = None) -> Callable[[F], F]:
         if not path.startswith("/"):

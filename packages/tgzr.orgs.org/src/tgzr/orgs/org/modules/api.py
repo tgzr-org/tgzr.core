@@ -74,6 +74,7 @@ from tgzr.libs.package_management.resolve import Target
 from tgzr.orgs.contract import CommandRef, NoPayload, QueryRef
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.domain import OrgAggregate, event_types
+from tgzr.orgs.org.live import LiveTopic
 from tgzr.orgs.org.projections import Projection
 
 NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
@@ -344,6 +345,9 @@ class Module:
     # Contributions to extension points: "<namespace>.<point>" -> items; the namespace is this
     # module's own or one it requires. Read with ModuleContext.contributions(point).
     contributes: Mapping[str, Sequence[Any]] = field(default_factory=dict)
+    # Live topics (V3-D77): name -> LiveTopic(read=, publish=), named "<namespace>.<name>";
+    # fire-and-forget signals on /live/stream, never stored (typing indicators...).
+    live_topics: Mapping[str, LiveTopic] = field(default_factory=dict)
 
     aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
     commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
@@ -418,6 +422,12 @@ class Module:
                         f"{ns}: {type_name}#{rel} takes subject kinds among "
                         f"{sorted(SUBJECT_KINDS - {'*'})}, got {list(kinds)}"
                     )
+        self.live_topics = dict(self.live_topics)
+        for name, topic in self.live_topics.items():
+            if not NAME_RE.match(name):
+                raise ModuleDefinitionError(f"{ns}: live topic {name!r}: write a name like 'typing'")
+            if not isinstance(topic, LiveTopic):
+                raise ModuleDefinitionError(f"{ns}: live topic {name!r} needs a LiveTopic, got {topic!r}")
         self.extension_points = dict(self.extension_points)
         for point, cls in self.extension_points.items():
             if not NAME_RE.match(point):
