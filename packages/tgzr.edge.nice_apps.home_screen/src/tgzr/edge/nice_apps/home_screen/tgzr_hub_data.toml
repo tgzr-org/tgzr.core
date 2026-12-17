@@ -7,7 +7,7 @@ topics = ["customization", "productivity"]
 provides = [
     "A home screen with pages of widgets you pick, move and resize",
     "A dock for the widgets you always want at hand",
-    "App shortcut, clock, help and settings widgets",
+    "App shortcut, clock, help and preferences widgets",
 ]
 description = """
 Your TGZR desktop's home: swipe between screens of widgets from your apps, keep

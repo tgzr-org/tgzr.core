@@ -1,4 +1,4 @@
-"""The Settings page (``/apps/processes/settings``, a user document): Wrap lines."""
+"""The Preferences page (``/apps/processes/preferences``, a user document): Wrap lines."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from nicegui import ui
 from .app import app, current_prefs, prefs
 
 
-@app.page("/settings", title="Settings")
-def settings_page() -> None:
-    ui.label("Settings").classes("text-2xl")
+@app.page("/preferences", title="Preferences")
+def preferences_page() -> None:
+    ui.label("Preferences").classes("text-2xl")
     ui.label("Kept for you in this org: saved on this machine, then synced to your other ones.").classes("opacity-70")
 
     def wrap(e: Any) -> None:

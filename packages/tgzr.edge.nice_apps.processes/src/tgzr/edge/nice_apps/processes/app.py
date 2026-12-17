@@ -53,7 +53,7 @@ app = NiceApp(
 
 
 class Prefs(BaseModel):
-    """The user's settings for this app (the Settings page), kept in this org for them."""
+    """The user's preferences for this app (the Preferences page), kept in this org for them."""
 
     wrap_lines: bool = False  # a run's long output lines wrapped
 
@@ -65,7 +65,7 @@ def current_prefs() -> Prefs:
     try:
         return prefs.load()
     except DocumentInvalid as e:  # damaged, or saved by another version: the defaults
-        log.warning("processes: using the default settings: %s", e)
+        log.warning("processes: using the default preferences: %s", e)
         return Prefs()
 
 
@@ -202,7 +202,7 @@ def _tooltip(run: Run) -> str:
 async def page() -> None:
     selected: dict[str, Any] = {"id": None}
     # This page's view options: the current entity's runs only; the result open (long output
-    # lines wrapped: a setting, the Settings page).
+    # lines wrapped: a setting, the Preferences page).
     options: dict[str, bool] = {"current_only": False, "result_open": False}
     seen: dict[str, Any] = {"rows": None}
     refs: dict[str, EntityRef | None] = {}  # entity id -> the entity (None: not readable)

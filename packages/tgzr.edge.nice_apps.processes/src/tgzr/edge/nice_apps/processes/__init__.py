@@ -9,7 +9,7 @@ The entry point (``pyproject.toml``)::
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.plugins import AppPlugin
 
-from . import settings_page  # noqa: F401 - it registers
+from . import preferences_page  # noqa: F401 - it registers
 from .app import app
 
 try:

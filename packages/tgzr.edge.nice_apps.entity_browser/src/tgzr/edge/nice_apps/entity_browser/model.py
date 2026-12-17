@@ -1,4 +1,4 @@
-"""The browser's state and rules, without UI: the settings, the open columns,
+"""The browser's state and rules, without UI: the preferences, the open columns,
 labels and paths. Rows are ``entities`` ``EntityRow`` objects (any object with
 ``id``, ``code``, ``name``, ``type``, ``parent_id`` and ``archived``)."""
 
@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field
 LabelMode = Literal["name", "code", "both"]
 
 
-class Settings(BaseModel):
-    """The display options: the top bar and the Settings page edit them."""
+class Preferences(BaseModel):
+    """The display options: the top bar and the Preferences page edit them."""
 
     show_archived: bool = Field(default=False, description="Show archived entities")
     label: LabelMode = Field(default="name", description="What each entity shows: its name, its code, or both")

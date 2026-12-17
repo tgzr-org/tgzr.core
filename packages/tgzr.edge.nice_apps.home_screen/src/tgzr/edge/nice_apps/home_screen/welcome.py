@@ -3,7 +3,7 @@
 * The clock shows "Welcome, <name>! Start here →" (the preferred username, else
   the display name) instead of the time while
   ``HomeScreens.show_welcome`` (on by default). It goes off once every step is
-  ticked (the settings page can show it again).
+  ticked (the preferences page can show it again).
 * The Welcome widget (``widget:home_screen:welcome``) is always there for whoever
   places it.
 
@@ -50,7 +50,7 @@ class Link:
 STEPS: tuple[Step, ...] = (
     Step("theme", "Pick a theme", "click {icon}", "palette"),
     Step("home", "Add an app or a widget to your home screen", "right click an empty space → Edit home screen"),
-    Step("screen", "Add a second screen", "in the home screen's settings"),
+    Step("screen", "Add a second screen", "in the home screen's preferences"),
     Step("hub", "Install an app from the Hub", "click {icon}", "storefront"),
     Step("share", "Tell everyone how TGZR rocks ✨", "It would mean a lot to us."),
 )

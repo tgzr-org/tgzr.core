@@ -24,17 +24,17 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "Drag a widget to move it, on the screen or into the dock.",
             "Right click a widget (or its ⋮) to **Edit** it (its size and options), **Move** it to another "
             "screen, or **Delete** it.",
-            "The toolbar has **Add screen**, **Undo**, **Settings** and **Done** (or press Esc).",
+            "The toolbar has **Add screen**, **Undo**, **Preferences** and **Done** (or press Esc).",
         ],
     ),
     (
-        "settings",
-        "Settings",
+        "preferences",
+        "Preferences",
         [
-            "The home screen's settings (grid sizes, widget size and opacity, the dock, the screens, "
-            "**Revert to default**): the settings widget, **Home screen settings** in the header's ⋮ menu, "
-            "or **Settings** in the edit toolbar.",
-            "The client's own settings and themes are in the **Manage** app: its Settings and Themes pages.",
+            "The home screen's preferences (grid sizes, widget size and opacity, the dock, the screens, "
+            "**Revert to default**): the preferences widget, **Home screen preferences** in the header's ⋮ menu, "
+            "or **Preferences** in the edit toolbar.",
+            "The client's own preferences and themes are in the **Manage** app: its Preferences and Themes pages.",
         ],
     ),
     (

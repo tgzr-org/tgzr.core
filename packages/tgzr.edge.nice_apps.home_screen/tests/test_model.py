@@ -114,23 +114,23 @@ def test_default_layout_has_stable_ids_and_overflows_to_more_screens():
 
 
 def _dock(columns: int) -> list[tuple[str, int, int]]:
-    return [(p.widget, p.col, p.col_span) for p in model.default_dock(columns, "help", "clock", "settings")]
+    return [(p.widget, p.col, p.col_span) for p in model.default_dock(columns, "help", "clock", "preferences")]
 
 
-def test_default_dock_help_left_clock_center_settings_right():
-    assert _dock(8) == [("help", 0, 1), ("clock", 3, 2), ("settings", 7, 1)]
-    assert _dock(5) == [("help", 0, 1), ("clock", 1, 2), ("settings", 4, 1)]
-    assert _dock(4) == [("help", 0, 1), ("clock", 1, 2), ("settings", 3, 1)]
-    assert _dock(3) == [("help", 0, 1), ("clock", 1, 1), ("settings", 2, 1)]
-    assert _dock(2) == [("help", 0, 1), ("settings", 1, 1)]
+def test_default_dock_help_left_clock_center_preferences_right():
+    assert _dock(8) == [("help", 0, 1), ("clock", 3, 2), ("preferences", 7, 1)]
+    assert _dock(5) == [("help", 0, 1), ("clock", 1, 2), ("preferences", 4, 1)]
+    assert _dock(4) == [("help", 0, 1), ("clock", 1, 2), ("preferences", 3, 1)]
+    assert _dock(3) == [("help", 0, 1), ("clock", 1, 1), ("preferences", 2, 1)]
+    assert _dock(2) == [("help", 0, 1), ("preferences", 1, 1)]
     assert _dock(1) == [("help", 0, 1)]
 
 
 def test_default_layout_uses_the_default_dock_only_when_the_dock_is_empty():
-    dock = model.default_dock(8, "help", "clock", "settings")
+    dock = model.default_dock(8, "help", "clock", "preferences")
     doc = model.default_layout(["a"], "w", dock=dock)
-    assert [p.id for p in doc.dock] == ["default-help", "default-clock", "default-settings"]
-    assert doc == model.default_layout(["a"], "w", dock=model.default_dock(8, "help", "clock", "settings"))
+    assert [p.id for p in doc.dock] == ["default-help", "default-clock", "default-preferences"]
+    assert doc == model.default_layout(["a"], "w", dock=model.default_dock(8, "help", "clock", "preferences"))
     own = HomeScreens(dock=[Placement(id="mine", widget=W)])
     assert [p.id for p in model.default_layout(["a"], "w", base=own, dock=dock).dock] == ["mine"]
 

@@ -13,7 +13,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User
 from tgzr.edge.nice_apps.example import app as example_app
-from tgzr.edge.nice_apps.example.app import Settings, settings, state
+from tgzr.edge.nice_apps.example.app import Preferences, preferences, state
 from tgzr.edge.nice_client.app_manager import NiceAppManager, call
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP, load_plugins
 
@@ -31,8 +31,8 @@ def test_the_client_accepts_it():
     assert report.refused == []
     [loaded] = report.loaded
     assert loaded.app is example_app
-    assert list(example_app.pages) == ["/", "/notes", "/notes/{index}", "/widgets", "/settings", "/context"]
-    assert example_app.documents == {"settings": settings}
+    assert list(example_app.pages) == ["/", "/notes", "/notes/{index}", "/widgets", "/preferences", "/context"]
+    assert example_app.documents == {"preferences": preferences}
     assert sorted(example_app.widgets) == ["clock", "latest_notes", "note_count"]
 
 
@@ -118,29 +118,29 @@ async def test_widgets_page(user: User, manager):
     await user.should_see(marker="example-missing-widget")
 
 
-async def test_settings_page_saves_a_user_document_and_reverts_to_the_defaults(user: User, manager):
-    assert settings.load() == Settings() and not settings.exists()
-    await user.open("/apps/example/settings")
-    await user.should_see("The default settings.", marker="example-settings-state")
-    assert not user.find(marker="example-settings-revert").elements.pop().enabled
+async def test_preferences_page_saves_a_user_document_and_reverts_to_the_defaults(user: User, manager):
+    assert preferences.load() == Preferences() and not preferences.exists()
+    await user.open("/apps/example/preferences")
+    await user.should_see("The default preferences.", marker="example-preferences-state")
+    assert not user.find(marker="example-preferences-revert").elements.pop().enabled
     # Saving (here through the form's Save button, with the values shown).
     user.find("Save").click()
-    await user.should_see("Your own settings.", marker="example-settings-state")
-    assert settings.exists() and settings.load() == Settings()
+    await user.should_see("Your own preferences.", marker="example-preferences-state")
+    assert preferences.exists() and preferences.load() == Preferences()
     # A change made elsewhere (another page, or another machine through the org) shows up.
-    settings.save(Settings(panel_notes=2, newest_first=True))
-    state.settings_changes += 1
-    await user.should_see("Your own settings.", marker="example-settings-state")
-    user.find(marker="example-settings-revert").click()
-    await user.should_see("The default settings.", marker="example-settings-state")
-    assert settings.load() == Settings() and not settings.exists()
+    preferences.save(Preferences(panel_notes=2, newest_first=True))
+    state.preferences_changes += 1
+    await user.should_see("Your own preferences.", marker="example-preferences-state")
+    user.find(marker="example-preferences-revert").click()
+    await user.should_see("The default preferences.", marker="example-preferences-state")
+    assert preferences.load() == Preferences() and not preferences.exists()
     assert manager.documents.keys() == []  # never synced: nothing left behind
 
 
-async def test_settings_are_used_by_the_pages(user: User, manager):
+async def test_preferences_are_used_by_the_pages(user: User, manager):
     for text in ("one", "two", "three"):
         state.notes.add(text)
-    settings.save(Settings(panel_notes=2, newest_first=True))
+    preferences.save(Preferences(panel_notes=2, newest_first=True))
     await user.open("/apps/example/notes")
     await user.should_see(marker="example-note-2")
     panel = user.find(marker="example-latest-notes").elements.pop()
@@ -152,25 +152,25 @@ async def test_settings_are_used_by_the_pages(user: User, manager):
         state.notes.remove(i)
 
 
-async def test_unusable_settings_show_why_and_revert_fixes_them(user: User, manager):
+async def test_unusable_preferences_show_why_and_revert_fixes_them(user: User, manager):
     from tgzr.edge.nice_client.user_documents import Stored
 
-    manager.documents.write(settings.key, Stored({"panel_notes": "many"}))
-    await user.open("/apps/example/settings")
-    await user.should_see(marker="example-settings-invalid")
-    user.find(marker="example-settings-revert").click()
-    await user.should_see("The default settings.", marker="example-settings-state")
+    manager.documents.write(preferences.key, Stored({"panel_notes": "many"}))
+    await user.open("/apps/example/preferences")
+    await user.should_see(marker="example-preferences-invalid")
+    user.find(marker="example-preferences-revert").click()
+    await user.should_see("The default preferences.", marker="example-preferences-state")
 
 
-async def test_the_header_counter_follows_the_settings(user: User, manager):
+async def test_the_header_counter_follows_the_preferences(user: User, manager):
     assert state.header_counter  # on by default
     await user.open("/apps/example")
     await user.should_see(marker="example-header")
-    settings.save(Settings(header_counter=False))
-    state.settings_changed()  # what the Settings page and a sync from the org do
+    preferences.save(Preferences(header_counter=False))
+    state.preferences_changed()  # what the Preferences page and a sync from the org do
     await user.should_not_see(marker="example-header")
-    settings.delete()
-    state.settings_changed()
+    preferences.delete()
+    state.preferences_changed()
     await user.should_see(marker="example-header")
 
 

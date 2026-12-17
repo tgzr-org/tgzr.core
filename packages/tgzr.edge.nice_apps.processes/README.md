@@ -22,7 +22,7 @@ The page is split in two and fills the window: it never scrolls, the list and th
   actions of the `processes.process` context, then its **output**
   (`output.log`), read from the agent by offset and followed while it runs. The title stays;
   below it, everything scrolls together.
-- **Settings** (`/apps/processes/settings`, a user document kept for each member in the org):
+- **Preferences** (`/apps/processes/preferences`, a user document kept for each member in the org):
   **Wrap lines** wraps long output lines.
 - **Stop:** after a confirmation, the agent ends the run and the processes it started
   (`POST /processes/{id}/terminate`: asked to stop, killed after a few seconds).

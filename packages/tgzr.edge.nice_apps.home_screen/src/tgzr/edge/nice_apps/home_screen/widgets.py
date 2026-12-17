@@ -1,6 +1,6 @@
 """The home screen's own widgets: an app shortcut (``widget:home_screen:app``),
 a clock (showing the welcome until "Getting started" is done), the Welcome
-widget, a help button, a link to the home screen's settings, and the
+widget, a help button, a link to the home screen's preferences, and the
 context (client API 3): the picked entity with quick actions."""
 
 from __future__ import annotations
@@ -119,12 +119,12 @@ def help_button() -> None:
         ui.tooltip("How to use the home screen")
 
 
-@app.widget("settings", title="Home screen settings", icon="settings", description="Opens the home screen's settings.")
-def settings_shortcut() -> None:
-    with ui.link(target=app.url("/settings")).classes(TILE).mark("home-settings-shortcut"):
+@app.widget("preferences", title="Home screen preferences", icon="settings", description="Opens the home screen's preferences.")
+def preferences_shortcut() -> None:
+    with ui.link(target=app.url("/preferences")).classes(TILE).mark("home-preferences-shortcut"):
         ui.icon("settings").classes("text-4xl")
-        ui.label("Settings").classes("text-sm text-center leading-tight")
-        ui.tooltip("Home screen settings")
+        ui.label("Preferences").classes("text-sm text-center leading-tight")
+        ui.tooltip("Home screen preferences")
 
 
 @app.widget(

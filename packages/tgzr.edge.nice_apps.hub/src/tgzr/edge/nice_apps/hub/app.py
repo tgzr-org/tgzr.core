@@ -1034,12 +1034,12 @@ async def installed_page() -> None:
     live(draw)
 
 
-@app.page("/settings", title="Settings")
-async def settings_page() -> None:
+@app.page("/preferences", title="Preferences")
+async def preferences_page() -> None:
     """The hub's options (more to come): for now, clearing its cache."""
     with ui.column().classes("w-full max-w-5xl mx-auto gap-6 p-4"):
-        page_title("Settings")
-        with ui.card().classes("w-full").mark("hub-settings-cache"):
+        page_title("Preferences")
+        with ui.card().classes("w-full").mark("hub-preferences-cache"):
             ui.label("Cache").classes("text-xl font-medium")
             ui.label(
                 "The hub keeps what it read from your organization's package sources on this computer: "

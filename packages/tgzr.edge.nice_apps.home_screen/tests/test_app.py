@@ -41,7 +41,7 @@ def test_the_client_accepts_it_and_it_is_the_launcher():
     manager.setup(org_url="https://org.test")
     assert manager.report.refused == []
     assert manager.shell.launcher_name == "home_screen"
-    assert list(home_app.pages) == ["/", "/settings"]
+    assert list(home_app.pages) == ["/", "/preferences"]
     assert manager.widget_info("widget:home_screen:app").title == "App shortcut"
 
 
@@ -87,14 +87,14 @@ async def test_first_run_shows_a_shortcut_per_app(user: User, manager):
     shortcuts = [p.options["app"] for p in page().doc.screens[0].placements]
     assert shortcuts == ["example", "manage"]  # Manage after the installed apps
     await user.should_not_see(marker="home-toolbar")
-    # The dock: help at the left, the clock in the center, the settings at the right.
+    # The dock: help at the left, the clock in the center, the preferences at the right.
     await user.should_see(marker="home-help")
     await user.should_see(marker="home-welcome")  # the clock, showing the welcome until clicked
-    await user.should_see(marker="home-settings-shortcut")
+    await user.should_see(marker="home-preferences-shortcut")
     assert [(p.widget, p.col) for p in page().doc.dock] == [
         ("widget:home_screen:help", 0),
         ("widget:home_screen:clock", 3),
-        ("widget:home_screen:settings", 7),
+        ("widget:home_screen:preferences", 7),
     ]
     assert not home_screens.exists()  # the default layout is not saved until a change
 
@@ -111,11 +111,11 @@ async def test_the_help_widget_and_the_header_menu_open_the_help(user: User, man
     assert len(user.find(marker="home-help-dialog").elements) == 2
 
 
-async def test_the_settings_widget_opens_the_settings(user: User, manager):
+async def test_the_preferences_widget_opens_the_preferences(user: User, manager):
     await user.open("/apps/home_screen")
-    user.find(marker="home-settings-shortcut").click()
-    await user.should_see("Home screen settings")
-    await user.should_see(marker="home-settings-columns")
+    user.find(marker="home-preferences-shortcut").click()
+    await user.should_see("Home screen preferences")
+    await user.should_see(marker="home-preferences-columns")
 
 
 async def test_the_clock_shows_the_seconds_and_the_date_unless_turned_off(user: User, manager):
@@ -202,10 +202,10 @@ async def test_the_welcome_widget_celebrates_and_opens_getting_started(user: Use
     assert saved().show_welcome is False
 
 
-async def test_the_settings_switch_shows_the_welcome_again(user: User, manager, effects):
+async def test_the_preferences_switch_shows_the_welcome_again(user: User, manager, effects):
     home_screens.save(HomeScreens(show_welcome=False, welcome_steps=["hub"]))
-    await user.open("/apps/home_screen/settings")
-    switch = user.find(marker="home-settings-welcome").elements.pop()
+    await user.open("/apps/home_screen/preferences")
+    switch = user.find(marker="home-preferences-welcome").elements.pop()
     assert switch.value is False
     switch.value = True
     assert saved().show_welcome is True and saved().welcome_steps == ["hub"]  # the ticks are kept
@@ -327,63 +327,63 @@ async def test_a_change_from_elsewhere_rebuilds_the_page(user: User, manager):
     await user.should_not_see(marker="home-shortcut-example")
 
 
-async def test_settings_screens_and_grid_sizes(user: User, manager):
+async def test_preferences_screens_and_grid_sizes(user: User, manager):
     doc = HomeScreens(screens=[model.Screen(id="s1", title="One")])
     doc, _ = model.place(doc, "s1", CLOCK, 6, 0, (2, 1))
     home_screens.save(doc)
-    await user.open("/apps/home_screen/settings")
-    await user.should_see(marker="home-settings-screen-s1")
-    assert not user.find(marker="home-settings-delete-s1").elements.pop().enabled  # the last one
+    await user.open("/apps/home_screen/preferences")
+    await user.should_see(marker="home-preferences-screen-s1")
+    assert not user.find(marker="home-preferences-delete-s1").elements.pop().enabled  # the last one
 
-    user.find(marker="home-settings-add").click()
+    user.find(marker="home-preferences-add").click()
     await user.should_see("Screen 2")
     [s1, s2] = saved().screens
-    user.find(marker=f"home-settings-title-{s2.id}").type("Work").trigger("keydown.enter")
+    user.find(marker=f"home-preferences-title-{s2.id}").type("Work").trigger("keydown.enter")
     await user.should_see("1 widget(s)")
     assert saved().screens[1].title == "Screen 2Work"
 
-    user.find(marker="home-settings-columns").elements.pop().value = 6
-    user.find(marker="home-settings-apply").click()
+    user.find(marker="home-preferences-columns").elements.pop().value = 6
+    user.find(marker="home-preferences-apply").click()
     await user.should_see("Move or delete these widgets first")
     assert saved().columns == 8
-    user.find(marker="home-settings-rows").elements.pop().value = 3
-    user.find(marker="home-settings-columns").elements.pop().value = 10
-    user.find(marker="home-settings-apply").click()
-    await user.should_see(marker="home-settings-screen-s1")
+    user.find(marker="home-preferences-rows").elements.pop().value = 3
+    user.find(marker="home-preferences-columns").elements.pop().value = 10
+    user.find(marker="home-preferences-apply").click()
+    await user.should_see(marker="home-preferences-screen-s1")
     assert (saved().columns, saved().rows) == (10, 3)
 
-    user.find(marker="home-settings-opacity").trigger("change", 40)
-    await user.should_see(marker="home-settings-screen-s1")
+    user.find(marker="home-preferences-opacity").trigger("change", 40)
+    await user.should_see(marker="home-preferences-screen-s1")
     assert saved().tile_opacity == 0.4
-    user.find(marker="home-settings-dock-opacity").trigger("change", 30)
-    await user.should_see(marker="home-settings-screen-s1")
-    user.find(marker="home-settings-dock-height").trigger("change", 136)
-    await user.should_see(marker="home-settings-screen-s1")
+    user.find(marker="home-preferences-dock-opacity").trigger("change", 30)
+    await user.should_see(marker="home-preferences-screen-s1")
+    user.find(marker="home-preferences-dock-height").trigger("change", 136)
+    await user.should_see(marker="home-preferences-screen-s1")
     assert (saved().dock_opacity, saved().dock_height) == (0.3, 136)
-    user.find(marker="home-settings-size").trigger("change", 150)
-    await user.should_see(marker="home-settings-screen-s1")
+    user.find(marker="home-preferences-size").trigger("change", 150)
+    await user.should_see(marker="home-preferences-screen-s1")
     assert saved().size == 150
-    user.find(marker="home-settings-dock-chrome").elements.pop().value = True
-    await user.should_see(marker="home-settings-screen-s1")
+    user.find(marker="home-preferences-dock-chrome").elements.pop().value = True
+    await user.should_see(marker="home-preferences-screen-s1")
     assert saved().dock_chrome
     await user.open("/apps/home_screen")
     background = user.find(marker="home-dock-background").elements.pop()
     assert "tgzr-chrome" in background.classes and "rounded-borders" in background.classes
-    await user.open("/apps/home_screen/settings")
+    await user.open("/apps/home_screen/preferences")
 
-    user.find(marker="home-settings-delete-s1").click()
-    await user.should_see(marker="home-settings-delete-ok")
-    user.find(marker="home-settings-delete-ok").click()
-    await user.should_not_see(marker="home-settings-screen-s1")
+    user.find(marker="home-preferences-delete-s1").click()
+    await user.should_see(marker="home-preferences-delete-ok")
+    user.find(marker="home-preferences-delete-ok").click()
+    await user.should_not_see(marker="home-preferences-screen-s1")
     assert [s.id for s in saved().screens] == [s2.id]
 
-    user.find(marker="home-settings-revert").click()
+    user.find(marker="home-preferences-revert").click()
     await user.should_see("Back to the default home screen")
     assert not home_screens.exists()
 
 
 async def test_the_header_menu_enters_edit_mode_from_another_page(user: User, manager):
-    await user.open("/apps/home_screen/settings")
+    await user.open("/apps/home_screen/preferences")
     user.find(marker="home-menu-edit").click()
     await user.should_see(marker="home-toolbar")
 

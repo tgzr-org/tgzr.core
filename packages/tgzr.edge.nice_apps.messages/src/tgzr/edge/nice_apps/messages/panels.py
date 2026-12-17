@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from nicegui import run, ui
 from pydantic import BaseModel, Field
 from tgzr.edge.nice_apps.messages import views
-from tgzr.edge.nice_apps.messages.app import app, current_settings, session, state, unread
+from tgzr.edge.nice_apps.messages.app import app, current_preferences, session, state, unread
 from tgzr.edge.nice_apps.messages.model import CategoryStyle
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.orgs.modules.messages import contract
@@ -34,7 +34,7 @@ def unread_widget(options: UnreadOptions) -> None:
     root = ui.link(target=app.url("/")).classes("no-underline text-inherit w-full h-full")
     with root, ui.column().classes("w-full h-full items-center justify-center gap-0").mark("messages-unread-widget"):
         with ui.row().classes("items-center gap-2 no-wrap"):
-            icon = ui.icon("mail") if category is None else views.category_icon(current_settings(), category)
+            icon = ui.icon("mail") if category is None else views.category_icon(current_preferences(), category)
             icon.classes("text-3xl")
             count = ui.label().classes("text-3xl font-bold").mark("messages-unread-count")
         ui.label(label).classes("text-sm opacity-70")
@@ -51,25 +51,25 @@ def header_url(category: str) -> str:
 
 @app.header
 def header_counts(shown: NiceApp, path: str) -> None:
-    """The unread count of each category the user put in the header (Settings), on every page;
-    a click opens the inbox on that category. Follows the settings and the counts live."""
+    """The unread count of each category the user put in the header (Preferences), on every page;
+    a click opens the inbox on that category. Follows the preferences and the counts live."""
 
     def wanted() -> list[tuple[str, CategoryStyle]]:
-        settings = current_settings()
-        return sorted(((c, st) for c, st in settings.categories.items() if st.in_header), key=lambda x: x[0].lower())
+        preferences = current_preferences()
+        return sorted(((c, st) for c, st in preferences.categories.items() if st.in_header), key=lambda x: x[0].lower())
 
     shown_now = wanted()
 
     @ui.refreshable
     def chips() -> None:
-        settings = current_settings()
+        preferences = current_preferences()
         for category, _style in shown_now:
             label = views.category_label(category)
             mark = category or "inbox"
             with ui.link(target=header_url(category)).classes("no-underline").mark(f"messages-header-{mark}"):
                 chip = ui.chip(color="white").props("dense")
                 with chip:
-                    views.category_icon(settings, category).classes("q-mr-xs")
+                    views.category_icon(preferences, category).classes("q-mr-xs")
                     ui.label().mark(f"messages-header-count-{mark}").bind_text_from(
                         state, "version", backward=lambda _v, c=category: str(unread(c))
                     )
@@ -77,7 +77,7 @@ def header_counts(shown: NiceApp, path: str) -> None:
 
     seen = state.version
 
-    def follow() -> None:  # the settings changed (here, or on another machine): state.version moved
+    def follow() -> None:  # the preferences changed (here, or on another machine): state.version moved
         nonlocal shown_now, seen
         if state.version == seen:
             return
@@ -94,7 +94,7 @@ def header_counts(shown: NiceApp, path: str) -> None:
 
 @app.right_panel
 def mini_inbox(tab: ui.tab, shown: NiceApp, path: str) -> None:
-    """The right drawer's tab: the messages matching the saved search (Settings), newest first."""
+    """The right drawer's tab: the messages matching the saved search (Preferences), newest first."""
     with tab:
         ui.badge(color="primary").mark("messages-tab-badge").bind_text_from(
             state, "version", backward=lambda _v: str(unread()) if unread() else ""
@@ -105,8 +105,8 @@ def mini_inbox(tab: ui.tab, shown: NiceApp, path: str) -> None:
     error = ""
 
     def load() -> list[contract.DeliveryRow]:
-        settings = current_settings()
-        params = contract.InboxParams(filter=settings.mini_inbox, limit=settings.mini_inbox_size)
+        preferences = current_preferences()
+        params = contract.InboxParams(filter=preferences.mini_inbox, limit=preferences.mini_inbox_size)
         return session().q(contract.inbox, params)
 
     @ui.refreshable
@@ -117,12 +117,12 @@ def mini_inbox(tab: ui.tab, shown: NiceApp, path: str) -> None:
         if not rows:
             ui.label("Nothing here.").classes("opacity-60").mark("messages-mini-empty")
             return
-        settings = current_settings()
+        preferences = current_preferences()
         with ui.list().props("dense separator").classes("w-full").mark("messages-mini"):
             for row in rows:
                 views.delivery_item(
                     row,
-                    settings,
+                    preferences,
                     on_click=lambda _e=None, r=row: ui.navigate.to(app.url(f"/?selected={r.id}")),
                     marker="messages-mini-row",
                 )

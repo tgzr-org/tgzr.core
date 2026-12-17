@@ -797,7 +797,7 @@ def manage(s: SlideContext) -> None:
         built=[
             "A builtin app, `manage`, built by the client itself",
             "Provides the `Host` and `PackageInstaller` services",
-            "Its documents: `context`, `theme`, `settings`, `packages`...",
+            "Its documents: `context`, `theme`, `preferences`, `packages`...",
             "Module pages: remote UI documents, `RemoteRenderer`",
             "Header widgets: the update tag, the theme selector",
         ],
@@ -824,7 +824,7 @@ environment against the running one, and Restart), **Settings** and **Themes**.
 **How it is built.** `manage` is a builtin NiceApp the client builds itself (its name is
 reserved). It provides two services at default priority: `Host` (the window: notifications, the
 rail's badge, links, file pickers) and `PackageInstaller` (one call adds or removes a package and
-builds the next environment). It keeps the `context`, `theme`, `settings`, `packages` and `actions`
+builds the next environment). It keeps the `context`, `theme`, `preferences`, `packages` and `actions`
 user documents. Module pages are remote UI documents served by the org and drawn by
 `tgzr.libs.nice`'s `RemoteRenderer`; query and command forms are built from the org's JSON Schemas.
 Its header shows the update tag and the theme selector, both widgets.

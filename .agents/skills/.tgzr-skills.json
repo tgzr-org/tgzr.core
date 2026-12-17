@@ -40,13 +40,13 @@
     },
     "tgzr-native-apps": {
       "distribution": "tgzr.libs.native_apps",
-      "version": "0.336.2.dev1+g848ea1e89.d20261212",
-      "digest": "20a981f9ce72d8498d346f64082140b1a0c7e9f0d94824018410fd24302bc7ba"
+      "version": "0.341.dev4+g365a49581.d20261216",
+      "digest": "bb9349d139ba84d701e332bf3569ecfdb5a1d45b05390256d3d31aa1036182bb"
     },
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",
       "version": "0.341.dev4+g365a49581.d20261216",
-      "digest": "92a42101cbbd19f494fb92f001fb66f966bbb8c1aceee20085d426014931cb33"
+      "digest": "8fc337b6205963610c0eb4f2c73f7e4c791118c5f224cbfa92cbdd69a8c9e69f"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",

@@ -15,8 +15,8 @@ from nicegui import run
 from nicegui.testing import User
 from org_conftest import ISSUER
 from tgzr.edge.nice_apps.messages import MessagesPlugin
-from tgzr.edge.nice_apps.messages.app import app, save_settings, settings, state
-from tgzr.edge.nice_apps.messages.model import CategoryStyle, Settings
+from tgzr.edge.nice_apps.messages.app import app, save_preferences, preferences, state
+from tgzr.edge.nice_apps.messages.model import CategoryStyle, Preferences
 from tgzr.edge.nice_apps.messages.service import DefaultMessageService, MessageService
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
 from tgzr.edge.nice_client.ui import build_ui, prepare
@@ -39,7 +39,7 @@ def test_the_entry_point_is_declared():
     [ep] = [e for e in entry_points(group=ENTRY_POINT_GROUP) if e.name == "messages"]
     assert ep.load() is MessagesPlugin
     assert MessagesPlugin().get_app() is app
-    assert list(app.pages) == ["/", "/outbox", "/settings"] and app.documents == {"settings": settings}
+    assert list(app.pages) == ["/", "/outbox", "/preferences"] and app.documents == {"preferences": preferences}
     assert list(app.widgets) == ["unread"] and len(app.right_panel_handlers) == 1
     assert len(app.header_handlers) == 1  # the categories' counts the user put in the header
     [provision] = app.provisions
@@ -87,12 +87,12 @@ def started(nc_live, org, issuer):
 
 
 @pytest.fixture
-def default_settings():
+def default_preferences():
     yield
-    save_settings(**Settings().model_dump(by_alias=True))
+    save_preferences(**Preferences().model_dump(by_alias=True))
 
 
-async def test_a_new_message_shows_live_and_is_read_filed_archived(user: User, started, default_settings):
+async def test_a_new_message_shows_live_and_is_read_filed_archived(user: User, started, default_preferences):
     rt, side, bob = started
     await user.open(URL)
     await user.should_see(marker="messages-empty", retries=60)
@@ -123,7 +123,7 @@ async def test_a_new_message_shows_live_and_is_read_filed_archived(user: User, s
 
     user.find(marker="messages-group").click()  # By category: a saved setting
     await user.should_see(marker="messages-group-todo", retries=60)
-    assert settings.load().group_by_category
+    assert preferences.load().group_by_category
 
     user.find(marker="messages-archive").click()  # archived: no longer unread, hidden
     await until(lambda: state.counts.total == 0, timeout=10)
@@ -170,7 +170,7 @@ async def test_the_service_sends_and_the_outbox_shows_receipts(user: User, start
     await user.should_see("Read by 1 of 1", marker="messages-receipts", retries=60)
 
 
-async def test_unread_widget_by_category_and_settings_styles(user: User, started, default_settings):
+async def test_unread_widget_by_category_and_preferences_styles(user: User, started, default_preferences):
     from nicegui import ui
 
     rt, side, bob = started
@@ -184,7 +184,7 @@ async def test_unread_widget_by_category_and_settings_styles(user: User, started
         aggregate_id=side.delivery(mid, side.alice),
     )
     await until(lambda: state.counts.by_category.get("work") == 1, timeout=10)
-    save_settings(categories={"work": CategoryStyle(icon="work", color="#ff8800").model_dump()})
+    save_preferences(categories={"work": CategoryStyle(icon="work", color="#ff8800").model_dump()})
 
     @ui.page("/widgets")
     def widgets() -> None:
@@ -203,21 +203,21 @@ async def test_unread_widget_by_category_and_settings_styles(user: User, started
 
     assert (count("all"), count("work")) == ("2", "1")
 
-    await user.open(URL + "/settings")
+    await user.open(URL + "/preferences")
     await user.should_see(marker="messages-style-work", retries=60)
-    await user.should_see(marker="messages-settings-form", retries=60)
+    await user.should_see(marker="messages-preferences-form", retries=60)
     # the mini inbox's search: collapsed until opened
-    [mini] = [e for e in user.find(kind=ui.expansion).elements if "messages-settings-mini-inbox" in e.classes]
+    [mini] = [e for e in user.find(kind=ui.expansion).elements if "messages-preferences-mini-inbox" in e.classes]
     assert mini.value is False  # type: ignore[attr-defined]
 
 
-async def test_mini_inbox_shows_the_saved_search(user: User, started, default_settings):
+async def test_mini_inbox_shows_the_saved_search(user: User, started, default_preferences):
     rt, side, bob = started
     side.send(bob, [f"member:{side.alice}"], "Urgent fix", tags=["urgent"])
     side.send(bob, [f"member:{side.alice}"], "Later")
     await until(lambda: state.counts.total == 2, timeout=10)
-    save_settings(mini_inbox=contract.MessageFilter(tags=["urgent"]).model_dump(by_alias=True))
-    await user.open(URL + "/settings")  # any page: the right drawer has the mini inbox
+    save_preferences(mini_inbox=contract.MessageFilter(tags=["urgent"]).model_dump(by_alias=True))
+    await user.open(URL + "/preferences")  # any page: the right drawer has the mini inbox
     await user.should_see(marker="messages-mini", retries=60)
     await user.should_see("Urgent fix", retries=60)
     await user.should_not_see("Later", retries=60)
@@ -277,8 +277,8 @@ def header_count(user: User) -> str:
     return label.text  # type: ignore[attr-defined]
 
 
-async def test_a_categorys_unread_count_in_the_header(user: User, started, default_settings):
-    """Settings > Header on a category: its count in the header on every page, live; a click
+async def test_a_categorys_unread_count_in_the_header(user: User, started, default_preferences):
+    """Preferences > Header on a category: its count in the header on every page, live; a click
     opens the inbox on that category."""
     rt, side, bob = started
     work = side.delivery(side.send(bob, [f"member:{side.alice}"], "Work item"), side.alice)
@@ -287,11 +287,11 @@ async def test_a_categorys_unread_count_in_the_header(user: User, started, defau
     await run.io_bound(lambda: rt.session.c(contract.set_category, {"category": "work"}, aggregate_id=work))
     await until(lambda: state.counts.by_category.get("work") == 1, timeout=10)
 
-    await user.open(URL + "/settings")
+    await user.open(URL + "/preferences")
     await user.should_see(marker="messages-style-header-work", retries=60)
     await user.should_not_see(marker="messages-header-work", retries=60)
     user.find(marker="messages-style-header-work").click()  # saved at once
-    await until(lambda: settings.load().categories["work"].in_header, timeout=5)
+    await until(lambda: preferences.load().categories["work"].in_header, timeout=5)
     await user.should_see(marker="messages-header-work", retries=60)  # no reload
     assert header_count(user) == "1"
 

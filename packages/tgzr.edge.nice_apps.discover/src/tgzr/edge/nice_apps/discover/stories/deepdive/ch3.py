@@ -96,7 +96,7 @@ def hub_map(s: SlideContext) -> None:
             icon="window",
             sub="Discover, store page",
             info="Discover (featured, topics, new and updated, everything), topic, publisher and source pages, a "
-            "store page per product, Installed, Settings; two widgets: New apps and App updates.",
+            "store page per product, Installed, Preferences; two widgets: New apps and App updates.",
         ),
         Node(
             "org",
@@ -214,7 +214,7 @@ def store(s: SlideContext) -> None:
             "Nothing to deploy: publish a wheel to an index the org uses",
             "The indexes come from the org, through `PackageInstaller`",
             "Stars or reviews would be another `HubSource`, merged",
-            "Settings page: **clear the cache** to read everything again",
+            "Preferences page: **clear the cache** to read everything again",
         ],
     )
 

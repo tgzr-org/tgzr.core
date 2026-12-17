@@ -1,6 +1,6 @@
 """The ``home_screen`` app: the client's launcher (its ``/``), its user
 document and its process-wide state. The pages are in :mod:`.home_page` and
-:mod:`.settings_page`, the app shortcut widget in :mod:`.widgets`."""
+:mod:`.preferences_page`, the app shortcut widget in :mod:`.widgets`."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ home_screens = app.document("home_screens", HomeScreens)
 SHORTCUT = app.widget_id("app")  # widget:home_screen:app
 CLOCK = app.widget_id("clock")
 HELP = app.widget_id("help")
-SETTINGS = app.widget_id("settings")
+PREFERENCES = app.widget_id("preferences")
 NOT_LAUNCHABLE = {"apps", app.name}  # the builtin app list (this app replaces it), and this app
 LAST = ("manage",)  # the client's own Manage app: after the installed apps
 
@@ -101,7 +101,7 @@ def current_layout() -> tuple[HomeScreens, str | None]:
         doc, error = HomeScreens(), str(e)
     if not doc.screens:
         doc = default_layout(
-            launchable_apps(), SHORTCUT, base=doc, dock=default_dock(doc.dock_columns, HELP, CLOCK, SETTINGS)
+            launchable_apps(), SHORTCUT, base=doc, dock=default_dock(doc.dock_columns, HELP, CLOCK, PREFERENCES)
         )
     return doc, error
 

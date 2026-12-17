@@ -10,7 +10,7 @@ from typing import Any
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.messages.app import app, entity_context, refresh_counts, session, state
-from tgzr.edge.nice_apps.messages.model import Settings, style_of
+from tgzr.edge.nice_apps.messages.model import Preferences, style_of
 from tgzr.edge.nice_client.actions import ActionMenu
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.libs.nice.controls.mentions import render_mentions
@@ -33,8 +33,8 @@ def when(t: datetime) -> str:
     return local.strftime("%Y-%m-%d")
 
 
-def category_icon(settings: Settings, category: str) -> ui.icon:
-    style = style_of(settings, category)
+def category_icon(preferences: Preferences, category: str) -> ui.icon:
+    style = style_of(preferences, category)
     icon = ui.icon(style.icon)
     if style.color.startswith("#"):
         icon.style(f"color: {style.color}")
@@ -49,7 +49,7 @@ def category_label(category: str) -> str:
 
 def delivery_item(
     row: contract.DeliveryRow,
-    settings: Settings,
+    preferences: Preferences,
     *,
     selected: bool = False,
     on_click: Callable[..., Any] | None = None,
@@ -60,7 +60,7 @@ def delivery_item(
     item = ui.item(on_click=on_click).props("clickable" + (" active" if selected else "")).mark(f"{marker}-{row.id}")
     with item:
         with ui.item_section().props("avatar"):
-            category_icon(settings, row.category).tooltip(category_label(row.category))
+            category_icon(preferences, row.category).tooltip(category_label(row.category))
         with ui.item_section():
             ui.item_label(row.sender_name).classes("font-bold" if not row.read else "")
             ui.item_label(row.subject or ERASED).props("caption lines=1").classes(

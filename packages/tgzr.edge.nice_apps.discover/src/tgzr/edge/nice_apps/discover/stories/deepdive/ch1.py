@@ -442,7 +442,7 @@ def clients(s: SlideContext) -> None:
             "Each org runs its own client: its own apps and versions",
             "Back to a recent org: instant, its client stayed warm",
             "A crashed client shows **Restart**",
-            "Manage > Settings: warm clients, idle minutes, memory",
+            "Manage > Preferences: warm clients, idle minutes, memory",
         ],
         built=[
             "The agent spawns `python -m tgzr.edge.nice_client`",

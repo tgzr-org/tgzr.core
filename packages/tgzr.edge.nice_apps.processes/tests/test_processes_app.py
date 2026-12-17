@@ -254,8 +254,8 @@ async def test_current_only_shows_the_current_entity_s_runs(user: User, runs):
     await user.should_see(marker="proc-r2")
 
 
-async def test_the_output_lines_wrap_as_the_settings_say(user: User, runs):
-    await user.open("/apps/processes/settings")
+async def test_the_output_lines_wrap_as_the_preferences_say(user: User, runs):
+    await user.open("/apps/processes/preferences")
     await user.should_see(marker="proc-wrap")
     user.find(marker="proc-wrap").click()
     assert processes_module.current_prefs().wrap_lines  # saved: kept for the user

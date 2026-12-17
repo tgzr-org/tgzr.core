@@ -1,12 +1,12 @@
-"""The Settings page (a user document): an icon and a color per category, the mini inbox's
+"""The Preferences page (a user document): an icon and a color per category, the mini inbox's
 filter, notifications."""
 
 from __future__ import annotations
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.messages import views
-from tgzr.edge.nice_apps.messages.app import app, session, settings, state
-from tgzr.edge.nice_apps.messages.model import CategoryStyle, Settings
+from tgzr.edge.nice_apps.messages.app import app, session, preferences, state
+from tgzr.edge.nice_apps.messages.model import CategoryStyle, Preferences
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 from tgzr.orgs.modules.messages import contract
@@ -17,9 +17,9 @@ def _categories() -> list[str]:
     return s.q(contract.categories, {}) if s is not None else []
 
 
-@app.page("/settings", title="Settings")
-async def settings_page() -> None:
-    ui.label("Settings").classes("text-2xl")
+@app.page("/preferences", title="Preferences")
+async def preferences_page() -> None:
+    ui.label("Preferences").classes("text-2xl")
     ui.label("Kept for you in this org: saved on this machine, then synced to your other ones.").classes("opacity-70")
     try:
         known = await run.io_bound(_categories)
@@ -34,25 +34,25 @@ async def settings_page() -> None:
         ui.notify(message, type="positive")
         content.refresh()
 
-    def save(value: Settings) -> None:
-        settings.save(value)
-        saved("Settings saved")
+    def save(value: Preferences) -> None:
+        preferences.save(value)
+        saved("Preferences saved")
 
-    def save_style(value: Settings, category: str, style: CategoryStyle) -> None:
-        settings.save(value.model_copy(update={"categories": value.categories | {category: style}}))
+    def save_style(value: Preferences, category: str, style: CategoryStyle) -> None:
+        preferences.save(value.model_copy(update={"categories": value.categories | {category: style}}))
         saved(f"{views.category_label(category)}: saved")
 
     def revert() -> None:
-        settings.delete()
-        saved("Back to the default settings")
+        preferences.delete()
+        saved("Back to the default preferences")
 
     @ui.refreshable
     def content() -> None:
         try:
-            value, own = settings.load(), settings.exists()
+            value, own = preferences.load(), preferences.exists()
         except DocumentInvalid as e:
-            ui.label(f"The stored settings cannot be used: {e}").classes("text-negative").mark(
-                "messages-settings-invalid"
+            ui.label(f"The stored preferences cannot be used: {e}").classes("text-negative").mark(
+                "messages-preferences-invalid"
             )
             value, own = None, True
         if value is not None:
@@ -92,9 +92,9 @@ async def settings_page() -> None:
             ui.label("The mini inbox (in the right drawer) shows the messages matching its search.").classes(
                 "opacity-70 text-sm"
             )
-            PydanticForm(value, on_submit=save, exclude=["categories"]).mark("messages-settings-form")
+            PydanticForm(value, on_submit=save, exclude=["categories"]).mark("messages-preferences-form")
         ui.button("Revert to default", icon="restart_alt", on_click=revert).props("flat").mark(
-            "messages-settings-revert"
+            "messages-preferences-revert"
         ).set_enabled(own)
 
     def follow() -> None:  # changed from the inbox (By category), or another machine

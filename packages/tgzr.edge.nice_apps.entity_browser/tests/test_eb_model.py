@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from tgzr.edge.nice_apps.entity_browser.model import (
     Columns,
     SearchPage,
-    Settings,
+    Preferences,
     code_path,
     container_types,
     label,
@@ -25,12 +25,12 @@ P, Q = row("P", type_="project"), row("Q", type_="project")
 T1, T2 = row("T1", "id-P"), row("T2", "id-P")
 
 
-def test_settings_defaults_and_bounds():
-    assert Settings() == Settings(show_archived=False, label="name", column_width=240, show_details=True)
+def test_preferences_defaults_and_bounds():
+    assert Preferences() == Preferences(show_archived=False, label="name", column_width=240, show_details=True)
     with pytest.raises(ValidationError):
-        Settings(column_width=100)
+        Preferences(column_width=100)
     with pytest.raises(ValidationError):
-        Settings(label="title")
+        Preferences(label="title")
 
 
 def test_search_page_summary():

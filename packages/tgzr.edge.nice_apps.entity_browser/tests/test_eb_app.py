@@ -14,8 +14,8 @@ from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui.testing import User
 from org_conftest import ISSUER
 from tgzr.edge.nice_apps.entity_browser import EntityBrowserPlugin
-from tgzr.edge.nice_apps.entity_browser.app import app, current_settings, save_settings, settings
-from tgzr.edge.nice_apps.entity_browser.model import Settings
+from tgzr.edge.nice_apps.entity_browser.app import app, current_preferences, save_preferences, preferences
+from tgzr.edge.nice_apps.entity_browser.model import Preferences
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
 from tgzr.edge.nice_client.ui import build_ui, prepare
@@ -38,7 +38,7 @@ def test_the_entry_point_is_declared():
     [ep] = [e for e in entry_points(group=ENTRY_POINT_GROUP) if e.name == "entity_browser"]
     assert ep.load() is EntityBrowserPlugin
     assert EntityBrowserPlugin().get_app() is app
-    assert list(app.pages) == ["/", "/settings"] and app.documents == {"settings": settings}
+    assert list(app.pages) == ["/", "/preferences"] and app.documents == {"preferences": preferences}
     assert not app.layout.left_drawer.open and app.layout.left_drawer.toggle  # hidden, can be shown
 
 
@@ -131,17 +131,17 @@ async def test_each_selection_is_in_the_address_and_back_returns_to_it(user: Use
 
 
 @pytest.fixture
-def default_settings():
-    """The test changes the saved settings: back to the defaults after it."""
+def default_preferences():
+    """The test changes the saved preferences: back to the defaults after it."""
     yield
-    save_settings(**Settings().model_dump())
+    save_preferences(**Preferences().model_dump())
 
 
 def search_for(user: User, text: str) -> None:
     user.find(marker="eb-search").clear().type(text).trigger("keydown.enter")
 
 
-async def test_search_opens_the_columns_down_to_the_result(user: User, started, default_settings):
+async def test_search_opens_the_columns_down_to_the_result(user: User, started, default_preferences):
     await user.open(URL)
     await user.should_see(marker="eb-search")
     search_for(user, "T2")
@@ -158,13 +158,13 @@ async def test_search_opens_the_columns_down_to_the_result(user: User, started, 
     await user.should_not_see(marker="eb-results")
 
 
-async def test_search_under_the_selected_entity(user: User, started, default_settings):
+async def test_search_under_the_selected_entity(user: User, started, default_preferences):
     await user.open(URL)
     await user.should_see(marker="eb-item-PX")
     user.find(marker="eb-item-PX").click()
     await user.should_see(marker="eb-crumb-PX")
     user.find(marker="eb-opt-search-under").click()
-    await until(lambda: current_settings().search_under_selected)
+    await until(lambda: current_preferences().search_under_selected)
     search_for(user, "X")
     await user.should_see("Nothing found", marker="eb-search-count")  # not PX itself
     await user.should_see("under PX", marker="eb-search-scope")
@@ -195,8 +195,8 @@ def enabled(user: User, marker: str) -> bool:
     return element.enabled
 
 
-async def test_search_results_by_pages(user: User, started, default_settings):
-    save_settings(search_limit=1)
+async def test_search_results_by_pages(user: User, started, default_preferences):
+    save_preferences(search_limit=1)
     await user.open(URL)
     await user.should_see(marker="eb-search")
     search_for(user, "T")
@@ -211,21 +211,21 @@ async def test_search_results_by_pages(user: User, started, default_settings):
     await user.should_see(marker="eb-result-T1")
 
 
-async def test_top_bar_options_are_the_saved_settings(user: User, started):
+async def test_top_bar_options_are_the_saved_preferences(user: User, started):
     await user.open(URL)
     await user.should_see(marker="eb-details")
-    await user.should_not_see(marker="eb-opt-label")  # the label is chosen on the Settings page only
+    await user.should_not_see(marker="eb-opt-label")  # the label is chosen on the Preferences page only
     user.find(marker="eb-opt-details").click()
     await user.should_not_see(marker="eb-details")
-    await until(lambda: settings.exists() and not current_settings().show_details)
-    await user.open(f"{URL}/settings")
-    await user.should_see("Your own settings.", marker="eb-settings-state")
-    user.find(marker="eb-settings-revert").click()
-    await user.should_see("The default settings.", marker="eb-settings-state")
-    assert current_settings() == Settings()
+    await until(lambda: preferences.exists() and not current_preferences().show_details)
+    await user.open(f"{URL}/preferences")
+    await user.should_see("Your own preferences.", marker="eb-preferences-state")
+    user.find(marker="eb-preferences-revert").click()
+    await user.should_see("The default preferences.", marker="eb-preferences-state")
+    assert current_preferences() == Preferences()
 
 
-async def test_the_context_shows_in_the_header_unless_switched_off(user: User, started, default_settings):
+async def test_the_context_shows_in_the_header_unless_switched_off(user: User, started, default_preferences):
     """The context chip (moved from Manage): on every page, in the accent, opens the browser."""
     rt, ids = started
     await user.open("/apps/manage/attention")  # another app's page: the header still shows it
@@ -234,9 +234,9 @@ async def test_the_context_shows_in_the_header_unless_switched_off(user: User, s
     assert chip.text == "No context" and chip.props["color"] == "accent"
     rt.context.set(EntityRef(ids["T1"], "task", "T1", "PX / T1"))
     await until(lambda: user.find(marker="context-chip").elements.pop().text == "PX / T1")
-    save_settings(context_in_header=False)
+    save_preferences(context_in_header=False)
     await user.should_not_see(marker="context-chip", retries=60)
-    save_settings(context_in_header=True)
+    save_preferences(context_in_header=True)
     await user.should_see(marker="context-chip", retries=60)
 
 
@@ -248,7 +248,7 @@ def width(user: User, marker: str) -> str:
 async def test_columns_resize_and_keep_their_width(user: User, started):
     await user.open(URL)
     await user.should_see(marker="eb-item-PX")
-    assert width(user, "eb-column-0") == "240px"  # the default, from the settings
+    assert width(user, "eb-column-0") == "240px"  # the default, from the preferences
     user.find(marker="eb-resize-0").trigger("mousedown", args=300)  # the browser sends the dragged width
     user.find(marker="eb-item-PX").click()
     await user.should_see(marker="eb-column-1")
@@ -256,8 +256,8 @@ async def test_columns_resize_and_keep_their_width(user: User, started):
     assert width(user, "eb-column-1") == "240px"
     user.find(marker="eb-crumb-root").click()
     await user.should_not_see(marker="eb-column-1")
-    assert current_settings().column_width == 240  # resizing does not change the default
-    await user.should_not_see(marker="eb-opt-width")  # the default is on the Settings page only
+    assert current_preferences().column_width == 240  # resizing does not change the default
+    await user.should_not_see(marker="eb-opt-width")  # the default is on the Preferences page only
 
 
 async def test_clicking_the_current_entity_toggles_the_details_pane(user: User, started):
@@ -268,7 +268,7 @@ async def test_clicking_the_current_entity_toggles_the_details_pane(user: User, 
     await user.should_see(marker="eb-details")
     user.find(marker="eb-item-PX").click()  # PX is the current entity: hide its details
     await user.should_not_see(marker="eb-details")
-    assert not current_settings().show_details
+    assert not current_preferences().show_details
     await user.should_see(marker="eb-column-1")  # the columns stay as they were
     user.find(marker="eb-item-T1").click()  # another entity: selected, the pane stays hidden
     await user.should_see(marker="eb-crumb-T1")
@@ -278,7 +278,7 @@ async def test_clicking_the_current_entity_toggles_the_details_pane(user: User, 
     await user.should_not_see(marker="eb-details")
     user.find(marker="eb-item-PX").click()  # now current: show the details again
     await user.should_see(marker="eb-details")
-    assert current_settings().show_details
+    assert current_preferences().show_details
 
 
 async def test_the_page_opens_on_the_current_context(user: User, started):
@@ -313,16 +313,16 @@ async def test_the_archived_toggle(user: User, started, org, nc_live):
     await user.should_see("Show archived entities")  # the icon's tooltip
     user.find(marker="eb-opt-archived").click()
     await user.should_see(marker="eb-item-T2")
-    assert current_settings().show_archived
+    assert current_preferences().show_archived
     await user.should_see("Hide archived entities")
 
 
-async def test_invalid_settings_fall_back_to_the_defaults(user: User, started):
+async def test_invalid_preferences_fall_back_to_the_defaults(user: User, started):
     rt, _ids = started
-    rt.apps.documents.write(settings.key, Stored({"column_width": "wide"}))
-    await user.open(f"{URL}/settings")
-    await user.should_see(marker="eb-settings-invalid")
-    assert current_settings() == Settings()
+    rt.apps.documents.write(preferences.key, Stored({"column_width": "wide"}))
+    await user.open(f"{URL}/preferences")
+    await user.should_see(marker="eb-preferences-invalid")
+    assert current_preferences() == Preferences()
     await user.open(URL)
     await user.should_see(marker="eb-item-PX")  # the page still works, with the defaults
 
@@ -501,7 +501,7 @@ async def test_the_status_is_edited_in_the_details_pane(user: User, started, org
     assert dot.text_color == "green"
 
 
-async def test_icons_take_the_status_color_when_asked(user: User, started, org, default_settings):
+async def test_icons_take_the_status_color_when_asked(user: User, started, org, default_preferences):
     rt, ids = started
     _tasks_follow_the_basic_scheme(org)
     _system(org, "entities.Entity", "change_status", {"status": "in_progress"}, ids["T1"], "entities.tree")
@@ -509,7 +509,7 @@ async def test_icons_take_the_status_color_when_asked(user: User, started, org, 
     await user.should_see(marker="eb-icon-T1")
     [icon] = user.find(marker="eb-icon-T1").elements
     assert icon.text_color is None  # off by default
-    save_settings(status_color_icons=True)
+    save_preferences(status_color_icons=True)
     await until(lambda: user.find(marker="eb-icon-T1").elements.pop().text_color == "blue", timeout=10)
     [other] = user.find(marker="eb-icon-T2").elements
     assert other.text_color is None  # no status: the theme's

@@ -1,4 +1,4 @@
-"""The home screen's settings (``/apps/home_screen/settings``): the grid
+"""The home screen's preferences (``/apps/home_screen/preferences``): the grid
 sizes and the screens (add, rename, recolor, reorder, delete)."""
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ from tgzr.edge.nice_apps.home_screen.app import app, current_layout, home_screen
 from tgzr.edge.nice_apps.home_screen.model import PALETTE, HomeScreens, LayoutError
 
 
-@app.page("/settings", title="Settings")
-def settings_page() -> None:
-    ui.label("Home screen settings").classes("text-2xl")
+@app.page("/preferences", title="Preferences")
+def preferences_page() -> None:
+    ui.label("Home screen preferences").classes("text-2xl")
     ui.label("Kept for you in this org: saved on this machine, then synced to your other ones.").classes("opacity-70")
     doc: HomeScreens
     seen = state.revision
@@ -38,31 +38,31 @@ def settings_page() -> None:
         nonlocal doc
         doc, error = current_layout()
         if error:
-            ui.label(f"Your layout cannot be used: {error}").classes("text-negative").mark("home-settings-invalid")
+            ui.label(f"Your layout cannot be used: {error}").classes("text-negative").mark("home-preferences-invalid")
 
         ui.label("Grids").classes("text-lg mt-4")
         with ui.row().classes("items-end gap-4"):
             columns = (
                 ui.number("Screen columns", value=doc.columns, min=1, max=24, step=1, precision=0)
                 .classes("w-32")
-                .mark("home-settings-columns")
+                .mark("home-preferences-columns")
             )
             rows = (
                 ui.number("Screen rows", value=doc.rows, min=1, max=16, step=1, precision=0)
                 .classes("w-32")
-                .mark("home-settings-rows")
+                .mark("home-preferences-rows")
             )
             dock = (
                 ui.number("Dock columns", value=doc.dock_columns, min=1, max=24, step=1, precision=0)
                 .classes("w-32")
-                .mark("home-settings-dock")
+                .mark("home-preferences-dock")
             )
             ui.button(
                 "Apply",
                 on_click=lambda: apply(
                     model.resize_grids, int(columns.value or 1), int(rows.value or 1), int(dock.value or 1)
                 ),
-            ).mark("home-settings-apply")
+            ).mark("home-preferences-apply")
 
         ui.label("Appearance").classes("text-lg mt-4")
         ui.label(
@@ -86,7 +86,7 @@ def settings_page() -> None:
             doc.size,
             *model.SIZE_RANGE,
             10,
-            "home-settings-size",
+            "home-preferences-size",
             lambda v: apply(model.set_appearance, size=int(v)),
         )
         slider(
@@ -96,19 +96,19 @@ def settings_page() -> None:
             0,
             100,
             5,
-            "home-settings-opacity",
+            "home-preferences-opacity",
             lambda v: apply(model.set_appearance, tile_opacity=v / 100),
         )
         ui.switch(
             "Show the welcome message on the clock",
             value=doc.show_welcome,
             on_change=lambda e: apply(model.set_welcome, e.value),
-        ).mark("home-settings-welcome")
+        ).mark("home-preferences-welcome")
         ui.switch(
             "Dock in the theme's chrome color",
             value=doc.dock_chrome,
             on_change=lambda e: apply(model.set_appearance, dock_chrome=e.value),
-        ).mark("home-settings-dock-chrome")
+        ).mark("home-preferences-dock-chrome")
         slider(
             "Dock background (%)",
             "opacity",
@@ -116,7 +116,7 @@ def settings_page() -> None:
             0,
             100,
             2,
-            "home-settings-dock-opacity",
+            "home-preferences-dock-opacity",
             lambda v: apply(model.set_appearance, dock_opacity=v / 100),
         )
         slider(
@@ -125,7 +125,7 @@ def settings_page() -> None:
             doc.dock_height,
             *model.DOCK_HEIGHT_RANGE,
             8,
-            "home-settings-dock-height",
+            "home-preferences-dock-height",
             lambda v: apply(model.set_appearance, dock_height=int(v)),
         )
 
@@ -133,9 +133,9 @@ def settings_page() -> None:
         ui.label("Drag a screen by its handle to reorder.").classes("text-sm opacity-70")
         with ui.column().classes("gap-1") as screens:
             for s in doc.screens:
-                with ui.row().classes("items-center gap-2 no-wrap").mark(f"home-settings-screen-{s.id}"):
+                with ui.row().classes("items-center gap-2 no-wrap").mark(f"home-preferences-screen-{s.id}"):
                     ui.icon("drag_indicator").classes("drag-handle cursor-move opacity-60")
-                    with ui.button().props("flat round dense").mark(f"home-settings-color-{s.id}"):
+                    with ui.button().props("flat round dense").mark(f"home-preferences-color-{s.id}"):
                         ui.icon("circle").style(f"color: {s.color}")
                         with ui.menu(), ui.row().classes("p-2 gap-1"):
                             for color in PALETTE:
@@ -143,22 +143,22 @@ def settings_page() -> None:
                                     "round dense unelevated"
                                 ).style(f"background: {color} !important; width: 24px")
                             ui.color_picker(on_pick=lambda e, s=s: apply(model.edit_screen, s.id, color=e.color))
-                    title = ui.input(value=s.title).props("dense").classes("w-64").mark(f"home-settings-title-{s.id}")
+                    title = ui.input(value=s.title).props("dense").classes("w-64").mark(f"home-preferences-title-{s.id}")
                     title.on("keydown.enter", lambda _, s=s, t=title: rename(s.id, t.value))
                     title.on("blur", lambda _, s=s, t=title: rename(s.id, t.value))
                     ui.label(f"{len(s.placements)} widget(s)").classes("text-xs opacity-60 w-20")
                     ui.button(icon="delete", on_click=lambda s=s: delete(s.id)).props("flat round dense").mark(
-                        f"home-settings-delete-{s.id}"
+                        f"home-preferences-delete-{s.id}"
                     ).set_enabled(len(doc.screens) > 1)
         screens.make_sortable(on_end=reorder, handle=".drag-handle")
         ui.button("Add screen", icon="add", on_click=lambda: apply(lambda d: model.add_screen(d)[0])).props(
             "flat"
-        ).mark("home-settings-add")
+        ).mark("home-preferences-add")
 
         ui.separator().classes("mt-4")
         own = home_screens.exists() if not error else True
         ui.button("Revert to default", icon="restart_alt", on_click=revert).props("flat").mark(
-            "home-settings-revert"
+            "home-preferences-revert"
         ).set_enabled(own)
 
     def rename(screen_id: str, title: str) -> None:
@@ -176,7 +176,7 @@ def settings_page() -> None:
                 with ui.row().classes("w-full justify-end"):
                     ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
                     ui.button("Delete", color="negative", on_click=lambda: dialog.submit(True)).mark(
-                        "home-settings-delete-ok"
+                        "home-preferences-delete-ok"
                     )
             confirmed = await dialog
             dialog.delete()

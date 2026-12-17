@@ -1,4 +1,4 @@
-"""The ``NiceApp``, its settings document and the state its pages follow."""
+"""The ``NiceApp``, its preferences document and the state its pages follow."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from nicegui import ui
 from pydantic import BaseModel, Field
-from tgzr.edge.nice_apps.entity_browser.model import Settings
+from tgzr.edge.nice_apps.entity_browser.model import Preferences
 from tgzr.edge.nice_client.actions import ActionCtx, ActionResult
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 from tgzr.edge.nice_client.context import EntityRef
@@ -91,7 +91,7 @@ def context_in_header(shown: NiceApp, path: str) -> None:
     def follow() -> None:  # the setting changed here or on another machine
         if state.revision != seen["revision"]:
             seen["revision"] = state.revision
-            box.set_visibility(current_settings().context_in_header)
+            box.set_visibility(current_preferences().context_in_header)
 
     with box:
         app.render_widget("widget:entity_browser:context")
@@ -175,16 +175,16 @@ async def show_storage_item(ctx: ActionCtx) -> ActionResult:
     return ActionResult.navigate(app.url(f"/?entity={located.entity.id}"))
 
 
-# The display options: the top bar and the Settings page edit the same document,
+# The display options: the top bar and the Preferences page edit the same document,
 # kept for the user and synced by the org to their other machines.
-settings = app.document("settings", Settings)
+preferences = app.document("preferences", Preferences)
 
 
 class State:
     """Process-wide state (one client process serves one user)."""
 
     def __init__(self) -> None:
-        self.revision = 0  # counts the settings' changes: open pages follow it
+        self.revision = 0  # counts the preferences' changes: open pages follow it
 
     def changed(self) -> None:
         self.revision += 1
@@ -193,26 +193,26 @@ class State:
 state = State()
 
 
-def current_settings() -> Settings:
-    """The user's settings; the defaults when the stored document cannot be used."""
+def current_preferences() -> Preferences:
+    """The user's preferences; the defaults when the stored document cannot be used."""
     try:
-        return settings.load()
+        return preferences.load()
     except DocumentInvalid as e:
-        log.warning("entity browser: using the default settings: %s", e)
-        return Settings()
+        log.warning("entity browser: using the default preferences: %s", e)
+        return Preferences()
 
 
-def save_settings(**changes: Any) -> Settings:
-    """Change some settings (the top bar's options) and save them."""
-    value = Settings.model_validate(current_settings().model_dump() | changes)
-    settings.save(value)
+def save_preferences(**changes: Any) -> Preferences:
+    """Change some preferences (the top bar's options) and save them."""
+    value = Preferences.model_validate(current_preferences().model_dump() | changes)
+    preferences.save(value)
     state.changed()
     return value
 
 
-@settings.on_change
-def settings_changed_elsewhere(value: Settings) -> None:
-    """Another machine of the user changed (or deleted) the settings."""
+@preferences.on_change
+def preferences_changed_elsewhere(value: Preferences) -> None:
+    """Another machine of the user changed (or deleted) the preferences."""
     state.changed()
 
 

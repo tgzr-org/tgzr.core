@@ -8,12 +8,12 @@
 ``@app.page("/notes")``           ``/apps/example/notes``: add and remove notes
 ``@app.page("/notes/{index}")``   ``/apps/example/notes/0``: one note (path parameter)
 ``@app.page("/widgets")``         ``/apps/example/widgets``: every installed widget
-``@app.page("/settings")``        ``/apps/example/settings``: a user document, edited in a form
+``@app.page("/preferences")``        ``/apps/example/preferences``: a user document, edited in a form
 ``@app.page("/context")``         ``/apps/example/context``: the picked context (client API 3), a
                                   "Run Python here" button (``app.context.agent.run``)
 ``@app.on_context_change``        follow the context the user picks in the header
 ``app.require(Host)``             notifications through the window (desktop, browser or headless)
-``app.document(...)``  the app's settings: kept for the user, synced by the org to their other machines
+``app.document(...)``  the app's preferences: kept for the user, synced by the org to their other machines
 ``@app.header``        a note counter on every page (highlighted on the app's own), kept up to date by a binding
 ``@app.header_menu``   "New note" (a dialog) and "About"
 ``@app.right_panel``   its tab in the right drawer: the latest notes, a "New note" button (the menu's dialog),
@@ -56,18 +56,18 @@ app = NiceApp(
 )
 
 
-class Settings(BaseModel):
-    """What the user sets on the Settings page. Every field has a default:
-    they are the settings until the user saves something."""
+class Preferences(BaseModel):
+    """What the user sets on the Preferences page. Every field has a default:
+    they are the preferences until the user saves something."""
 
     panel_notes: int = Field(default=5, ge=1, le=20, description="Notes listed in the right panel")
     newest_first: bool = Field(default=False, description="List the newest note first on the Notes page")
     header_counter: bool = Field(default=True, description="Show the note counter in the header")
 
 
-# A user document: a file in the app's folder (apps/example/documents/settings.json),
+# A user document: a file in the app's folder (apps/example/documents/preferences.json),
 # synced by the org to the user's other machines. An app may declare several.
-settings = app.document("settings", Settings)
+preferences = app.document("preferences", Preferences)
 
 
 class State:
@@ -77,23 +77,23 @@ class State:
         self.notes = NoteStore(None)
         self.ready_at: float | None = None
         self.connections = 0
-        self.settings_changes = 0  # counts the changes of the settings: open pages follow it
+        self.preferences_changes = 0  # counts the changes of the preferences: open pages follow it
         # The header counter follows it with a binding: the header is only rebuilt when the page changes.
         self.header_counter = True
 
-    def settings_changed(self) -> None:
-        """The settings changed (here or on another machine): the pages follow."""
-        self.settings_changes += 1
-        self.header_counter = current_settings().header_counter
+    def preferences_changed(self) -> None:
+        """The preferences changed (here or on another machine): the pages follow."""
+        self.preferences_changes += 1
+        self.header_counter = current_preferences().header_counter
 
 
-def current_settings() -> Settings:
-    """The user's settings; the defaults when the stored document cannot be used."""
+def current_preferences() -> Preferences:
+    """The user's preferences; the defaults when the stored document cannot be used."""
     try:
-        return settings.load()
+        return preferences.load()
     except DocumentInvalid as e:
-        log.warning("example app: using the default settings: %s", e)
-        return Settings()
+        log.warning("example app: using the default preferences: %s", e)
+        return Preferences()
 
 
 state = State()
@@ -109,17 +109,17 @@ def open_store() -> None:
     # The org's apps/ folder belongs to plugins (D51); no home only in tests.
     path = apps_dir / app.name / "notes.json" if apps_dir is not None else None
     state.notes = NoteStore(path)
-    state.header_counter = current_settings().header_counter
+    state.header_counter = current_preferences().header_counter
     log.info("example app: %d notes (%s)", state.notes.count, path or "in memory")
 
 
-@settings.on_change
-def settings_changed_elsewhere(value: Settings) -> None:
-    """Another machine of the user changed (or deleted) the settings, and a
+@preferences.on_change
+def preferences_changed_elsewhere(value: Preferences) -> None:
+    """Another machine of the user changed (or deleted) the preferences, and a
     sync brought them here. This runs outside any page: only note it, the
-    open pages follow ``state.settings_changes``."""
-    state.settings_changed()
-    log.info("example app: settings received from the org: %s", value)
+    open pages follow ``state.preferences_changes``."""
+    state.preferences_changed()
+    log.info("example app: preferences received from the org: %s", value)
 
 
 @app.startup
@@ -138,7 +138,7 @@ def count_connection() -> None:
 @app.header
 def note_counter(shown: NiceApp, path: str) -> None:
     """On every page, whichever app is shown: highlighted on the example's own pages.
-    Hidden while the user's settings say so (bound: it follows a change at once)."""
+    Hidden while the user's preferences say so (bound: it follows a change at once)."""
     mine = shown is app
     with ui.link(target=app.url("/notes")).classes("no-underline").bind_visibility_from(state, "header_counter"):
         chip = ui.chip(icon="sticky_note_2", color="white", text_color="primary" if mine else "white")
@@ -161,7 +161,7 @@ def latest_panel(tab: ui.tab, shown: NiceApp, path: str) -> None:
     with ui.row().classes("items-center justify-between w-full"):
         ui.label("Latest notes").classes("text-lg")
         ui.button("New note", icon="add", on_click=new_note_dialog).props("flat dense").mark("example-panel-new")
-    latest_notes(LatestNotesOptions(limit=current_settings().panel_notes))
+    latest_notes(LatestNotesOptions(limit=current_preferences().panel_notes))
     ui.link("All notes", app.url("/notes"))
 
 
@@ -210,7 +210,7 @@ async def main_page() -> None:
     with ui.row().classes("gap-4"):
         ui.link("Notes", app.url("/notes")).mark("example-go-notes")
         ui.link("Widgets", app.url("/widgets")).mark("example-go-widgets")
-        ui.link("Settings", app.url("/settings")).mark("example-go-settings")
+        ui.link("Preferences", app.url("/preferences")).mark("example-go-preferences")
         ui.link("All apps", "/")
     ui.label("This app's own widget, embedded by its id:").classes("mt-4 opacity-70")
     app.render_widget(app.widget_id("note_count"))
@@ -237,7 +237,7 @@ def notes_page() -> None:
         notes = list(enumerate(state.notes.all()))  # with their index: the links and Remove use it
         if not notes:
             ui.label("No note yet.").classes("opacity-70").mark("example-no-notes")
-        if current_settings().newest_first:
+        if current_preferences().newest_first:
             notes.reverse()
         for i, note in notes:
             with ui.row().classes("items-center gap-2").mark(f"example-note-{i}"):
@@ -306,51 +306,51 @@ def widgets_page() -> None:
         ui.label(str(e)).classes("text-negative").mark("example-missing-widget")
 
 
-@app.page("/settings", title="Settings")
-def settings_page() -> None:
-    """The app's settings, a user document: saved in the app's folder at once,
+@app.page("/preferences", title="Preferences")
+def preferences_page() -> None:
+    """The app's preferences, a user document: saved in the app's folder at once,
     then synced by the org; deleting it gives the defaults again, everywhere."""
-    ui.label("Settings").classes("text-2xl")
+    ui.label("Preferences").classes("text-2xl")
     ui.label("Kept for you in this org: saved on this machine, then synced to your other ones.").classes("opacity-70")
-    seen = state.settings_changes
+    seen = state.preferences_changes
 
     def changed(message: str) -> None:
         nonlocal seen
-        state.settings_changed()
-        seen = state.settings_changes
+        state.preferences_changed()
+        seen = state.preferences_changes
         ui.notify(message, type="positive")
         form.refresh()
 
-    def save(value: Settings) -> None:
-        settings.save(value)
-        changed("Settings saved")
+    def save(value: Preferences) -> None:
+        preferences.save(value)
+        changed("Preferences saved")
 
     def revert() -> None:
-        settings.delete()
-        changed("Back to the default settings")
+        preferences.delete()
+        changed("Back to the default preferences")
 
     @ui.refreshable
     def form() -> None:
         try:
-            value, own = settings.load(), settings.exists()
+            value, own = preferences.load(), preferences.exists()
         except DocumentInvalid as e:  # e.g. saved by another version of the app: Revert is the way out
-            ui.label(f"The stored settings cannot be used: {e}").classes("text-negative").mark(
-                "example-settings-invalid"
+            ui.label(f"The stored preferences cannot be used: {e}").classes("text-negative").mark(
+                "example-preferences-invalid"
             )
             value, own = None, True
         if value is not None:
-            ui.label("Your own settings." if own else "The default settings.").classes("opacity-70").mark(
-                "example-settings-state"
+            ui.label("Your own preferences." if own else "The default preferences.").classes("opacity-70").mark(
+                "example-preferences-state"
             )
-            PydanticForm(value, on_submit=save).mark("example-settings-form")
+            PydanticForm(value, on_submit=save).mark("example-preferences-form")
         ui.button("Revert to default", icon="restart_alt", on_click=revert).props("flat").mark(
-            "example-settings-revert"
+            "example-preferences-revert"
         ).set_enabled(own)
 
-    def follow() -> None:  # settings received from the org while the page is open
+    def follow() -> None:  # preferences received from the org while the page is open
         nonlocal seen
-        if state.settings_changes != seen:
-            seen = state.settings_changes
+        if state.preferences_changes != seen:
+            seen = state.preferences_changes
             form.refresh()
 
     form()

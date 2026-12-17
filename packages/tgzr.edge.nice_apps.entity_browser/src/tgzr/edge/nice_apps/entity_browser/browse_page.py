@@ -18,10 +18,10 @@ from nicegui import background_tasks, run, ui
 from nicegui.events import KeyEventArguments
 from tgzr.edge.nice_apps.entity_browser.app import (
     app,
-    current_settings,
+    current_preferences,
     detail_pane,
     entity_menu,
-    save_settings,
+    save_preferences,
     state,
 )
 from tgzr.edge.nice_apps.entity_browser.model import (
@@ -76,7 +76,7 @@ async def browse_page(entity: str | None = None) -> None:
     cols = Columns()
     types: dict[str, Any] = {}
     containers: set[str] = set()
-    opts = current_settings()
+    opts = current_preferences()
     seen = state.revision
     first = {"render": True}  # the address the page opened with is replaced, not pushed
     widths: list[int] = []  # per open column, once resized; the others use the default width
@@ -320,7 +320,7 @@ async def browse_page(entity: str | None = None) -> None:
     async def set_option(**changes: Any) -> None:
         nonlocal opts, seen
         before = opts
-        opts = save_settings(**changes)
+        opts = save_preferences(**changes)
         seen = state.revision
         await apply(before)
 
@@ -332,11 +332,11 @@ async def browse_page(entity: str | None = None) -> None:
         options.refresh()
         search_tools.refresh()
 
-    def follow() -> None:  # changed from the Settings page, or on another machine
+    def follow() -> None:  # changed from the Preferences page, or on another machine
         nonlocal opts, seen
         if state.revision != seen:
             seen = state.revision
-            before, opts = opts, current_settings()
+            before, opts = opts, current_preferences()
             asyncio.ensure_future(apply(before))
 
     async def open_context() -> bool:

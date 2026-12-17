@@ -14,13 +14,13 @@
 ``/plugins``                    the apps, the refused plugins, the services
 ``/packages``                   your own packages (an overlay on the org's UI lock)
 ``/updates``                    the org's UI environment against the running one
-``/settings``                   the client's settings (a user document)
+``/preferences``                   the client's preferences (a user document)
 ``/themes_editor``              the theme editor
 ==============================  ==================================================
 
 It provides the :class:`~.host.Host` service and the
 :class:`~.installer.PackageInstaller` service, and keeps the ``context``,
-``theme``, ``settings`` and ``packages`` user documents. Built by
+``theme``, ``preferences`` and ``packages`` user documents. Built by
 :func:`build_app` once per client (no module-level app).
 """
 
@@ -50,7 +50,7 @@ from tgzr.libs.nice.tools.themes import ThemeEditor, ThemeSwitcher
 from tgzr.orgs.contract.builtins import access, entities, environments
 from tgzr.orgs.contract.builtins import org as org_contract
 
-__all__ = ["ManageSettings", "ThemeDocument", "build_app", "entity_object"]
+__all__ = ["ManagePreferences", "ThemeDocument", "build_app", "entity_object"]
 
 
 class ActionsDocument(BaseModel):
@@ -68,14 +68,14 @@ class ThemeDocument(BaseModel):
     config: dict[str, Any] | None = None
 
 
-class ManageSettings(BaseModel):
-    """The user's settings of the client, on the Settings page."""
+class ManagePreferences(BaseModel):
+    """The user's preferences of the client, on the Preferences page."""
 
     theme_selector_in_header: bool = Field(default=True, description="Show the theme selector in the header")
 
 
 class HeaderPrefs:
-    """What the header shows, kept up to date with the settings (the header binds to it)."""
+    """What the header shows, kept up to date with the preferences (the header binds to it)."""
 
     def __init__(self) -> None:
         self.theme_selector = True
@@ -173,7 +173,7 @@ def build_app() -> NiceApp:
             runtime.ui_env.watch()
 
     theme_document = app.document("theme", ThemeDocument)
-    settings_document = app.document("settings", ManageSettings)
+    preferences_document = app.document("preferences", ManagePreferences)
     context_document = app.document("context", ContextDocument)
     packages_document = app.document("packages", UserPackages)
     actions_document = app.document("actions", ActionsDocument)
@@ -217,22 +217,22 @@ def build_app() -> NiceApp:
     def rt() -> ClientRuntime:
         return app.context.runtime
 
-    def current_settings() -> tuple[ManageSettings, str | None]:
+    def current_preferences() -> tuple[ManagePreferences, str | None]:
         try:
-            return settings_document.load(), None
+            return preferences_document.load(), None
         except DocumentInvalid as e:
-            return ManageSettings(), str(e)
+            return ManagePreferences(), str(e)
 
-    def settings_changed(_value: Any = None) -> None:
-        value = current_settings()[0]
+    def preferences_changed(_value: Any = None) -> None:
+        value = current_preferences()[0]
         header_prefs.theme_selector = value.theme_selector_in_header
         header_prefs.revision += 1
 
-    settings_document.on_change(settings_changed)
+    preferences_document.on_change(preferences_changed)
 
     @app.setup
     def _setup() -> None:
-        settings_changed()
+        preferences_changed()
         rt().context.bind_document(context_document)
         if rt().ui_env is not None:
             rt().ui_env.packages_document = packages_document  # type: ignore[union-attr]
@@ -946,23 +946,23 @@ def build_app() -> NiceApp:
             status.update_available or status.restart_ready or env.phase is Phase.BUILT
         )
 
-    # -- settings and themes ------------------------------------------------------------
+    # -- preferences and themes ------------------------------------------------------------
 
-    @app.page("/settings", title="Settings")
-    def settings_page() -> None:
-        ui.label("Settings").classes("text-2xl")
-        value, error = current_settings()
+    @app.page("/preferences", title="Preferences")
+    def preferences_page() -> None:
+        ui.label("Preferences").classes("text-2xl")
+        value, error = current_preferences()
         if error:
-            ui.label(f"Your saved settings cannot be read ({error}): the defaults are shown.").classes(
+            ui.label(f"Your saved preferences cannot be read ({error}): the defaults are shown.").classes(
                 "text-warning"
-            ).mark("settings-invalid")
+            ).mark("preferences-invalid")
 
-        def save(new: ManageSettings) -> None:
-            settings_document.save(new)
-            settings_changed()
+        def save(new: ManagePreferences) -> None:
+            preferences_document.save(new)
+            preferences_changed()
             ui.notify("Saved", type="positive")
 
-        PydanticForm(value, on_submit=save).mark("settings-form")
+        PydanticForm(value, on_submit=save).mark("preferences-form")
 
     @app.page("/themes_editor")
     def themes_editor() -> None:

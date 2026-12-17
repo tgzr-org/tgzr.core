@@ -220,7 +220,7 @@ class HomePage:
             ui.button("Undo", icon="undo", on_click=self.undo).props("flat").mark("home-undo").set_enabled(
                 self.undo_doc is not None
             )
-            ui.button("Settings", icon="settings", on_click=lambda: ui.navigate.to(app.url("/settings"))).props("flat")
+            ui.button("Preferences", icon="settings", on_click=lambda: ui.navigate.to(app.url("/preferences"))).props("flat")
             ui.button("Done", icon="check", on_click=lambda: self.set_editing(False)).mark("home-done")
 
     def grid(self, grid: str, classes: str) -> ui.element:
@@ -628,8 +628,8 @@ def home_page() -> None:
 @app.header_menu
 def header_menu() -> None:
     ui.menu_item("Edit home screen", on_click=edit_from_menu).mark("home-menu-edit")
-    ui.menu_item("Home screen settings", on_click=lambda: ui.navigate.to(app.url("/settings"))).mark(
-        "home-menu-settings"
+    ui.menu_item("Home screen preferences", on_click=lambda: ui.navigate.to(app.url("/preferences"))).mark(
+        "home-menu-preferences"
     )
     ui.menu_item("Home screen help", on_click=help_dialog).mark("home-menu-help")
 

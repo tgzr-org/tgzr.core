@@ -23,16 +23,16 @@ the app makes itself the client's **launcher** (its `/`), in place of the builti
     started**, whenever you want them;
   - **Help** (`widget:home_screen:help`): opens a popup explaining how to use the
     home screen (also **Home screen help** in the header's ⋮ menu);
-  - **Home screen settings** (`widget:home_screen:settings`): opens the settings page.
+  - **Home screen preferences** (`widget:home_screen:preferences`): opens the preferences page.
 - **Welcome**: a click on the clock's welcome (or the Welcome widget) celebrates
   (the tile squashes, the tiles hop in a wave from it, fireworks, from
   `tgzr.libs.nice.tools.juice`) and opens **Getting started** ("Welcome to <org>"):
   first steps you tick when you consider them done, each tick celebrated, the last
   one with fireworks. Then the clock shows the time again; **Show the welcome
-  message on the clock** in the settings brings it back. The welcome and the
+  message on the clock** in the preferences brings it back. The welcome and the
   ticked steps are part of the synced layout (`show_welcome`, `welcome_steps`).
 - **Default layout**: until you change anything, the dock holds Help at the left,
-  the Clock in the center and Settings at the right, and the first screen holds a
+  the Clock in the center and Preferences at the right, and the first screen holds a
   shortcut per installed app, then one for the client's Manage app.
 
 ## Editing
@@ -45,13 +45,13 @@ A right click (or a long tap) on free space, or **Edit home screen** in the head
 - a right click, a long tap or the widget's ⋮ opens **Edit** (the widget, its
   columns and rows, its options), **Move to…** (the dock or another screen) and
   **Delete**;
-- the toolbar has **Add screen**, **Undo** (the last change), **Settings** and
+- the toolbar has **Add screen**, **Undo** (the last change), **Preferences** and
   **Done** (or Esc).
 
 A change that does not fit (outside the grid, over another widget, smaller or
 larger than the widget allows) is refused with a message.
 
-**Settings** (`/apps/home_screen/settings`): the screens' columns and rows and
+**Preferences** (`/apps/home_screen/preferences`): the screens' columns and rows and
 the dock's columns (shrinking is refused while widgets would fall outside), the
 size of the widgets' text and icons (50% to 200%), the
 opacity of the widgets' background and border (the widgets stay opaque), the

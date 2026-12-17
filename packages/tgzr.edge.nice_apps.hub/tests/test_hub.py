@@ -466,10 +466,10 @@ async def test_editable_installs_and_the_dev_environment(user: User, env):
     await user.should_see("applies when TGZR runs without it", marker="hub-dev-warning")
 
 
-async def test_settings_clear_the_cache(user: User, env):
+async def test_preferences_clear_the_cache(user: User, env):
     src, _ = env
-    await user.open("/apps/hub/settings")
-    await user.should_see(marker="hub-settings-cache")
+    await user.open("/apps/hub/preferences")
+    await user.should_see(marker="hub-preferences-cache")
     user.find(marker="hub-clear-cache").click()
     await user.should_see("Cache cleared")
     assert src.cleared == 1

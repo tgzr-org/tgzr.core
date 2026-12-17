@@ -764,7 +764,7 @@ def _(value: Prefs) -> None:
   `tgzr.libs.nice.controls.pydantic_ui` (`PydanticForm(prefs.load(),
   on_submit=prefs.save)`).
 
-The example app's Settings page (`tgzr.edge.nice_apps.example`) shows all of it.
+The example app's Preferences page (`tgzr.edge.nice_apps.example`) shows all of it.
 
 ## Files
 

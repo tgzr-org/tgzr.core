@@ -1,4 +1,4 @@
-"""The ``NiceApp``, its settings, and the state its pages, widget and panel follow.
+"""The ``NiceApp``, its preferences, and the state its pages, widget and panel follow.
 
 The unread counts come from the org (``messages.unread_counts``) at connect and again whenever
 the org says a delivery changed (``@app.on_org_events``, V3-D45): no polling of the org.
@@ -10,7 +10,7 @@ import logging
 from typing import Any
 
 from nicegui import run
-from tgzr.edge.nice_apps.messages.model import Settings
+from tgzr.edge.nice_apps.messages.model import Preferences
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.host import Host
@@ -34,7 +34,7 @@ entity_context = app.action_context(
     title="Message's entity",
     description="The entity a message is about (a dropdown in the message's view)",
 )
-settings = app.document("settings", Settings)
+preferences = app.document("preferences", Preferences)
 host = app.require(Host)
 
 
@@ -53,23 +53,23 @@ class State:
 state = State()
 
 
-def current_settings() -> Settings:
+def current_preferences() -> Preferences:
     try:
-        return settings.load()
+        return preferences.load()
     except DocumentInvalid as e:
-        log.warning("messages: using the default settings: %s", e)
-        return Settings()
+        log.warning("messages: using the default preferences: %s", e)
+        return Preferences()
 
 
-def save_settings(**changes: Any) -> Settings:
-    value = Settings.model_validate(current_settings().model_dump(by_alias=True) | changes)
-    settings.save(value)
+def save_preferences(**changes: Any) -> Preferences:
+    value = Preferences.model_validate(current_preferences().model_dump(by_alias=True) | changes)
+    preferences.save(value)
     state.changed()
     return value
 
 
-@settings.on_change
-def _settings_changed(_value: Settings) -> None:
+@preferences.on_change
+def _preferences_changed(_value: Preferences) -> None:
     state.changed()
 
 
@@ -108,7 +108,7 @@ async def _deliveries(events: list[Any]) -> None:
     and a desktop notification for new messages."""
     await run.io_bound(refresh_counts)
     arrived = [e for e in events if e.event_type == "messages.Delivery.Delivered"]
-    if arrived and current_settings().notify:
+    if arrived and current_preferences().notify:
         try:
             title = "A new message" if len(arrived) == 1 else f"{len(arrived)} new messages"
             host.get().notify(title, f"{state.counts.total} unread")

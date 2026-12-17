@@ -18,7 +18,7 @@ results stay until their close button or Escape.
 It only uses the `entities` queries (`children`, `search`, `path`, `types`):
 the org filters every row by read access, so it shows what the user can read.
 The display options are a user document (`settings`), edited from the top bar
-or the Settings page.
+or the Preferences page.
 
 Optional: install it from the hub. It is not provided to every member.
 

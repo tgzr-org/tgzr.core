@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, JsonValue
 
 DOCK = "dock"
 DEFAULT_COLOR = "#5c6bc0"
-# Screen colors offered by the settings page and given to new screens in turn.
+# Screen colors offered by the preferences page and given to new screens in turn.
 PALETTE = ("#5c6bc0", "#26a69a", "#ef6c00", "#ab47bc", "#42a5f5", "#d4e157", "#ec407a", "#8d6e63")
 
 DOCK_HEIGHT = 96  # pixels
@@ -402,14 +402,14 @@ def move_screen(doc: HomeScreens, old_index: int, new_index: int) -> HomeScreens
 # -- defaults -------------------------------------------------------------------------
 
 
-def default_dock(dock_columns: int, help_widget: str, clock_widget: str, settings_widget: str) -> list[Placement]:
+def default_dock(dock_columns: int, help_widget: str, clock_widget: str, preferences_widget: str) -> list[Placement]:
     """The dock before the user sets one up: help at the left, a clock in the
-    center, settings at the right. A small dock drops the clock, then the
-    settings. Its ids are stable."""
+    center, preferences at the right. A small dock drops the clock, then the
+    preferences. Its ids are stable."""
     dock = [Placement(id="default-help", widget=help_widget, col=0)]
     if dock_columns >= 2:
-        dock.append(Placement(id="default-settings", widget=settings_widget, col=dock_columns - 1))
-    free = dock_columns - 2  # the columns between help and settings
+        dock.append(Placement(id="default-preferences", widget=preferences_widget, col=dock_columns - 1))
+    free = dock_columns - 2  # the columns between help and preferences
     if free >= 1:
         span = min(2, free)
         col = max(1, (dock_columns - span) // 2)

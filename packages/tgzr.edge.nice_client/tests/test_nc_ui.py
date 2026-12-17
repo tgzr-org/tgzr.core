@@ -1,6 +1,6 @@
 """The client's UI with NiceGUI's user simulation, against a live org: the
 shell, the context picker, the deep link, the Manage pages (Environments,
-Access, Modules, Plugins, Settings), the signed-out page."""
+Access, Modules, Plugins, Preferences), the signed-out page."""
 
 from __future__ import annotations
 
@@ -132,7 +132,7 @@ async def test_modules_and_run_a_query(user: User, started):
     await user.should_see(marker="run-json")
 
 
-async def test_plugins_overview_and_settings(user: User, started):
+async def test_plugins_overview_and_preferences(user: User, started):
     await user.open("/apps/manage/plugins")
     await user.should_see(marker="plugins-loaded")
     await user.should_see(marker="services")
@@ -147,8 +147,8 @@ async def test_plugins_overview_and_settings(user: User, started):
     await user.should_see("tgzr.edge.home_manager 9.1")
     await user.should_see("UI environment: the dev repo's", marker="home-ui-env")
     await user.should_see(marker="home-client")
-    await user.open("/apps/manage/settings")
-    await user.should_see(marker="settings-form")
+    await user.open("/apps/manage/preferences")
+    await user.should_see(marker="preferences-form")
 
 
 async def test_signed_out_page_signs_in_through_the_agent(user: User, nc_live):

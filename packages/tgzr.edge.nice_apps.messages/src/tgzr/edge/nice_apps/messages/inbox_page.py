@@ -8,7 +8,7 @@ from typing import Any
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.messages import views
-from tgzr.edge.nice_apps.messages.app import app, current_settings, save_settings, session, state
+from tgzr.edge.nice_apps.messages.app import app, current_preferences, save_preferences, session, state
 from tgzr.edge.nice_apps.messages.compose import compose
 from tgzr.libs.nice.controls.mentions import Suggestion
 from tgzr.libs.nice.controls.pydantic_ui import PydanticDialog
@@ -87,7 +87,7 @@ class Inbox:
     @ui.refreshable_method
     def toolbar(self) -> None:
         f = self.filter
-        settings = current_settings()
+        preferences = current_preferences()
         with ui.row().classes("w-full items-center gap-2 no-wrap"):
             ui.button("New", icon="edit", on_click=self.new_message).props("color=primary").mark("messages-new")
             search = ui.input(placeholder="Search", value=f.text).props("dense clearable debounce=400 outlined")
@@ -104,7 +104,7 @@ class Inbox:
             ui.switch(
                 "Archived", value=f.include_archived, on_change=lambda e: self.set_filter(include_archived=e.value)
             ).mark("messages-show-archived")
-            ui.switch("By category", value=settings.group_by_category, on_change=lambda e: self.group(e.value)).mark(
+            ui.switch("By category", value=preferences.group_by_category, on_change=lambda e: self.group(e.value)).mark(
                 "messages-group"
             )
         self.summary()
@@ -143,7 +143,7 @@ class Inbox:
             await self.replace_filter(result)
 
     def group(self, on: bool) -> None:
-        save_settings(group_by_category=on)  # state.changed(): the list follows
+        save_preferences(group_by_category=on)  # state.changed(): the list follows
 
     @ui.refreshable_method
     def message_list(self) -> None:
@@ -155,11 +155,11 @@ class Inbox:
                 "opacity-60 p-4"
             ).mark("messages-empty")
             return
-        settings = current_settings()
+        preferences = current_preferences()
         with ui.list().props("separator").classes("w-full").mark("messages-list"):
-            if not settings.group_by_category:
+            if not preferences.group_by_category:
                 for row in self.rows:
-                    self.item(row, settings)
+                    self.item(row, preferences)
                 return
             groups: dict[str, list[contract.DeliveryRow]] = defaultdict(list)
             for row in self.rows:
@@ -174,17 +174,17 @@ class Inbox:
                     .mark(f"messages-group-{category or 'inbox'}")
                 ):
                     with ui.item_section().props("avatar"):
-                        views.category_icon(settings, category)
+                        views.category_icon(preferences, category)
                     with ui.item_section():
                         ui.item_label(views.category_label(category) + (f" ({unread})" if unread else "")).classes(
                             "font-bold"
                         )
                 for row in rows:
-                    self.item(row, settings)
+                    self.item(row, preferences)
 
-    def item(self, row: contract.DeliveryRow, settings: Any) -> None:
+    def item(self, row: contract.DeliveryRow, preferences: Any) -> None:
         views.delivery_item(
-            row, settings, selected=row.id == self.selected, on_click=lambda _e=None, r=row: self.select(r)
+            row, preferences, selected=row.id == self.selected, on_click=lambda _e=None, r=row: self.select(r)
         )
 
     async def select(self, row: contract.DeliveryRow) -> None:
@@ -200,14 +200,14 @@ class Inbox:
         if row is None:
             ui.label("Select a message.").classes("opacity-60 p-4").mark("messages-none")
             return
-        settings = current_settings()
+        preferences = current_preferences()
         with ui.column().classes("w-full gap-2 py-2").mark("messages-view"):
             ui.label(row.subject or views.ERASED).classes("text-xl").mark("messages-view-subject")
             with ui.row().classes("items-center gap-2 text-sm"):
                 ui.label(f"From {row.sender_name}").mark("messages-view-from")
                 ui.label(row.sent_at.astimezone().strftime("%Y-%m-%d %H:%M")).classes("opacity-60")
                 with ui.row().classes("items-center gap-1"):
-                    views.category_icon(settings, row.category)
+                    views.category_icon(preferences, row.category)
                     ui.label(views.category_label(row.category)).mark("messages-view-category")
                 for tag in row.tags:
                     ui.chip(tag, icon="sell").props("dense outline").mark(f"messages-tag-{tag}")
