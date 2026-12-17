@@ -18,3 +18,6 @@ htmlcov/
 packages/*/src/**/_version.py
 # local tools downloaded for tests (Blender, PostgreSQL data)
 .tools/
+
+# Org secrets: generated or provided per org, never committed
+secrets/
