@@ -2,6 +2,12 @@
 title = "Talky"
 tagline = "Conversations about the work, right where the work is"
 publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+screenshots = [
+    "hub_assets/talky-right-panel-anonymized.jpeg",
+    "hub_assets/talky-conv-anonymized.jpeg",
+    "hub_assets/talky-shortcuts.png",
+]
 topics = ["communication", "productivity"]
 provides = [
     "“Talk about this” on any entity: its conversation opens in the right drawer",

@@ -3,6 +3,11 @@ title = "Discover TGZR"
 tagline = "Interactive stories that present TGZR"
 publisher = "TGZR"
 icon = "hub_assets/icon.svg"
+screenshots = [
+    "hub_assets/screenshot-intro.png",
+    "hub_assets/screenshot-meet.png",
+    "hub_assets/screenshot-familiar.png",
+]
 topics = ["examples", "communication"]
 provides = [
     "Stories to present TGZR, slide by slide, with interactive parts",
