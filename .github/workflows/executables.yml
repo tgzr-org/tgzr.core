@@ -4,7 +4,7 @@
 #   executables are built for that version and attached to the release.
 # - By hand (workflow_dispatch), for any version: the executables are kept as artifacts only.
 #
-# The packages are released by hand to the index (WORKLOG "Releases"); this workflow only builds
+# The packages are released by hand to the index (the WORKLOG's "Releases", in tgzr.pm.claude); this workflow only builds
 # the stubs. A stub embeds Python and installs the launcher tgzr.edge.bootstrap==<version>, which
 # installs tgzr.edge.desktop==<version> behind a splash on the first run: both must be on the index
 # first. The workflow checks them and refuses otherwise.
@@ -56,7 +56,7 @@ jobs:
           for dist in tgzr_edge_desktop tgzr_edge_bootstrap; do
             page="$(curl -fsS "$INDEX/+simple/${dist//_/-}/")"
             if ! printf '%s' "$page" | grep -q "$dist-$VERSION-"; then
-              echo "::error::${dist//_/.} $VERSION is not on $INDEX: upload the packages first (WORKLOG \"Releases\")"
+              echo "::error::${dist//_/.} $VERSION is not on $INDEX: upload the packages first (the WORKLOG's \"Releases\", in tgzr.pm.claude)"
               exit 1
             fi
           done

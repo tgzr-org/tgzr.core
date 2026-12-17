@@ -5,7 +5,7 @@
 # - On a published GitHub release (tag v<version>): pushes :<version> and :latest.
 # - By hand (workflow_dispatch): pushes :<version>, and :latest when asked.
 #
-# The packages are released by hand to the index first (WORKLOG "Releases"): the workflow
+# The packages are released by hand to the index first (the WORKLOG's "Releases", in tgzr.pm.claude): the workflow
 # checks that the version is there and refuses otherwise.
 name: image
 
@@ -61,7 +61,7 @@ jobs:
         run: |
           page="$(curl -fsS "$INDEX/+simple/tgzr-orgs-org/")"
           if ! printf '%s' "$page" | grep -q "tgzr_orgs_org-$VERSION-"; then
-            echo "::error::tgzr.orgs.org $VERSION is not on $INDEX: upload the packages first (WORKLOG \"Releases\")"
+            echo "::error::tgzr.orgs.org $VERSION is not on $INDEX: upload the packages first (the WORKLOG's \"Releases\", in tgzr.pm.claude)"
             exit 1
           fi
       - uses: actions/checkout@v7

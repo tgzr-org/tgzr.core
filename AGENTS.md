@@ -51,4 +51,4 @@ uv run tgzr.tools.devops skills sync --project-dir . # re-sync .claude/skills an
 
 ## Status
 
-See `WORKLOG.md` for the milestone status and the next step.
+See `WORKLOG.md` in `tgzr-org/tgzr.pm.claude` (the project's design and status repository) for the milestone status and the next step.

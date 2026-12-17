@@ -34,7 +34,7 @@ describes the package.
 | [`tgzr.edge.nice_brandings.example`](packages/tgzr.edge.nice_brandings.example) | Example branding plugin |
 
 Later milestones add the event store, the org, the contracts, the agent, the
-desktop, the DCC and farm integrations (see `WORKLOG.md`).
+desktop, the DCC and farm integrations (see `WORKLOG.md` in `tgzr-org/tgzr.pm.claude`).
 
 ## License
 

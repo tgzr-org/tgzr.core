@@ -148,7 +148,7 @@ def build_image(repo: Path, plan: ImageBuild, *, index: str = DEFAULT_INDEX, ver
     then the docker commands. Returns the image tags."""
     which("docker")
     if version and not on_index(index, version):
-        raise CiError(f'{ORG} {version} is not on {index}: upload the packages first (WORKLOG "Releases")')
+        raise CiError(f'{ORG} {version} is not on {index}: upload the packages first (WORKLOG "Releases", in tgzr.pm.claude)')
     if plan.wheels:
         out = repo / "deploy" / "build" / "docker-wheels"
         shutil.rmtree(out, ignore_errors=True)

@@ -19,7 +19,7 @@ Commands (run from the repository root with ``uv run python tools/release.py``):
     tree is never changed; CI passes ``--in-place`` because its checkout is
     thrown away. Nothing is uploaded unless ``--publish`` is given.
 
-Releases are made by hand (WORKLOG "Releases"): build, upload the wheels, then push the
+Releases are made by hand (the WORKLOG's "Releases", in tgzr.pm.claude): build, upload the wheels, then push the
 tag ``v<version>``; a GitHub release on that tag builds the tgzr executables.
 """
 
