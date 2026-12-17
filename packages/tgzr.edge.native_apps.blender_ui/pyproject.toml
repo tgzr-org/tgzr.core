@@ -1,22 +1,21 @@
 [project]
 name = "tgzr.edge.native_apps.blender_ui"
 dynamic = ["version"]
-description = "AppUI inside Blender for Native Apps (V3-D70): popups, the progress bar and ask dialogs built from a pydantic form; the headless UI in background mode"
+description = "Deprecated: renamed tgzr.edge.native_apps.blender_appui; this package only depends on it and prints a deprecation warning"
 readme = "README.md"
 requires-python = ">=3.10"  # runs on Blender's own Python (Blender 3.x: Python 3.10)
 license-files = ["LICENSE"]
 dependencies = [
-    "pydantic>=2.7",
-    "tgzr.libs.app_ui",
+    "tgzr.edge.native_apps.blender_appui",
     "tgzr.libs.services",
 ]  # bpy comes with Blender
 
 # Loaded by tgzr.orgs.connect.script.current inside Blender started by Native Apps (runtime "app").
 [project.entry-points."tgzr.edge.services"]
-blender_app_ui = "tgzr.edge.native_apps.blender_ui:SERVICES"
+blender_ui = "tgzr.edge.native_apps.blender_ui:SERVICES"  # provides nothing: loading it prints the deprecation warning
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.native_apps.blender_ui/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

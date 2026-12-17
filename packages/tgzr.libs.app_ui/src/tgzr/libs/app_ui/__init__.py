@@ -4,7 +4,7 @@
 * :class:`AppUI`: ``notify``, ``progress`` and ``ask``. ``ask`` takes a callback: an app's
   dialog may not block Python code (Blender's does not). Each app's UI package implements it
   at ``DEFAULT`` priority for the runtime ``"app"`` (Blender:
-  ``tgzr.edge.native_apps.blender_ui``); a studio replaces it at ``PROD``. Code gets it with
+  ``tgzr.edge.native_apps.blender_appui``); a studio replaces it at ``PROD``. Code gets it with
   ``tgzr.orgs.connect.script.current.service(AppUI)``.
 * :class:`HeadlessUI`: background runs and scripts: one JSON line per notification and
   progress step, ``ask`` answers at once or raises :class:`InputRequired`. It never waits.

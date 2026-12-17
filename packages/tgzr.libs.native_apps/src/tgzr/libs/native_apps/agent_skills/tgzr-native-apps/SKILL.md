@@ -183,10 +183,10 @@ native apps declares `runtimes=("script", "app")` (storage, entity collections) 
 `runtimes` (naming). **Talking to the artist** is `AppUI` (`tgzr.libs.app_ui`), the same in
 every app: `notify`, `progress`, and `ask(form, *, title, values=None, on_done)` with a pydantic
 form (`bool`, `int`, `float`, `str`, `Literal`/`Enum`, `Path`) and a callback (`None`:
-cancelled). Inside Blender, `tgzr.edge.native_apps.blender_ui` provides it (popups, the
+cancelled). Inside Blender, `tgzr.edge.native_apps.blender_appui` provides it (popups, the
 progress bar, a dialog per `ask`); in background mode, and in scripts, it prints JSON lines
 and `ask` answers at once from `values` or raises `InputRequired`. A package using `AppUI` in
-Blender depends on `tgzr.edge.native_apps.blender_ui`:
+Blender depends on `tgzr.edge.native_apps.blender_appui`:
 
 ```python
 from tgzr.libs.app_ui import AppUI

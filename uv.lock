@@ -13,6 +13,7 @@ members = [
     "tgzr-edge-home-manager",
     "tgzr-edge-naming-typed",
     "tgzr-edge-native-apps-blender",
+    "tgzr-edge-native-apps-blender-appui",
     "tgzr-edge-native-apps-blender-example",
     "tgzr-edge-native-apps-blender-ui",
     "tgzr-edge-nice-apps-demo-data",
@@ -3538,12 +3539,8 @@ requires-dist = [
 ]
 
 [[package]]
-name = "tgzr-edge-native-apps-blender-example"
-source = { editable = "packages/tgzr.edge.native_apps.blender_example" }
-
-[[package]]
-name = "tgzr-edge-native-apps-blender-ui"
-source = { editable = "packages/tgzr.edge.native_apps.blender_ui" }
+name = "tgzr-edge-native-apps-blender-appui"
+source = { editable = "packages/tgzr.edge.native_apps.blender_appui" }
 dependencies = [
     { name = "pydantic" },
     { name = "tgzr-libs-app-ui" },
@@ -3554,6 +3551,24 @@ dependencies = [
 requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tgzr-libs-app-ui", editable = "packages/tgzr.libs.app_ui" },
+    { name = "tgzr-libs-services", editable = "packages/tgzr.libs.services" },
+]
+
+[[package]]
+name = "tgzr-edge-native-apps-blender-example"
+source = { editable = "packages/tgzr.edge.native_apps.blender_example" }
+
+[[package]]
+name = "tgzr-edge-native-apps-blender-ui"
+source = { editable = "packages/tgzr.edge.native_apps.blender_ui" }
+dependencies = [
+    { name = "tgzr-edge-native-apps-blender-appui" },
+    { name = "tgzr-libs-services" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-edge-native-apps-blender-appui", editable = "packages/tgzr.edge.native_apps.blender_appui" },
     { name = "tgzr-libs-services", editable = "packages/tgzr.libs.services" },
 ]
 
