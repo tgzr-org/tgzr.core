@@ -553,9 +553,14 @@ class OrgSession:
             json_body={"topic": topic, "object": obj, "data": dict(data or {})},
         )
 
-    def live_presence(self) -> list[str]:
-        """The members online now (``GET /live/presence``)."""
-        return list(self._request("GET", "/live/presence", safe_to_retry=True).json()["online"])
+    def live_presence(self) -> dict[str, str]:
+        """The members seen now -> ``online`` or ``focused`` (``GET /live/presence``)."""
+        return dict(self._request("GET", "/live/presence", safe_to_retry=True).json()["members"])
+
+    def live_set_presence(self, mode: str, until: float | None = None) -> None:
+        """Set the caller's presence mode: ``online``, or ``focused`` / ``hidden`` until a Unix
+        timestamp (``POST /live/presence``)."""
+        self._request("POST", "/live/presence", json_body={"mode": mode, "until": until}, safe_to_retry=True)
 
 
 def _shutdown_socket(response: httpx.Response) -> None:

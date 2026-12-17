@@ -4,14 +4,28 @@ reply quote, reactions and the thread link; its menu is the ``talky.message`` co
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import Any
 
 from nicegui import run, ui
-from tgzr.edge.nice_apps.talky.app import MessageRef, message_context, session, state
+from tgzr.edge.nice_apps.talky.app import (
+    Conversation,
+    MessageRef,
+    entity_context,
+    inbox,
+    message_context,
+    names,
+    pictures,
+    presence_of,
+    session,
+)
 from tgzr.edge.nice_client.actions import ActionMenu
-from tgzr.libs.nice.controls.mentions import render_mentions, to_display
+from tgzr.edge.nice_client.context import EntityRef
+from tgzr.libs.nice.controls.mentions import mentions, render_mentions, to_display
+from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR
 from tgzr.orgs.modules.talky.contract import Attachment, MessageRow
 
 EMOJIS = ["👍", "❤️", "😂", "🎉", "👀", "✅", "❌", "🙏", "🔥", "🤔"]
@@ -29,6 +43,28 @@ CSS = """
 .talky-body { overflow-wrap: anywhere; min-width: 0; }
 .talky-body .tgzr-mention { white-space: normal; }
 .talky-body p { margin: 0 0 0.3em 0; }
+.talky-message { border-radius: 4px; }
+.talky-message:hover { background: rgba(127, 127, 127, 0.08); }
+.talky-message .talky-hover { visibility: hidden; }
+.talky-message:hover .talky-hover { visibility: visible; }
+@keyframes talky-flash {
+  from { background: color-mix(in srgb, var(--q-primary) 35%, transparent); }
+  to { background: transparent; }
+}
+.talky-flash { animation: talky-flash 1.6s ease-out; }
+/* The composer: the buttons beside the message box when there is room, under it otherwise. */
+.talky-composer { container-type: inline-size; width: 100%; }
+.talky-composer-grid {
+  display: grid; gap: 2px 4px; align-items: center;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "input input input" "left . right";
+}
+.talky-c-left { grid-area: left; display: flex; align-items: center; }
+.talky-c-input { grid-area: input; min-width: 0; }
+.talky-c-right { grid-area: right; display: flex; align-items: center; }
+@container (min-width: 340px) {
+  .talky-composer-grid { grid-template-areas: "left input right"; align-items: end; }
+}
 """
 
 
@@ -51,12 +87,12 @@ def body_markdown(body: str) -> str:
     return _HERE.sub("**@here**", body)
 
 
-def ref(row: MessageRow) -> MessageRef:
+def ref(row: MessageRow, me: str | None) -> MessageRef:
     return MessageRef(
         id=row.id,
         entity_id=row.entity_id,
         author=row.author,
-        mine=row.author == state.me,
+        mine=row.author == me,
         deleted=row.deleted,
         thread_root=row.thread_root,
     )
@@ -96,69 +132,234 @@ def image(a: Attachment) -> None:
     ui.timer(0.01, fill, once=True)
 
 
+GROUP_SECONDS = 60  # a member's messages closer than this show under one header
+RECENT_HOURS = 24  # younger messages say "5 min ago" (the full date in a tooltip)
+
+
+def local(when: datetime) -> datetime:
+    return when.astimezone() if when.tzinfo is not None else when
+
+
+def full_time(when: datetime) -> str:
+    return local(when).strftime("%A %d %B %Y, %H:%M:%S")
+
+
+def when_text(when: datetime, now: datetime | None = None) -> str:
+    """``"just now"``, ``"5 min ago"``, ``"3 h ago"`` within a day; the date and time after."""
+    when = local(when)
+    now = now or datetime.now(when.tzinfo)
+    seconds = (now - when).total_seconds()
+    if seconds < RECENT_HOURS * 3600:
+        if seconds < 60:
+            return "just now"
+        if seconds < 3600:
+            return f"{int(seconds // 60)} min ago"
+        return f"{int(seconds // 3600)} h ago"
+    return when.strftime("%d %b %Y %H:%M" if when.year != now.year else "%d %b %H:%M")
+
+
+def grouped(row: MessageRow, previous: MessageRow | None) -> bool:
+    """Whether ``row`` shows under ``previous``'s header (same author, within a minute)."""
+    if previous is None or previous.author != row.author:
+        return False
+    return 0 <= (row.posted_at - previous.posted_at).total_seconds() < GROUP_SECONDS
+
+
+def avatar_color(member: str) -> str:
+    colors = [
+        "red-7",
+        "pink-7",
+        "purple-7",
+        "deep-purple-7",
+        "indigo-7",
+        "blue-8",
+        "cyan-8",
+        "teal-7",
+        "green-8",
+        "orange-9",
+        "brown-6",
+        "blue-grey-7",
+    ]
+    return colors[int(hashlib.sha1(member.encode()).hexdigest(), 16) % len(colors)]
+
+
+def avatar(member: str, name: str) -> None:
+    """The member's initial on their color, with the presence dot."""
+    with ui.element("div").classes("relative shrink-0").mark(f"talky-avatar-{member}"):
+        picture = pictures.get(member)
+        with ui.avatar(
+            color=None if picture else avatar_color(member), text_color="white", size="32px", font_size="15px"
+        ):
+            if picture:
+                ui.image(picture).classes("rounded-full").mark("talky-avatar-picture")
+            else:
+                ui.label((name[:1] or "?").upper()).classes("font-bold")
+        with ui.element("span").classes("absolute bottom-0 right-0"):
+            presence_dot(member)
+
+
+def mention_label(body: str | None, mention_id: str) -> str:
+    """The name a mention token shows in ``body`` (``member:<id>`` -> ``Zoe``)."""
+    return next((label for _kind, i, label in mentions(body or "") if i == mention_id), "")
+
+
 def message(
     row: MessageRow,
     *,
-    online: frozenset[str],
+    conv: Conversation,
     on_react: Callable[[MessageRow, str], Any],
     on_quote: Callable[[str], Any],
     on_thread: Callable[[MessageRow], Any] | None,
+    on_mention: Callable[[str, str], Any] | None = None,
     unread_line: bool = False,
+    compact: bool = False,
+    times: list[tuple[ui.label, datetime]] | None = None,
 ) -> None:
-    """One message of a timeline (``on_thread`` None: inside a thread)."""
+    """One message of a timeline (``on_thread`` None: inside a thread). ``compact``: under the
+    previous message's header (no avatar, name or time; the time shows on hover).
+    ``on_mention(member, name)``: the author's name or a member chip was clicked. ``times``
+    collects the "5 min ago" labels the view keeps true."""
     if unread_line:
         with ui.row().classes("w-full items-center gap-2 no-wrap").mark("talky-unread-line"):
             ui.separator().classes("grow min-w-0").props("color=negative")
             ui.label("New").classes("text-xs text-negative shrink-0")
-    with ui.column().classes("w-full gap-0 talky-message").mark(f"talky-message-{row.id}") as box:
+    with (
+        ui.row()
+        .classes("w-full gap-2 no-wrap items-start talky-message " + ("pt-0" if compact else "pt-2"))
+        .mark(f"talky-message-{row.id}") as box
+    ):
         box.props(f'id="talky-{row.id}"')
-        with ui.row().classes("w-full items-center gap-1 no-wrap min-w-0"):
-            dot = "bg-positive" if row.author in online else "bg-grey-5"
-            ui.element("span").classes(f"inline-block w-2 h-2 rounded-full {dot}").mark(
-                f"talky-presence-{row.author}"
-            ).tooltip("Online" if row.author in online else "Offline")
-            ui.label(row.author_name).classes("font-bold text-sm").mark("talky-author")
-            when = row.posted_at.strftime("%d %b %H:%M")
-            ui.label(when + (" (edited)" if row.edited_at else "")).classes("text-xs opacity-60")
-            ui.space()
-            if not row.deleted and message_context is not None:
-                with ui.button(icon="more_horiz").props("flat dense round size=sm").mark(f"talky-menu-{row.id}"):
-                    ActionMenu(message_context, item=ref(row))
-        if row.reply_to is not None:
-            quote = row.reply_to
-            text = quote.excerpt if quote.excerpt is not None else "(message removed)"
-            with (
-                ui.row()
-                .classes("w-full gap-1 no-wrap items-start pl-2 border-l-2 opacity-70 cursor-pointer text-xs")
-                .on("click", lambda _e=None, q=quote.id: on_quote(q))
-                .mark("talky-quote")
-            ):
-                ui.label(f"{quote.author_name}:").classes("font-bold")
-                ui.label(excerpt(text)).classes("ellipsis min-w-0")
-        if row.deleted:
-            ui.label("This message was deleted.").classes("italic opacity-60 text-sm").mark("talky-deleted")
-        elif row.body:
-            render_mentions(body_markdown(row.body)).classes("w-full text-sm talky-body").mark("talky-body")
-        if row.attachments and not row.deleted:
-            with ui.row().classes("gap-2"):
-                for a in row.attachments:
-                    image(a)
-        with ui.row().classes("gap-1 items-center"):
-            for emoji, members in row.reactions.items():
-                mine = state.me in members
-                names = ", ".join(state.names.get(m, "someone") for m in members)
-                chip = ui.chip(
-                    f"{emoji} {len(members)}",
-                    on_click=lambda _e=None, r=row, em=emoji: on_react(r, em),
-                    color="primary" if mine else None,
-                ).props("dense outline" if not mine else "dense")
-                chip.tooltip(names).mark(f"talky-reaction-{emoji}")
-            if on_thread is not None and row.thread_count:
-                ui.button(
-                    f"{row.thread_count} in thread",
-                    icon="forum",
-                    on_click=lambda _e=None, r=row: on_thread(r),
-                ).props("flat dense no-caps size=sm").mark(f"talky-thread-{row.id}")
+        with ui.element("div").classes("w-8 shrink-0 flex justify-center"):
+            if compact:
+                ui.label(local(row.posted_at).strftime("%H:%M")).classes(
+                    "text-[10px] opacity-60 talky-hover pt-1"
+                ).mark("talky-hover-time").tooltip(full_time(row.posted_at))
+            else:
+                avatar(row.author, row.author_name)
+        with ui.column().classes("grow gap-0 min-w-0 relative"):
+            if compact:  # no header row: the menu floats in the corner, shown on hover
+                header = ui.row().classes("absolute top-0 right-0 z-10 items-center gap-1 no-wrap")
+            else:
+                header = ui.row().classes("w-full items-center gap-1 no-wrap min-w-0")
+            with header:
+                if not compact:
+                    name = ui.label(row.author_name).classes("font-bold text-sm").mark("talky-author")
+                    if on_mention is not None:
+                        name.classes("cursor-pointer hover:underline").on(
+                            "click", lambda _e=None, r=row: on_mention(r.author, r.author_name)
+                        )
+                    when = ui.label(when_text(row.posted_at)).classes("text-xs opacity-60").mark("talky-when")
+                    when.tooltip(full_time(row.posted_at))
+                    if times is not None:
+                        times.append((when, row.posted_at))
+                if row.edited_at and not compact:
+                    ui.label("(edited)").classes("text-xs opacity-60").tooltip(f"Edited {full_time(row.edited_at)}")
+                if not compact:
+                    ui.space()
+                if not row.deleted and message_context is not None:
+                    with (
+                        ui.button(icon="more_horiz")
+                        .props("flat dense round size=sm")
+                        .classes("talky-hover" if compact else "")
+                        .mark(f"talky-menu-{row.id}")
+                    ):
+                        ActionMenu(message_context, item=ref(row, conv.me))
+            if row.reply_to is not None:
+                quote = row.reply_to
+                text = quote.excerpt if quote.excerpt is not None else "(message removed)"
+                with (
+                    ui.row()
+                    .classes("w-full gap-1 no-wrap items-start pl-2 border-l-2 opacity-70 cursor-pointer text-xs")
+                    .on("click", lambda _e=None, q=quote.id: on_quote(q))
+                    .mark("talky-quote")
+                ):
+                    ui.label(f"{quote.author_name}:").classes("font-bold")
+                    ui.label(excerpt(text)).classes("ellipsis min-w-0")
+            if row.deleted:
+                ui.label("This message was deleted.").classes("italic opacity-60 text-sm").mark("talky-deleted")
+            elif row.body:
+                holder = ui.element("span")  # holds an entity's menu (opened at its chip)
+
+                def clicked(mention_id: str, body: str = row.body, holder: ui.element = holder) -> None:
+                    if on_mention is not None and mention_id.startswith("member:"):
+                        member = mention_id.removeprefix("member:")
+                        on_mention(member, names.get(member) or mention_label(body, mention_id) or "someone")
+                    elif mention_id.startswith("entity:"):
+                        entity_menu(holder, text, mention_id.removeprefix("entity:"), mention_label(body, mention_id))
+
+                text = render_mentions(body_markdown(row.body), on_click=clicked)
+                text.classes("w-full text-sm talky-body").mark("talky-body")
+            if row.edited_at and compact:
+                ui.label("(edited)").classes("text-xs opacity-60").tooltip(f"Edited {full_time(row.edited_at)}")
+            if row.attachments and not row.deleted:
+                with ui.row().classes("gap-2"):
+                    for a in row.attachments:
+                        image(a)
+            if row.reactions or (on_thread is not None and row.thread_count):
+                with ui.row().classes("gap-1 items-center"):
+                    for emoji, members in row.reactions.items():
+                        mine = conv.me in members
+                        who = ", ".join(names.get(m, "someone") for m in members)
+                        chip = ui.chip(
+                            f"{emoji} {len(members)}",
+                            on_click=lambda _e=None, r=row, em=emoji: on_react(r, em),
+                            color="primary" if mine else None,
+                        ).props("dense outline" if not mine else "dense")
+                        chip.tooltip(who).mark(f"talky-reaction-{emoji}")
+                    if on_thread is not None and row.thread_count:
+                        ui.button(
+                            f"{row.thread_count} in thread",
+                            icon="forum",
+                            on_click=lambda _e=None, r=row: on_thread(r),
+                        ).props("flat dense no-caps size=sm").mark(f"talky-thread-{row.id}")
+
+
+def entity_menu(holder: ui.element, body: ui.element, entity_id: str, path: str) -> None:
+    """The actions of an entity named in a message (``talky.entity``), dropping from its chip:
+    the menu's Quasar ``target`` is the chip in that message's body."""
+    holder.clear()
+    code = path.rsplit(PATH_SEPARATOR, 1)[-1] if path else ""
+    chip = f'#{body.html_id} [data-mention="entity:{_SAFE_ID.sub("", entity_id)}"]'
+    with holder:
+        menu = ActionMenu(entity_context, item=EntityRef(id=entity_id, code=code, path=path))
+        menu.props["target"] = chip
+        menu.props["no-parent-event"] = True
+        menu.mark(f"talky-entity-menu-{entity_id}")
+    menu.open()
+
+
+PRESENCE_COLORS = {"online": "#43a047", "focused": "#ffa000", "offline": "#9e9e9e"}  # green, amber, grey
+PRESENCE_TEXT = {"online": "Online", "focused": "Focused", "offline": "Offline"}
+
+
+def presence_dot(member: str) -> None:
+    """A dot: green online, amber focused, grey offline (V3-D82). It follows by itself."""
+    with ui.element("span").classes("inline-flex").mark(f"talky-presence-{member}"):
+        for state, color in PRESENCE_COLORS.items():
+            dot = ui.element("span").classes("inline-block w-2.5 h-2.5 rounded-full border")
+            dot.style(f"background: {color}").props(f'data-presence="{state}"').tooltip(PRESENCE_TEXT[state])
+            dot.bind_visibility_from(inbox, "presence", backward=lambda _v, st=state: presence_of(member) == st)
+
+
+_SAFE_ID = re.compile(r"[^A-Za-z0-9_.:|@-]")
+
+
+def presence_css(members: Iterable[str]) -> str:
+    """Member chips' dots (``talky-chips``): grey, then green or amber for those seen (V3-D82)."""
+    rules = [
+        '.talky-chips .tgzr-mention[data-mention^="member:"]::before{content:"";display:inline-block;'
+        "width:.5rem;height:.5rem;border-radius:9999px;margin-right:.25rem;vertical-align:middle;"
+        f"background:{PRESENCE_COLORS['offline']}}}"
+    ]
+    for member in sorted(set(members)):
+        state = presence_of(member)
+        if state != "offline":
+            safe = _SAFE_ID.sub("", member)
+            rules.append(
+                f'.talky-chips .tgzr-mention[data-mention="member:{safe}"]::before'
+                f"{{background:{PRESENCE_COLORS[state]}}}"
+            )
+    return "<style>" + "".join(rules) + "</style>"
 
 
 def reaction_menu(on_pick: Callable[[str], Any]) -> ui.menu:

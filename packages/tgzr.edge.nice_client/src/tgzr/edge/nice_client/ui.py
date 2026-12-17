@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -44,6 +46,7 @@ from tgzr.libs.localserver import LaunchTokens, LocalAccessGuard, Principal, Sec
 from tgzr.libs.localserver.stop_notice import stop_notice_head
 from tgzr.libs.nice.layout.resize_handle import resize_handle
 from tgzr.libs.nice.tools.themes import Theme, ThemeError, ThemeManager, available_themes
+from tgzr.orgs.contract.builtins import avatar
 
 log = logging.getLogger("tgzr.edge.nice_client.ui")
 
@@ -379,7 +382,10 @@ class ShellView:
             ).mark("resize-left_drawer")
             self.nav = ui.column().classes("w-full gap-1")
 
-        with ui.right_drawer(value=False).props("bordered").mark("shell-right") as self.right_drawer:
+        # No padding of the drawer's own (NiceGUI gives 1rem, and the tab panel as much again):
+        # each panel has a small one and fills the drawer's height, so an app's panel can size
+        # itself with h-full and never makes the drawer scroll.
+        with ui.right_drawer(value=False).props("bordered").classes("!p-0").mark("shell-right") as self.right_drawer:
             self.right_drawer.props["width"] = RIGHT_DRAWER_WIDTH
             resize_handle(
                 lambda w: self.resize_drawer("right_drawer", w),
@@ -389,7 +395,7 @@ class ShellView:
                 max_width=DRAWER_MAX_WIDTH,
             ).mark("resize-right_drawer")
             with ui.row().classes("w-full h-full no-wrap gap-0"):
-                self.right_panels = ui.tab_panels().classes("grow").mark("right-panels")
+                self.right_panels = ui.tab_panels().classes("grow h-full").mark("right-panels")
                 self.right_tabs = ui.tabs().props("vertical dense switch-indicator").mark("right-tabs")
                 self.right_panels.bind_value(self.right_tabs, "value")
 
@@ -398,7 +404,7 @@ class ShellView:
             with self.right_tabs:
                 tab = ui.tab(a.name, label="", icon=a.icon).tooltip(a.title).mark(f"right-tab-{a.name}")
             with self.right_panels:
-                panel = ui.tab_panel(tab).mark(f"right-panel-{a.name}")
+                panel = ui.tab_panel(tab).classes("h-full !p-2").mark(f"right-panel-{a.name}")
             self.right[a.name] = (tab, panel)
         if self.right:
             self.right_tabs.set_value(next(iter(self.right)))
@@ -496,6 +502,8 @@ class ShellView:
                 toggle.set_visibility(visible and getattr(self.app.layout, name).toggle)  # type: ignore[union-attr]
             if visible:
                 el.value = getattr(self.panels(), name)
+            else:  # closed, not only hidden: an open drawer keeps its room in the layout.
+                el.value = False  # Signed out: not remembered, the app's panels come back as they were
 
     def panels(self) -> PanelState:
         assert self.app is not None
@@ -682,19 +690,30 @@ class ShellView:
             log.info("org unavailable: %s", e)
             self.show(org)
             return
-        self.show(org, Profile.from_me(me))
+        profile = Profile.from_me(me)
+        picture = await io(sync_avatar, s, profile)
+        self.show(org, profile, picture)
 
-    def show(self, org: dict[str, Any] | None, profile: Profile | None = None) -> None:
+    def show(self, org: dict[str, Any] | None, profile: Profile | None = None, picture: str | None = None) -> None:
         self.signed_in = org is not None
         self.org_label.set_text(org["organization"] if org else "")
         name = profile.display_name if profile else ""
         self.avatar_face.clear()
-        with self.avatar_face:
-            if profile is not None and profile.picture:
+        with self.avatar_face, ui.element("div").classes("relative"):
+            if picture:
                 with ui.avatar(size="32px").mark("avatar-picture"):
-                    ui.image(profile.picture)
+                    ui.image(picture)
             else:
-                ui.avatar((name[:1] or "?").upper(), text_color="primary", size="32px").mark("avatar-initial")
+                ui.avatar((name[:1] or "?").upper(), color="white", text_color="primary", size="32px").mark(
+                    "avatar-initial"
+                )
+            if org is not None:
+                self.presence_dot = (
+                    ui.element("span")
+                    .classes("absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border border-white")
+                    .mark("avatar-presence")
+                )
+                self.show_mode()
         self.user_card.clear()
         if org is not None:
             with self.user_card, ui.card().classes("gap-1 p-4 min-w-[16rem]"):
@@ -705,6 +724,9 @@ class ShellView:
                     ui.label(profile.subject).classes("text-sm opacity-70").mark("whoami")
                     ui.label(f"Groups: {', '.join(profile.groups) or 'none'}").classes("text-sm").mark("user-groups")
                 ui.label(f"{org['organization']} ({org['url']})").classes("text-sm opacity-70")
+                ui.separator()
+                self.presence_box = ui.column().classes("w-full gap-1").mark("presence-modes")
+                self.show_mode()
                 if self.rt.session is not None:
                     ui.button("Sign out", icon="logout", on_click=self.sign_out).props("flat bordered").classes(
                         "w-full"
@@ -712,10 +734,112 @@ class ShellView:
             self.show_switcher()
         self.apply_panels()
 
+    # -- presence mode and silenced notifications (V3-D82) ------------------------------
+
+    def show_mode(self) -> None:
+        """The avatar's dot and the user card's switches, for the current mode."""
+        live = self.rt.live
+        mode = live.current_mode() if live is not None else "online"
+        until = live.mode_until if live is not None else None
+        dot = getattr(self, "presence_dot", None)
+        if dot is not None:
+            dot.classes(
+                replace=f"absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border border-white {MODE_DOT[mode]}"
+            )
+            dot.props(f'data-mode="{mode}"')
+        box = getattr(self, "presence_box", None)
+        if box is None:
+            return
+        box.clear()
+        with box:
+            ui.label("Presence").classes("text-xs uppercase opacity-60")
+            for value, label, hint in PRESENCE_MODES:
+                current = value == mode
+                with ui.row().classes("w-full items-center gap-2 no-wrap").mark(f"presence-{value}"):
+                    ui.element("span").classes(f"w-2.5 h-2.5 rounded-full {MODE_DOT[value]}")
+                    with ui.column().classes("gap-0 grow"):
+                        ui.label(label).classes("text-sm" + (" font-bold" if current else ""))
+                        text = f"until {_clock(until)}" if current and until else hint
+                        ui.label(text).classes("text-xs opacity-60")
+                    if value == "online":
+                        if not current:
+                            ui.button("Set", on_click=lambda _e=None: self.set_mode("online")).props(
+                                "flat dense no-caps size=sm"
+                            ).mark("presence-set-online")
+                    else:
+                        for hours in MODE_HOURS:
+                            ui.button(
+                                f"{hours} h", on_click=lambda _e=None, v=value, h=hours: self.set_mode(v, h)
+                            ).props("flat dense no-caps size=sm").mark(f"presence-{value}-{hours}")
+            ui.separator()
+            silenced = self.rt.notifications_silenced()
+            with ui.row().classes("w-full items-center gap-2 no-wrap").mark("silence"):
+                ui.icon("notifications_off" if silenced else "notifications", size="sm").classes("opacity-70")
+                with ui.column().classes("gap-0 grow"):
+                    ui.label("Notifications").classes("text-sm")
+                    hint = f"silenced until {_clock(self.rt.notifications_silenced_until)}" if silenced else "on"
+                    ui.label(hint).classes("text-xs opacity-60").mark("silence-state")
+                if silenced:
+                    ui.button("Resume", on_click=lambda _e=None: self.silence(None)).props(
+                        "flat dense no-caps size=sm"
+                    ).mark("silence-resume")
+                else:
+                    for hours in MODE_HOURS:
+                        ui.button(f"{hours} h", on_click=lambda _e=None, h=hours: self.silence(h)).props(
+                            "flat dense no-caps size=sm"
+                        ).tooltip(f"Silence every app's notifications for {hours} h").mark(f"silence-{hours}")
+
+    async def set_mode(self, mode: str, hours: int | None = None) -> None:
+        until = time.time() + hours * 3600 if hours else None
+        live, session = self.rt.live, self.rt.session
+        try:
+            if live is not None:
+                await io(live.set_mode, mode, until)
+            elif session is not None:
+                await io(session.live_set_presence, mode, until)
+        except Exception as e:  # noqa: BLE001 - shown to the member
+            ui.notify(f"Could not change your presence: {e}", type="warning")
+            return
+        self.show_mode()
+
+    def silence(self, hours: int | None) -> None:
+        self.rt.notifications_silenced_until = time.time() + hours * 3600 if hours else None
+        self.show_mode()
+
     async def sign_out(self) -> None:
         if self.rt.session is not None:
             await io(self.rt.session.sign_out)
         ui.navigate.to(SIGNED_OUT)
 
 
-__all__ = ["ShellView", "build_ui", "create_app", "load_theme_manager", "prepare"]
+MODE_DOT = {"online": "bg-green-6", "focused": "bg-amber-7", "hidden": "bg-grey-6"}
+PRESENCE_MODES = (
+    ("online", "Online", "others see you online"),
+    ("focused", "Focused", "busy: others see you in amber"),
+    ("hidden", "Hidden", "others see you offline"),
+)
+MODE_HOURS = (1, 4, 8)
+
+
+def _clock(ts: float | None) -> str:
+    return datetime.fromtimestamp(ts).strftime("%H:%M") if ts else ""
+
+
+def sync_avatar(session: Any, profile: Profile) -> str | None:
+    """The member's picture from the ``avatar`` module (V3-D81), set first from the OIDC profile
+    when it changed. An org without the module gives the OIDC picture."""
+    if profile.member is None:
+        return profile.picture
+    try:
+        rows = session.query(avatar.avatars, avatar.AvatarsParams(members=[profile.member]))
+        current = rows[0].picture if rows else None
+        if profile.picture and profile.picture != current:
+            session.command(avatar.set_picture, avatar.SetPicture(picture=profile.picture))
+            current = profile.picture
+        return current
+    except Exception:  # noqa: BLE001 - the header still shows something
+        log.info("avatar: the org's avatar module did not answer", exc_info=True)
+        return profile.picture
+
+
+__all__ = ["ShellView", "build_ui", "create_app", "load_theme_manager", "prepare", "sync_avatar"]

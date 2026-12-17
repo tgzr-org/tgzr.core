@@ -116,7 +116,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.6`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `3.7`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -131,7 +131,7 @@ a `@setup` handler raises, or a service it requires cannot be given (see
 | `@app.header` | in the header on **every** page, whichever app is shown; called with `(shown: NiceApp, path: str)` | both |
 | `@app.on_org_events(*stream_types, debounce=0.3)` | the org's new events of those stream types (`"messages.Delivery"`), those received within `debounce` together, as a list of `StoredEvent`; only events the user may read arrive; one SSE connection per client serves every app (V3-D45). Refresh state and let pages follow | both |
 | `@app.header_menu` | in the header's ⋮ menu while one of the app's pages is shown | both |
-| `@app.on_live(topic)` | client API 3.6 (V3-D77): each live signal of `topic` (`{"topic", "object", "sender", "data", "ts"}`), never stored, for the objects watched with `app.context.live.watch(topic, object)` (`unwatch` to stop; `publish(topic, object, data)` is blocking; `online`: member ids online). `org.presence` needs no watch. One `/live/stream` per client | both |
+| `@app.on_live(topic)` | client API 3.6 (V3-D77): each live signal of `topic` (`{"topic", "object", "sender", "data", "ts"}`), never stored, for the objects watched with `app.context.live.watch(topic, object)` (`unwatch` to stop; `publish(topic, object, data)` is blocking; `online`: member ids online, focused ones included; client API 3.7, V3-D82: `presence` maps each member seen to `online` or `focused` (hidden members look offline), `focused`, the own `mode` / `mode_until` and `set_mode(mode, until)`, blocking). `org.presence` needs no watch. One `/live/stream` per client; a topic the org refuses (the member may not read its object) is dropped (`live.refused`) and the others followed, then asked for again when watched again or on sign-in | both |
 | `@app.right_panel` | the app's tab in the right drawer, re-rendered on **every** page; called with `(tab: ui.tab, shown: NiceApp, path: str)` inside the tab's panel; the panel and the tab's children are cleared before each call | both |
 | `@app.widget(name, title=, icon=, description=, size=, min_size=, max_size=, options=, item=, offered_in=, options_for=)` | a renderer other apps embed by id: `widget:<app>:<name>` | sync only |
 
@@ -468,11 +468,12 @@ refuse with `enabled=lambda ctx: "Save first" if ctx.item.has_changes else True`
 - Contexts the client offers: `manage.context` (the Context page), `manage.entity_path` (every
   entity path's codes, in every app: list it to act on any entity shown; client API 3.5),
   `entity_browser.detail_pane`, `entity_browser.entity_menu`. Not actions: Messages' remote UI actions (V3-D45).
-- Talky (`tgzr.edge.nice_apps.talky`, V3-D76) adds "Talk about…" to every context whose item is
+- Talky (`tgzr.edge.nice_apps.talky`, V3-D76) adds "Talk about this" to every context whose item is
   an `EntityRef`, and offers `talky.composer` (a toolbar beside the message box, item:
-  `tgzr.edge.nice_apps.talky.ConversationRef` with `entity_id` and `asked_entity_id`) and `talky.message` (a message's menu, item:
+  `tgzr.edge.nice_apps.talky.ConversationRef` with `entity_id` and `asked_entity_id`), `talky.conversation` (the menu beside a conversation's title, item: its `ConversationRef`, so not every entity action), `talky.entity` (the menu of an entity named in a message, item: `EntityRef`: entity actions list there; it drops from the chip). Talky offers a `conversation` home screen widget for `ConversationRef` in `talky.conversation` (Add to Home Screen) and `talky.message` (a message's menu, item:
   `tgzr.edge.nice_apps.talky.MessageRef` with `id`, `entity_id`, `author`, `mine`, `deleted`,
-  `thread_root`).
+  `thread_root`). Link to a message with `/apps/talky/c/<entity_id>?m=<message_id>` (and
+  `&t=<thread_root>` for a message in a thread).
 
 ## Mentions
 
@@ -855,6 +856,18 @@ An org installs apps in its members' clients through a module's
 `tgzr.edge.nice_client`. The org resolves it against its trusted indexes,
 its UI lock (V3-D22) includes it, and each client offers a restart. Publish the app to the
 same trusted index as the module (`tgzr-packaging-release` skill).
+
+## Avatars, presence modes, silenced notifications (client API 3.7, V3-D81, V3-D82)
+
+- **Avatars:** the org's built-in `avatar` module keeps each member's picture URL. Read them with
+  `session.q(avatar.avatars, {"members": [...]})` (`from tgzr.orgs.contract.builtins import avatar`);
+  no picture: show the member's initial. The client sets the signed-in member's picture from their
+  OIDC profile after sign-in (the header shows it); `Profile.member` is their member id.
+- **Presence modes:** the header's user card switches between Online, Focused (amber) and Hidden
+  (seen offline), the last two for 1 h, 4 h or 8 h. Show others' modes from `app.context.live.presence`
+  (green online, amber focused, grey offline) and follow `org.presence` with `@app.on_live`.
+- **Silenced notifications:** the same card silences every app's `Host.notify` for 1 h, 4 h or 8 h:
+  apps do nothing of their own (keep counting in badges).
 
 ## Terms of use (client API 3.6, V3-D78)
 

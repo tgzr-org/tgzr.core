@@ -55,10 +55,15 @@ async def terms_dialog(row: contract.TermsRow) -> bool:
             answer.set_result(value)
         dialog.close()
 
-    with ui.dialog().props("persistent").mark(f"terms-{row.name}") as dialog, ui.card().classes("max-w-2xl"):
+    with (
+        ui.dialog().props("persistent").mark(f"terms-{row.name}") as dialog,
+        ui.card().style(
+            "width: min(60rem, 92vw); max-width: 92vw"  # Quasar caps dialogs at 560px: terms need room
+        ),
+    ):
         ui.label(row.title).classes("text-h6")
         ui.label(f"Version {row.version}").classes("text-caption opacity-70")
-        with ui.scroll_area().classes("w-full h-80"):
+        with ui.scroll_area().classes("w-full h-[60vh]"):
             ui.markdown(row.text)
         with ui.row().classes("w-full justify-end gap-2"):
             ui.button("Cancel", on_click=lambda: close(False)).props("flat").mark("terms-cancel")

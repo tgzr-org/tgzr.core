@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]
 # No dependency on tgzr.edge.nice_client or nicegui: the client venv provides them (D48, D51).
-# Client API 3.6 (right panel, live channel, terms). tgzr.libs.nice: mentions; the talky contract.
+# Client API 3.7 (right panel, live channel, terms; presence modes). tgzr.libs.nice: mentions; the talky contract.
 dependencies = ["tgzr.libs.nice", "tgzr.orgs.modules.talky"]
 
 [project.entry-points."tgzr.edge.nice_client.plugins"]

@@ -249,6 +249,10 @@ class ClientHost(Host):
         return self.impl.kind
 
     def notify(self, title: str, body: str = "", *, urgency: Urgency = "normal") -> None:
+        """Dropped while the member silenced notifications (the user card, V3-D82)."""
+        if _client(self.app).notifications_silenced():
+            log.debug("notification silenced: %s", title)
+            return
         self.impl.notify(title, body, urgency=urgency)
 
     def set_badge(self, count: int | None) -> None:

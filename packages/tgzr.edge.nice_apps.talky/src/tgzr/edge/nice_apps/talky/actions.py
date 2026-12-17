@@ -1,4 +1,4 @@
-"""Talky's actions (V3-D58): "Talk about…" on every entity item, and the message menu's items
+"""Talky's actions (V3-D58): "Talk about this" on every entity item, and the message menu's items
 (reply, thread, react, copy, edit, delete) in its own ``talky.message`` context."""
 
 from __future__ import annotations
@@ -7,7 +7,16 @@ from typing import Any
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.talky import views
-from tgzr.edge.nice_apps.talky.app import MessageRef, app, open_conversation, reload, session, state
+from tgzr.edge.nice_apps.talky.app import (
+    Conversation,
+    ConversationRef,
+    MessageRef,
+    app,
+    conversation_of,
+    names,
+    open_conversation,
+    session,
+)
 from tgzr.edge.nice_client.actions import ActionCtx, ActionResult
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.orgs.modules.talky import contract
@@ -16,7 +25,7 @@ from tgzr.orgs.modules.talky.contract import MessageRow
 
 @app.action(
     "talk_about",
-    title="Talk about…",
+    title="Talk about this",
     icon="forum",
     tooltip="Open this entity's conversation in the right drawer",
     contexts=["*"],
@@ -34,22 +43,34 @@ async def talk_about(ctx: ActionCtx) -> ActionResult | None:
     return None
 
 
+def _conv(ref: MessageRef) -> Conversation | None:
+    return conversation_of(ref.id)
+
+
 def _row(ref: MessageRef) -> MessageRow | None:
-    return next((r for r in [*state.rows, *state.thread_rows] if r.id == ref.id), None)
+    conv = _conv(ref)
+    return conv.find(ref.id) if conv is not None else None
 
 
-def _can_post() -> bool | str:
-    info = state.info
+def _can_post(ref: MessageRef) -> bool | str:
+    conv = _conv(ref)
+    info = conv.info if conv is not None else None
     return True if info is not None and info.can_post else "You can read this conversation but not post in it"
 
 
-async def _do(fn: Any, *args: Any, **kw: Any) -> ActionResult | None:
+def _can_moderate(ref: MessageRef) -> bool:
+    conv = _conv(ref)
+    return bool(conv is not None and conv.info is not None and conv.info.can_moderate)
+
+
+async def _do(ref: MessageRef, fn: Any, *args: Any, **kw: Any) -> ActionResult | None:
     try:
         result = await run.io_bound(fn, *args, **kw)
     except Exception as e:  # noqa: BLE001 - said to the member
         return ActionResult.notify(f"Talky: {e}", type="negative")
-    await run.io_bound(reload, getattr(result, "position", None) or None)
-    state.changed()
+    conv = _conv(ref)
+    if conv is not None:
+        await run.io_bound(conv.reload, getattr(result, "position", None) or None)
     return None
 
 
@@ -60,11 +81,13 @@ async def _do(fn: Any, *args: Any, **kw: Any) -> ActionResult | None:
     contexts=["talky.message"],
     item=MessageRef,
     order=100,
-    enabled=lambda ctx: _can_post(),
+    enabled=lambda ctx: _can_post(ctx.item),
 )
 async def reply(ctx: ActionCtx) -> None:
-    state.reply_to = _row(ctx.item)
-    state.changed()
+    conv = _conv(ctx.item)
+    if conv is not None:
+        conv.reply_to = conv.find(ctx.item.id)
+        conv.changed()
 
 
 @app.action(
@@ -74,15 +97,12 @@ async def reply(ctx: ActionCtx) -> None:
     contexts=["talky.message"],
     item=MessageRef,
     order=90,
-    when=lambda ctx: ctx.item.thread_root is None and state.thread_root is None,
+    when=lambda ctx: ctx.item.thread_root is None,
 )
 async def thread(ctx: ActionCtx) -> None:
-    row = _row(ctx.item)
-    if row is not None:
-        state.thread_root = row
-        state.reply_to = None
-        await run.io_bound(reload)
-        state.changed()
+    conv = _conv(ctx.item)
+    if conv is not None:
+        await run.io_bound(conv.open_thread, ctx.item.id)
 
 
 @app.action(
@@ -92,7 +112,7 @@ async def thread(ctx: ActionCtx) -> None:
     contexts=["talky.message"],
     item=MessageRef,
     order=80,
-    enabled=lambda ctx: _can_post(),
+    enabled=lambda ctx: _can_post(ctx.item),
 )
 async def react(ctx: ActionCtx) -> ActionResult | None:
     with ui.dialog() as dialog, ui.card().mark("talky-react-dialog"):
@@ -105,9 +125,10 @@ async def react(ctx: ActionCtx) -> ActionResult | None:
     dialog.delete()
     if not emoji:
         return None
-    row = _row(ctx.item)
-    ref = contract.unreact if row is not None and state.me in row.reactions.get(emoji, []) else contract.react
-    return await _do(session().c, ref, {"emoji": emoji}, aggregate_id=ctx.item.id)
+    conv, row = _conv(ctx.item), _row(ctx.item)
+    me = conv.me if conv is not None else None
+    ref = contract.unreact if row is not None and me in row.reactions.get(emoji, []) else contract.react
+    return await _do(ctx.item, session().c, ref, {"emoji": emoji}, aggregate_id=ctx.item.id)
 
 
 @app.action(
@@ -129,6 +150,46 @@ async def copy(ctx: ActionCtx) -> ActionResult | None:
 
 
 @app.action(
+    "show_in_entity_browser",
+    title="Show in Entity Browser",
+    icon="view_column",
+    contexts=["talky.conversation"],
+    item=ConversationRef,
+    when=lambda ctx: _entity_browser() is not None,
+    tooltip="Open the Entity Browser on the entity this conversation is about",
+)
+async def show_in_entity_browser(ctx: ActionCtx) -> ActionResult:
+    browser = _entity_browser()
+    assert browser is not None
+    return ActionResult.navigate(browser.url(f"/?entity={ctx.item.entity_id}"))
+
+
+def _entity_browser() -> Any:
+    """The Entity Browser app, when the client has it."""
+    manager = app.context.manager if app.context is not None else None
+    try:
+        return manager.get_app("entity_browser") if manager is not None else None
+    except LookupError:
+        return None
+
+
+@app.action(
+    "copy_link",
+    title="Copy link",
+    icon="link",
+    contexts=["talky.message"],
+    item=MessageRef,
+    order=55,
+)
+async def copy_link(ctx: ActionCtx) -> ActionResult | None:
+    """A link to the message in the large view: paste it in a message or a note."""
+    from tgzr.edge.nice_apps.talky.pages import message_url
+
+    ui.clipboard.write(message_url(ctx.item.entity_id, ctx.item.id, ctx.item.thread_root))
+    return ActionResult.notify("Link copied")
+
+
+@app.action(
     "edit",
     title="Edit",
     icon="edit",
@@ -139,14 +200,14 @@ async def copy(ctx: ActionCtx) -> ActionResult | None:
     when=lambda ctx: ctx.item.mine,
 )
 async def edit(ctx: ActionCtx) -> ActionResult | None:
-    from tgzr.edge.nice_apps.talky.panel import TalkyInput, suggest_with_here
+    from tgzr.edge.nice_apps.talky.view import TalkyInput, suggest_with_here
     from tgzr.edge.nice_client.mentions import org_suggest
 
-    row = _row(ctx.item)
-    if row is None:
+    conv, row = _conv(ctx.item), _row(ctx.item)
+    if conv is None or row is None:
         return None
     with ui.dialog() as dialog, ui.card().classes("w-[36rem] max-w-full").mark("talky-edit-dialog"):
-        box = TalkyInput(suggest_with_here(org_suggest(session())), value=row.body or "").mark("talky-edit-input")
+        box = TalkyInput(suggest_with_here(org_suggest(session()), conv), value=row.body or "").mark("talky-edit-input")
         with ui.row().classes("w-full justify-end"):
             ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
             ui.button("Save", on_click=lambda: dialog.submit(box.text)).props("color=primary").mark("talky-edit-save")
@@ -154,7 +215,7 @@ async def edit(ctx: ActionCtx) -> ActionResult | None:
     dialog.delete()
     if not text or not str(text).strip() or text == row.body:
         return None
-    return await _do(session().c, contract.edit, {"body": str(text)}, aggregate_id=ctx.item.id)
+    return await _do(ctx.item, session().c, contract.edit, {"body": str(text)}, aggregate_id=ctx.item.id)
 
 
 @app.action(
@@ -165,10 +226,10 @@ async def edit(ctx: ActionCtx) -> ActionResult | None:
     item=MessageRef,
     group="mine",
     order=30,
-    when=lambda ctx: ctx.item.mine or bool(state.info and state.info.can_moderate),
+    when=lambda ctx: ctx.item.mine or _can_moderate(ctx.item),
 )
 async def delete(ctx: ActionCtx) -> ActionResult | None:
-    whose = "this message" if ctx.item.mine else f"{state.names.get(ctx.item.author, 'this member')}'s message"
+    whose = "this message" if ctx.item.mine else f"{names.get(ctx.item.author, 'this member')}'s message"
     with ui.dialog() as dialog, ui.card().mark("talky-delete-dialog"):
         ui.label(f"Delete {whose}? Its text and images are erased for everyone.")
         with ui.row().classes("w-full justify-end"):
@@ -178,4 +239,4 @@ async def delete(ctx: ActionCtx) -> ActionResult | None:
     dialog.delete()
     if not sure:
         return None
-    return await _do(session().c, contract.delete, {}, aggregate_id=ctx.item.id)
+    return await _do(ctx.item, session().c, contract.delete, {}, aggregate_id=ctx.item.id)

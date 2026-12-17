@@ -9,7 +9,13 @@ points at :class:`HomeScreenPlugin`. The app is in :mod:`.app`, its pages in
 :mod:`.home_page` and :mod:`.settings_page`, its layout rules in :mod:`.model`.
 """
 
-from tgzr.edge.nice_apps.home_screen import actions, home_page, settings_page, widgets  # noqa: F401 - they register
+from tgzr.edge.nice_apps.home_screen import (  # noqa: F401 - they register
+    actions,
+    attention,
+    home_page,
+    settings_page,
+    widgets,
+)
 from tgzr.edge.nice_apps.home_screen.app import app
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.plugins import AppPlugin

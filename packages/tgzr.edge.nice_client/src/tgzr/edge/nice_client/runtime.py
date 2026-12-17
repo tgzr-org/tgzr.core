@@ -60,6 +60,7 @@ class ClientRuntime:
     document_sync: DocumentSync | None = None
     document_push: DocumentPush | None = None
     live: LiveClient | None = None  # the live channel (V3-D77), set by ui.prepare
+    notifications_silenced_until: float | None = None  # the user card's silence (V3-D82): the Host drops them
     ui_env: UiEnvironment | None = None
     theme_manager: ThemeManager | None = None
     branding: Branding | None = None
@@ -69,6 +70,10 @@ class ClientRuntime:
     # Effective settings read by app.context.settings (V3-D49): (entity id, key) -> values,
     # cleared when the org's settings change (the manage app follows settings.Value).
     settings_cache: dict[tuple[str | None, str], dict[str, Any]] = field(default_factory=dict, repr=False)
+
+    def notifications_silenced(self) -> bool:
+        until = self.notifications_silenced_until
+        return until is not None and time.time() < until
 
     @property
     def host_kind(self) -> str:

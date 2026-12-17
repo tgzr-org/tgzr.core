@@ -6,6 +6,9 @@ the app makes itself the client's **launcher** (its `/`), in place of the builti
 
 - **Full page**: the client's header is hidden when the home is first shown (its
   toggle icon shows it) and the left drawer has no toggle.
+- **Attention** in the header, on every page: a bell with what needs the user's attention in
+  this org (`org.attention`); its menu lists each app's part, and a part opens its app. Read
+  when a window connects, when the menu opens, and every 20 seconds.
 - **Dock**: one row of widgets at the top, the same on every screen.
 - **Screens**: grids of widgets (8 columns x 5 rows by default), one shown at a
   time. Each screen has a title and a color. Switch screens with the dots under the

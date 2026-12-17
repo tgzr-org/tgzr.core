@@ -110,6 +110,7 @@ SAMPLE_PAYLOADS = {
     ("terms.Terms", "edit"): {"name": "x1", "title": "t", "text": "x"},
     ("terms.Terms", "retire"): {"name": "x1"},
     ("terms.Agreement", "agree"): {"name": "uploaded_images", "version": 1},
+    ("avatar.Avatar", "set_picture"): {"picture": None},
 }
 SAMPLE_PARAMS = {
     ("entities", "get"): {"id": "x"},
@@ -125,6 +126,7 @@ SAMPLE_PARAMS = {
     },
     ("secrets", "reveal"): {"name": "x1"},
     ("terms", "get"): {"name": "uploaded_images"},
+    ("avatar", "avatars"): {"members": []},
     ("terms", "status"): {"name": "uploaded_images"},
     ("environments", "context"): {"python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"},
 }
@@ -159,8 +161,9 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 113  # 75 commands + 36 queries + 2 pages: update when modules change
+    assert len(routes) == 115  # 76 commands + 37 queries + 2 pages: update when modules change
     assert [label for label, _, open_ in routes if open_] == [
+        "command avatar.Avatar.set_picture",  # each member sets their own picture (V3-D81)
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
         "command settings.Value.unset",
         "command terms.Agreement.agree",  # each member agrees for themselves (V3-D78)

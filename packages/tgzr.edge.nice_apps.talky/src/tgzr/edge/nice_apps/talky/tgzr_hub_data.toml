@@ -4,7 +4,7 @@ tagline = "Conversations about the work, right where the work is"
 publisher = "TGZR"
 topics = ["communication", "productivity"]
 provides = [
-    "“Talk about…” on any entity: its conversation opens in the right drawer",
+    "“Talk about this” on any entity: its conversation opens in the right drawer",
     "Markdown, images, mentions of people, groups and entities, reactions, replies and side threads",
     "Who is typing and who is online",
     "Notifications when you are mentioned",
@@ -24,11 +24,19 @@ Installed for every member with the organization's *Talky* module.
 "talky:post" = "Post, react and follow"
 
 
+
+
+
+
 [services.requires]
 "tgzr.edge.nice_client.host.Host" = "The desktop: notifications"
 
 [actions."talky.copy"]
 title = "Copy text"
+contexts = ["talky.message"]
+
+[actions."talky.copy_link"]
+title = "Copy link"
 contexts = ["talky.message"]
 
 [actions."talky.delete"]
@@ -47,8 +55,12 @@ contexts = ["talky.message"]
 title = "Reply"
 contexts = ["talky.message"]
 
+[actions."talky.show_in_entity_browser"]
+title = "Show in Entity Browser"
+contexts = ["talky.conversation"]
+
 [actions."talky.talk_about"]
-title = "Talk about…"
+title = "Talk about this"
 contexts = ["*"]
 
 [actions."talky.thread"]
@@ -59,6 +71,18 @@ contexts = ["talky.message"]
 title = "Talky composer"
 kind = "toolbar"
 item = "ConversationRef"
+selection = "none"
+
+[action_contexts."talky.conversation"]
+title = "Talky conversation"
+kind = "menu"
+item = "ConversationRef"
+selection = "none"
+
+[action_contexts."talky.entity"]
+title = "Entity in a message"
+kind = "menu"
+item = "EntityRef"
 selection = "none"
 
 [action_contexts."talky.message"]

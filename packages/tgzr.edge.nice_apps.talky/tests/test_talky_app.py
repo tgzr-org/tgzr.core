@@ -5,16 +5,17 @@ from __future__ import annotations
 
 import time
 from importlib.metadata import entry_points
+from types import SimpleNamespace
 
 import pytest
 import tgzr.orgs.modules.talky.server
 from nc_helpers import FakeAgent, client_runtime, until, wait_until
 from nc_live import *  # noqa: F403 - the live org fixtures
-from nicegui import ui
+from nicegui import run, ui
 from nicegui.testing import User
 from org_conftest import ISSUER
 from tgzr.edge.nice_apps.talky import TalkyPlugin, drafts, views
-from tgzr.edge.nice_apps.talky.app import State, app, state
+from tgzr.edge.nice_apps.talky.app import Conversation, ConversationRef, Inbox, app, inbox, pictures, state
 from tgzr.edge.nice_client.actions import ActionBar
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
@@ -24,7 +25,7 @@ from tgzr.orgs.org.auth import system_principal
 
 A = system_principal("test")
 
-# A host app standing in for any page that shows entities: its toolbar lists "Talk about…".
+# A host app standing in for any page that shows entities: its toolbar lists "Talk about this".
 host = NiceApp("talkyhost", title="Host", client_api=">=3.6,<4")
 entity_bar = host.action_context("entity", kind="toolbar", item=EntityRef, title="An entity")
 shown_entity: dict[str, EntityRef] = {}
@@ -45,8 +46,22 @@ def test_the_entry_point_is_declared():
     [ep] = [e for e in entry_points(group=ENTRY_POINT_GROUP) if e.name == "talky"]
     assert ep.load() is TalkyPlugin and TalkyPlugin().get_app() is app
     assert len(app.right_panel_handlers) == 1
-    assert set(app.actions) >= {"talk_about", "reply", "thread", "react", "copy", "edit", "delete"}
-    assert [h.stream_types for h in app.org_event_handlers] == [("talky.Message", "talky.Conversation")]
+    assert set(app.actions) >= {
+        "talk_about",
+        "show_in_entity_browser",
+        "reply",
+        "thread",
+        "react",
+        "copy",
+        "copy_link",
+        "edit",
+        "delete",
+    }
+    assert list(app.pages) == ["/", "/mentions", "/c/{entity_id}"]
+    assert [h.stream_types for h in app.org_event_handlers] == [
+        ("talky.Message", "talky.Conversation", "talky.ReadMarker"),
+        ("access.Tuple", "org.Member", "org.Role"),
+    ]
     assert sorted(h.topic for h in app.live_handlers) == ["org.presence", "talky.typing"]
 
 
@@ -85,8 +100,12 @@ def started(nc_live, org, issuer):
     rt = client_runtime(url, issuer.token(sub="alice"), plugins=[app, host], agent=FakeAgent())
     prepare(rt)
     build_ui(rt)
-    for f in State.__dataclass_fields__:  # process-wide: not the last test's
-        setattr(state, f, getattr(State(), f))
+    fresh, fresh_inbox = Conversation(), Inbox()  # process-wide: not the last test's
+    for f in Conversation.__dataclass_fields__:
+        setattr(state, f, getattr(fresh, f))
+    for f in Inbox.__dataclass_fields__:
+        setattr(inbox, f, getattr(fresh_inbox, f))
+    fresh.close()
     assert rt.session is not None and rt.session.signed_in()
     wait_until(lambda: rt.document_push is not None and rt.document_push.connected)
     side = Side(org, issuer, ids)
@@ -133,7 +152,7 @@ async def test_a_message_from_someone_else_shows_live_and_mentions_notify(user: 
     await user.should_see("Hello from bob", retries=60)
     mid = side.post(px, f"Ping @[alice](member:{side.alice})")
     await until(lambda: any(r.id == mid for r in state.rows), timeout=10)  # the org event, no reload
-    await until(lambda: mid in state.known_mentions, timeout=10)
+    await until(lambda: mid in inbox.known_mentions, timeout=10)
     await user.should_see(marker=f"talky-message-{mid}", retries=60)
 
 
@@ -143,12 +162,85 @@ async def test_an_entity_without_one_shows_its_ancestor_and_can_start_its_own(us
     side.post(px, "On the project")
     await _talk_about(user, EntityRef(id=t1, type="task", code="T1"))
     await user.should_see(marker="talky-ancestor", retries=60)
+    await user.should_see("⚠️ PX / T1 has no conversation yet.", retries=60)  # a path, not a name
     await user.should_see("On the project", retries=60)
     user.find(marker="talky-start-own").click()
     await user.should_see(marker="talky-back-ancestor", retries=60)
+    await user.should_not_see("On the project", retries=20)  # the ancestor's messages are gone
+    assert state.rows == []
     await _send(user, "Task notes")
     await until(lambda: state.info is not None and state.info.entity_id == t1 and state.info.exists, timeout=10)
     await until(lambda: [r.body for r in state.rows] == ["Task notes"], timeout=10)
+
+
+async def test_another_member_never_sees_what_the_first_one_read(user: User, started, issuer):
+    """Signed in as someone who may not read the conversation: nothing of it stays shown, and
+    it shows once they are granted access (the org's access events)."""
+    from tgzr.orgs.connect.tokens import StaticToken
+
+    rt, side = started
+    px = side.ids["PX"]
+    side.post(px, "Only for the project's people")
+    await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
+    await user.should_see("Only for the project's people", retries=60)
+
+    from org_conftest import add_member
+
+    add_member(side.org, "carol")  # a member, no relation
+    [tokens] = [v for v in vars(rt.session).values() if isinstance(v, StaticToken)]
+    tokens._token = issuer.token(sub="carol")
+    await run.io_bound(state.reload)  # what a window connecting does
+    await user.should_see("You cannot read this conversation.", retries=60)
+    await user.should_not_see("Only for the project's people", retries=20)
+    assert state.rows == [] and state.info is None and state.watched is None
+
+    _grant(side.org, px, "viewer", "carol")
+    await user.should_see("Only for the project's people", retries=150)
+    assert state.me == side.org.member_book.by_identity(ISSUER, "carol").id
+
+
+async def test_a_member_who_cannot_start_one_is_told_to_ask_a_moderator(user: User, started, issuer):
+    from org_conftest import add_member
+    from tgzr.orgs.connect.tokens import StaticToken
+
+    rt, side = started
+    px, t1 = side.ids["PX"], side.ids["T1"]
+    side.post(px, "On the project")
+    add_member(side.org, "carol")
+    _grant(side.org, px, "viewer", "carol")  # reads, may not start conversations
+    [tokens] = [v for v in vars(rt.session).values() if isinstance(v, StaticToken)]
+    tokens._token = issuer.token(sub="carol")
+    await _talk_about(user, EntityRef(id=t1, type="task", code="T1"))
+    await user.should_see(marker="talky-ask-moderator", retries=60)
+    await user.should_see("Ask a moderator to create the discussion.", retries=10)
+    await user.should_not_see(marker="talky-start-own")
+
+
+async def test_the_title_has_the_path_and_a_menu_and_a_name_click_mentions(user: User, started):
+    rt, side = started
+    px = side.ids["PX"]
+    side.post(px, "First")
+    side.post(px, "Second, under the same header")
+    await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
+    await user.should_see("Second, under the same header", retries=60)
+    await user.should_see(marker="talky-title-menu")
+    assert len(user.find(marker="talky-author").elements) == 1  # the second message is grouped
+    assert len(user.find(marker="talky-hover-time").elements) == 1
+    user.find(marker="talky-author").click()
+    [box] = user.find(marker="talky-input").elements
+    assert (box.area.value or "").startswith("@bob")  # type: ignore[attr-defined]
+    assert f"(member:{side.bob})" in box.text  # type: ignore[attr-defined]
+
+
+async def test_an_entity_named_in_a_message_opens_its_actions(user: User, started):
+    rt, side = started
+    px, t1 = side.ids["PX"], side.ids["T1"]
+    side.post(px, f"See #[PX / T1](entity:{t1})")
+    await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
+    await user.should_see("See", retries=60)
+    # a click on the chip: render_mentions' on_click gets the mention id
+    user.find(marker="talky-body", content="entity:").trigger("click", args=f"entity:{t1}")
+    await user.should_see(marker=f"talky-entity-menu-{t1}", retries=20)
 
 
 async def test_typing_shows_who_is_typing(user: User, started):
@@ -174,14 +266,14 @@ async def test_reply_thread_react_and_delete_through_the_message_menu(user: User
     from tgzr.edge.nice_apps.talky.views import ref
 
     row = next(r for r in state.rows if r.id == root)
-    await run_action(manager, "talky.reply", context="talky.message", item=ref(row))
+    await run_action(manager, "talky.reply", context="talky.message", item=ref(row, state.me))
     assert state.reply_to is not None and state.reply_to.id == root
     await user.should_see(marker="talky-replying", retries=60)
     await _send(user, "Agreed")
     await until(lambda: any(r.reply_to and r.reply_to.id == root for r in state.rows), timeout=10)
     await user.should_see(marker="talky-quote", retries=60)
 
-    await run_action(manager, "talky.thread", context="talky.message", item=ref(row))
+    await run_action(manager, "talky.thread", context="talky.message", item=ref(row, state.me))
     await user.should_see(marker="talky-thread", retries=60)
     await _send(user, "In the thread")
     await until(lambda: [r.body for r in state.thread_rows] == ["In the thread"], timeout=10)
@@ -189,18 +281,67 @@ async def test_reply_thread_react_and_delete_through_the_message_menu(user: User
     await until(lambda: state.thread_root is None, timeout=5)
     await until(lambda: next(r for r in state.rows if r.id == root).thread_count == 1, timeout=10)
 
-    from tgzr.edge.nice_apps.talky import panel
+    from tgzr.edge.nice_apps.talky import view
 
-    await panel.toggle_reaction(next(r for r in state.rows if r.id == root), "👍")
+    await view.toggle_reaction(state, next(r for r in state.rows if r.id == root), "👍")
     await until(lambda: next(r for r in state.rows if r.id == root).reactions == {"👍": [side.alice]}, timeout=10)
 
     mine = next(r for r in state.rows if r.body == "Agreed")
-    assert ref(mine).mine
+    assert ref(mine, state.me).mine
     import tgzr.edge.nice_apps.talky.actions as acts
 
-    result = await acts._do(rt.session.c, acts.contract.delete, {}, aggregate_id=mine.id)
+    result = await acts._do(ref(mine, state.me), rt.session.c, acts.contract.delete, {}, aggregate_id=mine.id)
     assert result is None, result.notify_text if hasattr(result, "notify_text") else result
     await until(lambda: next(r for r in state.rows if r.id == mine.id).deleted, timeout=10)
+
+
+async def test_the_pages_list_conversations_and_mentions_and_open_the_large_view(user: User, started):
+    rt, side = started
+    px, t1 = side.ids["PX"], side.ids["T1"]
+    await user.open("/apps/talky/")  # the client follows the org's events from now on
+    await user.should_see(marker="talky-tabs", retries=100)
+    root = side.post(px, "Lighting notes")
+    in_thread = side.post(px, f"@[alice](member:{side.alice}) look here", thread_root=root)
+    side.org.commands.execute(
+        side.bob_principal, "talky.Message", "post", {"entity_id": t1, "body": f"@[alice](member:{side.alice}) T1"}
+    )
+    await until(lambda: len(inbox.known_mentions) == 2, timeout=15)  # alice was mentioned twice
+    await user.should_see(marker=f"talky-conversation-{px}", retries=100)
+    await user.should_see(marker=f"talky-conversation-mentions-{px}", retries=60)
+    await user.should_see(marker=f"talky-conversation-{t1}", retries=60)
+
+    await user.open("/apps/talky/mentions")
+    await user.should_see(marker=f"talky-mention-{in_thread}", retries=100)
+    user.find(marker=f"talky-mention-{in_thread}").click()  # the large view, its thread open
+    await user.should_see("look here", marker="talky-thread", retries=100)
+    await user.should_see("Lighting notes", marker="talky-timeline", retries=60)
+    # the large view marked PX read: one unread mention is left (T1's)
+    await until(lambda: len(inbox.known_mentions) == 1, timeout=10)
+
+
+async def test_copy_link_points_at_the_large_view(user: User, started):
+    from tgzr.edge.nice_apps.talky.pages import message_url
+
+    rt, side = started
+    assert message_url("e1", "m1", "t1") == "/apps/talky/c/e1?m=m1&t=t1"
+    assert message_url("e1") == "/apps/talky/c/e1"
+
+
+def test_times_and_grouping():
+    from datetime import UTC, datetime, timedelta
+
+    from tgzr.edge.nice_apps.talky import views
+
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    assert views.when_text(now - timedelta(seconds=20), now) == "just now"
+    assert views.when_text(now - timedelta(minutes=5), now) == "5 min ago"
+    assert views.when_text(now - timedelta(hours=3), now) == "3 h ago"
+    assert "ago" not in views.when_text(now - timedelta(days=2), now)
+    row = SimpleNamespace(author="a", posted_at=now)
+    assert views.grouped(row, SimpleNamespace(author="a", posted_at=now - timedelta(seconds=30)))
+    assert not views.grouped(row, SimpleNamespace(author="a", posted_at=now - timedelta(seconds=90)))
+    assert not views.grouped(row, SimpleNamespace(author="b", posted_at=now - timedelta(seconds=5)))
+    assert not views.grouped(row, None)
 
 
 def test_drafts_are_kept_per_conversation_and_dropped_after_30_days(tmp_path):
@@ -223,3 +364,36 @@ def test_bodies_never_show_external_images():
         "[pixel](https://tracker.example/p.gif) hi **@here**"
     )
     assert views.body_markdown("mail me@here.com") == "mail me@here.com"
+
+
+async def test_authors_pictures_come_from_the_avatar_module(user: User, started):
+    rt, side = started
+    px = side.ids["PX"]
+    side.org.commands.execute(
+        side.bob_principal, "avatar.Avatar", "set_picture", {"picture": "https://id.example/bob.png"}
+    )
+    side.post(px, "With a face")
+    await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
+    await user.should_see("With a face", retries=60)
+    await user.should_see(marker="talky-avatar-picture", retries=60)
+    assert pictures[side.bob] == "https://id.example/bob.png"
+
+
+async def test_the_conversation_tile_is_offered_in_the_title_menu(user: User, started):
+    rt, side = started
+    ref = ConversationRef(side.ids["PX"], side.ids["PX"])
+    [(widget_id, info)] = app.widget_offers("talky.conversation", ref)
+    assert widget_id == "widget:talky:conversation" and info.title == "Conversation"
+    assert app.widget_offers("talky.message", ref) == []
+
+
+def test_member_chips_show_the_presence_mode(monkeypatch):
+    from tgzr.edge.nice_apps.talky import views
+
+    modes = {"m-on": "online", "m-focus": "focused"}
+    monkeypatch.setattr(views, "presence_of", lambda m: modes.get(m, "offline"))
+    css = views.presence_css(["m-on", "m-focus", "m-off", 'evil"]{}'])
+    assert '[data-mention="member:m-on"]::before{background:#43a047}' in css
+    assert '[data-mention="member:m-focus"]::before{background:#ffa000}' in css
+    assert "m-off" not in css  # grey: the default rule
+    assert 'evil"' not in css  # a member id cannot break out of the rule

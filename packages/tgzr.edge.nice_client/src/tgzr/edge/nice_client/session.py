@@ -101,6 +101,7 @@ class Profile:
     display_name_: str = ""  # the org's display_name; see display_name
     preferred_username: str = ""
     picture: str | None = None
+    member: str | None = None  # the member id (orgs from 0.341 on)
 
     @property
     def display_name(self) -> str:
@@ -119,6 +120,7 @@ class Profile:
             display_name_=str(me.get("display_name") or ""),
             preferred_username=str(me.get("preferred_username") or ""),
             picture=me.get("picture") or None,
+            member=me.get("member") or None,
         )
 
 

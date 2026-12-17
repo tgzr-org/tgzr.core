@@ -1,0 +1,30 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "member": {
+      "title": "Member",
+      "type": "string"
+    },
+    "picture": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Picture",
+      "x-tgzr-personal": true
+    }
+  },
+  "required": [
+    "member",
+    "picture"
+  ],
+  "title": "PictureSet",
+  "type": "object",
+  "x-tgzr-data-subject": "member",
+  "x-tgzr-event-type": "avatar.Avatar.PictureSet",
+  "x-tgzr-schema-version": 1
+}

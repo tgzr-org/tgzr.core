@@ -194,6 +194,12 @@ markupsafe, orjson, pydantic-core and uvloop. A version added there needs wheels
 
 ## Next step
 
+**Released in 0.341 (2026-12-17): Talky M1–M4 (V3-D76–D80), avatars (V3-D81), presence modes
+and client API 3.7 (V3-D82).** Handoff `tgzr.pm.claude/handoff-2026-12-17-talky-0341.md`.
+- Hand-checked by the owner except retention, pruning, deleting and image upload (left to users).
+- Next: Talky M5, the S3 blob backend (V3-D47) with a shared boto3 library.
+- Leftover test PostgreSQL clusters filled `/tmp` (a RAM disk): delete unused `/tmp/tgzr-org-pg-*`.
+
 **Released in 0.339 (2026-12-14): entity statuses typed by schemes (V3-D75).** Not hand-checked yet in the desktop app. Design:
 `tgzr.pm.claude/V3/status.md`, handoff `handoff-2026-12-14-status-schemes.md`.
 - Owner's change the same day: "status scheme", not "workflow" (a workflow is another thing that

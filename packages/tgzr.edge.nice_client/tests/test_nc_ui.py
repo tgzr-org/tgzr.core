@@ -4,6 +4,8 @@ Access, Modules, Plugins, Settings), the signed-out page."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from nc_helpers import FakeAgent, client_runtime, until
 from nc_live import *  # noqa: F403
@@ -212,6 +214,76 @@ async def test_drawers_are_resizable_and_the_header_wraps(user: User, started):
     user.find(marker="resize-left_drawer").trigger("mousedown", args=260)  # the dragged width
     user.find(marker="resize-right_drawer").trigger("mousedown", args=5000)
     assert (left.props["width"], right.props["width"]) == (260, 640)  # clamped
+
+
+async def test_signing_out_closes_the_drawers_without_changing_the_panel_states(user: User, started, monkeypatch):
+    rt, _ids, app, _seen, _agent = started
+    await user.open("/apps/ctxapp")
+    await user.should_see(marker="ctxapp-entity")
+    [left] = user.find(marker="shell-left").elements
+    [right] = user.find(marker="shell-right").elements
+    user.find(marker="toggle-right_drawer").click()
+    state = rt.require_apps().shell.panels(app)
+    assert left.value and right.value and state.right_drawer
+    before = (state.header, state.left_drawer, state.right_drawer)
+
+    monkeypatch.setattr(rt.session, "sign_out", lambda: None)
+    monkeypatch.setattr(rt.session, "signed_in", lambda: False)  # signed out from now on
+    user.find(marker="sign-out").click()
+    await user.should_see(marker="signed-out")
+    assert not left.value and not right.value  # closed, not only hidden
+    assert (state.header, state.left_drawer, state.right_drawer) == before  # not remembered
+
+
+async def test_the_user_card_sets_the_presence_mode_and_silences_notifications(user: User, started, monkeypatch):
+    rt, _ids, app, _seen, _agent = started
+    modes: list[tuple] = []
+    monkeypatch.setattr(rt.session, "live_set_presence", lambda mode, until=None: modes.append((mode, until)))
+    assert rt.live is not None and rt.live.session is rt.session
+    await user.open("/apps/ctxapp")
+    await user.should_see(marker="presence-modes")
+    user.find(marker="presence-focused-4").click()
+    await user.should_see("until")
+    assert modes and modes[-1][0] == "focused" and modes[-1][1] > time.time() + 3.9 * 3600
+
+    sent: list[str] = []
+    from tgzr.edge.nice_client.host import ClientHost
+
+    host = ClientHost(app)
+    monkeypatch.setattr(host.impl, "notify", lambda title, body="", urgency="normal": sent.append(title))
+    host.notify("before")
+    user.find(marker="silence-1").click()
+    await user.should_see(marker="silence-resume")
+    assert rt.notifications_silenced()
+    host.notify("while silenced")
+    user.find(marker="silence-resume").click()
+    await user.should_see(marker="silence-1")
+    host.notify("after")
+    assert sent == ["before", "after"]
+
+
+def test_sync_avatar_sets_the_oidc_picture_once():
+    from tgzr.edge.nice_client.session import Profile
+    from tgzr.edge.nice_client.ui import sync_avatar
+    from tgzr.orgs.contract.builtins.avatar import AvatarRow
+
+    class S:
+        stored: str | None = None
+        commands = 0
+
+        def query(self, ref, params):
+            return [AvatarRow(member="m1", picture=self.stored)]
+
+        def command(self, ref, payload):
+            self.commands += 1
+            self.stored = payload.picture
+
+    s = S()
+    profile = Profile(subject="x", member="m1", picture="https://id.example/me.png")
+    assert sync_avatar(s, profile) == "https://id.example/me.png"
+    assert sync_avatar(s, profile) == "https://id.example/me.png"
+    assert s.commands == 1
+    assert sync_avatar(s, Profile(subject="x", picture="https://id.example/me.png")) == "https://id.example/me.png"
 
 
 async def test_presenting_hides_the_shell_without_changing_the_panel_states(user: User, started):

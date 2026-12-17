@@ -43,7 +43,7 @@ app = NiceApp(
 installer = app.require(PackageInstaller)
 
 # Shown first on Discover when the catalog has them (canonical names).
-FEATURED = ("tgzr-edge-nice-apps-home-screen", "tgzr-edge-nice-apps-example")
+FEATURED = ("tgzr-edge-nice-apps-home-screen", "tgzr-edge-nice-apps-talky")
 
 KIND_LABELS = {
     Kind.APP: "App",

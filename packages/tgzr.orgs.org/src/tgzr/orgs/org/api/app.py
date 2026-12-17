@@ -137,6 +137,7 @@ class MeResponse(BaseModel):
     display_name: str = ""  # name, else the email's local part, else the subject
     preferred_username: str = ""  # the IdP's, else display_name
     picture: str | None = None
+    member: str | None = None  # the member id, for a member (V3-D81: apps ask for their own avatar)
 
 
 class EventTypeDetail(BaseModel):
@@ -477,8 +478,15 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
             "app": p.app,
             "roles": sorted(p.roles),
             "permissions": sorted(p.permissions),
+            "member": _member_of(p),
             **org.access_summary(p),
         }
+
+    def _member_of(p: Principal) -> str | None:
+        if p.kind != "user":
+            return None
+        found = org.member_book.by_identity(p.issuer, p.subject)
+        return found.id if found is not None else None
 
     def _detail(p: Principal, namespace: str) -> dict[str, Any]:
         lm = org.registry.modules.get(namespace)

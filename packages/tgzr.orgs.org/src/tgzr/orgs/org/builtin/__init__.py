@@ -17,6 +17,7 @@
   declarations and health (:mod:`.reactors`).
 * ``secrets``: named secret values, granted per secret (V3-D62, :mod:`.secrets`).
 * ``terms``: terms of use members agree to, required by modules (V3-D78, :mod:`.terms`).
+* ``avatar``: what apps show for a member, their picture (V3-D81, :mod:`.avatar`).
 
 Their module contexts get the ``Org`` as ``ctx.module.org``.
 """
@@ -28,6 +29,7 @@ from tgzr.orgs.org.builtin import publisher_policy as _publisher_policy  # noqa:
 from tgzr.orgs.org.builtin import reactors as _reactors  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin import services as _services  # noqa: F401  (registers on the module)
 from tgzr.orgs.org.builtin.access import module as access_module
+from tgzr.orgs.org.builtin.avatar import module as avatar_module
 from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_module
 from tgzr.orgs.org.builtin.entities import module as entities_module
 from tgzr.orgs.org.builtin.environments import module as environments_module
@@ -49,6 +51,7 @@ BUILTIN_MODULES = [
     settings_module,
     secrets_module,
     terms_module,
+    avatar_module,
 ]
 
 __all__ = ["BUILTIN_MODULES"]

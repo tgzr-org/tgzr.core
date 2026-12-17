@@ -4,7 +4,8 @@
   Server-Sent Events, one ``event: <topic>`` frame per signal. No ids and no
   resume: a reconnecting client only gets what is said from then on.
 - ``POST /live/publish`` ``{"topic", "object", "data"}``: fire and forget (202).
-- ``GET /live/presence``: the members online now.
+- ``GET /live/presence``: the members seen now and their mode (``online`` or ``focused``).
+- ``POST /live/presence`` ``{"mode", "until"}``: the caller's presence mode (V3-D82).
 
 Each topic's permission is checked on the object when subscribing and when
 publishing (``Org.decide``); access is re-checked every 30 seconds while a stream
@@ -15,7 +16,7 @@ import asyncio
 import json
 import time
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import anyio
 from fastapi import FastAPI, Query, Request
@@ -24,6 +25,8 @@ from pydantic import BaseModel, Field
 from tgzr.orgs.contract import ProblemCode, ProblemError
 from tgzr.orgs.org.auth import AuthError, Forbidden, Principal
 from tgzr.orgs.org.live import MAX_DATA_BYTES, PRESENCE_TOPIC, LiveTopic
+
+MAX_MODE_SECONDS = 24 * 3600  # a focused or hidden mode ends within a day
 
 KEEPALIVE_EVERY = 15.0
 RECHECK_EVERY = 30.0
@@ -36,7 +39,14 @@ class LivePublish(BaseModel):
 
 
 class LivePresence(BaseModel):
-    online: list[str] = Field(description="Member ids online now")
+    members: dict[str, Literal["online", "focused"]] = Field(
+        description="Member id -> mode, for the members seen now (hidden members are left out)"
+    )
+
+
+class PresenceMode(BaseModel):
+    mode: Literal["online", "focused", "hidden"]
+    until: float | None = Field(default=None, description="When focused or hidden ends (a Unix timestamp)")
 
 
 def _member_id(org: Any, p: Principal) -> str | None:
@@ -150,7 +160,22 @@ def add_live_routes(app: FastAPI, org: Any, authenticate: Any) -> None:
 
     @app.get("/live/presence", tags=["org"], response_model=LivePresence, operation_id="live_presence")
     def live_presence(principal: Annotated[Principal, authenticate]) -> LivePresence:
-        """Members online now (an open /live/stream, or a heartbeat within 75 seconds)."""
+        """Members seen now (an open /live/stream, or a heartbeat within 75 seconds) and their mode."""
         if _member_id(org, principal) is None:
             raise Forbidden("live", PRESENCE_TOPIC)
-        return LivePresence(online=org.live.online())
+        return LivePresence(members=org.live.presence())  # type: ignore[arg-type]
+
+    @app.post("/live/presence", tags=["org"], status_code=202, operation_id="live_set_presence")
+    def live_set_presence(body: PresenceMode, principal: Annotated[Principal, authenticate]) -> dict[str, str]:
+        """Set the caller's presence mode: focused and hidden end at ``until`` (within a day)."""
+        member = _member_id(org, principal)
+        if member is None:
+            raise Forbidden("live", PRESENCE_TOPIC)
+        until = body.until
+        if body.mode != "online":
+            if until is None or not time.time() < until <= time.time() + MAX_MODE_SECONDS:
+                raise ProblemError.of(ProblemCode.VALIDATION, "focused and hidden need an until within a day")
+        else:
+            until = None
+        org.live.set_mode(member, body.mode, until)
+        return {"status": "set"}

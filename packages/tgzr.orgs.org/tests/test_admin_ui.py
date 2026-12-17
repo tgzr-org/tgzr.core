@@ -150,6 +150,7 @@ async def test_callback_signs_in_and_shows_overview(env):
     modules = env.user.find(marker="modules").elements.pop()
     assert [r["namespace"] for r in modules.rows] == [
         "access",
+        "avatar",
         "directory",
         "edge_requirements",
         "entities",

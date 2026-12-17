@@ -62,6 +62,7 @@ RESERVED_NAMESPACES = frozenset(
         "settings",
         "secrets",
         "terms",
+        "avatar",
     }
 )
 

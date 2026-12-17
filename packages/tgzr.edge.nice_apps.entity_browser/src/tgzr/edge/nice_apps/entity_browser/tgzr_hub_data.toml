@@ -20,12 +20,13 @@ Pick one to make it your current context for your other apps.
 
 
 
+
 [services.requires]
 "tgzr.libs.naming.service.NamingService" = "Entity <-> path (see :class:`tgzr.libs.naming.Naming`). Every method asks the org,"
 
 [actions."entity_browser.show_in_browser"]
 title = "Show in Entity Browser"
-contexts = ["manage.entity_path", "native_apps.environment_user", "processes.entity", "messages.entity", "entity_collections.member_entity"]
+contexts = ["manage.entity_path", "native_apps.environment_user", "processes.entity", "messages.entity", "entity_collections.member_entity", "talky.entity"]
 
 [actions."entity_browser.show_storage_item"]
 title = "Show in Entity Browser"
@@ -33,7 +34,7 @@ contexts = ["storage.item_menu"]
 
 [actions."entity_browser.use_as_context"]
 title = "Make current"
-contexts = ["entity_browser.*", "manage.entity_path", "native_apps.environment_user", "processes.entity", "messages.entity"]
+contexts = ["entity_browser.*", "manage.entity_path", "native_apps.environment_user", "processes.entity", "messages.entity", "talky.entity"]
 
 [action_contexts."entity_browser.detail_pane"]
 title = "Entity details"

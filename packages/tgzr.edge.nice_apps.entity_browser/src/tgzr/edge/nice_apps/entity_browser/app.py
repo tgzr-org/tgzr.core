@@ -116,6 +116,7 @@ def _already_the_context(ctx: ActionCtx) -> bool | str:
         "native_apps.environment_user",
         "processes.entity",
         "messages.entity",
+        "talky.entity",
     ],
     item=EntityRef,
     order=1000,  # first: this app's own
@@ -134,13 +135,15 @@ def use_as_context(ctx: ActionCtx) -> ActionResult:
     title="Show in Entity Browser",
     icon="view_column",
     # Where other apps show an entity: any entity path, the users of a native app environment, a
-    # run's entity, a message's entity, a collection's member or a view's entity.
+    # run's entity, a message's entity, a collection's member or a view's entity, an entity named
+    # in a Talky message.
     contexts=[
         "manage.entity_path",
         "native_apps.environment_user",
         "processes.entity",
         "messages.entity",
         "entity_collections.member_entity",
+        "talky.entity",
     ],
     item=EntityRef,
     tooltip="Open the Entity Browser on this entity (the context does not change)",

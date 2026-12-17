@@ -130,17 +130,61 @@ def test_permissions_are_checked_on_the_object(live_org, org, issuer):
     assert r.status_code == 403
 
 
+def test_the_refusal_names_the_refused_topics(live_org, org, issuer):
+    """Clients drop the topics named in ``object`` and follow the others (V3-D77)."""
+    add_member(org, "bob")
+    tok = bearer(issuer.token("bob"))
+    topics = [f"{PRESENCE_TOPIC}@org:self", "livetest.typing@entity:1", "livetest.notice@entity:2"]
+    r = httpx.get(f"{live_org}/live/stream", headers=tok, params=[("topic", t) for t in topics])
+    assert r.status_code == 403
+    problem = r.json()
+    assert problem["type"].endswith("/permission_denied")
+    assert problem["object"] == "livetest.notice@entity:2, livetest.typing@entity:1"
+
+
 def test_presence_online_while_streaming(live_org, org, issuer):
     tok = bearer(issuer.token())
     alice = org.member_book.by_identity(ISSUER, "alice").id
-    assert httpx.get(f"{live_org}/live/presence", headers=tok).json() == {"online": []}
+    assert httpx.get(f"{live_org}/live/presence", headers=tok).json() == {"members": {}}
     got = read_live(live_org, tok, [f"{PRESENCE_TOPIC}@org:self"], until=lambda m: len(m) >= 1)
     got["thread"].join(8)
-    assert got["msgs"][0]["sender"] == alice and got["msgs"][0]["data"] == {"state": "online"}
+    assert got["msgs"][0]["sender"] == alice and got["msgs"][0]["data"] == {
+        "state": "online",
+        "mode": "online",
+        "until": None,
+    }
     deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and httpx.get(f"{live_org}/live/presence", headers=tok).json()["online"]:
+    while time.monotonic() < deadline and httpx.get(f"{live_org}/live/presence", headers=tok).json()["members"]:
         time.sleep(0.1)  # the stream closed: alice goes offline
-    assert httpx.get(f"{live_org}/live/presence", headers=tok).json() == {"online": []}
+    assert httpx.get(f"{live_org}/live/presence", headers=tok).json() == {"members": {}}
+
+
+def test_presence_modes_over_http(live_org, org, issuer):
+    tok = bearer(issuer.token())
+    alice = org.member_book.by_identity(ISSUER, "alice").id
+    soon = time.time() + 3600
+    got = read_live(
+        live_org,
+        tok,
+        [f"{PRESENCE_TOPIC}@org:self"],
+        until=lambda m: [x["data"].get("mode") for x in m][-2:] == ["focused", "online"],
+    )
+    got["open"].wait(5)
+    deadline = time.monotonic() + 5
+    while (
+        time.monotonic() < deadline
+        and alice not in httpx.get(f"{live_org}/live/presence", headers=tok).json()["members"]
+    ):
+        time.sleep(0.05)
+    r = httpx.post(f"{live_org}/live/presence", headers=tok, json={"mode": "focused", "until": soon})
+    assert r.status_code == 202
+    assert httpx.get(f"{live_org}/live/presence", headers=tok).json() == {"members": {alice: "focused"}}
+    assert httpx.post(f"{live_org}/live/presence", headers=tok, json={"mode": "online"}).status_code == 202
+    got["thread"].join(8)
+    assert got["msgs"][-2]["data"] == {"state": "focused", "mode": "focused", "until": soon}
+    # focused and hidden need an end within a day
+    for body in ({"mode": "hidden"}, {"mode": "hidden", "until": time.time() + 2 * 86400}, {"mode": "away"}):
+        assert httpx.post(f"{live_org}/live/presence", headers=tok, json=body).status_code in (400, 422)
 
 
 def test_presence_topic_is_for_members_on_org_self(live_org, issuer):
@@ -176,6 +220,60 @@ def test_hub_presence_heartbeat_and_expiry():
         assert hub.online() == ["m2"]
         now[0] += 80
         assert hub.online() == []
+
+    asyncio.run(scenario())
+
+
+def test_hub_presence_modes():
+    now = [1000.0]
+    hub = LiveHub("t:public", clock=lambda: now[0])
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        watcher = hub.subscribe(frozenset({(PRESENCE_TOPIC, "org:self")}), None, loop)
+        a = hub.subscribe(frozenset(), "m1", loop)
+        hub.subscribe(frozenset(), "m2", loop)
+        hub.set_mode("m1", "focused", now[0] + 3600)
+        hub.set_mode("m2", "hidden", now[0] + 60)
+        assert hub.presence() == {"m1": "focused"}  # m2 is hidden: seen offline
+        assert hub.online() == ["m1"]
+        await asyncio.sleep(0)
+        sent = []
+        while not watcher.queue.empty():
+            msg = watcher.queue.get_nowait()
+            sent.append((msg["sender"], msg["data"]["state"]))
+        assert sent[-2:] == [("m1", "focused"), ("m2", "offline")]
+        hub.beat()  # no heartbeat for a hidden member
+        await asyncio.sleep(0)
+        beats = []
+        while not watcher.queue.empty():
+            beats.append(watcher.queue.get_nowait()["sender"])
+        assert beats == ["m1"]
+        now[0] += 61  # m2's hidden time is over: online again
+        assert hub.presence() == {"m1": "focused", "m2": "online"}
+        # another process learns the mode from the signal
+        other = LiveHub("t:public", clock=lambda: now[0])
+        other._deliver(
+            {
+                "topic": PRESENCE_TOPIC,
+                "object": "org:self",
+                "sender": "m1",
+                "data": {"state": "focused", "mode": "focused", "until": now[0] + 100},
+                "ts": now[0],
+            }
+        )
+        assert other.presence() == {"m1": "focused"}
+        # a hidden member's new stream says nothing
+        hub.unsubscribe(a)
+        hub.set_mode("m1", "hidden", now[0] + 100)
+        await asyncio.sleep(0)
+        while not watcher.queue.empty():
+            watcher.queue.get_nowait()
+        hub.subscribe(frozenset(), "m1", loop)
+        await asyncio.sleep(0)
+        assert watcher.queue.empty()
+        with pytest.raises(ValueError):
+            hub.set_mode("m1", "away")
 
     asyncio.run(scenario())
 
