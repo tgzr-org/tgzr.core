@@ -14,7 +14,7 @@ dependencies = [
 ftp = "tgzr.edge.storage.ftp:FtpBackend"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.storage.ftp/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

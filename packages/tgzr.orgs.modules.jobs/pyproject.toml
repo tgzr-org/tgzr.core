@@ -13,7 +13,7 @@ org = ["tgzr.orgs.org"]
 watchdog = ["tgzr.orgs.connect"]  # the watchdog reactor (python -m tgzr.orgs.modules.jobs.watchdog)
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.orgs.modules.jobs/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

@@ -15,7 +15,7 @@ org = ["tgzr.orgs.modules.naming[org]"]
 naming_typed = "tgzr.orgs.modules.naming_typed.server:module"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.orgs.modules.naming_typed/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

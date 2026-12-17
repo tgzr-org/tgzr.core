@@ -15,7 +15,7 @@ org = ["tgzr.orgs.org"]
 community_module = "tgzr.orgs.modules.community.server:module"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.orgs.modules.community/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 [build-system]

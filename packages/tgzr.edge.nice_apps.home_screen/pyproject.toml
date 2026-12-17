@@ -13,7 +13,7 @@ dependencies = ["tgzr.libs.nice"]  # PydanticForm, the class tgzr-chrome
 home_screen = "tgzr.edge.nice_apps.home_screen:HomeScreenPlugin"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.nice_apps.home_screen/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

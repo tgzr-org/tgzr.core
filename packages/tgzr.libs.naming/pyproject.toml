@@ -23,7 +23,7 @@ naming = "tgzr.libs.naming.service:SERVICES"
 naming = "tgzr.libs.naming.agent_skills"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.libs.naming/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

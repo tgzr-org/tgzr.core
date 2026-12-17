@@ -18,7 +18,7 @@ dependencies = [
 entity_browser = "tgzr.edge.nice_apps.entity_browser:EntityBrowserPlugin"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.nice_apps.entity_browser/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

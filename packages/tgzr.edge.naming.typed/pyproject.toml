@@ -11,7 +11,7 @@ dependencies = ["tgzr.libs.naming"]
 typed = "tgzr.edge.naming.typed:TypedScheme"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.naming.typed/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

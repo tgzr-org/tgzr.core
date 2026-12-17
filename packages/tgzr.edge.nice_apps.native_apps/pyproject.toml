@@ -16,7 +16,7 @@ dependencies = [
 native_apps = "tgzr.edge.nice_apps.native_apps:NativeAppsPlugin"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.nice_apps.native_apps/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

@@ -19,7 +19,7 @@ otlp = ["opentelemetry-exporter-otlp-proto-http>=1.45"]
 prometheus = ["opentelemetry-exporter-prometheus>=0.66b2", "prometheus-client>=0.21"]
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.libs.telemetry/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

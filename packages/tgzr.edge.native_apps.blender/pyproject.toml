@@ -17,7 +17,7 @@ blender = "tgzr.edge.native_apps.blender:Blender"
 native_app_blender = "tgzr.edge.native_apps.blender.actions:package"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.native_apps.blender/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

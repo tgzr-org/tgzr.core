@@ -14,7 +14,7 @@ dependencies = ["tgzr.orgs.modules.entity_settings_example"]
 entity_settings_example = "tgzr.edge.nice_apps.entity_settings_example:EntitySettingsExamplePlugin"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.nice_apps.entity_settings_example/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

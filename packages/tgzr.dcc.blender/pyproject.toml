@@ -19,7 +19,7 @@ blender = "tgzr.dcc.blender.launcher:BlenderLauncher"
 example = "tgzr.dcc.blender.example:ExamplePlugin"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.dcc.blender/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 

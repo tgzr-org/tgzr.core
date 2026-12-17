@@ -15,7 +15,7 @@ org = ["tgzr.orgs.modules.storage[org]"]
 storage_ftp = "tgzr.orgs.modules.storage_ftp.server:module"
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.orgs.modules.storage_ftp/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 
