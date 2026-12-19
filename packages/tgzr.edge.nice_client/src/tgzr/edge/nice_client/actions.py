@@ -450,7 +450,11 @@ class ActionRegistry:
             if a.selection in ("one", "many") and context.selection == "none":
                 continue
             out.append(a)
-        return sorted(out, key=lambda a: (a.group, -a.order, a.full_id))
+        # Groups by their highest order (higher first), ties by name; then the group's actions.
+        top: dict[str, int] = {}
+        for a in out:
+            top[a.group] = max(top.get(a.group, a.order), a.order)
+        return sorted(out, key=lambda a: (-top[a.group], a.group, -a.order, a.full_id))
 
     def _disabled(self) -> set[str]:
         try:

@@ -138,6 +138,27 @@ async def test_a_plugin_action_runs_its_app_in_the_entity(started, tmp_path):
     assert runner.bodies[-1]["label"]["app"] == "PyApp" and runner.bodies[-1]["entity_id"] == "SH010"
 
 
+async def test_open_lists_the_apps_and_starts_the_selected_one(user: User, started):
+    import asyncio
+
+    manager, apps, runner = started
+    await user.open("/apps/native_apps")
+
+    async def go():
+        with user.client.content:  # the page's slot: the dialog opens there
+            return await run_action(manager, "native_apps.open", context="manage.context", item=SH010)
+
+    task = asyncio.create_task(go())
+    await user.should_see(marker="na-open-pyapp")
+    await user.should_see(marker="na-open-viewer")
+    user.find(marker="na-open-viewer").click()
+    user.find(marker="na-open-pyapp").click()  # the selection follows the last click
+    user.find(marker="na-open-ok").click()
+    result = await task
+    assert result is not None and result.message == "PyApp started in PX / SH010"
+    assert runner.bodies[-1]["entity_id"] == "SH010"
+
+
 async def test_the_environments_page(user: User, started):
     _manager, apps, _runner = started
     await user.open("/apps/native_apps/environments")

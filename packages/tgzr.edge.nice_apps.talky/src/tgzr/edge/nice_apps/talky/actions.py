@@ -28,12 +28,20 @@ from tgzr.orgs.modules.talky.contract import MessageRow
     title="Talk about this",
     icon="forum",
     tooltip="Open this entity's conversation in the right drawer",
-    contexts=["*"],
+    contexts=[
+        "entity_browser.entity_menu",
+        "manage.entity_path",
+        "manage.context",
+        "native_apps.environment_user",
+        "processes.entity",
+        "messages.entity",
+        "entity_collections.member_entity",
+    ],  # every entity menu, not the entity browser's details pane
     item=EntityRef,
     selection="none",
     modules=["talky"],
     group="talky",
-    order=50,
+    order=200,
     when=lambda ctx: ctx.context.app != "talky",
 )
 async def talk_about(ctx: ActionCtx) -> ActionResult | None:

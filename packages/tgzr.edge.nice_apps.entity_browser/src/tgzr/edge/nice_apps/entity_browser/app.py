@@ -111,7 +111,7 @@ def _already_the_context(ctx: ActionCtx) -> bool | str:
     # Its own contexts, and where other apps show an entity: any entity path (manage.entity_path), a
     # native app environment's users, a run's entity, a message's entity.
     contexts=[
-        "entity_browser.*",
+        "entity_browser.entity_menu",  # not the details pane
         "manage.entity_path",
         "native_apps.environment_user",
         "processes.entity",
@@ -119,7 +119,7 @@ def _already_the_context(ctx: ActionCtx) -> bool | str:
         "talky.entity",
     ],
     item=EntityRef,
-    order=1000,  # first: this app's own
+    order=100,
     enabled=_already_the_context,
     tooltip="Make this entity the client's context",
 )
@@ -234,7 +234,7 @@ class EntityTile(BaseModel):
     description="Opens the Entity Browser on an entity.",
     options=EntityTile,
     item=EntityRef,
-    offered_in=["entity_browser.entity_menu", "entity_browser.detail_pane"],
+    offered_in=["entity_browser.entity_menu"],
     options_for=lambda ref: EntityTile(entity_id=ref.id),  # no label: its path, read when shown
 )
 def entity_tile(options: EntityTile) -> None:

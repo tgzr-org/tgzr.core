@@ -85,12 +85,8 @@ async def test_columns_path_and_details(user: User, started):
     await user.should_see("48", marker="eb-attr-frames")
     await user.should_not_see(marker="eb-column-2")  # a task cannot have children: no column
 
-    use = "action-entity_browser.use_as_context"  # an action in the details pane (V3-D58)
-    await user.should_see(marker=use)
-    user.find(marker=use).click()
-    await until(lambda: rt.context.entity is not None and rt.context.entity.id == ids["T1"])
-    assert rt.context.entity.path == "PX / T1"
-    await until(lambda: not user.find(marker=use).elements.pop().enabled)  # greyed: already the context
+    # Make current is in the right click menu only (tested with the entity path menus): not in the details pane
+    await user.should_not_see(marker="action-entity_browser.use_as_context")
 
     user.find(marker="eb-crumb-root").click()  # back to the roots: nothing selected
     await user.should_not_see(marker="eb-crumb-PX")
@@ -360,7 +356,7 @@ async def test_a_viewer_of_one_task_starts_from_it(user: User, nc_live, org, iss
 def test_the_entity_tile_is_offered_in_the_row_menu_and_the_details():
     info = app.widgets["entity"]
     ref = EntityRef(id="e1", code="SH010", path="PX / SH010")
-    assert info.offered("entity_browser.entity_menu", ref) and info.offered("entity_browser.detail_pane", ref)
+    assert info.offered("entity_browser.entity_menu", ref) and not info.offered("entity_browser.detail_pane", ref)
     assert not info.offered("processes.entity", ref)  # only the Entity Browser's own places
     assert info.options_of(ref) == {"entity_id": "e1", "label": "", "color": ""}  # its path, read when shown
 

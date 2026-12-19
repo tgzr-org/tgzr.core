@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from nicegui import ui
-from tgzr.edge.nice_client.actions import ActionMenu
+from tgzr.edge.nice_client.actions import ActionCtx, ActionMenu, ActionResult
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.host import Host, HostUnavailable
@@ -32,6 +32,7 @@ from tgzr.libs.native_apps import AmbiguousApp, NativeApp, NativeAppError, Nativ
 from tgzr.orgs.contract.builtins import entities
 from tgzr.orgs.modules.native_apps import contract
 
+from .actions import ENTITY_CONTEXTS, GROUP
 from .core import native_apps_of, started_message
 from .services import AppInfo, NativeAppsService
 
@@ -54,6 +55,68 @@ environment_user = app.action_context(
     title="Environment user",
     description="An entity that used a Python environment (the Environments page)",
 )
+
+
+@app.action(
+    "open",
+    title="Open...",
+    icon="launch",
+    tooltip="Pick which native app to start in this entity's context",
+    contexts=ENTITY_CONTEXTS,
+    item=EntityRef,
+    selection="any",
+    group=GROUP,
+    order=300,  # first of its group
+)
+async def open_with(ctx: ActionCtx) -> ActionResult | None:
+    """A dialog listing the installed native apps; the chosen one starts in the entity's context."""
+    entity = ctx.item
+    if not isinstance(entity, EntityRef):
+        return ActionResult.notify("Pick an entity first", "warning")
+    try:
+        core = native_apps_of(ctx.app)
+    except NativeAppError as e:
+        return ActionResult.notify(str(e), "negative")
+    plugins = {p.name: p for p in core.apps()}
+    if not plugins:
+        return ActionResult.notify("No native app plugin is installed", "warning")
+    picked: dict[str, str] = {"name": next(iter(plugins))}
+    with ui.dialog() as dialog, ui.card().classes("min-w-[20rem]").mark("na-open-dialog"):
+        ui.label(f"Open {entity.label} in...").classes("text-lg")
+        items: dict[str, ui.item] = {}
+
+        def pick(name: str) -> None:
+            picked["name"] = name
+            for n, item in items.items():
+                item.props(remove="active") if n != name else item.props("active")
+
+        with ui.list().props("bordered separator").classes("w-full"):
+            for name, p in plugins.items():
+                with ui.item(on_click=lambda name=name: pick(name)).props("clickable") as item:
+                    items[name] = item
+                    with ui.item_section().props("avatar"):
+                        ui.icon("launch")
+                    with ui.item_section():
+                        ui.item_label(p.title)
+                item.mark(f"na-open-{name}")
+                item.on("dblclick", lambda name=name: dialog.submit(name))
+        pick(picked["name"])
+        with ui.row().classes("w-full justify-end"):
+            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+            ui.button("Open", on_click=lambda: dialog.submit(picked["name"])).mark("na-open-ok")
+    try:
+        dialog.open()
+        chosen = await dialog
+    finally:
+        dialog.delete()
+    if chosen is None:
+        return None
+    plugin = plugins[chosen]
+    try:
+        record = await io(core.run, plugin.name, entity.id)
+    except NativeAppError as e:
+        return ActionResult.notify(str(e), "negative")
+    return ActionResult.notify(*started_message(record, plugin.title, entity.label))
 
 
 def _entity_id(entity: EntityRef | str) -> str:

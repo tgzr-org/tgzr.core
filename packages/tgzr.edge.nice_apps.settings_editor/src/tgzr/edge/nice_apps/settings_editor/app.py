@@ -96,7 +96,7 @@ def page_url(entity_id: str | None = None, key: str = "", view: str = "") -> str
     "edit",
     title="Edit settings",
     icon="tune",
-    contexts=["entity_browser.*", "manage.entity_path", "manage.context"],
+    contexts=["entity_browser.detail_pane", "manage.entity_path", "manage.context"],
     item=EntityRef,
     order=50,
     tooltip="Open Settings on this entity: what it inherits, where from, and editing it",

@@ -25,9 +25,10 @@ from tgzr.orgs.org.auth import system_principal
 
 A = system_principal("test")
 
-# A host app standing in for any page that shows entities: its toolbar lists "Talk about this".
+# A host app standing in for any page that shows entities: its toolbar is the client's Context page's
+# (an entity context where "Talk about this" is declared), and lists it.
 host = NiceApp("talkyhost", title="Host", client_api=">=3.6,<4")
-entity_bar = host.action_context("entity", kind="toolbar", item=EntityRef, title="An entity")
+entity_bar = "manage.context"
 shown_entity: dict[str, EntityRef] = {}
 
 

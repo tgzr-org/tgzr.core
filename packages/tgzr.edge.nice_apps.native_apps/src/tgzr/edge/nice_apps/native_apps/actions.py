@@ -26,7 +26,20 @@ from tgzr.libs.native_apps import NativeApp, NativeAppError
 
 from .core import native_apps_of, started_message
 
-__all__ = ["actions_for", "open_action"]
+__all__ = ["ENTITY_CONTEXTS", "GROUP", "actions_for", "open_action"]
+
+GROUP = "native_apps"  # the menu section of every native app action
+# Where an entity's native app actions show: the entity menus, not the entity browser's details pane.
+ENTITY_CONTEXTS = [
+    "entity_browser.entity_menu",
+    "manage.entity_path",
+    "manage.context",
+    "native_apps.environment_user",
+    "processes.entity",
+    "messages.entity",
+    "entity_collections.member_entity",
+    "talky.entity",
+]
 
 
 def open_action(plugin: type[NativeApp]) -> Action:
@@ -37,9 +50,10 @@ def open_action(plugin: type[NativeApp]) -> Action:
         title=f"Open in {plugin.title}",
         icon="launch",
         tooltip=f"Start {plugin.title} in this entity's context",
+        contexts=ENTITY_CONTEXTS,
         item=EntityRef,
         selection="any",
-        group="native apps",
+        group=GROUP,
     )
     async def open_in(ctx: ActionCtx) -> ActionResult | None:
         entity = ctx.item

@@ -25,7 +25,7 @@ from tgzr.orgs.modules.entity_collections.contract import EntityCollectionRef, L
 
 from .app import MODULES, app, collection_url, collections, view_url, views
 
-ENTITY_CONTEXTS = ["entity_browser.entity_menu", "entity_browser.detail_pane", "manage.context"]
+ENTITY_CONTEXTS = ["entity_browser.detail_pane", "manage.context"]
 
 
 def _listed(at: str, *, kind: str | None = None, containing: str | None = None) -> list[ListedRow]:
