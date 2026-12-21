@@ -1,5 +1,5 @@
 # What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
-title = "Entity settings example"
+title = "Entity Settings Example"
 tagline = "A color and tags per entity, inherited down the entity tree"
 publisher = "TGZR"
 icon = "hub_assets/icon.svg"

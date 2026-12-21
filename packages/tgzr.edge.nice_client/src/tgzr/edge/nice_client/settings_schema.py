@@ -1,6 +1,7 @@
-"""What the Settings app reads in a key's JSON Schema (V3-D74, settings.md).
+"""What a settings key's JSON Schema says about its fields (V3-D74, settings.md): read by the
+Settings app and by any app editing a settings field (a view's settings cell).
 
-A key's schema comes from ``settings.keys``; the app has no module model. Each top-level field
+A key's schema comes from ``settings.keys``; the client has no module model. Each top-level field
 gets a :class:`FieldInfo`: its title, its kind and the hint that drives its editor:
 
 - ``requirements``, ``env``: a cascading list of operations (``x-tgzr-cascading``);
@@ -12,7 +13,7 @@ gets a :class:`FieldInfo`: its title, its kind and the hint that drives its edit
   (``x-tgzr-schema-from``);
 - ``simple``: anything else, edited with ``PydanticForm`` (``model_from_schema``).
 
-Nothing here touches the UI or the org: the page and the editors use it.
+Nothing here touches the UI or the org: the pages and :mod:`.settings_editors` use it.
 """
 
 from __future__ import annotations

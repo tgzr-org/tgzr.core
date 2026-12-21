@@ -51,7 +51,7 @@ class Shot(BaseModel):
 | `NumberField` | `int`, `float` | `step`, `precision`, `format` |
 | `SliderField` | via Options only (needs bounds) | `min`, `max`, `step`, `format` |
 | `BoolField` | `bool` | `checkbox` |
-| `ColorField` | via Options only (a CSS color `str`) | `swatch_size` |
+| `ColorField` | `str` with `"format": "color"` in its JSON Schema (`Field(json_schema_extra={"format": "color"})`), or via Options (a CSS color `str`) | `swatch_size` |
 | `ChoiceField` | `Enum`, `Literal` | `style`: select, toggle, radio |
 | `DateField` | `date`, `datetime` | `format` (cards, tables) |
 | `ListField` | lists of str, numbers, Enum, Literal | |

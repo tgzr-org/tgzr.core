@@ -57,7 +57,7 @@ from tgzr.libs.plugins import (
 log = logging.getLogger("tgzr.edge.nice_client.plugins")
 
 ENTRY_POINT_GROUP = "tgzr.edge.nice_client.plugins"
-CLIENT_API_VERSION = "3.7"  # 3.7: presence modes (live.presence, live.focused, live.mode, live.set_mode), Host notifications silenced by the user card (V3-D82); 3.6: live channel (app.on_live, app.context.live), app.show_right_panel, app.require_agreement (V3-D77, V3-D78); 3.5: entity actions on EntityPath (manage.entity_path, actions=, also=), ActionContextMenu(also=); 3.4: tgzr.edge.nice_client.entity_path (EntityPath), ActionMenu(also=), address.push_address; 3.3: widgets offered for items (item=, offered_in=, options_for=, widget_offers); 3.2: actions (V3-D58); 3.1: app.context.settings, ServicePackage, agent.run(background=, entry=) (0.328)
+CLIENT_API_VERSION = "3.8"  # 3.8: settings field editors (tgzr.edge.nice_client.settings_schema, settings_editors: fields_of, make_editor, Hints, EditorInvalid), schema_model keeps a field's "format" ("color": a color picker); 3.7: presence modes (live.presence, live.focused, live.mode, live.set_mode), Host notifications silenced by the user card (V3-D82); 3.6: live channel (app.on_live, app.context.live), app.show_right_panel, app.require_agreement (V3-D77, V3-D78); 3.5: entity actions on EntityPath (manage.entity_path, actions=, also=), ActionContextMenu(also=); 3.4: tgzr.edge.nice_client.entity_path (EntityPath), ActionMenu(also=), address.push_address; 3.3: widgets offered for items (item=, offered_in=, options_for=, widget_offers); 3.2: actions (V3-D58); 3.1: app.context.settings, ServicePackage, agent.run(background=, entry=) (0.328)
 BUILTIN_APP_NAMES = ("apps", "manage")  # the client's own apps: no plugin may use these names
 
 

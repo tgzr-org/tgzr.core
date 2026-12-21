@@ -95,7 +95,8 @@ async def test_inherit_override_and_reset_each_field(user: User, started):
 
     # PX inherits both, from the organization.
     rt.context.set(EntityRef(ids["PX"], "project", "PX", "PX"))
-    await user.should_see("Settings of project PX", retries=60)
+    await user.should_see(marker="ese-path-crumb-0", retries=60)
+    assert user.find(marker="ese-path-crumb-0").elements.pop().text == "PX"  # its path
     await origin_is(user, "color", "from the organization")
     await origin_is(user, "tags", "from the organization")
     await user.should_see(marker="ese-tag-hero", retries=60)
@@ -121,6 +122,24 @@ async def test_inherit_override_and_reset_each_field(user: User, started):
     user.find(marker="ese-tag-hero").elements.pop().set_value(False)  # the chip's remove button
     await until(lambda: effective(rt, ids["PX"]).tags == ["night"], timeout=10)
     assert effective(rt, None).tags == ["hero"]  # the organization's list is left alone
+
+
+async def test_the_path_picks_the_edited_entity_not_the_current_one(user: User, started, org):
+    rt, ids = started
+    rt.context.set(EntityRef(ids["PX"], "project", "PX", "PX"))
+    await user.open(URL)
+    await user.should_see(marker="ese-path-crumb-0", retries=60)  # no entity in the address: the current one
+    user.find(marker="ese-path-under-0").click()  # the children of PX
+    await user.should_see(marker="ese-path-child-T1", retries=60)
+    user.find(marker="ese-path-child-T1").click()
+    await user.should_see(marker="ese-path-crumb-1", retries=60)
+    assert user.find(marker="ese-path-crumb-1").elements.pop().text == "T1"
+    assert rt.context.entity.id == ids["PX"]  # the current entity is unchanged
+
+    # the address's entity wins over the current one
+    await user.open(f"{URL}/?at={ids['T1']}")
+    await user.should_see(marker="ese-path-crumb-1", retries=60)
+    assert user.find(marker="ese-path-crumb-1").elements.pop().text == "T1"
 
 
 async def test_a_change_made_elsewhere_shows(user: User, started, org):

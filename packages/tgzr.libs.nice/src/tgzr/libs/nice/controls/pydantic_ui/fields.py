@@ -681,7 +681,10 @@ class ModelListField(FieldUI):
 class ColorField(StrField):
     """A CSS color string: a color picker in forms, a swatch in cards and tables.
 
-    Select it with ``Annotated[str, ColorField.Options()]`` (pair it with a ``pattern`` to restrict the format).
+    Select it with ``Annotated[str, ColorField.Options()]``, or with ``"format": "color"`` in the
+    field's JSON Schema (``Field(json_schema_extra={"format": "color"})``): a model built from a
+    schema (``tgzr.edge.nice_client.schema_model``) keeps it. Pair it with a ``pattern`` to
+    restrict the format.
     """
 
     @dataclass(frozen=True)
@@ -690,7 +693,7 @@ class ColorField(StrField):
 
     @classmethod
     def matches(cls, spec: FieldSpec) -> bool:
-        return False
+        return spec.annotation is str and spec.schema_extra.get("format") == "color"
 
     def build_input(self, value: Any) -> None:
         element = ui.color_input(self.spec.label, value=value or "", preview=True, on_change=self.changed).classes(
@@ -733,4 +736,5 @@ BUILTIN_FIELD_UIS: tuple[type[FieldUI], ...] = (
     ListField,
     ModelField,
     ModelListField,
+    ColorField,  # after StrField: tried first
 )

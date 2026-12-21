@@ -116,7 +116,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.7`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `3.8`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -652,6 +652,13 @@ guard its pages with `app.modules_available([...])` and name it in `org_modules`
 worked example is `tgzr.edge.nice_apps.entity_settings_example` with its module
 `tgzr.orgs.modules.entity_settings_example` (a color and a tag list per entity: where each field
 comes from with `session.settings_explain`, "Set here" and "Reset to inherited").
+To edit one settings field as the Settings app does (client API 3.8: declare
+`client_api=">=3.8,<4"`), read its key's schema from `settings.keys`, pick the field with
+`tgzr.edge.nice_client.settings_schema.fields_of(key.schema_)`, read the rows of its hints'
+queries (`info.queries()`) into a `settings_editors.Hints`, and build it with
+`settings_editors.make_editor(info, value, marker, hints)`; `editor.value()` gives the JSON value
+or raises `EditorInvalid`. A color field (`"format": "color"`) gets a color picker, an
+`x-tgzr-choices` field a select. `tgzr.edge.nice_apps.entity_collections`' settings cells do it.
 
 The **Host service** is what an app asks of the window it runs in. Require it
 at module level; never use pywebview or `app.native` (removed in client API 3):

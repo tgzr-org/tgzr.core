@@ -64,6 +64,13 @@ class FieldSpec:
     def args(self) -> tuple[Any, ...]:
         return get_args(self.annotation)
 
+    @property
+    def schema_extra(self) -> dict[str, Any]:
+        """The field's ``json_schema_extra`` (a dict; empty when unset or a callable), e.g.
+        ``{"format": "color"}``: what a model built from a JSON Schema still says about it."""
+        extra = self.info.json_schema_extra
+        return extra if isinstance(extra, dict) else {}
+
     @classmethod
     def from_model(cls, model: type[BaseModel], name: str) -> FieldSpec:
         info = model.model_fields[name]

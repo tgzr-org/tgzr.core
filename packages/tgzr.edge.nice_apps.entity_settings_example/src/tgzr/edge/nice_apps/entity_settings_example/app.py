@@ -10,7 +10,10 @@ needs its module on the org: without it the page says so (``app.modules_availabl
 ``session.settings_explain(contract.look, id)`` the effective values and where each field comes from
 ``settings.Value.set`` / ``unset``              "Set here" (one field) and "Reset to inherited"
 ``@app.on_org_events("settings.Value")``        values changed anywhere in the org: shown again
-``@app.on_context_change``                      another entity picked in the header: shown again
+``@app.on_context_change``                      another entity picked in the header: shown again (none in the address)
+``EntityPath`` (client API 3.5)                 the entity's path; a crumb or a child picked: edited instead
+``push_address`` (client API 3.4)               the edited entity in the address (``?at=<id>``); none
+                                                there: the current entity
 ==============================================  ==================================================
 
 Each field is inherited on its own: a shot can set its color and keep its project's tags. A
@@ -27,8 +30,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from nicegui import ui
+from tgzr.edge.nice_client.address import push_address
 from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.entity_path import EntityPath
 from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
+from tgzr.orgs.contract.builtins import entities
+from tgzr.orgs.contract.builtins.entities import EntityRef
 from tgzr.orgs.contract.builtins.settings import SetSettings, UnsetSettings, set_settings, unset_settings
 from tgzr.orgs.modules.entity_settings_example import contract
 
@@ -36,10 +43,10 @@ log = logging.getLogger("tgzr.edge.nice_apps.entity_settings_example")
 
 app = NiceApp(
     "entity_settings_example",
-    title="Entity settings",
+    title="Entity Settings Example",
     description="A color and tags per entity, inherited down the entity tree: an example of settings.",
     icon="palette",
-    client_api=">=3.1,<4",  # 3.1: settings (V3-D49)
+    client_api=">=3.5,<4",  # 3.1: settings (V3-D49); 3.5: EntityPath with its entities' actions
 )
 
 # The org module this app needs (any version: the key has kept its fields since it exists).
@@ -80,18 +87,32 @@ def origin(explain: Any, field: str, here: str) -> str:
 
 
 @app.page("/", title="Entity settings")
-async def page() -> None:
+async def page(at: str = "") -> None:
+    """The settings of the entity ``at`` (the address's), else of the current entity, else of
+    the organization."""
     if not await app.modules_available(MODULES):
         return
     ui.label("Entity settings").classes("text-2xl")
     body = ui.column().classes("w-full gap-4").mark("ese-body")
     seen = {"changes": -1}
+    edited = {"id": at}  # the address's entity; "": the current entity
+    client = ui.context.client
+
+    def edited_id() -> str | None:
+        """The entity whose settings are shown; None: the organization."""
+        entity = app.context.entity
+        return edited["id"] or (entity.id if entity is not None else None)
+
+    async def pick(entity: EntityRef) -> None:
+        """A crumb or a child picked: edited instead, in the address (the context unchanged)."""
+        edited["id"] = entity.id
+        push_address(app.url(f"/?at={entity.id}"), client=client)
+        await show()
 
     async def write(change: Callable[[str | None], Any]) -> None:
         """Send one settings command for the shown level; a refusal is told, not raised."""
-        entity = app.context.entity
         try:
-            await io(change, entity.id if entity is not None else None)
+            await io(change, edited_id())
         except Exception as e:  # noqa: BLE001 - told to the user (a refusal, the org down)
             ui.notify(f"Not changed: {e}", type="negative")
             return
@@ -113,27 +134,31 @@ async def page() -> None:
 
     async def show() -> None:
         seen["changes"] = state.changes
-        entity = app.context.entity
-        here = entity.id if entity is not None else ROOT
+        entity_id = edited_id()
+        here = entity_id or ROOT
         session = app.context.session
         try:
             if session is None:
                 raise RuntimeError("not signed in")
-            explain = await io(session.settings_explain, contract.look, entity.id if entity is not None else None)
+            explain = await io(session.settings_explain, contract.look, entity_id)
+            chain = await io(session.query, entities.path, {"id": entity_id}) if entity_id else []
         except Exception as e:  # noqa: BLE001 - told in the page
             body.clear()
             with body:
                 ui.label(f"The settings could not be read: {e}").classes("text-negative").mark("ese-error")
             return
-        if explain is None:  # the client is stopping (io_bound gives None)
+        if explain is None or chain is None:  # the client is stopping (io_bound gives None)
             return
         look = contract.look.validate(explain.values)
         body.clear()
         with body:
-            where = f"{entity.type} {entity.label}".strip() if entity is not None else "the organization"
-            ui.label(f"Settings of {where}").classes("text-lg").mark("ese-where")
-            if entity is None:
+            if not entity_id:
+                ui.label("Settings of the organization").classes("text-lg").mark("ese-where")
                 ui.label("Pick an entity in the header to see and change its own.").classes("opacity-70")
+            else:  # its path: a crumb or a child picked becomes the context
+                with ui.row().classes("items-center gap-2 no-wrap").mark("ese-where"):
+                    ui.label("Settings of").classes("text-lg")
+                    EntityPath(session, chain, on_pick=pick, marker="ese-path")
             _color_card(look.color, origin(explain, "color", here), set_here, reset)
             _tags_card(look.tags, origin(explain, "tags", here), set_here, reset)
 

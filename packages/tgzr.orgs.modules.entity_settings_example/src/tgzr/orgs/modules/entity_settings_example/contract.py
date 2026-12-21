@@ -23,7 +23,12 @@ class EntityLook(BaseModel):
     """How an entity looks in the example app. Each field is inherited on its own: a shot
     can set its color and keep its project's tags (settings.md, "the fold")."""
 
-    color: str = Field(default="#808080", pattern=r"^#[0-9a-fA-F]{6}$", description="A color, as #rrggbb")
+    color: str = Field(
+        default="#808080",
+        pattern=r"^#[0-9a-fA-F]{6}$",
+        description="A color, as #rrggbb",
+        json_schema_extra={"format": "color"},  # a color picker in the client's forms
+    )
     tags: list[str] = Field(
         default_factory=list,
         description="Tags; a list set on a level replaces the inherited one (lists are not merged)",

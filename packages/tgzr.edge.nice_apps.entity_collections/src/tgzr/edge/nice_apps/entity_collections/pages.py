@@ -8,6 +8,7 @@ context). The app has no collection type's models: forms come from the types' JS
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import urllib.parse
 from collections import Counter
@@ -24,6 +25,9 @@ from tgzr.edge.nice_client.entity_path import EntityPath
 from tgzr.edge.nice_client.mentions import org_resolve, org_suggest
 from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.edge.nice_client.schema_model import model_from_schema
+from tgzr.edge.nice_client.session import NotSignedIn, OrgUnavailable, QueryFailed
+from tgzr.edge.nice_client.settings_editors import EditorInvalid, Hints, make_editor
+from tgzr.edge.nice_client.settings_schema import FieldInfo, fields_of
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.entity_collections import EntityCollectionAt, EntityViewAt, MemberAt
 from tgzr.libs.nice.controls.color_choice import ColorSelect, color_dot
@@ -474,13 +478,16 @@ async def new_view(reload: Reload | None = None, at: str | None = None) -> str |
     known_types = await io(_session().query, entities.entity_types)
     if visible is None or not chain or known_types is None:  # the client is stopping
         return None
-    sources = {r.id: r.name for r in visible if r.kind == "collection"}
+    sources = await io(_sources, here.id)
+    if sources is None:  # the client is stopping
+        return None
     entity_types = {t.name: t.title for t in known_types}
 
     async def rebound(entity: EntityRef) -> None:
         """Bound elsewhere: the collections it sees, and no preview until asked again."""
-        listed = await io(_listed, entity.id, False, None, None) or []
-        source.set_options({"": "No collection", **{r.id: r.name for r in listed if r.kind == "collection"}}, value="")
+        sources.clear()
+        sources.update(await io(_sources, entity.id) or {})
+        source.set_options({"": "No collection", **{i: s.name for i, s in sources.items()}}, value="")
         found.clear()
 
     with ui.dialog() as dialog, ui.card().classes("w-[52rem] max-w-full").mark("ec-new-view-dialog"):
@@ -496,19 +503,25 @@ async def new_view(reload: Reload | None = None, at: str | None = None) -> str |
         order = ui.input("Order by", placeholder="path, -code, attributes.frames, collection").classes("w-full")
         order.mark("ec-view-order")
         with ui.row().classes("w-full gap-2 items-center"):
-            source = ui.select({"": "No collection", **sources}, value="", label="In collection").classes("grow")
-            source.mark("ec-view-source")
-            member_field = ui.input("Member field", placeholder="status").classes("w-40").mark("ec-view-member-field")
+            choices = {"": "No collection", **{i: s.name for i, s in sources.items()}}
+            source = ui.select(choices, value="", label="In collection").classes("grow").mark("ec-view-source")
+            member_field = ui.select([], label="Member field", clearable=True).classes("w-40")
+            member_field.mark("ec-view-member-field")
             member_value = ui.input("equals").classes("w-40").mark("ec-view-member-value")
         found = ui.column().classes("w-full max-h-64 overflow-auto gap-0").mark("ec-view-preview")
+
+        def pick_source() -> None:
+            member_field.set_options(sources[source.value].fields if source.value in sources else [], value=None)
+
+        source.on_value_change(pick_source)
         result: dict[str, Any] = {}
 
         def criteria() -> EntityViewCriteria | None:
             in_collections: list[Any] = []
             if source.value:
                 filters = []
-                if (member_field.value or "").strip():
-                    filters.append(AttributeFilter(path=member_field.value.strip(), op="eq", value=member_value.value))
+                if member_field.value:
+                    filters.append(AttributeFilter(path=member_field.value, op="eq", value=member_value.value))
                 in_collections.append({"collection_id": source.value, "member_attributes": filters})
             try:
                 return _criteria(
@@ -528,11 +541,14 @@ async def new_view(reload: Reload | None = None, at: str | None = None) -> str |
             if c is None:
                 return
             found.clear()
+            preview_button.props("loading")
             try:
                 rows = await io(preview, bound.entity.id, c)
             except Exception as e:  # noqa: BLE001 - told in the dialog
                 _error(found, e)
                 return
+            finally:
+                preview_button.props(remove="loading")
             with found:
                 ui.label(f"{len(rows)} entities below {bound.entity.label}").classes("text-sm opacity-70")
                 for r in rows:
@@ -548,20 +564,21 @@ async def new_view(reload: Reload | None = None, at: str | None = None) -> str |
                 "description": (description.value or "").strip(),
                 "criteria": c.model_dump(mode="json", exclude_defaults=True),
                 "columns": [
-                    EntityColumn(field="code").model_dump(mode="json"),
+                    EntityColumn(field="path").model_dump(mode="json"),
                     EntityColumn(field="status").model_dump(mode="json"),
                 ],
             }
+            create_button.props("loading")
             done = await send("Not created", lambda: _session().command(contract.create_view, payload))
+            create_button.props(remove="loading")
             if done is not None:
                 result["id"] = done.aggregate_id
                 dialog.submit(True)
 
         with ui.row():
-            ui.button("Preview", icon="visibility", on_click=show_preview).props("outline").mark(
-                "ec-view-preview-button"
-            )
-            ui.button("Create", icon="check", on_click=create).mark("ec-view-create")
+            preview_button = ui.button("Preview", icon="visibility", on_click=show_preview).props("outline")
+            preview_button.mark("ec-view-preview-button")
+            create_button = ui.button("Create", icon="check", on_click=create).mark("ec-view-create")
             ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
     await dialog
     dialog.delete()
@@ -1127,6 +1144,12 @@ def _mine(view_id: str, part: Part) -> list[ViewColumn] | None:
         return None
 
 
+def _show_sources(shown: bool) -> None:
+    """Keep whether this user's views say where inherited values come from."""
+    layouts.save(_my_layouts().model_copy(update={"show_sources": shown}))
+    state.changes += 1
+
+
 def _set_mine(view_id: str, part: Part, columns: list[ViewColumn] | None) -> None:
     """Keep this user's columns or grouping of the view; None: back to the view's default."""
     chosen = dict(_my_layouts().views)
@@ -1136,7 +1159,7 @@ def _set_mine(view_id: str, part: Part, columns: list[ViewColumn] | None) -> Non
         chosen.pop(view_id, None)
     else:
         chosen[view_id] = layout
-    layouts.save(ViewLayouts(views=chosen))
+    layouts.save(_my_layouts().model_copy(update={"views": chosen}))
     state.changes += 1
 
 
@@ -1198,25 +1221,70 @@ def _reset_cell(table: Any, column: ViewColumn, row: Any) -> Any:
     )
 
 
+_LOADING_AFTER = 0.5  # seconds: a view slower than this shows the spinner and Cancel
+
+
 @app.page("/view/{view_id}")
 async def view_page(view_id: str, at: str = "") -> None:
     if not await app.modules_available(MODULES):
         return
+    waiting: dict[str, Any] = {"task": None, "cancelled": False, "again": False}
+
+    def cancel() -> None:
+        """Stop waiting for the view (the org still finishes computing it)."""
+        if waiting["task"] is not None:
+            waiting["cancelled"] = True
+            waiting["task"].cancel()
+
+    with ui.row().classes("items-center gap-2").mark("ec-view-loading") as loading:
+        ui.spinner(size="1.5em")
+        ui.label("Loading the view...")
+        ui.button("Cancel", on_click=cancel).props("flat").mark("ec-view-cancel")
+    loading.set_visibility(False)
     body = ui.column().classes("w-full gap-4").mark("ec-view")
     collapsed: set[tuple[str, ...]] = set()  # the groups folded, kept while the grouping is the same
     filtered = {"text": ""}  # the rows' filter, kept when the page is drawn again
     grouped: dict[str, Any] = {"by": None}
     schemas: dict[str, dict[str, Any]] = {}  # the collection types' member schemas, read once
+    drawn = {"once": False}  # a table drawn: a cancelled reload keeps it
 
     async def show() -> None:
+        if waiting["task"] is not None:  # already loading: load again once it is done (it may be stale)
+            waiting["again"] = True
+            return
         mine = {part: _mine(view_id, part) for part in ("columns", "group_by")}
+        task = asyncio.ensure_future(io(_load_view, view_id, at, mine["columns"], mine["group_by"], schemas))
+        waiting.update(task=task, cancelled=False)
         try:
-            loaded = await io(_load_view, view_id, at, mine["columns"], mine["group_by"], schemas)
+            done, _ = await asyncio.wait({task}, timeout=_LOADING_AFTER)
+            if not done:  # slow: say so, with a way out
+                loading.set_visibility(True)
+            loaded = await task
+        except asyncio.CancelledError:
+            if not waiting["cancelled"]:  # the page itself is gone
+                raise
+            loaded = None
         except Exception as e:  # noqa: BLE001 - told in the page
             _error(body, e)
             return
+        finally:
+            waiting["task"] = None
+            loading.set_visibility(False)
+        if waiting["cancelled"]:  # (io gives None for a cancelled call)
+            waiting["again"] = False
+            if not drawn["once"]:  # a reload cancelled keeps the table shown
+                body.clear()
+                with body, ui.row().classes("items-center gap-2"):
+                    ui.label("Not loaded.").classes("opacity-70").mark("ec-view-cancelled")
+                    ui.button("Load", icon="refresh", on_click=show).props("flat").mark("ec-view-load")
+            return
+        if waiting["again"]:  # asked for while it loaded: what it read may be old
+            waiting["again"] = False
+            await show()
+            return
         if loaded is None:
             return
+        drawn["once"] = True
         table, chain, names, member_schemas, statuses = loaded
         here = EntityRef.from_path(chain)
         if table.grouped_by != grouped["by"]:
@@ -1229,6 +1297,10 @@ async def view_page(view_id: str, at: str = "") -> None:
                 ui.label(table.name).classes("text-2xl").mark("ec-view-name")
                 _seen_from_path(chain, table.root_id, lambda e: ui.navigate.to(view_url(view_id, e.id)))
                 ui.space()
+                shown = _my_layouts().show_sources
+                ui.switch("Sources", value=shown, on_change=lambda e: _show_sources(e.value)).mark(
+                    "ec-show-sources"
+                ).tooltip("Show where inherited values come from")
                 for part, label, icon, prefix in (
                     ("group_by", "Group by", "segment", "ec-group"),
                     ("columns", "Columns", "view_column", "ec-column"),
@@ -1260,7 +1332,7 @@ async def view_page(view_id: str, at: str = "") -> None:
                 count.set_text(f"{len(rows)} of {len(table.rows)} entities" if text else f"{len(table.rows)} entities")
                 holder.clear()
                 with holder:
-                    _table(table, rows, names, member_schemas, statuses, here, at, show, collapsed, fold)
+                    _table(table, rows, names, member_schemas, statuses, here, at, show, collapsed, fold, shown)
 
             def fold(key: tuple[str, ...]) -> None:
                 collapsed.symmetric_difference_update({key})
@@ -1307,6 +1379,7 @@ def _table(
     reload: Reload,
     collapsed: set[tuple[str, ...]],
     fold: Callable[[tuple[str, ...]], None],
+    show_sources: bool,
 ) -> None:
     """``rows`` (the table's, filtered) under their group headers (outermost first, each with
     its count, clicked to fold or unfold: ``collapsed`` are the folded ones' keys), then cells."""
@@ -1341,7 +1414,7 @@ def _table(
             if folded(key, len(table.grouped_by)):
                 continue
             for i, (column, cell) in enumerate(zip(table.shown_columns, row.cells, strict=True)):
-                _cell(table, names, member_schemas, statuses, column, row, cell, i, at, reload)
+                _cell(table, names, member_schemas, statuses, column, row, cell, i, at, reload, show_sources)
             with ui.button(icon="more_vert").props("flat dense round").classes("justify-self-center"):
                 entity = EntityRef.from_row(row.entity)
                 ActionMenu(
@@ -1360,6 +1433,29 @@ def _field_model(member_schema: dict[str, Any], field: str) -> type[BaseModel] |
     if "$defs" in member_schema:
         schema["$defs"] = member_schema["$defs"]
     return model_from_schema(schema, "Field")
+
+
+_CASCADING = ("requirements", "env", "map")  # edited level by level, in the Settings app
+
+
+def _settings_field(column: SettingsColumn, entity_id: str) -> tuple[FieldInfo | None, Hints]:
+    """A settings column's field as the Settings app reads it (its key's schema), with the rows
+    its hints need (blocking); None: the key or field is gone (a text input then)."""
+    session = _session()
+    key = next((k for k in session.query(settings.settings_keys, {}) if k.name == column.key), None)
+    info = next((f for f in fields_of(key.schema_) if f.name == column.field), None) if key else None
+    if info is None:
+        return None, Hints()
+    rows: dict[str, list[Any]] = {}
+    for query in info.queries():
+        try:
+            rows[query] = list(session.query(query, {}) or [])
+        except (QueryFailed, OrgUnavailable, NotSignedIn):
+            pass  # the module is gone: edited as the schema says, without its rows
+    values: dict[str, Any] = {}
+    if info.kind == "schema_from":  # its schema chosen by another field of the key, at the entity
+        values = session.query(settings.effective_settings, {"entity_id": entity_id, "key": column.key}).values
+    return info, Hints(rows=rows, value_of=values.get)
 
 
 def _status_options(statuses: Statuses, entity_id: str, current: str) -> dict[str, tuple[str, str | None]] | None:
@@ -1386,6 +1482,7 @@ def _cell(
     index: int,
     at: str,
     reload: Reload,
+    show_sources: bool,
 ) -> None:
     marker = f"ec-cell-{row.entity.code}-{index}"
     text = "" if not cell.present or cell.value is None else str(cell.value)
@@ -1398,7 +1495,7 @@ def _cell(
         label = ui.label(text).mark(marker)
         if isinstance(column, EntityColumn) and column.field == "path":
             label.classes("whitespace-nowrap")
-        if cell.source is not None and isinstance(column, (SettingsColumn, CollectionColumn)):
+        if show_sources and cell.source is not None and isinstance(column, (SettingsColumn, CollectionColumn)):
             ui.label(origin(cell.source, row.entity.id if isinstance(column, SettingsColumn) else at)).classes(
                 "text-xs opacity-60"
             )
@@ -1434,6 +1531,13 @@ def _cell(
             model = None
             if isinstance(column, CollectionColumn):  # as in the collection: the type's field
                 model = _field_model(member_schemas.get(column.collection_id, {}), column.field)
+            info: FieldInfo | None = None
+            hints = Hints()
+            if isinstance(column, SettingsColumn):  # as in the Settings app: the key's field
+                found = await io(_settings_field, column, row.entity.id)
+                if found is None:  # the client is stopping
+                    return
+                info, hints = found
             options = _status_options(statuses, row.entity.id, text) if status else None
             with ui.dialog() as dialog, ui.card().mark("ec-cell-dialog"):
                 ui.label(f"{row.entity.code}: {_column_title(column, names)}")
@@ -1442,6 +1546,21 @@ def _cell(
 
                     def save() -> None:
                         dialog.submit(_Typed(choice.value or ""))
+
+                elif info is not None and info.kind in _CASCADING:
+                    ui.label(f"{info.title} is set level by level: edit it in the Settings app.").mark(
+                        "ec-cell-cascading"
+                    )
+                    save = None
+
+                elif info is not None:
+                    editor = make_editor(info, cell.value if cell.present else info.default, "ec-cell-editor", hints)
+
+                    def save() -> None:
+                        try:
+                            dialog.submit(_Typed(editor.value()))
+                        except EditorInvalid as e:
+                            ui.notify(str(e), type="warning")
 
                 elif model is not None:
                     assert isinstance(column, CollectionColumn)
@@ -1464,7 +1583,8 @@ def _cell(
                         dialog.submit(entry.value)
 
                 with ui.row():
-                    ui.button("Save", on_click=save).mark("ec-cell-save")
+                    if save is not None:
+                        ui.button("Save", on_click=save).mark("ec-cell-save")
                     if isinstance(column, (SettingsColumn, CollectionColumn)) and cell.source is not None:
                         ui.button("Reset to inherited", on_click=lambda: dialog.submit(_RESET)).props("flat").mark(
                             "ec-cell-reset"
@@ -1480,6 +1600,10 @@ def _cell(
                 value = answer.value if isinstance(answer, _Typed) else _typed(answer, cell.value)  # a form's: typed
                 write, what = partial(_write_cell, table, column, row, value), "Not saved"
                 asked = "" if value is None else str(value)
+            if box.is_deleted:  # the page drew the cell again meanwhile: the view will show it
+                if await send(what, partial(_read_back, write, column, row)) is not None:
+                    await reload()
+                return
             # The value asked for, dimmed, no clicks, until the view shows it (the inherited one
             # once reset: unknown till then, the old one stays).
             busy["on"] = True
@@ -1500,7 +1624,9 @@ def _cell(
 
         async def clicked() -> None:
             if not busy["on"]:  # its write not shown yet
-                await (edit() if cell.editable else add())
+                # in the page's layout: the page may draw the cell again while it is edited
+                with ui.context.client.layout:
+                    await (edit() if cell.editable else add())
 
         box.on("click", clicked)
 
@@ -1548,14 +1674,27 @@ def _sources(root_id: str) -> dict[str, _Source]:
     }
 
 
+def _setting_keys() -> dict[str, list[str]]:
+    """The settings keys of the org (blocking): name -> the fields of its schema."""
+    rows = _session().query(settings.settings_keys, {})
+    return {r.name: list((r.schema_.get("properties") or {}).keys()) for r in sorted(rows, key=lambda r: r.name)}
+
+
 def _editor_label(column: ViewColumn, sources: dict[str, _Source]) -> str:
     return f"{column.kind}: {_column_title(column, {i: s.name for i, s in sources.items()})}"
 
 
-def _column_editor(columns: list[ViewColumn], sources: dict[str, _Source], prefix: str, limit: int) -> None:
+def _column_editor(
+    columns: list[ViewColumn],
+    sources: dict[str, _Source],
+    setting_keys: dict[str, list[str]],
+    prefix: str,
+    limit: int,
+) -> Callable[[], bool]:
     """Edit ``columns`` in place: drag to reorder, remove, add (markers ``<prefix>-...``).
     Each kind shows its own inputs: entity a field; attribute a path; settings a key and a
-    field; collection one of ``sources`` and one of its member fields."""
+    field (both dropdowns, from ``setting_keys``); collection one of ``sources`` and one of its
+    member fields. Gives whether an input was changed and its column not added."""
     listing = ui.column().classes("w-full gap-1")
 
     def show_list() -> None:
@@ -1591,8 +1730,8 @@ def _column_editor(columns: list[ViewColumn], sources: dict[str, _Source], prefi
         entity_field = ui.select(_ENTITY_FIELDS, value="code", label="Field").classes("grow")
         entity_field.mark(f"{prefix}-entity-field")
         path = ui.input("Attribute path").classes("grow").tooltip("A dotted path").mark(f"{prefix}-path")
-        key = ui.input("Settings key").classes("grow").mark(f"{prefix}-key")
-        settings_field = ui.input("Field").classes("grow").mark(f"{prefix}-settings-field")
+        key = ui.select(list(setting_keys), label="Settings key").classes("grow").mark(f"{prefix}-key")
+        settings_field = ui.select([], label="Field").classes("grow").mark(f"{prefix}-settings-field")
         source = ui.select({i: s.name for i, s in sources.items()}, label="Collection").classes("grow")
         source.mark(f"{prefix}-collection")
         member_field = ui.select([], label="Member field").classes("grow").mark(f"{prefix}-member-field")
@@ -1608,12 +1747,23 @@ def _column_editor(columns: list[ViewColumn], sources: dict[str, _Source], prefi
                 for element in inputs:
                     element.set_visibility(name == kind.value)
 
+        def pick_key() -> None:
+            fields = setting_keys.get(key.value or "", [])
+            settings_field.set_options(fields, value=fields[0] if fields else None)
+
         def pick_source() -> None:
             fields = sources[source.value].fields if source.value in sources else []
             member_field.set_options(fields, value=fields[0] if fields else None)
 
+        inputs = [kind, entity_field, path, key, settings_field, source, member_field]
+        added = {"values": [e.value for e in inputs]}  # as they were when the dialog opened or last added
+
+        def edited() -> bool:
+            return [e.value for e in inputs] != added["values"]
+
         kind.on_value_change(show_inputs)
         source.on_value_change(pick_source)
+        key.on_value_change(pick_key)
         show_inputs()
 
         def add() -> None:
@@ -1625,8 +1775,8 @@ def _column_editor(columns: list[ViewColumn], sources: dict[str, _Source], prefi
                 "attribute": {"kind": "attribute", "path": (path.value or "").strip()},
                 "settings": {
                     "kind": "settings",
-                    "key": (key.value or "").strip(),
-                    "field": (settings_field.value or "").strip(),
+                    "key": key.value or "",
+                    "field": settings_field.value or "",
                 },
                 "collection": {"kind": "collection", "collection_id": source.value, "field": member_field.value},
             }[kind.value]
@@ -1635,9 +1785,25 @@ def _column_editor(columns: list[ViewColumn], sources: dict[str, _Source], prefi
             except ValidationError as e:
                 ui.notify(e.errors()[0]["msg"], type="warning")
                 return
+            added["values"] = [e.value for e in inputs]
             show_list()
 
         ui.button(icon="add", on_click=add).props("flat round").mark(f"{prefix}-add")
+    return edited
+
+
+async def _discard_edited(prefix: str) -> bool:
+    """Ask whether to leave with a column edited and not added."""
+    with ui.dialog() as dialog, ui.card().mark(f"{prefix}-discard-dialog"):
+        ui.label("A column was edited and not added. Discard it?")
+        with ui.row():
+            ui.button("Discard", on_click=lambda: dialog.submit(True)).mark(f"{prefix}-discard")
+            ui.button("Keep editing", on_click=lambda: dialog.submit(False)).props("flat").mark(
+                f"{prefix}-keep-editing"
+            )
+    answer = await dialog
+    dialog.delete()
+    return bool(answer)
 
 
 _PARTS: dict[str, tuple[str, str, int, str]] = {
@@ -1649,27 +1815,39 @@ _PARTS: dict[str, tuple[str, str, int, str]] = {
 async def _edit_layout(table: Any, part: Part, mine: bool, reload: Reload) -> None:
     """The Columns or Group by dialog: Apply keeps them for this user only, Save as view
     default sets them on the view for everyone (and drops this user's), Revert to default drops
-    this user's."""
+    this user's. In the page's layout: the page may draw its header (this button) again
+    while the dialog is read or open."""
+    with ui.context.client.layout:
+        await _layout_dialog(table, part, mine, reload)
+
+
+async def _layout_dialog(table: Any, part: Part, mine: bool, reload: Reload) -> None:
     title, prefix, limit, help_text = _PARTS[part]
     columns: list[ViewColumn] = list(table.shown_columns if part == "columns" else table.grouped_by)
     sources = await io(_sources, table.root_id)
-    if sources is None:  # the client is stopping
+    setting_keys = await io(_setting_keys)
+    if sources is None or setting_keys is None:  # the client is stopping
         return
     with ui.dialog() as dialog, ui.card().classes("w-[40rem]").mark(f"{prefix}-dialog"):
         ui.label(title).classes("text-lg")
         whose = "Yours, only for you." if mine else "The view's default."
         ui.label(f"{whose} {help_text}").classes("text-sm opacity-70").mark(f"{prefix}-whose")
-        _column_editor(columns, sources, prefix, limit)
+        edited = _column_editor(columns, sources, setting_keys, prefix, limit)
+
+        async def leave(answer: str | None) -> None:
+            if not edited() or await _discard_edited(prefix):
+                dialog.submit(answer)
+
         with ui.row():
-            ui.button("Apply", icon="check", on_click=lambda: dialog.submit("apply")).mark(f"{prefix}-apply")
-            ui.button("Save as view default", icon="save", on_click=lambda: dialog.submit("default")).props(
-                "outline"
-            ).mark(f"{prefix}-save-default")
+            ui.button("Apply", icon="check", on_click=partial(leave, "apply")).mark(f"{prefix}-apply")
+            ui.button("Save as view default", icon="save", on_click=partial(leave, "default")).props("outline").mark(
+                f"{prefix}-save-default"
+            )
             if mine:
                 ui.button("Revert to default", icon="undo", on_click=lambda: dialog.submit("revert")).props(
                     "outline"
                 ).mark(f"{prefix}-revert")
-            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+            ui.button("Cancel", on_click=partial(leave, None)).props("flat")
     answer = await dialog
     dialog.delete()
     if answer == "apply":

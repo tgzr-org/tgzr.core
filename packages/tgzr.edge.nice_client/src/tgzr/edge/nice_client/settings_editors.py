@@ -1,4 +1,4 @@
-"""The Settings app's editors: one per field kind (:mod:`.schema`), each giving the raw JSON
+"""Settings field editors: one per field kind (:mod:`.settings_schema`), each giving the raw JSON
 value the level sets (V3-D74).
 
 - a simple field: a one-field ``PydanticForm`` (``model_from_schema``);
@@ -10,7 +10,8 @@ value the level sets (V3-D74).
   ``x-tgzr-choices`` on the entries' schema.
 
 :func:`make_editor` picks the editor; ``value()`` validates and raises :class:`EditorInvalid`
-with what to fix. Hint rows (``Hints``) are read by the page before the editors are built.
+with what to fix. Hint rows (``Hints``) are read by the page before the editors are built
+(each ``FieldInfo.queries()`` names them). Used by the Settings app and by views' settings cells.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from pydantic import BaseModel, ValidationError
 from tgzr.edge.nice_client.schema_model import model_from_schema
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 
-from .schema import FieldInfo, choices_of, fields_of, format_value, row_schema
+from .settings_schema import FieldInfo, choices_of, fields_of, format_value, row_schema
 
 __all__ = ["Editor", "EditorInvalid", "Hints", "make_editor"]
 

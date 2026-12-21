@@ -27,7 +27,7 @@ app = NiceApp(
     title="Settings",
     description="The settings inherited down the entity tree: where each value comes from, and editing them.",
     icon="tune",
-    client_api=">=3.5,<4",  # 3.2: action contexts; 3.5: EntityPath with its entities' actions
+    client_api=">=3.8,<4",  # 3.2: action contexts; 3.5: EntityPath with its entities' actions; 3.8: field editors
     layout=ShellLayout(left_drawer=Panel(open=False)),  # the tree and the forms need the width
 )
 

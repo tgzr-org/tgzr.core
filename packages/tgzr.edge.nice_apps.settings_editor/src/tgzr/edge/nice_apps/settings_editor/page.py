@@ -26,6 +26,8 @@ from tgzr.edge.nice_client.actions import ActionBar
 from tgzr.edge.nice_client.entity_path import EntityPath
 from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.edge.nice_client.session import NotSignedIn, OrgUnavailable, QueryFailed
+from tgzr.edge.nice_client.settings_editors import Editor, EditorInvalid, Hints, make_editor
+from tgzr.edge.nice_client.settings_schema import FieldInfo, choices_of, fields_of, format_value
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.orgs.contract.builtins import access, entities, settings
 from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR, EntityRef, EntityRow
@@ -38,8 +40,6 @@ from tgzr.orgs.contract.builtins.settings import (
 )
 
 from .app import Prefs, View, app, compare_toolbar, key_toolbar, page_url, prefs, state
-from .editors import Editor, EditorInvalid, Hints, make_editor
-from .schema import FieldInfo, choices_of, fields_of, format_value
 
 ROOT = "org:self"
 ORG_LABEL = "Organization"

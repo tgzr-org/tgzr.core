@@ -45,18 +45,18 @@
     },
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",
-      "version": "0.341.dev4+g365a49581.d20261216",
-      "digest": "8fc337b6205963610c0eb4f2c73f7e4c791118c5f224cbfa92cbdd69a8c9e69f"
+      "version": "0.341.2.dev3+gd00af6c3c",
+      "digest": "04c58982187044457f100ce01dbd42944c1bcf9ac3ce8338d87c197792399a7f"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",
-      "version": "0.339.dev1+g0fc1473c6",
-      "digest": "5d49d47e4509e0399741b2119046a95226b08427e6b8e0c6b7632d2a1af181d3"
+      "version": "0.341.2.dev3+gd00af6c3c",
+      "digest": "911a01a7e5c80f9c3597bc2817fc106cb02f1fd264c229f9961b0da30f83464b"
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
-      "version": "0.341.dev3+g92a62ca73.d20261216",
-      "digest": "931c01634cb87799be04337e9ac9e154eea5ebc2fdfb955b5d02f4b9cf6936b5"
+      "version": "0.341.2.dev3+gd00af6c3c",
+      "digest": "26e3f018d51744a8ef009a97c980dd29be2faa61567c60cd350af28716797dce"
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",

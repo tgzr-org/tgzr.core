@@ -487,7 +487,9 @@ module = Module(
   the query row's `schema` attribute, the row whose `match` equals `field`'s value), as
   `naming.scheme` does. On a `CascadingMap` field, `{"x-tgzr-key-choices": {"query", "value",
   "label"}}` picks a new entry's name from a query's rows, and `x-tgzr-choices` on the map's
-  value type picks a plain entry's value (`status.scheme`, V3-D75). `settings.overrides {key}` lists the readable levels setting a key (with
+  value type picks a plain entry's value (`status.scheme`, V3-D75). A `str` field with
+  `{"format": "color"}` is edited with a color picker (`entity_settings_example`'s `color`).
+  The same editors edit a settings cell in a collections view. `settings.overrides {key}` lists the readable levels setting a key (with
   their ancestors); `settings.effective` gives `entry_sources` per `CascadingMap` entry.
 - **Evolution:** additive only (a new field with a default, a wider type). A removed field is
   ignored and reported; an incompatible change needs a new key. No personal data, no secrets.

@@ -191,3 +191,25 @@ async def test_create_assets_in_the_current_project(user: User, started, org):
     user.find(marker="dd-create-assets").click()
     await user.should_see("Every asset already exists under PX.", retries=60)
     assert not user.find(marker="dd-assets-create").elements.pop().enabled
+
+
+async def test_the_progress_tells_the_count_then_the_path_and_type(monkeypatch):
+    import importlib
+
+    demo_app = importlib.import_module("tgzr.edge.nice_apps.demo_data.app")  # the module, not its NiceApp
+
+    async def direct(fn, *args):
+        return fn(*args)
+
+    texts: list[str] = []
+
+    class Label:
+        def set_text(self, text: str) -> None:
+            texts.append(text)
+
+    monkeypatch.setattr(demo_app, "io", direct)
+    monkeypatch.setattr(demo_app, "_create", lambda item, parent: f"id-{item.code}")
+    monkeypatch.setattr(demo_app, "_path_of", lambda entity_id: "PX / EP01")  # the run's parent
+    items = [plan.Planned("shot", "SH010"), plan.Planned("task", "anim", parent=0)]
+    assert await demo_app._run(items, "ep01-id", Label())
+    assert texts == ["1/2 - Creating PX / EP01 / SH010 (shot)", "2/2 - Creating PX / EP01 / SH010 / anim (task)"]

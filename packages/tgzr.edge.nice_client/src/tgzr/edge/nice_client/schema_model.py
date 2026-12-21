@@ -4,8 +4,9 @@ The org publishes each command's payload schema and each query's params
 schema (``GET /modules/{ns}``). Manage's Module pages edit them with
 ``tgzr.libs.nice``'s :class:`PydanticForm` instead of V2's hand-written JSON
 Schema forms: :func:`model_from_schema` builds a model whose fields have the
-schema's types, defaults, titles and descriptions. What it cannot type
-(nested objects, unions) becomes a JSON field.
+schema's types, defaults, titles and descriptions, and keeps a field's
+``format`` (``"color"``: a color picker). What it cannot type (nested
+objects, unions) becomes a JSON field.
 """
 
 from __future__ import annotations
@@ -76,6 +77,8 @@ def model_from_schema(schema: dict[str, Any], name: str = "Params") -> type[Base
             "title": prop.get("title") or raw.get("title") or prop_name,
             "description": raw.get("description") or prop.get("description") or None,
         }
+        if "format" in raw or "format" in prop:  # e.g. "color": pydantic_ui's ColorField matches it
+            kwargs["json_schema_extra"] = {"format": raw.get("format", prop.get("format"))}
         safe = _safe(prop_name)
         if safe != prop_name:
             kwargs["alias"] = prop_name

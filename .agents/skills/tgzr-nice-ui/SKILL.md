@@ -47,6 +47,10 @@ PydanticForm(Shot, on_submit=save)  # save() gets a new, validated Shot
 - Options go in `Annotated`: `UI(...)` for any field, or a typed
   `<FieldUI>.Options(...)`, which also selects that FieldUI. Pydantic's
   `title`, `description`, bounds and `examples` are used too.
+- A model built from a JSON Schema has no `Annotated`: the schema says it.
+  `ColorField` (a color picker) matches a `str` whose `json_schema_extra`
+  has `"format": "color"`; `tgzr.edge.nice_client.schema_model` keeps a
+  property's `format`.
 - Your own FieldUI: subclass it and register it in a copy of the factory,
   `FieldFactory.default().copy().register(MyField)`.
 - Forms show each pydantic error on its field, nested fields included. A

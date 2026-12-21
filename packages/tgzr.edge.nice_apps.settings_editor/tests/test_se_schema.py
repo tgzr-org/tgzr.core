@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tgzr.edge.nice_apps.settings_editor.page import _inherited_map
-from tgzr.edge.nice_apps.settings_editor.schema import choices_of, fields_of, format_value, row_schema
+from tgzr.edge.nice_client.settings_schema import choices_of, fields_of, format_value, row_schema
 from tgzr.orgs.contract.builtins.settings import LevelRow
 from tgzr.orgs.modules.naming.contract import NamingSettings, SchemeInfo
 from tgzr.orgs.modules.native_apps.contract import NativeAppsSettings

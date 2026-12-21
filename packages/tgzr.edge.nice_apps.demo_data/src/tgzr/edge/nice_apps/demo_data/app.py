@@ -29,6 +29,7 @@ from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.orgs.contract.builtins import entities
 from tgzr.orgs.contract.builtins.entities import (
+    PATH_SEPARATOR,
     ChildrenParams,
     CreateEntity,
     EntityRef,
@@ -129,6 +130,12 @@ def _create(item: plan.Planned, parent_id: str | None) -> str:
     return result.aggregate_id
 
 
+def _path_of(entity_id: str) -> str:
+    """The readable path of an existing entity ("Project X / EP03")."""
+    rows = _session().query(entities.path, PathParams(id=entity_id), min_position=state.position)
+    return PATH_SEPARATOR.join(r.code for r in rows)
+
+
 def _define(spec: entities.DefineEntityType) -> None:
     result = _session().command(entities.define_type, spec)
     state.wrote(result.position)
@@ -162,13 +169,21 @@ async def _run(items: list[plan.Planned], parent_id: str | None, progress: ui.la
     """Create ``items`` in order under ``parent_id``; True when all were created. A refusal
     stops the run and is told."""
     ids: list[str] = []
+    paths: list[str] = []  # of the items created, for their children's
+    existing: dict[str, str] = {}  # an existing parent's id -> its path, read once
     for n, item in enumerate(items):
-        progress.set_text(f"Creating {item.type} {item.code} ({n + 1} / {len(items)})")
-        if isinstance(item.parent, int):
-            parent = ids[item.parent]  # created earlier in this run
-        else:
-            parent = item.parent or parent_id  # an existing entity, or the run's parent
         try:
+            if isinstance(item.parent, int):
+                parent = ids[item.parent]  # created earlier in this run
+                above = paths[item.parent]
+            else:
+                parent = item.parent or parent_id  # an existing entity, or the run's parent
+                if parent is not None and parent not in existing:
+                    existing[parent] = await io(_path_of, parent) or ""
+                above = existing[parent] if parent is not None else ""
+            path = f"{above}{PATH_SEPARATOR}{item.code}" if above else item.code
+            paths.append(path)
+            progress.set_text(f"{n + 1}/{len(items)} - Creating {path} ({item.type})")
             ids.append(await io(_create, item, parent))
         except Exception as e:  # noqa: BLE001 - a refusal or the org down: told, the run stops
             message = f"Created {n} of {len(items)}; {item.type} {item.code} was refused: {e}"

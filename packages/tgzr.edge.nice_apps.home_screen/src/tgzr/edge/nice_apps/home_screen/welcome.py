@@ -137,7 +137,10 @@ def getting_started() -> ui.dialog:
         dialog.mark("home-welcome-dialog")
         with ui.column().classes("gap-1"):
             title = ui.label("Welcome").classes("text-xl font-bold").mark("home-welcome-dialog-title")
-            ui.label("A few first steps. Tick each one when you have done it.").classes("opacity-70")
+            ui.label(
+                "A few things to discover on your own: look around for each one and try it, "
+                "then come back here and tick it."
+            ).classes("opacity-70")
         with ui.column().classes("w-full gap-2"):
             for step in STEPS:
                 with (

@@ -65,7 +65,10 @@ class StatusDef(BaseModel):
 
     code: str = Field(pattern=NAME_PATTERN, description="What the entity stores")
     label: str
-    color: str = Field(description="A Quasar color name (blue, green-7...) or #rrggbb")
+    color: str = Field(
+        description="A Quasar color name (blue, green-7...) or #rrggbb",
+        json_schema_extra={"format": "color"},  # a color picker in the client's forms
+    )
     meaning: StatusMeaning
 
 

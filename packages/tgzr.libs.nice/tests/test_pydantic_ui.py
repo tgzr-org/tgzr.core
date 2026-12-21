@@ -12,6 +12,7 @@ from tgzr.libs.nice.controls.pydantic_ui import (
     UI,
     BoolField,
     ChoiceField,
+    ColorField,
     DateField,
     FieldFactory,
     FieldOptions,
@@ -115,6 +116,17 @@ def test_builtin_resolution_and_specs():
     assert specs["notes"].options == TextField.Options(rows=2)
     assert specs["review"].nullable and specs["review"].annotation is Asset
     assert specs["due"].label == "Due"
+
+
+def test_a_color_format_in_the_schema_selects_the_color_field():
+    class Look(BaseModel):
+        color: str = Field(default="", json_schema_extra={"format": "color"})
+        other: str = Field(default="", json_schema_extra={"format": "email"})
+        plain: str = ""
+
+    factory = FieldFactory.default()
+    resolved = {s.name: factory.resolve(s) for s in factory.specs(Look)}
+    assert resolved == {"color": ColorField, "other": StrField, "plain": StrField}
 
 
 def test_hidden_and_order():

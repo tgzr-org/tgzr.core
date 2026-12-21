@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.entity_collections.server
+import tgzr.orgs.modules.entity_settings_example.server
 import tgzr.orgs.modules.status.server
 import tgzr.orgs.modules.tasks.server
 from nc_helpers import FakeAgent, client_runtime, until, wait_until
@@ -36,6 +37,7 @@ def first_party_modules():
         tgzr.orgs.modules.tasks.server.module,
         tgzr.orgs.modules.entity_collections.server.module,
         tgzr.orgs.modules.status.server.module,
+        tgzr.orgs.modules.entity_settings_example.server.module,  # a color settings field
     ]
 
 
@@ -180,8 +182,9 @@ async def test_actions_add_to_collection_and_make_collection(user: User, started
     await until(lambda: members(rt, made, ids["PX"]) == ["T2", "T1"], timeout=10)  # the view's order
 
 
-async def test_new_view_picks_entity_types_and_holding_clears(user: User, started):
+async def test_new_view_picks_entity_types_and_holding_clears(user: User, started, org):
     rt, ids = started
+    cid = create(org, ids["PX"], [ids["T2"]])
     await user.open(f"{URL}/views")
     await user.should_see(marker="ec-containing", retries=60)
     assert user.find(marker="ec-containing").elements.pop().props.get("clearable") is True
@@ -195,6 +198,19 @@ async def test_new_view_picks_entity_types_and_holding_clears(user: User, starte
     user.find(marker="ec-view-preview-button").click()
     await user.should_see(marker="ec-preview-T1", retries=60)
     await user.should_see(marker="ec-preview-T2")
+    assert "loading" not in user.find(marker="ec-view-preview-button").elements.pop().props
+
+    member_field = user.find(marker="ec-view-member-field").elements.pop()
+    assert member_field.options == []  # no collection: no member fields
+    user.find(marker="ec-view-source").elements.pop().set_value(cid)
+    assert "status" in member_field.options  # the collection type's member fields
+
+    user.find(marker="ec-view-source").elements.pop().set_value("")
+    user.find(marker="ec-view-name").elements.pop().set_value("Mine")
+    user.find(marker="ec-view-create").click()
+    await user.should_see("View created", retries=60)
+    created = [e for e in org.store.read(after=0, limit=10_000) if e.data.get("name") == "Mine"]
+    assert [c["field"] for c in created[-1].data["columns"]] == ["path", "status"]
 
 
 def a_view(org, ids, columns: list, group_by: list | None = None) -> str:
@@ -349,13 +365,75 @@ async def test_each_column_kind_shows_its_own_inputs_and_a_collection_is_picked(
     member_field.set_value("status")
     user.find(marker="ec-column-add").click()
     await user.should_see("collection: Week 50.status", retries=60)
-    user.find(marker="ec-column-save-default").click()
+    user.find(marker="ec-column-save-default").click()  # added: nothing to confirm
     await until(
         lambda: (
             stored_columns(org, vid)[-1] == {"kind": "collection", "collection_id": cid, "field": "status", "title": ""}
         ),
         timeout=10,
     )
+
+
+async def test_leaving_with_a_column_edited_and_not_added_asks(user: User, started, org):
+    rt, ids = started
+    vid = a_view(org, ids, [{"kind": "entity", "field": "code"}])
+    await user.open(f"{URL}/view/{vid}?at={ids['PX']}")
+    await user.should_see(marker="ec-column-button", retries=60)
+    user.find(marker="ec-column-button").click()
+    await user.should_see(marker="ec-column-dialog", retries=60)
+    user.find(marker="ec-column-entity-field").elements.pop().set_value("path")  # not added
+
+    user.find(marker="ec-column-apply").click()
+    await user.should_see(marker="ec-column-discard-dialog", retries=60)
+    user.find(marker="ec-column-keep-editing").click()
+    await user.should_not_see(marker="ec-column-discard-dialog", retries=60)
+    await user.should_see(marker="ec-column-dialog")  # still editing
+
+    user.find(marker="ec-column-apply").click()
+    await user.should_see(marker="ec-column-discard-dialog", retries=60)
+    user.find(marker="ec-column-discard").click()
+    await until(lambda: my_layout(vid) is not None, timeout=10)
+    assert [c["field"] for c in my_layout(vid).columns] == ["code"]  # applied without the edited one
+
+
+async def test_a_slow_view_shows_a_spinner_and_can_be_cancelled(user: User, started, org, monkeypatch):
+    import threading
+
+    from tgzr.edge.nice_apps.entity_collections import pages
+
+    rt, ids = started
+    vid = a_view(org, ids, [{"kind": "entity", "field": "code"}])
+    go = threading.Event()
+    real = pages._load_view
+
+    def slow(*args):
+        go.wait(10)
+        return real(*args)
+
+    monkeypatch.setattr(pages, "_load_view", slow)
+    await user.open(f"{URL}/view/{vid}?at={ids['PX']}")
+    await user.should_see(marker="ec-view-cancel", retries=60)
+    user.find(marker="ec-view-cancel").click()
+    await user.should_see(marker="ec-view-cancelled", retries=60)
+    await user.should_not_see(marker="ec-view-cancel")
+
+    go.set()
+    user.find(marker="ec-view-load").click()
+    await user.should_see(marker="ec-cell-T1-0", retries=60)
+    await user.should_not_see(marker="ec-view-cancel")
+
+
+async def test_the_sources_switch_is_kept(user: User, started, org):
+    from tgzr.edge.nice_apps.entity_collections.app import layouts
+
+    rt, ids = started
+    vid = a_view(org, ids, [{"kind": "entity", "field": "code"}])
+    await user.open(f"{URL}/view/{vid}?at={ids['PX']}")
+    await user.should_see(marker="ec-show-sources", retries=60)
+    switch = user.find(marker="ec-show-sources").elements.pop()
+    assert switch.value is False  # hidden by default
+    switch.set_value(True)
+    await until(lambda: layouts.load().show_sources is True, timeout=10)
 
 
 async def test_groups_fold_and_unfold(user: User, started, org):
@@ -400,6 +478,42 @@ async def test_an_empty_cell_is_edited_by_clicking_the_cell(user: User, started,
     user.find(marker="ec-cell-input").type("first take")
     user.find(marker="ec-cell-save").click()
     await user.should_see("first take", retries=60)
+
+
+async def test_a_settings_cell_is_edited_as_in_the_settings_app(user: User, started, org):
+    """A color field gets a color picker and its value is set at the entity; a cascading map
+    is edited in the Settings app."""
+    from nicegui import ui
+
+    rt, ids = started
+    vid = a_view(
+        org,
+        ids,
+        [
+            {"kind": "settings", "key": "entity_settings_example.look", "field": "color"},
+            {"kind": "settings", "key": "status.scheme", "field": "by_type"},
+        ],
+    )
+    await user.open(f"{URL}/view/{vid}?at={ids['PX']}")
+    await user.should_see(marker="ec-cell-T1-0-edit", retries=60)
+    user.find(marker="ec-cell-T1-0-edit").click()
+    await user.should_see(marker="ec-cell-editor", retries=60)
+    [picker] = user.find(ui.color_input).elements
+    picker.set_value("#ff0000")
+    user.find(marker="ec-cell-save").click()
+
+    def color() -> object:
+        params = {"entity_id": ids["T1"], "key": "entity_settings_example.look"}
+        return org.queries.run(A, "settings", "effective", params).values["color"]
+
+    await until(lambda: color() == "#ff0000", timeout=10)
+    await user.should_see("#ff0000", retries=60)  # drawn again
+    await user.should_not_see(marker="ec-cell-dialog", retries=60)
+
+    await user.should_see(marker="ec-cell-T1-1-edit", retries=60)
+    user.find(marker="ec-cell-T1-1-edit").click()
+    await user.should_see(marker="ec-cell-cascading", retries=60)
+    await user.should_not_see(marker="ec-cell-save")
 
 
 async def test_a_status_cell_offers_the_scheme_of_the_entity(user: User, started, org):
