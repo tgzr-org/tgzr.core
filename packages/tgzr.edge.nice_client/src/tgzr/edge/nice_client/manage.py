@@ -11,6 +11,7 @@
                                 effective spec, its lock and ``explain``; edit or
                                 clear a spec, refresh the locks; the agent's store
 ``/access``                     who has access to the current entity; grant, revoke
+``/blobs``                      the org's blob store and its links (``org:blobs:read``)
 ``/plugins``                    the apps, the refused plugins, the services
 ``/packages``                   your own packages (an overlay on the org's UI lock)
 ``/updates``                    the org's UI environment against the running one
@@ -47,7 +48,7 @@ from tgzr.edge.nice_client.ui_env import Phase, UserPackages
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 from tgzr.libs.nice.tools.themes import ThemeEditor, ThemeSwitcher
-from tgzr.orgs.contract.builtins import access, entities, environments
+from tgzr.orgs.contract.builtins import access, blobs, entities, environments
 from tgzr.orgs.contract.builtins import org as org_contract
 
 __all__ = ["ManagePreferences", "ThemeDocument", "build_app", "entity_object"]
@@ -720,6 +721,45 @@ def build_app() -> NiceApp:
             on_submit=grant,
             submit_label="Grant",
         ).mark("access-grant")
+
+    # -- blobs --------------------------------------------------------------------------
+
+    @app.page("/blobs", title="Blobs")
+    async def blobs_page() -> None:
+        from tgzr.libs.nice.controls.blob_views import blobs_view
+
+        s = rt().require_session()
+        ui.label("Blobs").classes("text-2xl")
+        ui.label(
+            "Files the org keeps for modules, and where each one is used. Objects no link refers to are not listed."
+        ).classes("opacity-70")
+        error = ui.label("").classes("text-negative").mark("blobs-error")
+
+        async def run_query(ref: Any, params: dict[str, Any]) -> dict[str, Any] | None:
+            error.set_text("")
+            try:
+                answer = await io(s.q, ref, params)
+            except QueryFailed as e:
+                status = getattr(e.problem, "status", 0)
+                if status == 404:
+                    error.set_text("This org is too old to show its blobs: it needs tgzr.orgs.org 0.342 or newer.")
+                elif status == 403:
+                    error.set_text("You cannot see the org's blobs: it needs the org:blobs:read permission.")
+                else:
+                    error.set_text(f"The org refused: {e}")
+                return None
+            except NotSignedIn:
+                rt().signed_out()
+                return None
+            except OrgUnavailable as e:
+                error.set_text(f"The org is unavailable: {e}")
+                return None
+            return answer.model_dump(mode="json")
+
+        await blobs_view(
+            lambda: run_query(blobs.blob_store, {}),
+            lambda params: run_query(blobs.blob_links, params),
+        )
 
     # -- plugins ------------------------------------------------------------------------
 

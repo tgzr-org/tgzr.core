@@ -40,6 +40,7 @@ Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 
 [project.optional-dependencies]
 admin-ui = ["nicegui>=3.19,<4"]  # browser admin UI at /adminui (D38)
+s3 = ["tgzr.libs.s3"]  # BLOB_STORE=s3: blobs in an S3-compatible bucket (V3-D47)
 
 [project.scripts]
 "tgzr.orgs.org" = "tgzr.orgs.org.cli:main"

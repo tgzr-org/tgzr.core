@@ -5,8 +5,7 @@ from __future__ import annotations
 
 import re
 
-import boto3
-from botocore.exceptions import BotoCoreError, ClientError
+from tgzr.libs.s3 import S3Error, call, client
 from tgzr.orgs.modules.storage.contract import Credentials
 from tgzr.orgs.modules.storage.server import StorageTypeProvider
 from tgzr.orgs.org.modules import CommandRejected, EdgeInfo, Module, ModuleContext
@@ -28,22 +27,24 @@ def session_name(who: str) -> str:
 
 def issue(config: S3Config, ctx: ModuleContext, who: str) -> Credentials:
     """Short-lived keys from STS AssumeRole, limited to the bucket and prefix."""
-    sts = boto3.client(
+    sts = client(
         "sts",
-        region_name=config.region,
-        endpoint_url=config.endpoint_url or None,
-        aws_access_key_id=config.access_key_id,
-        aws_secret_access_key=ctx.secret(config.secret_access_key),
+        region=config.region,
+        endpoint_url=config.endpoint_url,
+        access_key_id=config.access_key_id,
+        secret_access_key=ctx.secret(config.secret_access_key),
     )
     try:
-        answer = sts.assume_role(
+        answer = call(
+            "issue keys",
+            sts.assume_role,
             RoleArn=config.role_arn,
             RoleSessionName=session_name(who),
             DurationSeconds=config.duration,
             Policy=session_policy(config),
         )
-    except (BotoCoreError, ClientError) as e:
-        raise CommandRejected(f"STS refused to issue keys for bucket {config.bucket!r}: {e}") from e
+    except S3Error as e:
+        raise CommandRejected(f"STS refused to issue keys for bucket {config.bucket!r}: {e.cause}") from e
     keys = answer["Credentials"]
     return Credentials(
         values={

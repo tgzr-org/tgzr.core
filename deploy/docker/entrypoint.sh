@@ -18,9 +18,10 @@ PENDING=/org/.tgzr/migrate-pending
 # Creates /org/pyproject.toml (the org's packages pinned to this image's wheels,
 # or to the index it was built from, at this image's version), .env, secrets/,
 # data/. Local modules stay refused unless the caller passes
-# --allow-local-modules (D22, D43).
+# --allow-local-modules (D22, D43). Always with the s3 extra, so BLOB_STORE=s3
+# needs only settings (V3-D47).
 init_org() {
-  set -- ${IMAGE_VERSION:+--org-version "$IMAGE_VERSION"} "$@"
+  set -- ${IMAGE_VERSION:+--org-version "$IMAGE_VERSION"} --s3 "$@"
   if [ -d /opt/wheels ]; then
     "$BOOT" init /org --wheels-dir /opt/wheels "$@"
   else

@@ -55,7 +55,7 @@ from tgzr.orgs.org.auth import (
     NotAMember,
     Principal,
 )
-from tgzr.orgs.org.blobs import BlobRef, BlobTooLarge
+from tgzr.orgs.org.blobs import BlobRef, BlobStoreUnavailable, BlobTooLarge
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN
 from tgzr.orgs.org.bus import ProjectionLagging, UnknownCommand, UnknownPage, UnknownQuery
 from tgzr.orgs.org.module_ops import ModuleOps, supervisor_pid
@@ -691,9 +691,12 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
             except BaseException:
                 writer.abort()
                 raise
-            ref = writer.commit(request.headers.get("content-type", "application/octet-stream"))
+            try:
+                ref = writer.commit(request.headers.get("content-type", "application/octet-stream"))
+            except BlobStoreUnavailable as e:  # a remote store (s3)
+                raise HTTPException(503, str(e)) from e
             if link is not None:
-                org.blob_links.link(ref.sha256, link[0], link[1], p.actor)
+                org.blob_links.link(ref.sha256, link[0], link[1], p.actor, ref.size, ref.content_type)
             return ref
 
         @app.get("/blobs/{sha256}", tags=["org"], operation_id="get_blob", response_class=StreamingResponse)
@@ -705,7 +708,10 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
                 purposes = org.registry.blob_purposes
                 if not any(pn in purposes and org.decide(p, purposes[pn].read, obj).allowed for pn, obj in links):
                     raise Forbidden(PERM_BLOBS_READ)
-            found = org.blobs.open(sha256)
+            try:
+                found = org.blobs.open(sha256)
+            except BlobStoreUnavailable as e:  # a remote store (s3)
+                raise HTTPException(503, str(e)) from e
             if found is None:
                 raise HTTPException(404, "no such blob")
             f, ref = found

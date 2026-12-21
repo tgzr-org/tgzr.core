@@ -340,3 +340,26 @@ async def test_the_attention_page_explains_the_badge(user: User, started):
     assert user.find(marker="attention-count-tasks").elements.pop().text == "0"
     user.find(marker="attention-refresh").click()
     await user.should_see(marker="attention-row-tasks", retries=60)
+
+
+async def test_blobs_page_shows_the_store(user: User, started):
+    """The live test org keeps no blobs: the page says so (the content is tested in the
+    org's admin UI tests, which share tgzr.libs.nice.controls.blob_views)."""
+    await user.open("/apps/manage/blobs")
+    await user.should_see(marker="blobs-off", retries=50)
+
+
+@pytest.mark.parametrize(
+    ("status", "says"), [(404, "too old to show its blobs"), (403, "needs the org:blobs:read permission")]
+)
+async def test_blobs_page_explains_a_refusal(user: User, started, monkeypatch, status, says):
+    from types import SimpleNamespace
+
+    from tgzr.edge.nice_client.session import ClientSession, QueryFailed
+
+    def refused(self, ref, params=None, **kw):
+        raise QueryFailed("refused", SimpleNamespace(status=status))
+
+    monkeypatch.setattr(ClientSession, "q", refused)
+    await user.open("/apps/manage/blobs")
+    await user.should_see(says, marker="blobs-error", retries=50)

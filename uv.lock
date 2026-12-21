@@ -47,6 +47,7 @@ members = [
     "tgzr-libs-nice",
     "tgzr-libs-package-management",
     "tgzr-libs-plugins",
+    "tgzr-libs-s3",
     "tgzr-libs-services",
     "tgzr-libs-storage",
     "tgzr-libs-telemetry",
@@ -3828,6 +3829,7 @@ name = "tgzr-edge-storage-s3"
 source = { editable = "packages/tgzr.edge.storage.s3" }
 dependencies = [
     { name = "boto3" },
+    { name = "tgzr-libs-s3" },
     { name = "tgzr-libs-storage" },
     { name = "tgzr-orgs-modules-storage-s3" },
 ]
@@ -3835,6 +3837,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.34" },
+    { name = "tgzr-libs-s3", editable = "packages/tgzr.libs.s3" },
     { name = "tgzr-libs-storage", editable = "packages/tgzr.libs.storage" },
     { name = "tgzr-orgs-modules-storage-s3", editable = "packages/tgzr.orgs.modules.storage_s3" },
 ]
@@ -3987,6 +3990,16 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "packaging", specifier = ">=24" }]
+
+[[package]]
+name = "tgzr-libs-s3"
+source = { editable = "packages/tgzr.libs.s3" }
+dependencies = [
+    { name = "boto3" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "boto3", specifier = ">=1.34" }]
 
 [[package]]
 name = "tgzr-libs-services"
@@ -4344,13 +4357,13 @@ dependencies = [
 
 [package.optional-dependencies]
 org = [
-    { name = "boto3" },
+    { name = "tgzr-libs-s3" },
     { name = "tgzr-orgs-modules-storage", extra = ["org"] },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "boto3", marker = "extra == 'org'", specifier = ">=1.34" },
+    { name = "tgzr-libs-s3", marker = "extra == 'org'", editable = "packages/tgzr.libs.s3" },
     { name = "tgzr-orgs-modules-storage", editable = "packages/tgzr.orgs.modules.storage" },
     { name = "tgzr-orgs-modules-storage", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.storage" },
 ]
@@ -4428,6 +4441,9 @@ dependencies = [
 admin-ui = [
     { name = "nicegui" },
 ]
+s3 = [
+    { name = "tgzr-libs-s3" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -4447,13 +4463,14 @@ requires-dist = [
     { name = "sqlalchemy", specifier = ">=2.0" },
     { name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" },
     { name = "tgzr-libs-package-management", editable = "packages/tgzr.libs.package_management" },
+    { name = "tgzr-libs-s3", marker = "extra == 's3'", editable = "packages/tgzr.libs.s3" },
     { name = "tgzr-libs-telemetry", editable = "packages/tgzr.libs.telemetry" },
     { name = "tgzr-orgs-connect", editable = "packages/tgzr.orgs.connect" },
     { name = "tgzr-orgs-eventstore", extras = ["postgres"], editable = "packages/tgzr.orgs.eventstore" },
     { name = "tomlkit", specifier = ">=0.13" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
-provides-extras = ["admin-ui"]
+provides-extras = ["admin-ui", "s3"]
 
 [[package]]
 name = "tgzr-orgs-reactors-example"

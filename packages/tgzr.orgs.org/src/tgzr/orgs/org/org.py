@@ -25,7 +25,7 @@ from tgzr.orgs.org.access import (
     principal_subjects,
 )
 from tgzr.orgs.org.auth import Authenticator, Forbidden, Principal, system_principal
-from tgzr.orgs.org.blobs import LocalBlobStore
+from tgzr.orgs.org.blobs import BlobStoreUnavailable, LocalBlobStore
 from tgzr.orgs.org.builtin import BUILTIN_MODULES
 from tgzr.orgs.org.builtin.edge_requirements import EdgeRequirementsService
 from tgzr.orgs.org.bus import CommandBus, PageBus, QueryBus
@@ -70,6 +70,42 @@ def access_model_of(registry: ModuleRegistry) -> AuthorizationModel:
 
 class OrgError(Exception):
     pass
+
+
+def _s3_blob_store(settings: OrgSettings) -> Any:
+    """The S3 blob store (V3-D47), checked: the org refuses to start without the extra, its
+    settings or a reachable bucket."""
+    try:
+        from tgzr.orgs.org.blobs_s3 import S3BlobStore
+    except ImportError as e:
+        raise OrgError(f"BLOB_STORE=s3 needs the S3 extra: install tgzr.orgs.org[s3] ({e})") from e
+    secret = settings.blob_s3_secret_access_key
+    missing = [
+        name
+        for name, value in (
+            ("BLOB_S3_BUCKET", settings.blob_s3_bucket),
+            ("BLOB_S3_ACCESS_KEY_ID", settings.blob_s3_access_key_id),
+            ("secrets/blob_s3_secret_access_key", secret.get_secret_value() if secret else ""),
+        )
+        if not value
+    ]
+    if missing:
+        raise OrgError(f"BLOB_STORE=s3 needs {', '.join(missing)}")
+    store = S3BlobStore(
+        bucket=settings.blob_s3_bucket,
+        access_key_id=settings.blob_s3_access_key_id,
+        secret_access_key=secret.get_secret_value() if secret else "",
+        max_bytes=settings.max_blob_bytes,
+        tmp_root=settings.blob_dir,
+        endpoint_url=settings.blob_s3_endpoint_url,
+        region=settings.blob_s3_region,
+        key_prefix=settings.blob_s3_key_prefix,
+    )
+    try:
+        store.check()
+    except BlobStoreUnavailable as e:
+        raise OrgError(f"BLOB_STORE=s3: {e}") from e
+    return store
 
 
 class Org:
@@ -195,6 +231,8 @@ class Org:
         self.blobs = None
         if settings.blob_store == "local":
             self.blobs = LocalBlobStore(settings.blob_dir, settings.max_blob_bytes)
+        elif settings.blob_store == "s3":
+            self.blobs = _s3_blob_store(settings)
         # Blob links (V3-D79): which purpose and object each blob serves.
         from tgzr.orgs.org.blob_links import BlobLinks
 

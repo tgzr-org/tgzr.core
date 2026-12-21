@@ -106,9 +106,16 @@ class OrgSettings(BaseSettings):
     pg_restore_command: list[str] = Field(default_factory=lambda: ["pg_restore"])
 
     # -- files (open question: optional blob store) ----------------------
-    blob_store: Literal["none", "local"] = "none"
-    blob_dir: str = "data/blobs"
+    blob_store: Literal["none", "local", "s3"] = "none"
+    blob_dir: str = "data/blobs"  # s3: only its tmp/ (uploads in progress)
     max_blob_bytes: int = 100 * 1024 * 1024
+    # s3 (V3-D47, the tgzr.orgs.org[s3] extra): any S3-compatible service
+    blob_s3_bucket: str = ""
+    blob_s3_endpoint_url: str = ""  # "": AWS
+    blob_s3_region: str = ""  # "": the service's default
+    blob_s3_key_prefix: str = ""
+    blob_s3_access_key_id: str = ""
+    blob_s3_secret_access_key: SecretStr | None = None  # secrets/blob_s3_secret_access_key
 
     # -- user documents (D62) ----------------------------------------------
     user_document_max_bytes: int = Field(default=64 * 1024, ge=1)  # one document's JSON

@@ -4,8 +4,9 @@ Proposed default, implemented: no file storage beyond an optional,
 content-addressed blob store that events reference by SHA-256. Blobs are
 immutable; the same content is stored once.
 
-Backends: ``local`` (disk). An S3-compatible backend fits the same
-:class:`BlobStore` protocol and is a follow-up.
+Backends: ``local`` (disk) and ``s3`` (any S3-compatible bucket, V3-D47:
+:mod:`tgzr.orgs.org.blobs_s3`, with the ``tgzr.orgs.org[s3]`` extra), both
+behind the :class:`BlobStore` protocol.
 
 Blobs are immutable but can be deleted (V3-D76: a module's retention removes the
 blobs nothing references anymore; the module tracks its references).
@@ -33,6 +34,11 @@ class BlobTooLarge(Exception):
     pass
 
 
+class BlobStoreUnavailable(Exception):
+    """The store could not be reached or refused the operation (a remote backend); the
+    message says what failed."""
+
+
 class BlobRef(BaseModel):
     sha256: str
     size: int
@@ -43,6 +49,9 @@ class BlobStore(Protocol):
     def begin(self) -> BlobWriter: ...
     def open(self, sha256: str) -> tuple[BinaryIO, BlobRef] | None: ...
     def delete(self, sha256: str) -> bool: ...
+    def stat(self, sha256: str) -> BlobRef | None: ...
+    def check(self) -> None: ...  # raises BlobStoreUnavailable
+    def describe(self) -> dict[str, str]: ...  # what to show admins (never a secret)
 
 
 class BlobWriter:
@@ -102,6 +111,23 @@ class LocalBlobStore:
             return None
         ref = BlobRef(**json.loads(path.with_suffix(".json").read_text()))
         return open(path, "rb"), ref  # noqa: SIM115 (caller closes)
+
+    def stat(self, sha256: str) -> BlobRef | None:
+        """A blob's size and content type, without opening it; None when it is not there."""
+        if not SHA256_RE.match(sha256):
+            return None
+        meta = self.root / sha256[:2] / sha256[2:4] / f"{sha256}.json"
+        if not meta.is_file():
+            return None
+        return BlobRef(**json.loads(meta.read_text()))
+
+    def check(self) -> None:
+        """The folder is there and writable (BlobStoreUnavailable otherwise)."""
+        if not self.root.is_dir() or not os.access(self.root, os.W_OK | os.X_OK):
+            raise BlobStoreUnavailable(f"the blob folder {self.root} is missing or not writable")
+
+    def describe(self) -> dict[str, str]:
+        return {"backend": "local", "folder": str(self.root)}
 
     def delete(self, sha256: str) -> bool:
         """Remove a blob and its metadata; False when it was not there. The caller makes

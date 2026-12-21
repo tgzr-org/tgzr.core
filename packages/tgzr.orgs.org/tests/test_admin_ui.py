@@ -789,3 +789,96 @@ async def test_secrets_create_grant_rotate_delete(env):
 
     env.user.find(marker="secret-delete-partner-ftp").click()
     await _until(lambda: find(env.org, "partner-ftp") is None)
+
+
+async def test_blobs_need_org_blobs_read(env):
+    add_member(env.org, "m", "member")
+    await env.sign_in(sub="m")
+    await env.user.should_see("Overview")
+    await env.user.should_not_see(marker="nav-blobs")
+    await env.user.open("/adminui/blobs")
+    await env.user.should_see(marker="forbidden")
+
+
+async def test_blobs_page_says_when_blobs_are_off(env):
+    await env.sign_in()  # alice, an admin; this org has no blob store
+    await env.user.open("/adminui/blobs")
+    await env.user.should_see(marker="blobs-off", retries=50)
+
+
+def _store_blob(org: Any, data: bytes, obj: str) -> str:
+    w = org.blobs.begin()
+    w.write(data)
+    ref = w.commit("text/plain")
+    org.blob_links.link(ref.sha256, "blobtest.files", obj, "module", ref.size, ref.content_type)
+    return ref.sha256
+
+
+async def test_blobs_page_shows_the_store_and_finds_links(tmp_path, issuer, first_party_modules, monkeypatch):
+    from tgzr.orgs.org.modules import BlobPurpose, Module
+
+    blobtest = Module(
+        namespace="blobtest",
+        version="1.0.0",
+        publisher="platform",
+        permissions={"blobtest:write": {"entity": "contributor"}, "blobtest:read": {"entity": "viewer"}},
+        blob_purposes={"files": BlobPurpose(write="blobtest:write", read="blobtest:read")},
+    )
+    async with admin_env(
+        tmp_path,
+        issuer,
+        [*first_party_modules, blobtest],
+        monkeypatch,
+        blob_store="local",
+        blob_dir=str(tmp_path / "blobs"),
+    ) as env:
+        one = _store_blob(env.org, b"one", "entity:aaa")
+        _store_blob(env.org, b"two", "entity:bbb")
+        await env.sign_in()
+        await env.user.should_see(marker="nav-blobs")
+        await env.user.open("/adminui/blobs")
+        await env.user.should_see(marker="blob-reachable", retries=50)
+        await env.user.should_see("2 linked blobs, 6 B, in 2 links", marker="blob-totals")
+        await env.user.should_see(marker="blob-purposes")
+        (purposes,) = env.user.find(marker="blob-purposes").elements
+        assert [(r["purpose"], r["links"], r["size"]) for r in purposes.rows] == [("blobtest.files", 2, "6 B")]
+        await env.user.should_see("1–2 of 2", marker="blob-links-range")
+        env.user.find(marker="blob-search").type(one[:10])
+        env.user.find(marker="blob-search-go").click()
+        await env.user.should_see("1–1 of 1", marker="blob-links-range", retries=50)
+        (links,) = env.user.find(marker="blob-links").elements
+        assert [(r["object"], r["sha"], r["content_type"]) for r in links.rows] == [("entity:aaa", one, "text/plain")]
+        env.user.find(marker="blob-search").clear()
+        env.user.find(marker="blob-search").type("nothing-here")
+        env.user.find(marker="blob-search-go").click()
+        await env.user.should_see(marker="blob-links-none", retries=50)
+
+
+async def test_blobs_page_shows_an_unreachable_bucket(tmp_path, issuer, first_party_modules, monkeypatch):
+    from moto import mock_aws
+    from tgzr.libs.s3 import client
+
+    with mock_aws():
+        s3 = client("s3", access_key_id="k", secret_access_key="s", region="us-east-1")
+        s3.create_bucket(Bucket="org-blobs")
+        async with admin_env(
+            tmp_path,
+            issuer,
+            first_party_modules,
+            monkeypatch,
+            blob_store="s3",
+            blob_dir=str(tmp_path / "blobs"),
+            blob_s3_bucket="org-blobs",
+            blob_s3_region="us-east-1",
+            blob_s3_access_key_id="k",
+            blob_s3_secret_access_key="s",
+        ) as env:
+            await env.sign_in()
+            await env.user.open("/adminui/blobs")
+            await env.user.should_see(marker="blob-reachable", retries=50)
+            await env.user.should_see("org-blobs", marker="blob-setting-bucket")
+            await env.user.should_see(marker="blob-links-none")
+            s3.delete_bucket(Bucket="org-blobs")  # lost while the org runs
+            env.user.find(marker="blob-check").click()
+            await env.user.should_see(marker="blob-unreachable", retries=50)
+            await env.user.should_see("org-blobs", marker="blob-error")

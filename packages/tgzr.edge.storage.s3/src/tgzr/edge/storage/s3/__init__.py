@@ -17,10 +17,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import boto3
 from boto3.s3.transfer import TransferConfig
-from botocore.exceptions import BotoCoreError, ClientError
 from s3transfer.utils import ChunksizeAdjuster
+from tgzr.libs.s3 import S3Error, call
+from tgzr.libs.s3 import client as s3_client
 from tgzr.libs.storage import Entry, NotFound, Stamp, StorageBackend, StorageError
 from tgzr.orgs.modules.storage.contract import Credentials
 from tgzr.orgs.modules.storage_s3.contract import S3, S3Config
@@ -49,13 +49,13 @@ class S3Backend(StorageBackend):
         keys = credentials.values
         self.bucket = config.bucket
         self.prefix = config.key_prefix
-        self.s3 = boto3.client(
+        self.s3 = s3_client(
             "s3",
-            region_name=config.region,
-            endpoint_url=config.endpoint_url or None,
-            aws_access_key_id=keys["access_key_id"],
-            aws_secret_access_key=keys["secret_access_key"],
-            aws_session_token=keys["session_token"],
+            region=config.region,
+            endpoint_url=config.endpoint_url,
+            access_key_id=keys["access_key_id"],
+            secret_access_key=keys["secret_access_key"],
+            session_token=keys["session_token"],
         )
 
     def _key(self, path: str) -> str:
@@ -69,16 +69,13 @@ class S3Backend(StorageBackend):
     def _path(self, key: str) -> str:
         return key[len(self.prefix) + 1 :] if self.prefix else key
 
-    def _call(self, what: str, call: Any, **kw: Any) -> Any:
+    def _call(self, what: str, fn: Any, **kw: Any) -> Any:
         try:
-            return call(**kw)
-        except ClientError as e:
-            code = e.response.get("Error", {}).get("Code", "")
-            if code in ("AccessDenied", "403"):
-                raise StorageError(f"S3 refused to {what}: the issued keys do not allow it ({e})") from e
-            raise StorageError(f"S3 could not {what}: {e}") from e
-        except BotoCoreError as e:
-            raise StorageError(f"S3 could not {what}: {e}") from e
+            return call(what, fn, **kw)
+        except S3Error as e:
+            if e.denied:
+                raise StorageError(f"S3 refused to {what}: the issued keys do not allow it ({e.cause})") from e
+            raise StorageError(str(e)) from e
 
     def _pages(self, prefix: str, delimiter: str | None) -> list[dict[str, Any]]:
         kw: dict[str, Any] = {"Bucket": self.bucket, "Prefix": prefix}
@@ -91,11 +88,11 @@ class S3Backend(StorageBackend):
         if not path:
             return Entry(path="", is_dir=True)
         try:
-            head = self.s3.head_object(Bucket=self.bucket, Key=self._key(path))
+            head = call(f"read {path!r}", self.s3.head_object, Bucket=self.bucket, Key=self._key(path))
             return Entry(path=path, is_dir=False, size=head["ContentLength"], modified=head["LastModified"])
-        except ClientError as e:
-            if e.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
-                raise StorageError(f"S3 could not read {path!r}: {e}") from e
+        except S3Error as e:
+            if not e.missing:
+                raise StorageError(str(e)) from e
         answer = self._call(
             f"list {path!r}", self.s3.list_objects_v2, Bucket=self.bucket, Prefix=self._folder(path), MaxKeys=1
         )

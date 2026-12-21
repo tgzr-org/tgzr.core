@@ -125,7 +125,7 @@ project's only index, and `--org-version` pins `tgzr.orgs.org`. Alternatives:
 `init --editable-packages-dir <folder of checkouts>`.
 
 `init` writes the org project's `pyproject.toml`: a deployment folder, not a
-package. It depends on `tgzr.orgs.org` (`tgzr.orgs.org[admin-ui]` with `--admin-ui`)
+package. It depends on `tgzr.orgs.org` (`tgzr.orgs.org[admin-ui]` with `--admin-ui`, `[s3]` with `--s3`; the Docker image always passes `--s3`)
 and `tgzr.orgs.connect`; add modules with `tgzr.orgs.org modules install`.
 
 ```sh
@@ -215,10 +215,23 @@ Secrets never go in the database or the logs.
 | `MAX_REQUEST_BYTES` | `1048576` | Larger requests get 413 |
 | `RATE_LIMIT_PER_MINUTE` | `600` | Per bearer token, and 4x that per client address (both apply); 0 disables |
 | `READ_YOUR_WRITES_TIMEOUT` | `2.0` | Seconds a query waits for `min_position` before answering 503 |
-| `BLOB_STORE` | `none` | `local` enables `/blobs` (content-addressed files) |
-| `BLOB_DIR`, `MAX_BLOB_BYTES` | `data/blobs`, 100 MB | |
+| `BLOB_STORE` | `none` | `local` (on disk) or `s3` (an S3-compatible bucket, below) enables `/blobs` (content-addressed files) |
+| `BLOB_DIR`, `MAX_BLOB_BYTES` | `data/blobs`, 100 MB | With `s3`, `BLOB_DIR` holds only uploads in progress (`tmp/`) |
+| `BLOB_S3_BUCKET`, `BLOB_S3_ACCESS_KEY_ID` | none | `s3`: the bucket and the key id. The secret key goes in `secrets/blob_s3_secret_access_key`. Needs the `tgzr.orgs.org[s3]` extra |
+| `BLOB_S3_ENDPOINT_URL`, `BLOB_S3_REGION`, `BLOB_S3_KEY_PREFIX` | AWS, the service's default, none | `s3`: any S3-compatible service (MinIO, Ceph, Wasabi...); the prefix puts the blobs under `<prefix>/` in a shared bucket |
 | `USER_DOCUMENT_MAX_BYTES` | 64 KiB | The largest user document (D62): what one edge app keeps under one name for one member (its settings, the client's theme) |
 | `PG_DUMP_COMMAND`, `PG_RESTORE_COMMAND` | `["pg_dump"]`, `["pg_restore"]` | Must not be older than the server |
+
+### Blobs in an S3 bucket (V3-D47)
+
+1. Install the extra. Orgs created by the Docker image already have it. Otherwise create the project with `tgzr.orgs.org init --s3`, or in an existing project's `pyproject.toml` change `"tgzr.orgs.org"` to `"tgzr.orgs.org[s3]"` (with the admin UI: `"tgzr.orgs.org[admin-ui,s3]"`), then run `uv sync`. For a Docker org created before 0.342, make that change in the `/org` volume and restart the container.
+2. Create the bucket, and keys allowed to `s3:ListBucket` on it and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on its objects (under the prefix, when you set one).
+3. Set `BLOB_STORE=s3`, `BLOB_S3_BUCKET`, `BLOB_S3_ACCESS_KEY_ID` (and `BLOB_S3_ENDPOINT_URL`, `BLOB_S3_REGION`, `BLOB_S3_KEY_PREFIX` as needed), and put the secret key in `secrets/blob_s3_secret_access_key`.
+4. Restart the org. It refuses to start, saying why, when the extra is missing, a setting or the secret is missing, or the bucket cannot be reached with these keys.
+
+The **Blobs** page (admin UI, and the desktop's Manage app; `org:blobs:read`) shows the store's settings, whether it can be reached now, and every blob link: which module purpose and object each blob is used for, its size and type. It is read-only, and does not list objects that no link refers to.
+
+Blobs already stored on disk are not moved: copy them into the bucket first (each `BLOB_DIR/<aa>/<bb>/<sha256>` file to the key `<prefix>/<aa>/<bb>/<sha256>`, with its content type from the `.json` next to it). While the bucket cannot be reached, `/blobs` answers 503.
 
 ## 5. Identity and permissions
 
@@ -250,7 +263,8 @@ The org never sees passwords. It accepts access tokens from one OIDC issuer. Eac
 5. Permissions are `<module>:<action>`. Each command and query documents the permission it needs in the OpenAPI document at `/docs`. Org-level permissions:
    - `org:events:read`: the raw log, and all events in subscriptions;
    - `org:subjects:erase`;
-   - `org:blobs:read` and `org:blobs:write`;
+   - `org:blobs:read`: download any blob, and see the blob store and its links (the **Blobs** page of the admin UI and of the desktop's Manage app);
+   - `org:blobs:write`: upload a blob without a purpose;
    - `org:tokens:admin`: manage API tokens through the HTTP API and the admin UI;
    - `org:roles:read` and `org:roles:admin`: read and manage org roles (D46);
    - `org:members:read` and `org:members:admin`: list and manage org members (D52);
@@ -379,6 +393,7 @@ tgzr.orgs.org backup                        # -> backups/org-<timestamp>.sqlite 
 - **PostgreSQL** uses `pg_dump --format=custom` of the org's schema. `pg_dump` must be at least the server's major version; set `PG_DUMP_COMMAND` otherwise.
   - To restore: stop the org, then run `pg_restore --clean --if-exists -d <db> <file>` (or `tgzr.orgs.org.backup.restore_postgres`), and start the org.
 - Copy backups off the host. Schedule `tgzr.orgs.org backup` (cron/systemd timer) at least daily, and test a restore regularly.
+- **Blobs in S3 (`BLOB_STORE=s3`) are not in the backup:** turn on the bucket's versioning, or back it up with the service's own tools. Local blobs (`BLOB_STORE=local`) are files under `BLOB_DIR`: back that folder up with `data/`.
 - **Back up `secrets/master_key` separately, and protect it.** Without it, personal data in the log and in backups cannot be decrypted. With it plus a backup, data erased *after* that backup can be recovered: see below.
 
 ### Erasure and retention

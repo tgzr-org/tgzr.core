@@ -53,6 +53,7 @@ except ImportError as e:  # pragma: no cover - depends on the environment
     raise ImportError("ADMIN_UI=true needs NiceGUI: install 'tgzr.orgs.org[admin-ui]'") from e
 
 from tgzr.orgs.org.auth import (
+    PERM_BLOBS_READ,
     PERM_EVENTS_READ,
     PERM_FOLLOWERS_ADMIN,
     PERM_SERVICES_ADMIN,
@@ -298,6 +299,7 @@ async def root() -> None:
                 "/access": access_page,
                 "/services": services,
                 "/secrets": secrets_page,
+                "/blobs": blobs_page,
                 "/links": links_page,
                 "/publishers": publishers_page,
                 "/roles": roles,
@@ -343,6 +345,8 @@ class Shell:
                     ui.link("Services", "/services").mark("nav-services")
                 if p.allows(PERM_SECRETS_ADMIN):
                     ui.link("Secrets", "/secrets").mark("nav-secrets")
+                if p.allows(PERM_BLOBS_READ):
+                    ui.link("Blobs", "/blobs").mark("nav-blobs")
                 if p.allows(PERM_ROLES_ADMIN):
                     ui.link("Roles", "/roles").mark("nav-roles")
                 if p.allows(PERM_MEMBERS_ADMIN):
@@ -1408,6 +1412,39 @@ def _grants_text(grants: Any) -> str:
     rel = [f"{g.object}#{g.relation}" for g in grants.relations]
     con = [f"connection: {c.for_app}" for c in grants.connections]
     return ", ".join(rel + con) or "-"
+
+
+async def blobs_page() -> None:
+    """The blob store and the blob links, read-only (org.blob_store, org.blob_links)."""
+    from tgzr.libs.nice.controls.blob_views import blobs_view
+
+    p = await _guard()
+    if p is None:
+        return
+    if not p.allows(PERM_BLOBS_READ):
+        ui.label(f"Forbidden: needs {PERM_BLOBS_READ}").classes("text-negative").mark("forbidden")
+        return
+    n = org()
+    ui.label("Blobs").classes("text-2xl")
+    ui.label(
+        "Files the org keeps for modules, and where each one is used. Objects no link refers to are not listed."
+    ).classes("opacity-70")
+    error = ui.label("").classes("text-negative").mark("blobs-error")
+
+    async def run_query(name: str, params: dict[str, Any]) -> dict[str, Any] | None:
+        error.set_text("")
+        q = await current_principal()  # re-validate before every read (fail closed)
+        if q is None or not q.allows(PERM_BLOBS_READ):
+            ui.notify(f"Your session ended or lost {PERM_BLOBS_READ}", type="negative")
+            return None
+        try:
+            answer = await run.io_bound(n.queries.run, q, "org", name, params)
+        except (Forbidden, ValidationError) as e:
+            error.set_text(str(e))
+            return None
+        return None if answer is None else answer.model_dump(mode="json")
+
+    await blobs_view(lambda: run_query("blob_store", {}), lambda params: run_query("blob_links", params))
 
 
 async def links_page() -> None:

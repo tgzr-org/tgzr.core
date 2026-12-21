@@ -124,6 +124,11 @@ TGZR_ORG_OIDC_CLIENT_ID={client_id}
     "--admin-ui", is_flag=True, help="Install tgzr.orgs.org[admin-ui] (the browser admin UI) instead of tgzr.orgs.org."
 )
 @click.option(
+    "--s3",
+    is_flag=True,
+    help="Also install the tgzr.orgs.org[s3] extra, needed to keep blobs in an S3 bucket (BLOB_STORE=s3).",
+)
+@click.option(
     "--editable-packages-dir",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     help="Development: install tgzr.orgs.org and tgzr.orgs.connect editable from this folder of package checkouts "
@@ -158,6 +163,7 @@ def init(
     client_id: str,
     admin_email: str | None,
     admin_ui: bool,
+    s3: bool,
     editable_packages_dir: Path | None,
     wheels_dir: Path | None,
     org_index: str | None,
@@ -168,7 +174,7 @@ def init(
 ) -> None:
     """Create an org project: environment, settings, secrets, data directory.
 
-    The project depends on tgzr.orgs.org (or tgzr.orgs.org[admin-ui]) and
+    The project depends on tgzr.orgs.org (with the extras asked for: admin-ui, s3) and
     tgzr.orgs.connect; add modules afterwards with 'tgzr.orgs.org modules install'.
     """
     from tgzr.orgs.org.settings import PLATFORM_ISSUER
@@ -225,7 +231,9 @@ def init(
     idx = wheels_index + "".join(
         f'\n[[tool.uv.index]]\nname = "index{i}"\nurl = "{u}"\n' for i, u in enumerate(indexes)
     )
-    org = "tgzr.orgs.org[admin-ui]" if admin_ui else "tgzr.orgs.org"
+    # Sorted, as packaging writes them: pin-org-version then rewrites only the version.
+    extras = ",".join(e for e, on in (("admin-ui", admin_ui), ("s3", s3)) if on)
+    org = f"tgzr.orgs.org[{extras}]" if extras else "tgzr.orgs.org"
     if org_version:
         org += f"=={org_version}"
     (directory / "pyproject.toml").write_text(

@@ -74,6 +74,7 @@ PY310_PACKAGES = (
     "tgzr.libs.storage",
     "tgzr.edge.storage.ftp",
     "tgzr.edge.storage.s3",
+    "tgzr.libs.s3",  # under tgzr.edge.storage.s3
     "tgzr.libs.naming",  # inside DCCs and native apps (V3-D64)
     "tgzr.edge.naming.typed",
     "tgzr.libs.entity_collections",  # inside DCCs and native apps (V3-D66)

@@ -10,7 +10,7 @@ import os
 import pytest
 import tgzr.orgs.modules.directory.server
 from cryptography.exceptions import InvalidTag
-from org_conftest import bearer, make_org_settings, member_token, new_project, new_task, post_path
+from org_conftest import add_member, bearer, make_org_settings, member_token, new_project, new_task, post_path
 from sqlalchemy import select
 from tgzr.orgs.eventstore.schema import events
 from tgzr.orgs.modules.directory.server import people
@@ -67,7 +67,13 @@ def test_erasure_removes_personal_data_everywhere(client, org, issuer):
     r = client.post(f"/admin/subjects/{ada}/erase", headers=bearer(admin))
     assert r.status_code == 200, r.text
     assert r.json()["key_existed"] is True
-    assert set(r.json()["rebuilt"]) == {"directory.people", "org.members", "tasks.board", "user_documents.documents"}
+    assert set(r.json()["rebuilt"]) == {
+        "avatar.avatars",
+        "directory.people",
+        "org.members",
+        "tasks.board",
+        "user_documents.documents",
+    }
 
     # Projections and queries.
     rows = {p["id"]: p for p in client.get("/queries/directory/people", headers=bearer(admin)).json()}
@@ -125,3 +131,32 @@ def test_org_refuses_to_start_without_master_key(config, tmp_path, issuer, first
 def test_master_key_must_be_32_bytes(org):
     with pytest.raises(ValueError):
         SqlKeyStore(org.engine, base64.b64encode(b"short").decode())
+
+
+def test_erasure_removes_the_members_avatar(client, org, issuer):
+    """V3-D81: a member's picture is personal data; erasing the member removes it."""
+    admin = bearer(issuer.token())
+    ada, bob = add_member(org, "ada", "member"), add_member(org, "bob", "member")
+    for sub in ("ada", "bob"):
+        r = post_path(
+            client,
+            "/aggregates/avatar.Avatar/commands/set_picture",
+            json={"picture": f"https://pictures.example/{sub}.png"},
+            headers=bearer(issuer.token(sub=sub)),
+        )
+        assert r.status_code == 200, r.text
+    org.catch_up()
+
+    def pictures() -> dict[str, str | None]:
+        r = client.post("/queries", json={"query": "avatar.avatars", "params": {"members": [ada, bob]}}, headers=admin)
+        assert r.status_code == 200, r.text
+        return {row["member"]: row["picture"] for row in r.json()["result"]}
+
+    assert pictures() == {ada: "https://pictures.example/ada.png", bob: "https://pictures.example/bob.png"}
+    r = client.post(f"/admin/subjects/{ada}/erase", headers=admin)
+    assert r.status_code == 200, r.text
+    assert "avatar.avatars" in r.json()["rebuilt"]
+    assert pictures() == {ada: None, bob: "https://pictures.example/bob.png"}
+    with org.engine.connect() as c:  # the events keep it encrypted (and its key is gone now)
+        raw = json.dumps(c.execute(select(events.c.data)).scalars().all())
+    assert "pictures.example/ada" not in raw

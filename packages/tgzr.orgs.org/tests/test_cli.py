@@ -278,6 +278,21 @@ def test_init_admin_ui_and_guard_override(tmp_path):
     assert "\nTGZR_ORG_ADMIN_UI=true\n" in env  # --admin-ui also switches the UI on
 
 
+def test_init_s3_extra_survives_pin_org_version(tmp_path):
+    proj = tmp_path / "s3"
+    args = ["init", str(proj), "--organization", "S3", "--admin-ui", "--s3", "--no-sync"]
+    assert CliRunner().invoke(main, args).exit_code == 0
+    deps = tomllib.loads((proj / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert deps[0] == "tgzr.orgs.org[admin-ui,s3]"
+    r = CliRunner().invoke(main, ["pin-org-version", str(proj), "0.342"])
+    assert r.exit_code == 0 and r.output.strip() == "(unpinned) -> ==0.342"
+    deps = tomllib.loads((proj / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert deps[0] == "tgzr.orgs.org[admin-ui,s3]==0.342"
+    alone = tmp_path / "s3only"
+    assert CliRunner().invoke(main, ["init", str(alone), "--organization", "S3", "--s3", "--no-sync"]).exit_code == 0
+    assert '"tgzr.orgs.org[s3]",' in (alone / "pyproject.toml").read_text()
+
+
 def test_init_without_admin_ui_leaves_it_off(tmp_path):
     proj = tmp_path / "noui"
     r = CliRunner().invoke(main, ["init", str(proj), "--organization", "NoUI", "--no-sync"])

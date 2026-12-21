@@ -24,6 +24,7 @@ and serve desktop apps.
 - OIDC resource server with deny-by-default, role-based authorization. Org membership (invite by email, first verified sign-in binds the identity, suspend, remove), roles and their permissions are stored in the org as events and edited at runtime (built-in `org` module); `.env` only seeds the roles and names the first admin.
 - Modules can ship UI pages (remote_ui documents from `tgzr.libs.nice`) that clients render.
 - Optional browser admin UI at `/adminui` (NiceGUI, extra `tgzr.orgs.org[admin-ui]`), including module install, upgrade and uninstall: `run` supervises the org and restarts it to apply them (D47).
+- Optional blobs in an S3-compatible bucket (`BLOB_STORE=s3`, extra `tgzr.orgs.org[s3]`, `init --s3`; V3-D47).
 - Client introspection: `/me` (who you are, your roles and permissions) and `/modules` (what each module offers and what you may call).
 - User documents (built-in `user_documents` module): what a member's edge apps keep for them (settings, the client's theme), private to the member, with revisions, synced by the clients across the member's machines.
 - Realtime, resumable Server-Sent Events subscriptions (`GET /events/stream`), filtered by access.
@@ -64,6 +65,7 @@ The generated client SDK (`tgzr.orgs.client`) and the old desktop client
 ```sh
 uv add tgzr.orgs.org                 # the org
 uv add "tgzr.orgs.org[admin-ui]"     # + the browser admin UI
+uv add "tgzr.orgs.org[s3]"           # + blobs in an S3 bucket (BLOB_STORE=s3)
 ```
 
 An operator does not install the org into an existing project. `tgzr.orgs.org
