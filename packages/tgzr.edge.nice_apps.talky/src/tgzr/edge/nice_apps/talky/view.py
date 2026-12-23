@@ -23,12 +23,13 @@ from tgzr.edge.nice_apps.talky.app import (
 )
 from tgzr.edge.nice_client.actions import ActionBar, ActionMenu
 from tgzr.edge.nice_client.mentions import org_suggest
+from tgzr.libs.nice.controls.blob_views import human_size
 from tgzr.libs.nice.controls.mentions import MentionInput, Suggestion
+from tgzr.libs.nice.layout.follow_bottom import FollowBottom
 from tgzr.orgs.modules.talky import contract
 from tgzr.orgs.modules.talky.contract import Attachment, MessageRow
 
 HERE = Suggestion("group", "here", "here", icon="campaign", detail="Everyone following this conversation")
-MAX_IMAGE_BYTES = 20 * 1024 * 1024
 ASK_MODERATOR = "Ask a moderator to create the discussion."
 
 
@@ -127,6 +128,15 @@ def conversation_view(
     want_focus = {"id": focus}
     times: dict[str, list[tuple[ui.label, Any]]] = {"main": [], "thread": []}  # "5 min ago" labels
     composer_box: dict[str, TalkyInput | None] = {"box": None}
+    # Where dialogs opened from callbacks go (an annotated image is saved from inside the preview).
+    dialogs = ui.element("div").mark("talky-dialogs")
+    bottoms: dict[str, FollowBottom] = {}  # "main", "thread": keep each at its last message
+
+    def jump(message_id: str, *, flash: bool = False) -> None:
+        """Scroll to a message (not the bottom): stop following the bottom first."""
+        for f in bottoms.values():
+            f.release()
+        scroll_to(message_id, flash=flash)
 
     @ui.refreshable
     def header() -> None:
@@ -208,9 +218,11 @@ def conversation_view(
             row,
             conv=conv,
             on_react=lambda r, em: toggle_reaction(conv, r, em),
-            on_quote=lambda q: scroll_to(q, flash=True),
+            on_quote=lambda q: jump(q, flash=True),
             on_thread=None if in_thread else open_thread,
             on_mention=mention,
+            on_annotated=post_annotated if can_attach() else None,
+            max_image_bytes=conv.info.max_image_bytes if conv.info is not None else None,
             unread_line=unread_line,
             compact=compact,
             times=times[where],
@@ -255,7 +267,7 @@ def conversation_view(
     def unread_jump() -> None:
         unread = first_unread(conv)
         if unread and (wide or conv.thread_root is None):
-            ui.button("Jump to first unread", icon="vertical_align_center", on_click=lambda: scroll_to(unread)).props(
+            ui.button("Jump to first unread", icon="vertical_align_center", on_click=lambda: jump(unread)).props(
                 "flat dense no-caps size=sm"
             ).mark("talky-jump-unread")
 
@@ -311,7 +323,13 @@ def conversation_view(
                     views.reaction_menu(lambda em: box.area.set_value((box.area.value or "") + em))
                 if info.attachments_enabled:
                     upload = (
-                        ui.upload(auto_upload=True, multiple=True, max_file_size=MAX_IMAGE_BYTES, on_upload=uploaded)
+                        ui.upload(
+                            auto_upload=True,
+                            multiple=True,
+                            max_file_size=info.max_image_bytes,  # the org's limit; None: the org says
+                            on_upload=uploaded,
+                            on_rejected=lambda: too_large(info.max_image_bytes),
+                        )
                         .props('accept="image/*" flat dense')
                         .classes("hidden")
                         .mark("talky-upload")
@@ -337,6 +355,10 @@ def conversation_view(
         if not await app.require_agreement(contract.TERMS):
             return
         upload.run_method("pickFiles")
+
+    def too_large(limit: int | None) -> None:
+        size = human_size(limit) if limit else "the org's limit"
+        ui.notify(f"Talky: images larger than {size} cannot be attached", type="warning")
 
     async def uploaded(e: Any) -> None:
         target = conv.target
@@ -408,6 +430,75 @@ def conversation_view(
         conv.changed()
         await run.io_bound(conv.reload)  # the ancestor's messages again
 
+    def can_attach() -> bool:
+        info = conv.info
+        return info is not None and info.can_post and info.attachments_enabled
+
+    async def post_annotated(row: MessageRow, data: bytes, kind: str, name: str, preview: ui.dialog) -> None:
+        """An annotated copy of one of ``row``'s images: ask for a caption and where, then post it
+        right away, as a reply or in the thread. The preview closes once it is posted."""
+        in_thread = row.thread_root is not None  # threads have one level: stay in it
+        places = (
+            {"thread": "In the thread"}
+            if in_thread
+            else {"reply": "Reply in the conversation", "thread": "In the thread"}
+        )
+        with dialogs, ui.dialog() as dialog, ui.card().classes("w-[36rem] max-w-full").mark("talky-annotated-dialog"):
+            ui.label(f"Post {name} ({human_size(len(data))})").classes("text-subtitle1")
+            box = TalkyInput(suggest_with_here(org_suggest(session()), conv), placeholder="Caption (optional)").mark(
+                "talky-annotated-caption"
+            )
+            where = (
+                ui.toggle(places, value="thread" if in_thread else "reply")
+                .props("no-caps")
+                .mark("talky-annotated-where")
+            )
+            error = ui.label().classes("text-negative text-sm").mark("talky-annotated-error")
+            error.visible = False
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                post = ui.button("Post").props("color=primary").mark("talky-annotated-post")
+
+        async def do_post() -> None:
+            if not await app.require_agreement(contract.TERMS):
+                return
+            info = conv.info
+            payload: dict[str, Any] = {"entity_id": row.entity_id, "body": box.text.strip()}
+            if where.value == "thread":
+                payload["thread_root"] = row.thread_root or row.id
+                if row.thread_root is not None:
+                    payload["reply_to"] = row.id
+            else:
+                payload["reply_to"] = row.id
+            if info is not None and info.is_ancestor and not conv.start_own:
+                payload["asked_entity_id"] = info.asked_entity_id
+            post.props("loading")
+            try:
+                stored = await run.io_bound(
+                    session().put_blob, data, kind, purpose=contract.ATTACHMENTS_PURPOSE, obj=f"entity:{row.entity_id}"
+                )
+                payload["attachments"] = [
+                    Attachment(sha256=stored["sha256"], content_type=kind, size=len(data), name=name[:200]).model_dump()
+                ]
+                result = await run.io_bound(session().c, contract.post, payload)
+            except Exception as e:  # noqa: BLE001 - said to the member; the annotations stay
+                error.text = f"Not posted: {e}"
+                error.visible = True
+                post.props(remove="loading")
+                return
+            dialog.close()
+            preview.close()
+            ui.notify("Talky: the annotated image is posted", type="positive")
+            await run.io_bound(conv.reload, getattr(result, "position", None) or None)
+            if where.value == "thread" and conv.thread_root is None:
+                await open_thread(row)  # show where it went
+            conv.changed()
+            dialog.delete()  # last: this runs in its slot
+
+        post.on_click(do_post)
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
     async def open_thread(row: MessageRow) -> None:
         conv.thread_root = row
         conv.reply_to = None
@@ -474,14 +565,14 @@ def conversation_view(
             last = conv.rows[-1].id if conv.rows else None
             if last != drawn["last"]:
                 drawn["last"] = last
-                main_area.scroll_to(percent=1.0)
+                bottoms["main"].stick()  # a conversation opened, or a new last message
         if sig_thread != drawn["thread"]:
             drawn["thread"] = sig_thread
             thread_rows.refresh()
-            thread_area.scroll_to(percent=1.0)
+            bottoms["thread"].stick()
         unread_jump.refresh()
         if want_focus["id"] and conv.find(want_focus["id"]):
-            scroll_to(want_focus["id"])
+            jump(want_focus["id"])
             want_focus["id"] = None
 
     height = "h-full" if not wide else "h-[calc(100vh-14rem)]"  # the panel fills the drawer's tab panel
@@ -490,8 +581,9 @@ def conversation_view(
         unread_jump()
         with ui.row().classes("w-full grow gap-2 no-wrap min-h-0"):
             with ui.column().classes("grow h-full gap-1 no-wrap min-w-0") as main_box:
-                with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-timeline") as main_area:
+                with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-timeline"):
                     main_rows()
+                    bottoms["main"] = FollowBottom()
             with ui.column().classes(
                 "h-full gap-1 no-wrap min-w-0 " + ("w-[40%] border-l pl-2" if wide else "grow")
             ) as thread_box:
@@ -500,8 +592,9 @@ def conversation_view(
                         "flat dense round"
                     ).mark("talky-thread-back")
                     ui.label("Thread").classes("font-bold")
-                with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-thread") as thread_area:
+                with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-thread"):
                     thread_rows()
+                    bottoms["thread"] = FollowBottom()
         status()
         composer()
     chips = ui.html(views.presence_css(chip_members()), sanitize=False).classes("hidden")  # our own CSS

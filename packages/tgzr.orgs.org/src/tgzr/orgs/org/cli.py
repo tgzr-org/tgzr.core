@@ -110,6 +110,34 @@ TGZR_ORG_OIDC_CLIENT_ID={client_id}
 # <org URL>/adminui/callback as a redirect URI of the OIDC client):
 {admin_ui_line}
 # TGZR_ORG_PUBLIC_URL=https://org.example
+
+# -- Blobs: files the org stores for modules (image attachments...) ----------
+# Off by default (none): uploads are refused and modules turn off the features
+# that keep files. Pick one backend below and restart the org.
+# TGZR_ORG_BLOB_STORE=none
+# TGZR_ORG_MAX_BLOB_BYTES=5242880  (5 MB, the default)
+# Behind a reverse proxy, allow bodies this large (nginx: client_max_body_size 5m).
+
+# -- Blobs on the org's disk (local) -------------------------------------------
+# TGZR_ORG_BLOB_STORE=local
+# TGZR_ORG_BLOB_DIR=data/blobs
+# Back this folder up with data/.
+
+# -- Blobs in an S3-compatible bucket (s3: AWS, MinIO, Ceph, Wasabi...) --------
+# Needs the 'tgzr.orgs.org[s3]' extra (see 'init --s3').
+# Required:
+# TGZR_ORG_BLOB_STORE=s3
+# TGZR_ORG_BLOB_S3_BUCKET=my-org-blobs
+# TGZR_ORG_BLOB_S3_ACCESS_KEY_ID=...
+# The secret access key goes in the file secrets/blob_s3_secret_access_key
+# (its only content), never in this file.
+# Optional:
+# TGZR_ORG_BLOB_S3_ENDPOINT_URL=https://s3.example.com  (leave out for AWS)
+# TGZR_ORG_BLOB_S3_REGION=eu-west-3  (leave out for the service's default)
+# TGZR_ORG_BLOB_S3_KEY_PREFIX=tgzr  (blobs go under tgzr/ in a shared bucket)
+# TGZR_ORG_BLOB_DIR=data/blobs  (with s3, only uploads in progress: tmp/)
+# The bucket is not in the org's backups: turn on its versioning or use the
+# service's own backup tools.
 """
 
 

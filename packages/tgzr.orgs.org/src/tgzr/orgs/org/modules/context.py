@@ -63,6 +63,17 @@ class ModuleContext:
 
     # -- blob links (V3-D79) -------------------------------------------------------------------
 
+    @property
+    def blobs_enabled(self) -> bool:
+        """Does the org store files (a blob store is set up)? Without one, uploads are refused:
+        a module turns off the features that need them."""
+        return self._org.blobs is not None
+
+    @property
+    def max_blob_bytes(self) -> int:
+        """The largest file the org accepts (``MAX_BLOB_BYTES``): larger uploads are refused."""
+        return int(self._org.settings.max_blob_bytes)
+
     def _own_purpose(self, purpose: str) -> None:
         if not purpose.startswith(self.namespace + "."):
             raise OwnershipError(f"module {self.namespace!r} may not use the blob purpose {purpose!r}")

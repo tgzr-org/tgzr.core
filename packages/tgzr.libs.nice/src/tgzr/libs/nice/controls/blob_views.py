@@ -25,9 +25,9 @@ def human_size(n: int | None) -> str:
         return "?"
     size = float(n)
     for unit in ("B", "KB", "MB", "GB", "TB"):
-        if size < 1000 or unit == "TB":
+        if size < 1024 or unit == "TB":
             return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1000
+        size /= 1024
     return f"{n} B"  # not reached
 
 

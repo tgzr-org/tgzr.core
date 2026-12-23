@@ -14,9 +14,10 @@ from pathlib import Path
 from typing import Any, cast
 
 from filelock import FileLock, Timeout
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFontMetrics, QIcon, QKeySequence, QMouseEvent, QShortcut
 from PySide6.QtWebEngineCore import (
+    QWebEngineDownloadRequest,
     QWebEngineFullScreenRequest,
     QWebEnginePage,
     QWebEnginePermission,
@@ -438,8 +439,23 @@ class MainWindow(QMainWindow):
             # client start has a new local origin, remembered grants would only pile up.
             profile.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.StoreInMemory)
             profile.setCachePath(str(folder / "cache"))
+            profile.downloadRequested.connect(self.download_requested)
             self.profiles[org] = profile
         return self.profiles[org]
+
+    def download_requested(self, download: QWebEngineDownloadRequest) -> None:
+        """A page downloads a file (NiceGUI's ui.download): Save As, then Chromium writes it.
+        The one place downloads are handled: a download manager would take over here."""
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation) or str(Path.home())
+        name = download.downloadFileName() or "download"
+        target = QFileDialog.getSaveFileName(self, "Save the file", str(Path(folder) / name))[0]
+        if not target:
+            download.cancel()
+            return
+        path = Path(target)
+        download.setDownloadDirectory(str(path.parent))
+        download.setDownloadFileName(path.name)
+        download.accept()
 
     def view(self, org: str) -> OrgView:
         if org not in self.views:

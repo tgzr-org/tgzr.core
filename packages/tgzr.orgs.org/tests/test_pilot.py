@@ -111,5 +111,13 @@ def test_blob_store_round_trip_dedup_limits_and_permissions(blob_client, issuer)
     assert blob_client.post("/blobs", content=b"x").status_code == 401
 
 
-def test_blob_routes_absent_by_default(client, issuer):
-    assert client.post("/blobs", content=b"x", headers=bearer(issuer.token())).status_code in (404, 405)
+def test_blob_routes_refuse_clearly_by_default(client, issuer):
+    """Without a blob store, both routes answer 404 problem+json that says why."""
+    for r in (
+        client.post("/blobs", content=b"x", headers=bearer(issuer.token())),
+        client.get("/blobs/" + "0" * 64, headers=bearer(issuer.token())),
+    ):
+        assert r.status_code == 404
+        assert r.headers["content-type"].startswith("application/problem+json")
+        assert r.json()["type"].endswith("not_found")
+        assert "does not store files" in r.json()["detail"]

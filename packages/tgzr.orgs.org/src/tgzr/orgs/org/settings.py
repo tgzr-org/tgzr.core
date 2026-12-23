@@ -108,7 +108,7 @@ class OrgSettings(BaseSettings):
     # -- files (open question: optional blob store) ----------------------
     blob_store: Literal["none", "local", "s3"] = "none"
     blob_dir: str = "data/blobs"  # s3: only its tmp/ (uploads in progress)
-    max_blob_bytes: int = 100 * 1024 * 1024
+    max_blob_bytes: int = 5 * 1024 * 1024
     # s3 (V3-D47, the tgzr.orgs.org[s3] extra): any S3-compatible service
     blob_s3_bucket: str = ""
     blob_s3_endpoint_url: str = ""  # "": AWS

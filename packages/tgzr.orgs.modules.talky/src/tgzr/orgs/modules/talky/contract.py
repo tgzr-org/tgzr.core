@@ -139,7 +139,10 @@ class AttachmentsSettings(BaseModel):
     """Whether messages may carry images, cascading down the entity tree. Changing it affects
     only future messages."""
 
-    enabled: bool = Field(default=True, description="Members may attach images (after agreeing to the terms)")
+    enabled: bool = Field(
+        default=True,
+        description="Members may attach images (after agreeing to the terms); needs the org to store files (a blob store)",
+    )
 
 
 retention_key = SettingsKeyRef[RetentionSettings]("talky.retention")
@@ -346,6 +349,7 @@ class ConversationInfo(BaseModel):
     can_moderate: bool
     can_mention_here: bool
     attachments_enabled: bool  # talky.attachments on the conversation's entity
+    max_image_bytes: int | None = None  # the org's largest file (MAX_BLOB_BYTES); None from an older org
     retention_days: int
     level: NotifyLevel | None  # the caller's level, None when not following
     followers: int

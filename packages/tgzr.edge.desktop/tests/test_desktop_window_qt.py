@@ -229,6 +229,45 @@ def test_host_pick_folder_answers_the_agent(window, monkeypatch):
     assert w.windowTitle() == "TGZR — SH010"
 
 
+def test_a_download_asks_where_to_save_it(window, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+
+    w, _agent, _app = window
+
+    class Download:
+        def __init__(self) -> None:
+            self.done: list = []
+
+        def downloadFileName(self) -> str:  # noqa: N802 - Qt's name
+            return "a.png"
+
+        def setDownloadDirectory(self, d: str) -> None:  # noqa: N802
+            self.done.append(("dir", d))
+
+        def setDownloadFileName(self, n: str) -> None:  # noqa: N802
+            self.done.append(("name", n))
+
+        def accept(self) -> None:
+            self.done.append("accept")
+
+        def cancel(self) -> None:
+            self.done.append("cancel")
+
+    asked: list = []
+    answer = {"path": "/tmp/out/b.png"}
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (asked.append(a[2]) or answer["path"], ""))
+    )
+    d = Download()
+    w.download_requested(d)
+    assert asked[0].endswith("a.png")
+    assert d.done == [("dir", "/tmp/out"), ("name", "b.png"), "accept"]
+    answer["path"] = ""  # the dialog was cancelled
+    d = Download()
+    w.download_requested(d)
+    assert d.done == ["cancel"]
+
+
 def test_deep_link_selects_org_and_path(window):
     w, agent, app = window
     w.open_link("tgzr://b.example/context/e1?run=blender")

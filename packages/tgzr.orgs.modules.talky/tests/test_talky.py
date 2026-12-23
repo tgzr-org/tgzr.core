@@ -364,6 +364,7 @@ def test_images_need_the_terms_and_the_setting(org, client, place):
     assert e.value.reason == "agreement_required"
     org.commands.execute(ada.principal, "terms.Agreement", "agree", {"name": "uploaded_images", "version": 1})
     org.catch_up()
+    assert ada.q("conversation_for", {"entity_id": px}).max_image_bytes == org.settings.max_blob_bytes
     mid = ada.post(px, "", attachments=[att])
     assert ben.q("message", {"id": mid}).attachments[0].sha256 == sha
     assert client.get(f"/blobs/{sha}", headers=ben.headers).status_code == 200  # a viewer of PX
@@ -382,6 +383,24 @@ def test_images_need_the_terms_and_the_setting(org, client, place):
         ada.post(px, "", attachments=[att])
     assert e.value.reason == "attachments_disabled"
     assert ben.q("message", {"id": mid}).attachments
+
+
+def test_images_are_off_when_the_org_stores_no_files(org, client, place, monkeypatch):
+    ada, px = place["ada"], place["px"]
+    org.commands.execute(ada.principal, "terms.Agreement", "agree", {"name": "uploaded_images", "version": 1})
+    sha = _upload(client, ada, px)
+    monkeypatch.setattr(org, "blobs", None)  # the setting stays on
+    assert ada.q("conversation_for", {"entity_id": px}).attachments_enabled is False
+    with pytest.raises(CommandRejected) as e:
+        ada.post(px, "", attachments=[{"sha256": sha, "content_type": "image/png", "size": 3}])
+    assert e.value.reason == "attachments_disabled"
+    r = client.post(
+        "/blobs",
+        content=b"png",
+        headers={**ada.headers, "content-type": "image/png"},
+        params={"for": f"talky.attachments@entity:{px}"},
+    )
+    assert r.status_code == 404 and "does not store files" in r.json()["detail"]
 
 
 def test_deleting_the_last_message_showing_an_image_deletes_it(org, client, place):

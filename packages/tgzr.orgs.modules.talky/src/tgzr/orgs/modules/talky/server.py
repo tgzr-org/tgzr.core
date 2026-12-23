@@ -343,6 +343,9 @@ def _cutoff(ctx: Any, conn: Any = None) -> datetime:
 
 
 def _attachments_enabled(ctx: Any, entity_id: str, conn: Any = None) -> bool:
+    """Images need the setting on and an org that stores files (a blob store)."""
+    if not ctx.module.blobs_enabled:
+        return False
     return bool(ctx.module.settings(contract.attachments_key, entity_id, conn=conn).enabled)
 
 
@@ -899,6 +902,7 @@ def conversation_for(ctx: QueryCtx, params: contract.EntityParams) -> Conversati
         can_moderate=_may(ctx, PERM_MODERATE, here),
         can_mention_here=_may(ctx, PERM_HERE, here),
         attachments_enabled=_attachments_enabled(ctx, here, ctx.conn),
+        max_image_bytes=ctx.module.max_blob_bytes,
         retention_days=_retention_days(ctx, ctx.conn),
         level=level,  # type: ignore[arg-type]
         followers=followers,

@@ -55,7 +55,7 @@ from tgzr.orgs.org.auth import (
     NotAMember,
     Principal,
 )
-from tgzr.orgs.org.blobs import BlobRef, BlobStoreUnavailable, BlobTooLarge
+from tgzr.orgs.org.blobs import BlobRef, BlobStore, BlobStoreUnavailable, BlobTooLarge
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN
 from tgzr.orgs.org.bus import ProjectionLagging, UnknownCommand, UnknownPage, UnknownQuery
 from tgzr.orgs.org.module_ops import ModuleOps, supervisor_pid
@@ -655,83 +655,91 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         p.require(PERM_MODULES_ADMIN)
         return [u.as_dict() for u in updates.check(org.registry, refresh=refresh)]
 
-    # -- optional blob store ----------------------------------------------------
+    # -- optional blob store: without one, both routes refuse clearly -------------
 
-    if org.blobs is not None:
-
-        @app.post("/blobs", tags=["org"], response_model=BlobRef, status_code=201, operation_id="put_blob")
-        async def put_blob(
-            request: Request,
-            p: Auth,
-            for_: Annotated[str | None, Query(alias="for", description="<purpose>@<object> (V3-D79)")] = None,
-        ) -> BlobRef:
-            """Upload raw bytes (any Content-Type); returns the content address to reference
-            from events. With ``for=<purpose>@<object>`` (V3-D79): needs the purpose's write
-            permission on the object, and links the blob there. Without: ``org:blobs:write``."""
-            link: tuple[str, str] | None = None
-            if for_ is None:
-                p.require(PERM_BLOBS_WRITE)
-            else:
-                purpose_name, sep, obj = for_.partition("@")
-                purpose = org.registry.blob_purposes.get(purpose_name)
-                if not sep or not obj or purpose is None:
-                    known = ", ".join(sorted(org.registry.blob_purposes)) or "none"
-                    raise ProblemError.of(
-                        ProblemCode.VALIDATION, f"for={for_!r}: write <purpose>@<object> with a known purpose ({known})"
-                    )
-                if not org.decide(p, purpose.write, obj).allowed:
-                    raise Forbidden(purpose.write, obj)
-                link = (purpose_name, obj)
-            writer = org.blobs.begin()
-            try:
-                async for chunk in request.stream():
-                    writer.write(chunk)
-            except BlobTooLarge as e:
-                raise HTTPException(413, str(e)) from e
-            except BaseException:
-                writer.abort()
-                raise
-            try:
-                ref = writer.commit(request.headers.get("content-type", "application/octet-stream"))
-            except BlobStoreUnavailable as e:  # a remote store (s3)
-                raise HTTPException(503, str(e)) from e
-            if link is not None:
-                org.blob_links.link(ref.sha256, link[0], link[1], p.actor, ref.size, ref.content_type)
-            return ref
-
-        @app.get("/blobs/{sha256}", tags=["org"], operation_id="get_blob", response_class=StreamingResponse)
-        def get_blob(sha256: str, p: Auth) -> StreamingResponse:
-            """Download a blob by its SHA-256. Requires ``org:blobs:read``, or the read
-            permission of one of the blob's purposes on that link's object (V3-D79)."""
-            if not p.allows(PERM_BLOBS_READ):
-                links = org.blob_links.links(sha256)
-                purposes = org.registry.blob_purposes
-                if not any(pn in purposes and org.decide(p, purposes[pn].read, obj).allowed for pn, obj in links):
-                    raise Forbidden(PERM_BLOBS_READ)
-            try:
-                found = org.blobs.open(sha256)
-            except BlobStoreUnavailable as e:  # a remote store (s3)
-                raise HTTPException(503, str(e)) from e
-            if found is None:
-                raise HTTPException(404, "no such blob")
-            f, ref = found
-
-            def chunks():
-                with f:
-                    while data := f.read(65536):
-                        yield data
-
-            return StreamingResponse(
-                chunks(),
-                media_type=ref.content_type,
-                headers={
-                    "Content-Length": str(ref.size),
-                    "ETag": f'"{ref.sha256}"',
-                    "X-Content-Type-Options": "nosniff",
-                    # V3-D76: a blob opened in a tab never runs scripts on the org's origin (SVG).
-                    "Content-Security-Policy": "sandbox",
-                },
+    def blob_store() -> BlobStore:
+        """The org's blob store, or a clear refusal when it keeps none."""
+        if org.blobs is None:
+            raise ProblemError.of(
+                ProblemCode.NOT_FOUND, "This org does not store files: its blob store is off (TGZR_ORG_BLOB_STORE)"
             )
+        return org.blobs
+
+    @app.post("/blobs", tags=["org"], response_model=BlobRef, status_code=201, operation_id="put_blob")
+    async def put_blob(
+        request: Request,
+        p: Auth,
+        for_: Annotated[str | None, Query(alias="for", description="<purpose>@<object> (V3-D79)")] = None,
+    ) -> BlobRef:
+        """Upload raw bytes (any Content-Type); returns the content address to reference
+        from events. With ``for=<purpose>@<object>`` (V3-D79): needs the purpose's write
+        permission on the object, and links the blob there. Without: ``org:blobs:write``."""
+        store = blob_store()
+        link: tuple[str, str] | None = None
+        if for_ is None:
+            p.require(PERM_BLOBS_WRITE)
+        else:
+            purpose_name, sep, obj = for_.partition("@")
+            purpose = org.registry.blob_purposes.get(purpose_name)
+            if not sep or not obj or purpose is None:
+                known = ", ".join(sorted(org.registry.blob_purposes)) or "none"
+                raise ProblemError.of(
+                    ProblemCode.VALIDATION, f"for={for_!r}: write <purpose>@<object> with a known purpose ({known})"
+                )
+            if not org.decide(p, purpose.write, obj).allowed:
+                raise Forbidden(purpose.write, obj)
+            link = (purpose_name, obj)
+        writer = store.begin()
+        try:
+            async for chunk in request.stream():
+                writer.write(chunk)
+        except BlobTooLarge as e:
+            raise HTTPException(413, str(e)) from e
+        except BaseException:
+            writer.abort()
+            raise
+        try:
+            ref = writer.commit(request.headers.get("content-type", "application/octet-stream"))
+        except BlobStoreUnavailable as e:  # a remote store (s3)
+            raise HTTPException(503, str(e)) from e
+        if link is not None:
+            org.blob_links.link(ref.sha256, link[0], link[1], p.actor, ref.size, ref.content_type)
+        return ref
+
+    @app.get("/blobs/{sha256}", tags=["org"], operation_id="get_blob", response_class=StreamingResponse)
+    def get_blob(sha256: str, p: Auth) -> StreamingResponse:
+        """Download a blob by its SHA-256. Requires ``org:blobs:read``, or the read
+        permission of one of the blob's purposes on that link's object (V3-D79)."""
+        store = blob_store()
+        if not p.allows(PERM_BLOBS_READ):
+            links = org.blob_links.links(sha256)
+            purposes = org.registry.blob_purposes
+            if not any(pn in purposes and org.decide(p, purposes[pn].read, obj).allowed for pn, obj in links):
+                raise Forbidden(PERM_BLOBS_READ)
+        try:
+            found = store.open(sha256)
+        except BlobStoreUnavailable as e:  # a remote store (s3)
+            raise HTTPException(503, str(e)) from e
+        if found is None:
+            raise HTTPException(404, "no such blob")
+        f, ref = found
+
+        def chunks():
+            with f:
+                while data := f.read(65536):
+                    yield data
+
+        return StreamingResponse(
+            chunks(),
+            media_type=ref.content_type,
+            headers={
+                "Content-Length": str(ref.size),
+                "ETag": f'"{ref.sha256}"',
+                "X-Content-Type-Options": "nosniff",
+                # V3-D76: a blob opened in a tab never runs scripts on the org's origin (SVG).
+                "Content-Security-Policy": "sandbox",
+            },
+        )
 
     from tgzr.orgs.org.api.hosts import add_hosts_routes
 

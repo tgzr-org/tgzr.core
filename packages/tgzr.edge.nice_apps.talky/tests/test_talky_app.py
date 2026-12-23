@@ -21,6 +21,8 @@ from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
 from tgzr.edge.nice_client.ui import build_ui, prepare
+from tgzr.libs.nice.layout.follow_bottom import FollowBottom
+from tgzr.orgs.modules.talky.contract import Attachment
 from tgzr.orgs.org.auth import system_principal
 
 A = system_principal("test")
@@ -143,6 +145,20 @@ async def test_talk_about_opens_the_panel_and_the_first_message_starts_it(user: 
     await until(lambda: any(r.body == "First note on **PX**" for r in state.rows), timeout=10)
     await user.should_see("First note on", retries=60)
     assert state.info is not None and state.info.exists and state.me == side.alice
+    # the timeline keeps its last message in view (the thread has its own, hidden until opened)
+    [timeline_follower] = user.find(kind=FollowBottom).elements
+    assert any(a.default_slot.children[-1] is timeline_follower for a in user.find(marker="talky-timeline").elements)
+
+
+async def test_the_image_picker_follows_the_orgs_blob_store(user: User, started, org, monkeypatch):
+    """The button shows only when the org stores files (the module tests cover "off"), and
+    the picker refuses files larger than the org accepts."""
+    rt, side = started
+    monkeypatch.setattr(org, "blobs", object())  # this test org stores no files: pretend it does
+    await _talk_about(user, EntityRef(id=side.ids["PX"], type="project", code="PX"))
+    await user.should_see(marker="talky-attach", retries=60)
+    [upload] = user.find(marker="talky-upload").elements
+    assert upload.props["max-file-size"] == org.settings.max_blob_bytes
 
 
 async def test_a_message_from_someone_else_shows_live_and_mentions_notify(user: User, started):
@@ -398,3 +414,122 @@ def test_member_chips_show_the_presence_mode(monkeypatch):
     assert '[data-mention="member:m-focus"]::before{background:#ffa000}' in css
     assert "m-off" not in css  # grey: the default rule
     assert 'evil"' not in css  # a member id cannot break out of the rule
+
+
+async def test_an_attached_image_is_a_plain_img_with_a_size_cap(user: User, monkeypatch):
+    """A plain <img> keeps its own size (ui.image, a q-img, is 0 wide in a row: not shown)."""
+    sha = "ab" * 32
+    monkeypatch.setitem(views._images, sha, "data:image/png;base64,iVBORw0KGgo=")
+
+    @ui.page("/talky-image-test")
+    def page() -> None:
+        with ui.row():
+            views.image(Attachment(sha256=sha, content_type="image/png", size=8))
+
+    await user.open("/talky-image-test")
+    await user.should_see(marker=f"talky-image-{sha[:12]}")
+
+    def imgs():
+        [holder] = user.find(marker=f"talky-image-{sha[:12]}").elements
+        return [c for c in holder.descendants() if c.tag == "img"]
+
+    await until(lambda: bool(imgs()), timeout=5)
+    [img] = imgs()
+    assert img.props["src"] == views._images[sha]
+    assert {"max-w-64", "max-h-48"} <= set(img.classes)
+
+
+def _with_an_image(org, side, tmp_path, monkeypatch) -> tuple[str, dict]:
+    """The org stores files (a real local store); bob posts an image in PX. (message id, attachment)"""
+    from tgzr.orgs.org.blobs import LocalBlobStore
+
+    monkeypatch.setattr(org, "blobs", LocalBlobStore(tmp_path / "blobs", 5 * 1024 * 1024))
+    px = side.ids["PX"]
+    writer = org.blobs.begin()
+    writer.write(b"\x89PNG original")
+    ref = writer.commit("image/png")
+    org.blob_links.link(ref.sha256, "talky.attachments", f"entity:{px}", "bob", ref.size, ref.content_type)
+    for principal in (side.bob_principal, side.alice_principal):
+        org.commands.execute(principal, "terms.Agreement", "agree", {"name": "uploaded_images", "version": 1})
+    att = {"sha256": ref.sha256, "content_type": "image/png", "size": ref.size, "name": "plan.png"}
+    return side.post(px, "the plan", attachments=[att]), att
+
+
+def _found(user: User, marker: str) -> bool:
+    try:
+        return bool(user.find(marker=marker).elements)
+    except AssertionError:  # find() insists on finding something
+        return False
+
+
+class _Preview:
+    closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+async def test_an_annotated_copy_is_posted_as_a_reply_or_in_the_thread(
+    user: User, started, org, issuer, tmp_path, monkeypatch
+):
+    rt, side = started
+    side.alice_principal = org.authenticator.authenticate(issuer.token(sub="alice"))
+    original, _att = _with_an_image(org, side, tmp_path, monkeypatch)
+    saves: dict = {}
+    monkeypatch.setattr(views, "image", lambda a, **kw: saves.update({a.sha256: kw}))  # the preview is JS
+    await _talk_about(user, EntityRef(id=side.ids["PX"], type="project", code="PX"))
+    await until(lambda: bool(saves), timeout=10)
+    [kw] = saves.values()
+    assert kw["max_bytes"] == org.settings.max_blob_bytes and kw["save_annotated"] is not None
+
+    async def post(caption: str, where: str, save=None, places=("reply", "thread")) -> dict:
+        preview = _Preview()
+        data = b"\x89PNG annotated: " + caption.encode()  # one blob per post
+        await (save or kw["save_annotated"])(data, "image/png", "plan-annotated.png", preview)
+        await user.should_see(marker="talky-annotated-dialog", retries=60)
+        [toggle] = user.find(marker="talky-annotated-where").elements
+        assert tuple(toggle.options) == places  # type: ignore[attr-defined]
+        [box] = user.find(marker="talky-annotated-caption").elements
+        box.area.set_value(caption)  # type: ignore[attr-defined]
+        toggle.set_value(where)  # type: ignore[attr-defined]
+        user.find(marker="talky-annotated-post").click()
+        await until(lambda: preview.closed, timeout=10)
+        await until(lambda: not _found(user, "talky-annotated-dialog"), timeout=10)  # posted, then deleted
+        side.org.catch_up()
+        rows = side.org.queries.run(side.bob_principal, "talky", "timeline", {"entity_id": side.ids["PX"]})
+        thread = side.org.queries.run(
+            side.bob_principal, "talky", "timeline", {"entity_id": side.ids["PX"], "thread_root": original}
+        )
+        [mine] = [r for r in [*rows, *thread] if r.body == caption]
+        assert [a.name for a in mine.attachments] == ["plan-annotated.png"]
+        assert side.org.blobs.open(mine.attachments[0].sha256) is not None
+        return {"reply_to": mine.reply_to.id if mine.reply_to else None, "thread_root": mine.thread_root}
+
+    assert await post("see the red line", "reply") == {"reply_to": original, "thread_root": None}
+    assert await post("in the thread", "thread") == {"reply_to": None, "thread_root": original}
+    # the thread opened; annotating an image inside it can only stay in it, as a reply there
+    side.org.catch_up()
+    in_thread = side.org.queries.run(
+        side.bob_principal, "talky", "timeline", {"entity_id": side.ids["PX"], "thread_root": original}
+    )
+    [threaded] = [r for r in in_thread if r.body == "in the thread"]
+    sha = threaded.attachments[0].sha256
+    await until(lambda: sha in saves, timeout=10)
+    assert await post("again", "thread", save=saves[sha]["save_annotated"], places=("thread",)) == {
+        "reply_to": threaded.id,
+        "thread_root": original,
+    }
+
+
+async def test_images_cannot_be_annotated_where_the_member_cannot_attach(
+    user: User, started, org, issuer, tmp_path, monkeypatch
+):
+    rt, side = started
+    side.alice_principal = org.authenticator.authenticate(issuer.token(sub="alice"))
+    _with_an_image(org, side, tmp_path, monkeypatch)
+    monkeypatch.setattr(org, "blobs", None)  # the store is turned off: images are off
+    saves: dict = {}
+    monkeypatch.setattr(views, "image", lambda a, **kw: saves.update({a.sha256: kw}))
+    await _talk_about(user, EntityRef(id=side.ids["PX"], type="project", code="PX"))
+    await until(lambda: bool(saves), timeout=10)
+    assert [kw["save_annotated"] for kw in saves.values()] == [None]

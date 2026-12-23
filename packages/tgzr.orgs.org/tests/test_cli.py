@@ -293,6 +293,30 @@ def test_init_s3_extra_survives_pin_org_version(tmp_path):
     assert '"tgzr.orgs.org[s3]",' in (alone / "pyproject.toml").read_text()
 
 
+def test_init_env_lists_the_blob_settings_commented(tmp_path):
+    """Every blob setting is in .env, commented, one section per backend; --s3 only adds
+    the extra, so a new org still starts with blobs off."""
+    proj = tmp_path / "blobs"
+    assert CliRunner().invoke(main, ["init", str(proj), "--organization", "B", "--s3", "--no-sync"]).exit_code == 0
+    env = (proj / ".env").read_text()
+    for section in ("# -- Blobs:", "# -- Blobs on the org's disk (local)", "# -- Blobs in an S3-compatible bucket"):
+        assert section in env
+    for name in (
+        "BLOB_STORE=local",
+        "BLOB_STORE=s3",
+        "BLOB_DIR",
+        "MAX_BLOB_BYTES",
+        "BLOB_S3_BUCKET",
+        "BLOB_S3_ACCESS_KEY_ID",
+        "BLOB_S3_ENDPOINT_URL",
+        "BLOB_S3_REGION",
+        "BLOB_S3_KEY_PREFIX",
+    ):
+        assert f"# TGZR_ORG_{name}" in env
+    assert "secrets/blob_s3_secret_access_key" in env
+    assert not [ln for ln in env.splitlines() if ln.startswith("TGZR_ORG_BLOB") or ln.startswith("TGZR_ORG_MAX_BLOB")]
+
+
 def test_init_without_admin_ui_leaves_it_off(tmp_path):
     proj = tmp_path / "noui"
     r = CliRunner().invoke(main, ["init", str(proj), "--organization", "NoUI", "--no-sync"])

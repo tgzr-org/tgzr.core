@@ -177,7 +177,7 @@ location / {
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto https;
-    client_max_body_size 100m;   # match max_blob_bytes if you enable blobs
+    client_max_body_size 5m;   # match max_blob_bytes if you enable blobs
 }
 ```
 
@@ -215,8 +215,8 @@ Secrets never go in the database or the logs.
 | `MAX_REQUEST_BYTES` | `1048576` | Larger requests get 413 |
 | `RATE_LIMIT_PER_MINUTE` | `600` | Per bearer token, and 4x that per client address (both apply); 0 disables |
 | `READ_YOUR_WRITES_TIMEOUT` | `2.0` | Seconds a query waits for `min_position` before answering 503 |
-| `BLOB_STORE` | `none` | `local` (on disk) or `s3` (an S3-compatible bucket, below) enables `/blobs` (content-addressed files) |
-| `BLOB_DIR`, `MAX_BLOB_BYTES` | `data/blobs`, 100 MB | With `s3`, `BLOB_DIR` holds only uploads in progress (`tmp/`) |
+| `BLOB_STORE` | `none` | `local` (on disk) or `s3` (an S3-compatible bucket, below) enables `/blobs` (content-addressed files). With `none`, `/blobs` answers 404 "this org does not store files", and modules turn off the features that keep files (image attachments, for example) |
+| `BLOB_DIR`, `MAX_BLOB_BYTES` | `data/blobs`, 5 MB | With `s3`, `BLOB_DIR` holds only uploads in progress (`tmp/`) |
 | `BLOB_S3_BUCKET`, `BLOB_S3_ACCESS_KEY_ID` | none | `s3`: the bucket and the key id. The secret key goes in `secrets/blob_s3_secret_access_key`. Needs the `tgzr.orgs.org[s3]` extra |
 | `BLOB_S3_ENDPOINT_URL`, `BLOB_S3_REGION`, `BLOB_S3_KEY_PREFIX` | AWS, the service's default, none | `s3`: any S3-compatible service (MinIO, Ceph, Wasabi...); the prefix puts the blobs under `<prefix>/` in a shared bucket |
 | `USER_DOCUMENT_MAX_BYTES` | 64 KiB | The largest user document (D62): what one edge app keeps under one name for one member (its settings, the client's theme) |
@@ -226,7 +226,7 @@ Secrets never go in the database or the logs.
 
 1. Install the extra. Orgs created by the Docker image already have it. Otherwise create the project with `tgzr.orgs.org init --s3`, or in an existing project's `pyproject.toml` change `"tgzr.orgs.org"` to `"tgzr.orgs.org[s3]"` (with the admin UI: `"tgzr.orgs.org[admin-ui,s3]"`), then run `uv sync`. For a Docker org created before 0.342, make that change in the `/org` volume and restart the container.
 2. Create the bucket, and keys allowed to `s3:ListBucket` on it and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on its objects (under the prefix, when you set one).
-3. Set `BLOB_STORE=s3`, `BLOB_S3_BUCKET`, `BLOB_S3_ACCESS_KEY_ID` (and `BLOB_S3_ENDPOINT_URL`, `BLOB_S3_REGION`, `BLOB_S3_KEY_PREFIX` as needed), and put the secret key in `secrets/blob_s3_secret_access_key`.
+3. Set `BLOB_STORE=s3`, `BLOB_S3_BUCKET`, `BLOB_S3_ACCESS_KEY_ID` (and `BLOB_S3_ENDPOINT_URL`, `BLOB_S3_REGION`, `BLOB_S3_KEY_PREFIX` as needed), and put the secret key in `secrets/blob_s3_secret_access_key`. A `.env` written by `init` (0.342 or newer) lists them all, commented, in a section per backend: uncomment the ones you need (`--s3` installs only the extra, the lines stay commented).
 4. Restart the org. It refuses to start, saying why, when the extra is missing, a setting or the secret is missing, or the bucket cannot be reached with these keys.
 
 The **Blobs** page (admin UI, and the desktop's Manage app; `org:blobs:read`) shows the store's settings, whether it can be reached now, and every blob link: which module purpose and object each blob is used for, its size and type. It is read-only, and does not list objects that no link refers to.

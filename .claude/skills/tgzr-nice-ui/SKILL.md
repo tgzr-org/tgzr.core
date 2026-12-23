@@ -1,6 +1,6 @@
 ---
 name: tgzr-nice-ui
-description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon), Sortable (drag-and-drop lists) and juice (festive effects such as fireworks, poppers, a wave through tiles, bursts and bounces). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
+description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon), Sortable (drag-and-drop lists), FilePreview (a file or image with pan, zoom, annotations and download, inline or full window), FollowBottom (a scroll area that stays at its bottom, like a chat) and juice (festive effects such as fireworks, poppers, a wave through tiles, bursts and bounces). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
 ---
 
 # tgzr.libs.nice: NiceGUI elements and tools
@@ -391,6 +391,53 @@ width, clamped to `min_width`..`max_width`. The parent must be positioned
 (`relative`...). `target=".q-drawer"` resizes the closest ancestor matching a
 CSS selector instead (the client's drawers set their `width` prop with it; the
 Entity Browser resizes its columns).
+
+## FilePreview and show_file_preview
+
+```python
+from tgzr.libs.nice.controls.file_preview import FilePreview, show_file_preview
+
+FilePreview(url, name="plan.png", content_type="image/png").classes("w-full h-96")  # an element
+show_file_preview(url, name="plan.png", content_type="image/png")  # full window
+```
+
+A toolbar (name; in the middle a checkered background toggle that shows an
+image's transparent parts, and the annotate toggle when annotations are on; zoom out / reset / zoom in, download, and close when
+it can close) over the file. Images pan with a drag and zoom with the wheel. A pixel
+image is never enlarged to fit: it starts at its own size, or smaller when it
+does not fit. An SVG (`image/svg+xml`) starts fitted. Other types show a card.
+`show_file_preview` is a full-window dialog that Escape, the close button or a
+click beside the image closes. `src` is a URL the page loads or a `data:` URL.
+Download goes through `ui.download` (`download_src`; a `data:` URL is sent as
+bytes) unless you pass `on_download`; the desktop asks where to save it.
+
+With `on_save_annotated(data, content_type, name)`, images can be annotated
+(pen, highlighter, eraser, colors, undo, clear) and **Save annotated** hands you the
+image with its strokes at full size (`download_bytes` downloads it; a JPEG or
+WebP stays so, the rest becomes PNG, named `<name>-annotated.<ext>`). It comes
+through a hidden `ui.upload`: the live connection refuses messages over 1 MB.
+`max_annotated_bytes` and `on_too_large(size)` guard the size. The preview
+stays open with its strokes until you close the dialog `show_file_preview`
+returns. A callback runs in the preview's slot: open your own dialogs inside a
+container of yours (`with my_container, ui.dialog():`).
+
+## FollowBottom: keep a scroll area at its bottom
+
+```python
+from nicegui import ui
+from tgzr.libs.nice.layout.follow_bottom import FollowBottom
+
+with ui.scroll_area():
+    rows()  # a refreshable: FollowBottom stays after it
+    follow = FollowBottom()
+```
+
+Like a chat: the area starts at the bottom and stays there while its content
+grows or it resizes (new rows, images that load late, an area that was
+hidden), until the reader scrolls up. `follow.stick()` goes back to the bottom
+and follows again; call `follow.release()` before scrolling to something else
+yourself. Prefer it to `scroll_area.scroll_to(percent=1)` right after a
+refresh, which runs before the new content is laid out.
 
 ## Sortable
 

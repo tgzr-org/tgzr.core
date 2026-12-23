@@ -24,6 +24,7 @@ from tgzr.edge.nice_apps.talky.app import (
 )
 from tgzr.edge.nice_client.actions import ActionMenu
 from tgzr.edge.nice_client.context import EntityRef
+from tgzr.libs.nice.controls.file_preview import show_file_preview
 from tgzr.libs.nice.controls.mentions import mentions, render_mentions, to_display
 from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR
 from tgzr.orgs.modules.talky.contract import Attachment, MessageRow
@@ -107,8 +108,22 @@ def _fetch_image(a: Attachment) -> str:
     return _images[a.sha256]
 
 
-def image(a: Attachment) -> None:
-    """An attachment, loaded in the background; a click opens it large."""
+def _file_name(a: Attachment) -> str:
+    """The attachment's name, or one made from its hash and type."""
+    if a.name:
+        return a.name
+    ext = {"image/jpeg": "jpg", "image/svg+xml": "svg"}.get(a.content_type, a.content_type.rpartition("/")[2] or "bin")
+    return f"image-{a.sha256[:12]}.{ext}"
+
+
+# Called with (bytes, content type, file name, the preview's dialog) when the member saves an
+# annotated copy of an image.
+SaveAnnotated = Callable[[bytes, str, str, ui.dialog], Any]
+
+
+def image(a: Attachment, *, save_annotated: SaveAnnotated | None = None, max_bytes: int | None = None) -> None:
+    """An attachment, loaded in the background; a click opens it large. With
+    ``save_annotated``, it can be annotated there (``max_bytes``: the largest copy)."""
     holder = ui.element("div").classes("talky-image").mark(f"talky-image-{a.sha256[:12]}")
 
     async def fill() -> None:
@@ -119,13 +134,25 @@ def image(a: Attachment) -> None:
                 ui.label(f"Image unavailable ({e.__class__.__name__})").classes("text-xs opacity-60")
             return
         with holder:
-            img = ui.image(src).classes("max-w-[16rem] max-h-[12rem] rounded cursor-pointer")
-            img.props("fit=contain")
+            # A plain <img>: its own size, capped. (ui.image fills its container's width,
+            # which is 0 in a row: the picture was not shown.)
+            img = ui.element("img").classes("max-w-64 max-h-48 rounded cursor-pointer object-contain")
+            img.props["src"] = src
 
             def large() -> None:
-                with ui.dialog() as d, ui.card().classes("max-w-[90vw]"):
-                    ui.image(src).classes("max-w-[85vw] max-h-[80vh]").props("fit=contain")
-                d.open()
+                preview: dict[str, ui.dialog] = {}
+
+                async def saved(data: bytes, kind: str, name: str) -> None:
+                    if save_annotated is not None:
+                        await save_annotated(data, kind, name, preview["dialog"])
+
+                preview["dialog"] = show_file_preview(
+                    src,
+                    name=_file_name(a),
+                    content_type=a.content_type,
+                    on_save_annotated=saved if save_annotated is not None else None,
+                    max_annotated_bytes=max_bytes,
+                )
 
             img.on("click", large)
 
@@ -211,13 +238,17 @@ def message(
     on_quote: Callable[[str], Any],
     on_thread: Callable[[MessageRow], Any] | None,
     on_mention: Callable[[str, str], Any] | None = None,
+    on_annotated: Callable[[MessageRow, bytes, str, str, ui.dialog], Any] | None = None,
+    max_image_bytes: int | None = None,
     unread_line: bool = False,
     compact: bool = False,
     times: list[tuple[ui.label, datetime]] | None = None,
 ) -> None:
     """One message of a timeline (``on_thread`` None: inside a thread). ``compact``: under the
     previous message's header (no avatar, name or time; the time shows on hover).
-    ``on_mention(member, name)``: the author's name or a member chip was clicked. ``times``
+    ``on_mention(member, name)``: the author's name or a member chip was clicked.
+    ``on_annotated(row, data, content_type, name, preview)``: an annotated copy of one of its
+    images was saved (None: its images cannot be annotated). ``times``
     collects the "5 min ago" labels the view keeps true."""
     if unread_line:
         with ui.row().classes("w-full items-center gap-2 no-wrap").mark("talky-unread-line"):
@@ -294,7 +325,10 @@ def message(
             if row.attachments and not row.deleted:
                 with ui.row().classes("gap-2"):
                     for a in row.attachments:
-                        image(a)
+                        save = (
+                            None if on_annotated is None else lambda d, k, n, dlg, r=row: on_annotated(r, d, k, n, dlg)
+                        )
+                        image(a, save_annotated=save, max_bytes=max_image_bytes)
             if row.reactions or (on_thread is not None and row.thread_count):
                 with ui.row().classes("gap-1 items-center"):
                     for emoji, members in row.reactions.items():
