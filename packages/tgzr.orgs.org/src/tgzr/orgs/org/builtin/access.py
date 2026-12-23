@@ -17,12 +17,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import access as contract
 from tgzr.orgs.contract.builtins.access import (
     CheckParams,
     CheckResult,
     Grant,
     Holder,
+    OrgRelationRow,
+    PermissionGrant,
+    PermissionRow,
     ResetBinding,
     Revoke,
     SetBinding,
@@ -171,3 +175,73 @@ def who_query(ctx: QueryCtx, params: WhoParams) -> list[Holder]:
     """Who holds which relation on the object, direct and inherited."""
     org = ctx.module.org
     return [Holder.model_validate(h) for h in org.access_index.who(ctx.conn, params.object)]
+
+
+# -- review by admins (V3-D84): the Org relations and Permissions views ----------------------------
+
+BUILTIN_ORG_RELATIONS = {
+    "admin": ("Org admins", "Every permission on every object."),
+    "member": ("Org members", "What the modules bind to members (every active member with the default seed)."),
+    "reactor": ("Reactors", "Services that run reactors for the org."),
+    "reactor_host": ("Reactor hosts", "May enroll machines that run reactors placed on the LAN."),
+}
+
+
+def _module_of(org: Any, permission: str) -> str:
+    ns = permission.split(":", 1)[0]
+    return ns if ns in org.registry.modules else "org"
+
+
+@module.query(contract.org_relations, permission=PERM_READ)
+def org_relations_query(ctx: QueryCtx, params: NoParams) -> list[OrgRelationRow]:
+    """The relations on ``org:self``: built in, declared by modules (title, description), what
+    each grants there (bindings, overrides marked) and who holds it. Tuples naming a relation no
+    installed module declares are listed with ``installed`` False: they grant nothing."""
+    from sqlalchemy import select
+    from tgzr.orgs.org.access.closure import access_tuples as t
+
+    org = ctx.module.org
+    bindings = org.bindings(ctx.conn)
+    rows: dict[str, OrgRelationRow] = {}
+    for name, (title, description) in BUILTIN_ORG_RELATIONS.items():
+        rows[name] = OrgRelationRow(relation=name, title=title, description=description, module="org")
+    for ns, lm in org.registry.modules.items():
+        for ref in lm.module.org_relations:
+            rows[ref.relation] = OrgRelationRow(
+                relation=ref.relation, title=ref.title, description=ref.description, module=ns
+            )
+    for perm in bindings.permissions():
+        for rel in bindings.relations_for(perm, "org"):
+            if rel in rows:
+                rows[rel].permissions.append(PermissionGrant(permission=perm, overridden=bindings.is_overridden(perm)))
+    held = ctx.conn.execute(
+        select(t.c.relation, t.c.subject).where(t.c.object_type == "org", t.c.object_id == "self")
+    ).all()
+    for rel, subject in held:
+        if rel not in rows:
+            ns = rel.split(":", 1)[0] if ":" in rel else "org"
+            rows[rel] = OrgRelationRow(relation=rel, title="relation not installed", module=ns, installed=False)
+        rows[rel].holders.append(subject)
+    for row in rows.values():
+        row.holders.sort()
+        row.permissions.sort(key=lambda g: g.permission)
+    return sorted(rows.values(), key=lambda r: (r.module != "org", r.module, r.relation))
+
+
+@module.query(contract.permissions, permission=PERM_READ)
+def permissions_query(ctx: QueryCtx, params: NoParams) -> list[PermissionRow]:
+    """For each permission the modules use or bind, the relations granting it on ``org`` and on
+    ``entity`` (``org:self#admin`` grants every permission and is not listed)."""
+    org = ctx.module.org
+    bindings = org.bindings(ctx.conn)
+    perms = set(bindings.permissions()) | org.registry.permissions()
+    return [
+        PermissionRow(
+            permission=p,
+            module=_module_of(org, p),
+            org=list(bindings.relations_for(p, "org")),
+            entity=list(bindings.relations_for(p, "entity")),
+            overridden=bindings.is_overridden(p),
+        )
+        for p in sorted(perms)
+    ]

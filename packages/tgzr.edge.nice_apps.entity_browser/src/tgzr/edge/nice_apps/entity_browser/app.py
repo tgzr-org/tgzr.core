@@ -26,7 +26,7 @@ app = NiceApp(
     title="Entity Browser",
     description="Browse the org's entities in columns, search them, and see their details.",
     icon="view_column",
-    client_api=">=3.3,<4",  # 3: the context (Make current), OrgSession; 3.2: action contexts; 3.3: the entity tile
+    client_api=">=4,<5",  # 3: the context (Make current), OrgSession; 3.2: action contexts; 3.3: the entity tile
     # The columns need the width: the left drawer starts hidden (its toggle stays).
     layout=ShellLayout(left_drawer=Panel(open=False)),
 )

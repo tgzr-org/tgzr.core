@@ -16,7 +16,7 @@ SHOT = EntityRef("e1", "shot", "SH010", "PX / EP03 / SH010")
 
 def test_client_api_is_3():
     assert CLIENT_API_VERSION == "3.8"
-    assert NiceApp("x").client_api == ">=3,<4"
+    assert NiceApp("x").client_api == ">=4,<5"
 
 
 def test_a_client_api_2_app_is_refused():

@@ -10,7 +10,7 @@ its **checks** and the **org image** (see the end).
 Once per machine, before you have a project:
 
 ```sh
-uvx --index-url https://pi.alpha.tgzr.net/tgzr/beta tgzr.tools.devops skills init
+uvx --index-url https://pi.public.tgzr.net/tgzr/beta tgzr.tools.devops skills init
 ```
 
 This installs the `tgzr-getting-started` skill for your user

@@ -65,7 +65,7 @@ app = NiceApp(
     description="Ordered lists of entities bound to an entity (reviews, deliveries, playlists) and saved "
     "searches seen from each entity.",
     icon="playlist_add_check",
-    client_api=">=3.8,<4",  # 3.2: actions; 3.3: tiles offered for an item; 3.4: EntityPath; 3.8: settings field editors
+    client_api=">=4,<5",  # 3.2: actions; 3.3: tiles offered for an item; 3.4: EntityPath; 3.8: settings field editors
 )
 
 # Where other packages' actions show (V3-D58): part of this app's API; the items come from

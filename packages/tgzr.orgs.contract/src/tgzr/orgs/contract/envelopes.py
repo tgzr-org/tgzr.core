@@ -22,7 +22,6 @@ __all__ = [
     "IDEMPOTENCY_KEY_HEADER",
     "IDEMPOTENT_REPLAYED_HEADER",
     "LAST_EVENT_ID",
-    "LAST_EVENT_ID_HEADER",
     "QUERY_NAME_PATTERN",
     "TRACEPARENT_HEADER",
     "CommandEnvelope",
@@ -39,7 +38,6 @@ IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed"
 """Response header: ``true`` when the response is a replay of a stored result."""
 LAST_EVENT_ID = "Last-Event-ID"
 """Request header: the position to resume an SSE subscription after (V3-D11)."""
-LAST_EVENT_ID_HEADER = LAST_EVENT_ID
 TRACEPARENT_HEADER = "traceparent"
 """W3C trace context header, optional on every request."""
 

@@ -52,7 +52,7 @@ app = NiceApp(
     title="Orgs Connections",
     description="The orgs you use from this computer: add one, open it, stop it, sign in or out.",
     icon="hub",
-    client_api=">=3,<4",  # app.context.agent, the Host service
+    client_api=">=4,<5",  # app.context.agent, the Host service
     layout=ShellLayout(left_drawer=Panel(open=False)),
 )
 host = app.require(Host)

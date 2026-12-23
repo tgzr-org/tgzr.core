@@ -1,21 +1,21 @@
 {
   "additionalProperties": false,
   "properties": {
-    "open": {
-      "title": "Open",
-      "type": "boolean"
-    },
-    "roles": {
+    "groups": {
       "items": {
         "type": "string"
       },
-      "title": "Roles",
+      "title": "Groups",
       "type": "array"
+    },
+    "open": {
+      "title": "Open",
+      "type": "boolean"
     }
   },
   "required": [
     "open",
-    "roles"
+    "groups"
   ],
   "title": "PolicySet",
   "type": "object",

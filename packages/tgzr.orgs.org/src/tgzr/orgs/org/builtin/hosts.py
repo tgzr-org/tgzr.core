@@ -24,7 +24,7 @@ from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import hosts as contract
 from tgzr.orgs.contract.builtins.hosts import EnrollHost, HostDccRow, HostDccsParams, HostRow, ReportDccs
 from tgzr.orgs.org.auth import PERM_SERVICES_ADMIN, PERM_SERVICES_READ
-from tgzr.orgs.org.builtin.roles import module
+from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAggregate, Projection, QueryCtx, event
 
 PERM_HOSTS_ENROLL = "org:hosts:enroll"

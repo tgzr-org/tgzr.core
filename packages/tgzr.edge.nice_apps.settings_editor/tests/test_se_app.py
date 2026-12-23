@@ -63,7 +63,7 @@ def test_the_entry_point_is_declared():
 
 
 # Another app's action for one key, in the key toolbar (V3-D74)
-elsewhere = NiceApp("elsewhere", client_api=">=3.5,<4")
+elsewhere = NiceApp("elsewhere", client_api=">=4,<5")
 
 
 @elsewhere.action(

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import click
-from tgzr.orgs.org.crypto import generate_master_key
+from tgzr.orgs.eventstore.crypto import generate_master_key
 from tgzr.orgs.org.settings import OIDC_SCOPES, OrgSettings, load_settings
 
 
@@ -100,12 +100,12 @@ TGZR_ORG_OIDC_CLIENT_ID={client_id}
 # provider must release email, email_verified and name for them.
 # Members (D52): org admins invite people by email (admin UI, Members page, or
 # 'tgzr.orgs.org members invite'); their first sign-in with that email, verified
-# by the identity provider, makes them members. This email is invited as
-# 'admin' (built in, grants everything) while the org has no members:
+# by the identity provider, makes them members. This email is invited into the
+# group 'admins' (org admins, see the seed below) while the org has no members:
 {admin_email_line}
-# Seed roles -> permissions. They apply until roles are managed in the org
-# (admin UI, Roles page); from then on the org's stored roles apply:
-# TGZR_ORG_ROLE_PERMISSIONS={{"member": ["directory:read", "tasks:*"]}}
+# The access seed (V3-D84): tuples written once each, at start. The default makes every
+# member an org member and the group 'admins' org admins. To limit membership to a group:
+# TGZR_ORG_ACCESS_SEED=["org:self#member@group:staff#member", "org:self#admin@group:admins#member"]
 # Admin UI at /adminui (needs 'tgzr.orgs.org[admin-ui]', see 'init --admin-ui'; register
 # <org URL>/adminui/callback as a redirect URI of the OIDC client):
 {admin_ui_line}
@@ -171,7 +171,7 @@ TGZR_ORG_OIDC_CLIENT_ID={client_id}
 @click.option(
     "--org-index",
     help="Install everything from this package index instead of PyPI (its default index), with the org's own "
-    "packages pinned to it, e.g. https://pi.alpha.tgzr.net/tgzr/beta.",
+    "packages pinned to it, e.g. https://pi.public.tgzr.net/tgzr/beta.",
 )
 @click.option("--org-version", help="Pin tgzr.orgs.org to this version (tgzr.orgs.org==VERSION).")
 @click.option("--index", "indexes", multiple=True, help="Extra package index URL (repeatable).")
@@ -810,70 +810,25 @@ def _service_cmd(command: str, service_id: str | None, payload: dict | None = No
 
 @services.command("create")
 @click.argument("name")
-@click.option("--role", "roles", multiple=True, help="Role granted to the service (repeatable).")
 @click.option("--description", default="")
-@click.option(
-    "--idp-client",
-    is_flag=True,
-    help="Deprecated (V3-D12): authenticate with a client of the org's IdP instead of a credential issued by the org.",
-)
-@click.option("--client-id", default=None, help="With --idp-client: the IdP client's id (manual IdP adapter).")
-@click.option(
-    "--subject", default=None, help="With --idp-client: the client's token 'sub' when it is not the client id."
-)
-def services_create(
-    name: str, roles: tuple[str, ...], description: str, idp_client: bool, client_id: str | None, subject: str | None
-) -> None:
-    """Register a service. By default the org issues its credential (V3-D55): a client id and a
-    secret shown once, exchanged at the org's POST /services/token. Nothing is configured in the IdP."""
-    settings = _settings()
-    if not idp_client:
-        from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_client_id, new_secret
+def services_create(name: str, description: str) -> None:
+    """Register a service. The org issues its credential (V3-D55): a client id and a secret
+    shown once, exchanged at the org's POST /services/token. Grant it relations with
+    'access grant' (for example org:self#reactor@service:<id>)."""
+    from tgzr.orgs.org.service_tokens import hash_secret, new_client_id, new_secret
 
-        cid, secret = new_client_id(), new_secret()
-        payload = {
-            "name": name,
-            "description": description,
-            "issuer": ORG_ISSUER,
-            "client_id": cid,
-            "roles": list(roles),
-        }
-        sid = _service_cmd("register", None, payload)
-        _service_cmd("issue_credential", sid, {"secret_hash": hash_secret(secret)})
-        click.echo(f"service {sid} registered, with a credential issued by the org")
-        click.echo(f"client id: {cid}")
-        click.echo("client secret (shown once, store it where the service runs):")
-        click.echo(secret)
-        click.echo(
-            "Reactors read TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET; the token endpoint is "
-            "<org>/services/token (client credentials)."
-        )
-        return
-    from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
-
-    adapter = load_adapter(settings)
-    try:
-        client = adapter.create_client(name, settings.oidc_audience, client_id)
-    except ManualStepRequired as e:
-        raise click.ClickException(e.instructions) from None
-    except IdpAdapterError as e:
-        raise click.ClickException(str(e)) from None
-    sid = _service_cmd(
-        "register",
-        None,
-        {
-            "name": name,
-            "description": description,
-            "issuer": settings.oidc_issuer,
-            "client_id": client.client_id,
-            "subject": subject or client.subject,
-            "roles": list(roles),
-        },
+    cid, secret = new_client_id(), new_secret()
+    payload = {"name": name, "description": description, "client_id": cid}
+    sid = _service_cmd("register", None, payload)
+    _service_cmd("issue_credential", sid, {"secret_hash": hash_secret(secret)})
+    click.echo(f"service {sid} registered, with a credential issued by the org (subject service:{sid})")
+    click.echo(f"client id: {cid}")
+    click.echo("client secret (shown once, store it where the service runs):")
+    click.echo(secret)
+    click.echo(
+        "Reactors read TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET; the token endpoint is "
+        "<org>/services/token (client credentials)."
     )
-    click.echo(f"service {sid} registered: client {client.client_id} of {settings.oidc_issuer} (deprecated, V3-D55)")
-    if client.client_secret is not None:
-        click.echo("client secret (shown once, store it where the service runs):")
-        click.echo(client.client_secret.get_secret_value())
 
 
 @main.group()
@@ -1069,27 +1024,16 @@ def services_list(all_: bool) -> None:
         click.echo("no services")
         return
     for r in rows:
-        click.echo(f"{r.id}  {r.state:8} {r.name:24} client={r.client_id} roles={','.join(r.roles) or '-'}")
-
-
-@services.command("set-roles")
-@click.argument("service_id")
-@click.argument("roles", nargs=-1)
-def services_set_roles(service_id: str, roles: tuple[str, ...]) -> None:
-    """Replace a service's roles."""
-    _service_cmd("set_roles", service_id, {"roles": list(roles)})
-    click.echo(f"service {service_id}: roles {', '.join(roles) or '(none)'}")
+        click.echo(f"{r.id}  {r.state:8} {r.name:24} client={r.client_id} subject=service:{r.id}")
 
 
 @services.command("rotate")
 @click.argument("service_id")
-@click.option("--client-id", default=None, help="IdP clients only: the client id after rotation (default: unchanged).")
-def services_rotate(service_id: str, client_id: str | None) -> None:
-    """A new secret: issued by the org (V3-D55; the old one stops working at once), or rotated
-    through the IdP adapter for a deprecated IdP client."""
+def services_rotate(service_id: str) -> None:
+    """A new secret issued by the org (V3-D55); the old one stops working at once."""
     from sqlalchemy import select
     from tgzr.orgs.org.builtin.services import org_services
-    from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_secret
+    from tgzr.orgs.org.service_tokens import hash_secret, new_secret
 
     org = _org()
     try:
@@ -1100,55 +1044,60 @@ def services_rotate(service_id: str, client_id: str | None) -> None:
         org.close()
     if row is None:
         raise click.ClickException(f"no service {service_id}")
-    if row.issuer == ORG_ISSUER:
-        secret = new_secret()
-        _service_cmd("issue_credential", service_id, {"secret_hash": hash_secret(secret)})
-        click.echo(f"service {service_id}: new secret for client {row.client_id} (shown once):")
-        click.echo(secret)
-        return
-    from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
-
-    adapter = load_adapter(_settings())
-    new = None
-    try:
-        client = adapter.rotate_secret(row.client_id)
-        client_id = client_id or client.client_id
-        new = client.client_secret
-    except ManualStepRequired as e:
-        click.echo(e.instructions)
-    except IdpAdapterError as e:
-        raise click.ClickException(str(e)) from None
-    _service_cmd("rotate", service_id, {"client_id": client_id or row.client_id})
-    click.echo(f"service {service_id}: rotation recorded")
-    if new is not None:
-        click.echo("new client secret (shown once):")
-        click.echo(new.get_secret_value())
+    secret = new_secret()
+    _service_cmd("issue_credential", service_id, {"secret_hash": hash_secret(secret)})
+    click.echo(f"service {service_id}: new secret for client {row.client_id} (shown once):")
+    click.echo(secret)
 
 
 @services.command("remove")
 @click.argument("service_id")
 def services_remove(service_id: str) -> None:
-    """Refuse the service's tokens from now on, and delete its IdP client."""
-    from sqlalchemy import select
-    from tgzr.orgs.org.builtin.services import org_services
-    from tgzr.orgs.org.idp import IdpAdapterError, load_adapter
-
+    """Refuse the service's tokens from now on."""
     _service_cmd("remove", service_id, {})
+    click.echo(f"service {service_id} removed: its tokens are refused")
+
+
+@main.group()
+def access() -> None:
+    """Org relations and permissions (V3-D84): what admins review. Reads as the org."""
+
+
+def _access_rows(query: str) -> list:
+    from tgzr.orgs.org.auth import system_principal
+
     org = _org()
     try:
-        org.catch_up()
-        with org.read_engine.connect() as conn:
-            row = conn.execute(select(org_services).where(org_services.c.id == service_id)).first()
+        org.projections.get("entities.tree").catch_up()
+        return list(org.queries.run(system_principal("cli"), "access", query, {}))
     finally:
         org.close()
-    click.echo(f"service {service_id} removed: its tokens are refused")
-    from tgzr.orgs.org.service_tokens import ORG_ISSUER
 
-    if row is not None and row.issuer != ORG_ISSUER:
-        try:
-            load_adapter(_settings()).delete_client(row.client_id)
-        except IdpAdapterError as e:
-            click.echo(f"warning: the IdP client {row.client_id} was not deleted: {e}", err=True)
+
+@access.command("relations")
+def access_relations() -> None:
+    """Each relation on org:self: title, module, what it grants there and who holds it."""
+    for r in _access_rows("org_relations"):
+        state = "" if r.installed else "  (relation not installed: grants nothing)"
+        click.echo(f"{r.relation}  [{r.module}]  {r.title}{state}")
+        if r.description:
+            click.echo(f"    {r.description}")
+        if r.relation == "admin":
+            click.echo("    grants: every permission")
+        elif r.permissions:
+            grants = ", ".join(g.permission + (" (override)" if g.overridden else "") for g in r.permissions)
+            click.echo(f"    grants: {grants}")
+        click.echo(f"    holders: {', '.join(r.holders) or '(none)'}")
+
+
+@access.command("permissions")
+def access_permissions() -> None:
+    """Each permission, with the relations granting it on org and on entity (org admins hold all)."""
+    for r in _access_rows("permissions"):
+        override = "  (override)" if r.overridden else ""
+        org_rels = ", ".join(r.org) or "-"
+        entity_rels = ", ".join(r.entity) or "-"
+        click.echo(f"{r.permission:32} org: {org_rels:32} entity: {entity_rels}{override}")
 
 
 @main.group()
@@ -1193,26 +1142,19 @@ def members_list(all_: bool) -> None:
         return
     for m in rows:
         ident = f"{m.issuer}|{m.subject}" if m.issuer else "-"
-        click.echo(f"{m.id}  {m.state:9} {m.email or '(erased)':32} {','.join(m.roles) or '-':20} {ident}")
+        groups = f"  groups: {', '.join(m.groups)}" if m.groups else ""
+        click.echo(f"{m.id}  {m.state:9} {m.email or '(erased)':32} {ident}{groups}")
 
 
 @members.command("invite")
 @click.argument("email")
-@click.option("--role", "roles", multiple=True, required=True, help="Org role; repeatable ('admin' grants everything).")
-def members_invite(email: str, roles: tuple[str, ...]) -> None:
-    """Invite EMAIL; their first sign-in with it (verified) activates the membership."""
+@click.option("--group", "groups", multiple=True, help="Group joined at activation; repeatable ('admins': org admins).")
+def members_invite(email: str, groups: tuple[str, ...]) -> None:
+    """Invite EMAIL; their first sign-in with it (verified) activates the membership and writes
+    the group memberships (V3-D84)."""
     click.echo(
-        f"invited {email.strip().lower()} as {_member_cmd('invite', None, {'email': email, 'roles': list(roles)})}"
+        f"invited {email.strip().lower()} as {_member_cmd('invite', None, {'email': email, 'groups': list(groups)})}"
     )
-
-
-@members.command("set-roles")
-@click.argument("member_id")
-@click.option("--role", "roles", multiple=True, help="Org role; repeatable (none: no roles).")
-def members_set_roles(member_id: str, roles: tuple[str, ...]) -> None:
-    """Replace a member's roles."""
-    _member_cmd("set_roles", member_id, {"roles": list(roles)})
-    click.echo(f"{member_id}: roles {', '.join(roles) or '(none)'}")
 
 
 @members.command("suspend")
@@ -1263,7 +1205,7 @@ def _report_token(settings: OrgSettings, token: str) -> bool:
     import datetime as dt
 
     import jwt
-    from tgzr.orgs.org.auth import PERM_EVENTS_READ, PERM_SUBJECTS_ERASE, AuthError, NotAMember
+    from tgzr.orgs.org.auth import AuthError, NotAMember
 
     try:
         claims = jwt.decode(token, options={"verify_signature": False})
@@ -1307,26 +1249,17 @@ def _report_token(settings: OrgSettings, token: str) -> bool:
         except Exception as e:  # discovery / JWKS fetch problems
             _err(f"Could not validate (issuer discovery or JWKS fetch failed): {e}")
             return False
+        org.catch_up()  # a first sign-in just wrote the membership and its group tuples
         rec = org.member_book.by_identity(principal.issuer, principal.subject)
+        summary = org.access_summary(principal)
     finally:
         org.close()
     _err(f"ACCEPTED as {principal.actor} (app {principal.app or '-'})")
     if rec is not None:
         _err(f"  member       {rec.id} ({rec.email or 'erased'}, {rec.state})")
-    _err(f"  roles        {', '.join(sorted(principal.roles)) or '(none)'}")
-    try:
-        reg = _installed_registry(settings)
-        perms = sorted(
-            {c.permission for c in reg.commands.values()}
-            | {q.permission for q in reg.queries.values()}
-            | {a.read_permission for a in reg.aggregates.values()}
-            | {PERM_EVENTS_READ, PERM_SUBJECTS_ERASE}
-        )
-        _err("  permissions  (from the user's roles)")
-        for perm in perms:
-            _err(f"    {'yes' if principal.allows(perm) else ' no'}  {perm}")
-    except Exception as e:  # modules not loadable here: still useful output above
-        _err(f"  (could not list module permissions: {e})")
+    _err(f"  groups       {', '.join(summary['groups']) or '(none)'}")
+    _err(f"  relations    {', '.join(summary['relations']) or '(none)'}  (on org:self)")
+    _err(f"  permissions  {', '.join(summary['permissions']) or '(none)'}  (on org:self)")
     return True
 
 

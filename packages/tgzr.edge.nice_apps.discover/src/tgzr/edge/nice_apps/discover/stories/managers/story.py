@@ -216,7 +216,7 @@ STORY = Story(
             title="Give access once",
             render=access,
             steps=3,
-            notes="Access is given on a branch and flows down to everything under it. Five roles, from viewer "
+            notes="Access is given on a branch and flows down to everything under it. Five relations, from viewer "
             "to owner. People are invited by email; removing someone ends their access at once.",
         ),
         Slide(

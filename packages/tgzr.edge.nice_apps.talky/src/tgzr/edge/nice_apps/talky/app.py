@@ -31,7 +31,7 @@ app = NiceApp(
     title="Talky",
     description="Conversations about entities, in the right drawer: open one with “Talk about this”.",
     icon="forum",
-    client_api=">=3.7,<4",  # 3.6: show_right_panel, on_live, require_agreement; 3.7: presence modes
+    client_api=">=4,<5",  # 3.6: show_right_panel, on_live, require_agreement; 3.7: presence modes
     layout=ShellLayout(left_drawer=Panel(open=False)),  # the pages have their own tabs: the drawer starts closed
 )
 host = app.require(Host)
@@ -355,7 +355,6 @@ class Inbox:
 
 inbox = Inbox()
 panel = Conversation()  # the right panel's: opened by "Talk about this", kept until another one is
-state = panel  # what the panel shows (kept for code written before the pages)
 
 
 def session() -> Any:
@@ -463,9 +462,9 @@ async def _talky_events(events: list[Any]) -> None:
         inbox.changed()
 
 
-@app.on_org_events("access.Tuple", "org.Member", "org.Role", debounce=1.0)
+@app.on_org_events("access.Tuple", "org.Member", debounce=1.0)
 async def _access_events(events: list[Any]) -> None:
-    """Access may have changed (a relation, a member's roles, a role's permissions): every open
+    """Access may have changed (a relation, a group membership, a member): every open
     conversation again, so one the member could not read shows once they may (and the reverse)."""
     after = max((getattr(e, "position", 0) or 0 for e in events), default=0) or None
     for conv in list(_open):

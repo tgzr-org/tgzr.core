@@ -39,7 +39,7 @@ from pydantic import BaseModel, ValidationError
 from tgzr.orgs.contract import (
     IDEMPOTENCY_KEY_HEADER,
     IDEMPOTENT_REPLAYED_HEADER,
-    LAST_EVENT_ID_HEADER,
+    LAST_EVENT_ID,
     PROBLEM_MEDIA_TYPE,
     CommandEnvelope,
     CommandRef,
@@ -668,7 +668,7 @@ class EventStream(Iterator[StoredEvent]):
         params = list(self.filters)
         headers = {"Accept": "text/event-stream", "Cache-Control": "no-store"}
         if self.position is not None:
-            headers[LAST_EVENT_ID_HEADER] = str(self.position)
+            headers[LAST_EVENT_ID] = str(self.position)
         elif self._after is not None:
             params.append(("after", str(self._after)))
         return params, headers

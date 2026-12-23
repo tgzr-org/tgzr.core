@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 from org_conftest import *  # noqa: F403 - the org fixtures (org, issuer...)
-from org_conftest import member_token
+from org_conftest import ISSUER, grant, member_token, sync_access
 from tgzr.orgs.modules.status.contract import MEANINGS, StatusDef, StatusSettings, choices, scheme_key, schemes
 from tgzr.orgs.modules.status.server import BASIC, PRODUCTION, SchemeProvider
 from tgzr.orgs.modules.status.server import module as status_module
@@ -28,7 +28,7 @@ extra = Module(
     namespace="status_review",
     version="1.0.0",
     publisher="platform",
-    org_api=">=2.4,<3",
+    org_api=">=3,<4",
     requires=("status",),
     contributes={"status.schemes": [REVIEW]},
 )
@@ -111,7 +111,10 @@ def test_members_read_the_schemes_and_their_choices(org, issuer):
     _set(org, px, {"shot": "production"})
     a = _make(org, "shot", "SH010", px)
     b = _make(org, "shot", "SH010", py)
-    ben = org.authenticator.authenticate(member_token(org, issuer, "ben", "member"))
+    ben = org.authenticator.authenticate(member_token(org, issuer, "ben"))
+    for project in (px, py):  # a member reads the entities they hold a relation on (V3-D84)
+        grant(org, f"entity:{project}#viewer@user:{ISSUER}|ben")
+    sync_access(org)
     org.catch_up()
 
     rows = org.queries.run(ben, "status", "schemes", {})

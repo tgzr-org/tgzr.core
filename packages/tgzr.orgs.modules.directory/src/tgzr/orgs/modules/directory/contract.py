@@ -13,9 +13,19 @@ Names and emails are personal data (``PERSONAL_FIELDS``), encrypted per person.
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
-from tgzr.orgs.contract import CommandRef, DomainEvent, NoPayload, QueryRef
+from tgzr.orgs.contract import CommandRef, DomainEvent, NoPayload, OrgRelationRef, QueryRef
+
+# The org relation directory editors hold (V3-D84, module API 3.0; proposal under review):
+# org:self#directory:editor@group:hr#member grants directory:write.
+EDITOR = OrgRelationRef(
+    "directory",
+    "editor",
+    title="Directory editors",
+    description="Register, rename and link people in the directory.",
+)
 
 __all__ = [
+    "EDITOR",
     "ChangeEmail",
     "LinkToMember",
     "NoPayload",

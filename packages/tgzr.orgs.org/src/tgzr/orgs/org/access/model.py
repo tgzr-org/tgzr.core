@@ -393,6 +393,9 @@ class Bindings:
     def permissions(self) -> list[str]:
         return sorted(set(self._declared) | set(self._overrides))
 
+    def is_overridden(self, permission: str) -> bool:
+        return permission in self._overrides
+
     def with_overrides(self, overrides: Mapping[str, Mapping[str, str | Sequence[str]]]) -> Bindings:
         return Bindings(self._declared, {**self._overrides, **overrides})
 

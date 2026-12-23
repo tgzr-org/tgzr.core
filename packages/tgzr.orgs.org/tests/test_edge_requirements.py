@@ -27,8 +27,8 @@ INDEX = "https://pkgs.example/simple"
 PARAMS = {"client": "tgzr.edge.home==1.2.0", "python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"}
 
 
-def edge(target: Target = LINUX, roles=("member",), client: str = "tgzr.edge.home==1.2.0") -> EdgeInfo:
-    return EdgeInfo(Requirement(client), target, frozenset(roles))
+def edge(target: Target = LINUX, groups=("staff",), client: str = "tgzr.edge.home==1.2.0") -> EdgeInfo:
+    return EdgeInfo(Requirement(client), target, frozenset(groups), frozenset({"member"}))
 
 
 class FakeResolver:
@@ -59,7 +59,7 @@ def notes_plugins(e: EdgeInfo) -> list:
     out = ["acme.plugin>=1.0", "win-helper; sys_platform == 'win32'"]
     if e.client_version >= Version("1.2"):
         out.append(Requirement("acme-new-ui"))
-    if "editor" in e.roles:
+    if "editors" in e.groups:
         out.append("acme-editor")
     return out
 
@@ -86,7 +86,12 @@ def test_merged_resolved_per_platform_and_role():
     ]
     assert (r.conflicts, r.errors) == ([], [])
     assert r.indexes == [INDEX, "https://b/simple"]
-    assert (r.client, r.python_platform, r.roles) == ("tgzr.edge.home==1.2.0", LINUX.python_platform, ["member"])
+    assert (r.client, r.python_platform, r.groups, r.relations) == (
+        "tgzr.edge.home==1.2.0",
+        LINUX.python_platform,
+        ["staff"],
+        ["member"],
+    )
     # The lock holds the client itself and the plugins (V3-D22).
     assert resolver.calls[0] == (
         ["tgzr.edge.home==1.2.0", "acme-plugin<2,>=1.0", "acme-new-ui"],
@@ -96,7 +101,7 @@ def test_merged_resolved_per_platform_and_role():
     assert r.lock_text and "acme-plugin==1.4.0" in r.lock_text
     assert r.lock_hash == lock_hash(r.lock_text)
 
-    names = [p.name for p in svc.get(edge(WINDOWS, roles=("editor",), client="tgzr.edge.home==1.1")).plugins]
+    names = [p.name for p in svc.get(edge(WINDOWS, groups=("editors",), client="tgzr.edge.home==1.1")).plugins]
     assert names == ["acme-plugin", "win-helper", "acme-editor"]
 
 
@@ -156,12 +161,12 @@ def test_cache_and_recent():
     assert len(resolver.calls) == 1
     svc.get(edge(), refresh=True)
     assert len(resolver.calls) == 2
-    svc.get(edge(roles=("admin",)))
+    svc.get(edge(groups=("admins",)))
     svc.get(edge(WINDOWS))
     assert len(resolver.calls) == 4
-    assert [(r.python_platform, r.roles) for r in svc.recent()] == [
-        (WINDOWS.python_platform, ["member"]),
-        (LINUX.python_platform, ["admin"]),
+    assert [(r.python_platform, r.groups) for r in svc.recent()] == [
+        (WINDOWS.python_platform, ["staff"]),
+        (LINUX.python_platform, ["admins"]),
     ]  # keep=2
 
     svc.ttl = 0
@@ -236,7 +241,7 @@ def test_query_over_http(plugin_org, issuer):
     with TestClient(create_app(plugin_org)) as c:
         path = "/queries/edge_requirements/edge_requirements"
         assert c.get(path, params=PARAMS).status_code == 401
-        nobody = bearer(member_token(plugin_org, issuer, "nobody"))  # any valid token, no role needed
+        nobody = bearer(member_token(plugin_org, issuer, "nobody"))  # any member, in no group
         r = c.get(path, params=PARAMS, headers=nobody)
         assert r.status_code == 200, r.text
         body = r.json()
@@ -244,7 +249,7 @@ def test_query_over_http(plugin_org, issuer):
             ("acme-plugin", "1.4.0"),
             ("acme-new-ui", "0.3.0"),
         ]
-        assert body["roles"] == []
+        assert (body["groups"], body["relations"]) == ([], ["member"])
         assert c.get(path, params=PARAMS | {"python_platform": "linux"}, headers=nobody).status_code == 422
         assert c.get(path, params=PARAMS | {"client": "tgzr.edge.home"}, headers=nobody).status_code == 422
 

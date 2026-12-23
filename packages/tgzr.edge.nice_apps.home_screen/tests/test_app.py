@@ -445,7 +445,7 @@ class ShotTile(BaseModel):
 
 def _offering_app() -> NiceApp:
     """An app offering a 2x1 shot tile in its shot menu (not in its other menu)."""
-    offering = NiceApp("offering", client_api=">=3.3,<4")
+    offering = NiceApp("offering", client_api=">=4,<5")
     offering.action_context("shot_menu", kind="menu", item=Shot)
     offering.action_context("other_menu", kind="menu", item=Shot)
 

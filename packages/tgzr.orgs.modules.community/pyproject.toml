@@ -31,7 +31,7 @@ cache-keys = [
 
 [[tool.uv.index]]
 name = "tgzr"
-url = "https://pi.alpha.tgzr.net/tgzr/beta"
+url = "https://pi.public.tgzr.net/tgzr/beta"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tgzr"]

@@ -45,7 +45,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta"
+DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta"
 SIBLING_PREFIX = "tgzr."
 
 

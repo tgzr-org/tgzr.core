@@ -17,13 +17,6 @@
       "title": "Name",
       "type": "string"
     },
-    "roles": {
-      "items": {
-        "type": "string"
-      },
-      "title": "Roles",
-      "type": "array"
-    },
     "subject": {
       "title": "Subject",
       "type": "string"
@@ -34,8 +27,7 @@
     "description",
     "issuer",
     "client_id",
-    "subject",
-    "roles"
+    "subject"
   ],
   "title": "Registered",
   "type": "object",

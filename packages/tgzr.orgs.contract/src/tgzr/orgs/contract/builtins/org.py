@@ -1,8 +1,8 @@
-"""The ``org`` builtin's contract: members (D52), roles (D46), module changes (D47),
-the publisher policy (V3-D26) and erasure records.
+"""The ``org`` builtin's contract: members (D52), the join policy (V3-D38), module
+changes (D47), the publisher policy (V3-D26) and erasure records.
 
-Services are in :mod:`.services`. Members and roles become groups and relations
-in M3; these handles cover the M2 org.
+Services are in :mod:`.services`. There are no roles (V3-D84): invitations and the join
+policy carry ``groups``, written as group memberships when the member activates.
 """
 
 from __future__ import annotations
@@ -18,7 +18,12 @@ __all__ = [
     "LookupParams",
     "LookupRow",
     "lookup",
+    "LOG_FORMAT",
+    "LOG_STARTED",
+    "LOG_STREAM_ID",
     "MEMBERSHIP_POLICY_STREAM_ID",
+    "StartLog",
+    "start_log",
     "MembershipPolicyRow",
     "SetMembershipPolicy",
     "membership_policy",
@@ -33,30 +38,21 @@ __all__ = [
     "set_publisher_policy",
     "ActivateMember",
     "CompleteModuleChange",
-    "CreateRole",
     "InviteMember",
     "MemberRow",
     "MembersParams",
     "RefreshProfile",
     "RequestModuleChange",
-    "RoleRow",
-    "SetMemberRoles",
-    "SetPermissions",
     "activate_member",
     "complete_module_change",
-    "create_role",
-    "delete_role",
     "invite_member",
     "list_members",
-    "list_roles",
     "attention",
     "AttentionResult",
     "reactivate_member",
     "refresh_profile",
     "remove_member",
     "request_module_change",
-    "set_member_roles",
-    "set_role_permissions",
     "suspend_member",
 ]
 
@@ -69,21 +65,19 @@ def split_list(value: Any) -> Any:
 # -- members (D52) -------------------------------------------------------------------------
 
 
-class _Roles(BaseModel):
-    roles: list[str] = Field(default_factory=list[str])
+class _Groups(BaseModel):
+    """Groups (ids, ``td`` for ``group:td``) the member joins when they activate (V3-D84)."""
 
-    @field_validator("roles", mode="before")
+    groups: list[str] = Field(default_factory=list[str])
+
+    @field_validator("groups", mode="before")
     @classmethod
-    def split_roles(cls, v: Any) -> Any:
+    def split_groups(cls, v: Any) -> Any:
         return split_list(v)
 
 
-class InviteMember(_Roles):
+class InviteMember(_Groups):
     email: str = Field(min_length=3, max_length=320)
-
-
-class SetMemberRoles(_Roles):
-    pass
 
 
 class ActivateMember(BaseModel):
@@ -104,7 +98,7 @@ class MemberRow(BaseModel):
     name: str | None
     issuer: str | None
     subject: str | None
-    roles: list[str]
+    groups: list[str]  # the groups of the invitation (written as memberships at activation)
     state: str
     version: int
 
@@ -114,7 +108,6 @@ class MembersParams(BaseModel):
 
 
 invite_member = CommandRef[InviteMember]("org.Member.invite", creates=True)
-set_member_roles = CommandRef[SetMemberRoles]("org.Member.set_roles")
 suspend_member = CommandRef[NoPayload]("org.Member.suspend")
 reactivate_member = CommandRef[NoPayload]("org.Member.reactivate")
 remove_member = CommandRef[NoPayload]("org.Member.remove")
@@ -165,12 +158,29 @@ lookup = QueryRef[LookupParams, list[LookupRow]]("org.lookup")
 
 # -- open membership (V3-D38) ---------------------------------------------------------------
 
+# -- the log's first event (V3-D85, v0.400) ----------------------------------------------------
+
+LOG_STREAM_ID = "6f1c2e3a-4b5d-5e6f-8a7b-9c0d1e2f3a4b"
+LOG_STARTED = "org.Log.Started"
+LOG_FORMAT = 1  # an org refuses a log that does not start with org.Log.Started at this format
+
+
+class StartLog(BaseModel):
+    """The first event of every org log since 0.400, written by ``migrate`` on an empty log.
+    An org refuses to start on a log that does not begin with it (written before 0.400)."""
+
+    format: int = LOG_FORMAT
+    version: str  # the tgzr.orgs.org version that created the log
+
+
+start_log = CommandRef[StartLog]("org.Log.start", creates=True)  # the org itself only
+
 MEMBERSHIP_POLICY_STREAM_ID = "3d0b7c52-8e4f-5a19-b6c2-7f0e1d2a3b4c"
 
 
-class SetMembershipPolicy(_Roles):
+class SetMembershipPolicy(_Groups):
     """Open membership (V3-D38): with ``open``, any person of the org's issuer may sign in
-    without an invitation and becomes a member with ``roles`` (for example ``public``).
+    without an invitation and becomes a member of ``groups`` (for example ``public``).
     Off by default; a removed or suspended member stays refused."""
 
     open: bool = False
@@ -178,45 +188,11 @@ class SetMembershipPolicy(_Roles):
 
 class MembershipPolicyRow(BaseModel):
     open: bool
-    roles: list[str]
+    groups: list[str]
 
 
 set_membership_policy = CommandRef[SetMembershipPolicy]("org.Membership.set_policy", creates=True)
 membership_policy = QueryRef[NoParams, MembershipPolicyRow]("org.membership_policy")
-
-# -- roles (D46) ---------------------------------------------------------------------------
-
-
-class CreateRole(BaseModel):
-    name: str = Field(min_length=1, max_length=64)
-    permissions: list[str] = Field(default_factory=list[str])
-
-    @field_validator("permissions", mode="before")
-    @classmethod
-    def split_permissions(cls, v: Any) -> Any:
-        return split_list(v)
-
-
-class SetPermissions(BaseModel):
-    permissions: list[str] = Field(default_factory=list[str])
-
-    @field_validator("permissions", mode="before")
-    @classmethod
-    def split_permissions(cls, v: Any) -> Any:
-        return split_list(v)
-
-
-class RoleRow(BaseModel):
-    name: str
-    permissions: list[str]
-    source: str  # "builtin", "seed" or "events"
-    role_id: str | None = None
-
-
-create_role = CommandRef[CreateRole]("org.Role.create", creates=True)
-set_role_permissions = CommandRef[SetPermissions]("org.Role.set_permissions")
-delete_role = CommandRef[NoPayload]("org.Role.delete")
-list_roles = QueryRef[NoParams, list[RoleRow]]("org.roles")
 
 
 class AttentionResult(BaseModel):

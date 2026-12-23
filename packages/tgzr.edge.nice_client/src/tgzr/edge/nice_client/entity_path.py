@@ -1,5 +1,5 @@
 """An entity's path to walk and act on, over the org: ``tgzr.libs.nice``'s :class:`PathCrumbs` for
-entities (client API 3.4; its actions 3.5: an app using them declares ``client_api=">=3.5,<4"``).
+entities (client API 3.4; its actions 3.5: an app using them declares ``client_api=">=4,<5"``).
 
 ::
 

@@ -500,7 +500,7 @@ def actions(s: SlideContext) -> None:
             "`app.action_context(name, kind=, item=, selection=)`",
             "`ActionBar`, `ActionMenu`, `ActionContextMenu`, `ActionSlot`",
             "`@app.action(...)` in an app, or an `ActionPackage`",
-            '`client_api=">=3.2,<4"`',
+            '`client_api=">=4,<5"`',
             "Contexts today: `entity_browser.*`, `manage.context`, `manage.entity_path` (every entity path)",
         ],
     )
@@ -633,7 +633,7 @@ def action_package(s: SlideContext) -> None:
 
 ACTION_PACKAGE_NOTES = """
 An **action package** adds actions without being an app: an `ActionPackage(name, actions=[...],
-client_api=">=3.2,<4")` named by an entry point in the `tgzr.edge.actions` group
+client_api=">=4,<5")` named by an entry point in the `tgzr.edge.actions` group
 (`[project.entry-points."tgzr.edge.actions"] studio_farm = "studio_farm.actions:package"`). It goes
 through the plugin report like apps: a wrong client API, an object that is not an `ActionPackage` or
 a taken name refuses it, shown on Manage's Plugins page. An app contributes the same way with

@@ -36,7 +36,7 @@ __all__ = [
 
 SCHEMA_DIR = Path("schemas") / "events"
 _COSMETIC = {"description", "title", "examples"}
-_STREAM_SUBJECT = (None, "originator_id", "stream_id")
+_STREAM_SUBJECT = (None, "stream_id")
 
 
 def event_schema(cls: type[DomainEvent]) -> dict[str, Any]:

@@ -12,7 +12,7 @@ app = NiceApp(
     title="Discover TGZR",
     description="Interactive stories that present TGZR: press F to present.",
     icon="slideshow",
-    client_api=">=3,<4",  # 3: app.context.set_presenting
+    client_api=">=4,<5",  # 3: app.context.set_presenting
     # The deck needs the width; the only drawer page is the stories (its toggle stays).
     layout=ShellLayout(left_drawer=Panel(open=False)),
 )

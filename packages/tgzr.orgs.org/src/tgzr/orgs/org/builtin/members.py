@@ -1,21 +1,23 @@
 """Built-in ``org`` module: org membership (D52).
 
-Each member is an ``org.Member`` aggregate: invited by email with roles, then
-activated by their first sign-in, which binds (issuer, subject). See
-:mod:`tgzr.orgs.org.members` for how authentication uses it.
+Each member is an ``org.Member`` aggregate: invited by email with groups, then
+activated by their first sign-in, which binds (issuer, subject) and writes the
+group memberships (V3-D84). See :mod:`tgzr.orgs.org.members` for how
+authentication uses it.
 
-* ``invite``, ``set_roles``, ``suspend``, ``reactivate``, ``remove`` need
-  ``org:members:admin``. A caller may only grant, change or act on roles
-  whose permissions they hold themselves (as for roles and services), and
-  may not suspend or remove their own membership.
+* ``invite``, ``suspend``, ``reactivate``, ``remove`` need ``org:members:admin``.
+  A caller may only invite into groups whose memberships they may grant
+  (``access:admin`` on ``group:<id>``), may act on an org admin only as an
+  org admin, and may not suspend or remove their own membership. Group
+  memberships change on the Access page (``access.Tuple``), not here.
 * ``activate`` and ``refresh_profile`` are refused to anyone but the org
   itself: the first sign-in binds the member, and later sign-ins keep the
   name and the (verified) email in step with the identity provider.
 * Emails and names are personal data (data subject: the member).
 * ``org.Membership`` (one stream): the open-membership policy (V3-D38). With it
   open, a person of the org's issuer who has no invitation becomes a member at
-  their first sign-in, with the policy's roles (``set_policy`` needs
-  ``org:members:admin`` and the permissions of those roles).
+  their first sign-in, in the policy's groups (``set_policy`` needs
+  ``org:members:admin`` and ``access:admin`` on those groups).
 """
 
 from __future__ import annotations
@@ -35,12 +37,11 @@ from tgzr.orgs.contract.builtins.org import (
     MembershipPolicyRow,
     MembersParams,
     RefreshProfile,
-    SetMemberRoles,
     SetMembershipPolicy,
 )
 from tgzr.orgs.eventstore import AggregateNotFound
-from tgzr.orgs.org.auth import AUTHENTICATED, _grants
-from tgzr.orgs.org.builtin.roles import _check_cap, module
+from tgzr.orgs.org.auth import AUTHENTICATED
+from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.members import (
     MEMBERS_ACTOR,
     MEMBERS_PROJECTION,
@@ -73,7 +74,7 @@ class Member(OrgAggregate):
         TOPIC = "org.Member.Invited"
         PERSONAL_FIELDS = ("email",)
         email: str
-        roles: list[str]
+        groups: list[str]
 
     class Activated(OrgAggregate.Event):
         TOPIC = "org.Member.Activated"
@@ -89,10 +90,6 @@ class Member(OrgAggregate):
         name: str
         email: str
 
-    class RolesSet(OrgAggregate.Event):
-        TOPIC = "org.Member.RolesSet"
-        roles: list[str]
-
     class Suspended(OrgAggregate.Event):
         TOPIC = "org.Member.Suspended"
 
@@ -103,9 +100,9 @@ class Member(OrgAggregate):
         TOPIC = "org.Member.Removed"
 
     @event(Invited)
-    def __init__(self, email: str, roles: list[str]) -> None:
+    def __init__(self, email: str, groups: list[str]) -> None:
         self.email = email
-        self.roles = list(roles)
+        self.groups = list(groups)
         self.state = "invited"
         self.issuer: str | None = None
         self.subject: str | None = None
@@ -119,10 +116,6 @@ class Member(OrgAggregate):
     @event(ProfileRefreshed)
     def _refresh_profile(self, name: str, email: str) -> None:
         self.name, self.email = name, email
-
-    @event(RolesSet)
-    def _set_roles(self, roles: list[str]) -> None:
-        self.roles = list(roles)
 
     @event(Suspended)
     def _suspend(self) -> None:
@@ -145,12 +138,12 @@ class MembershipPolicy(OrgAggregate):
     class PolicySet(OrgAggregate.Event):
         TOPIC = "org.Membership.PolicySet"
         open: bool
-        roles: list[str]
+        groups: list[str]
 
     @event(PolicySet)
-    def _set(self, open: bool, roles: list[str]) -> None:  # noqa: A002 - the setting's name
+    def _set(self, open: bool, groups: list[str]) -> None:  # noqa: A002 - the setting's name
         self.open = open
-        self.roles = list(roles)
+        self.groups = list(groups)
 
 
 module.aggregate(Member, read_permission=PERM_MEMBERS_READ)
@@ -162,23 +155,44 @@ module.aggregate(MembershipPolicy, read_permission=PERM_MEMBERS_READ)
 
 def _only_the_org(ctx: CommandCtx, what: str) -> None:
     p = ctx.principal
-    if not (p.issuer == "org" and p.subject == MEMBERS_ACTOR and "system" in p.roles):
+    if not (p.issuer == "org" and p.subject == MEMBERS_ACTOR and p.kind == "system"):
         raise CommandRejected(f"only the org {what}")
 
 
-def _check_roles(ctx: CommandCtx, roles: list[str]) -> list[str]:
-    out = list(dict.fromkeys(r.strip() for r in roles if r.strip()))
-    book = ctx.module.org.roles
-    unknown = [r for r in out if r not in book.snapshot()]
-    if unknown:
-        raise CommandRejected(f"unknown role(s): {', '.join(unknown)}")
-    _check_cap(ctx, sorted(book.permissions_for(out)))
+GROUP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+
+
+def _check_groups(ctx: CommandCtx, groups: list[str]) -> list[str]:
+    """Group ids (``td`` for ``group:td``), each one the caller may grant memberships of
+    (``access:admin`` on the group): inviting someone into ``admins`` needs what granting
+    ``group:admins#member`` directly needs."""
+    out = list(dict.fromkeys(g.strip().removeprefix("group:") for g in groups if g.strip()))
+    bad = [g for g in out if not GROUP_ID_RE.match(g)]
+    if bad:
+        raise CommandRejected(f"invalid group id(s): {', '.join(bad)} (letters, digits, '.', '_', '-')")
+    beyond = [g for g in out if not ctx.module.allows(ctx.principal, "access:admin", f"group:{g}")]
+    if beyond:
+        raise CommandRejected(f"you may not add members to: {', '.join(beyond)}")
     return out
 
 
+def _is_org_admin(ctx: CommandCtx, issuer: str | None, subject: str | None) -> bool:
+    if issuer is None or subject is None:
+        return False
+    from tgzr.orgs.org.auth import Principal
+
+    target = Principal(issuer=issuer, subject=subject, app="")
+    return "admin" in ctx.module.org.access_summary(target)["relations"]
+
+
 def _check_cap_on(ctx: CommandCtx, member: Member) -> None:
-    """The caller must hold the permissions of the member's current roles."""
-    _check_cap(ctx, sorted(ctx.module.org.roles.permissions_for(member.roles)))
+    """Acting on an org admin's membership needs org:self#admin (V3-D84: a member manager
+    cannot suspend or remove an admin)."""
+    me = ctx.principal
+    if me.kind == "system" or not _is_org_admin(ctx, member.issuer, member.subject):
+        return
+    if not _is_org_admin(ctx, me.issuer, me.subject):
+        raise CommandRejected("this member is an org admin: only an org admin may change their membership")
 
 
 def _not_self(ctx: CommandCtx, member: Member, what: str) -> None:
@@ -215,34 +229,22 @@ def invite(ctx: CommandCtx, payload: InviteMember) -> Member:
     email = normalize_email(payload.email)
     if not EMAIL_RE.match(email):
         raise CommandRejected(f"invalid email: {payload.email!r}")
-    roles = _check_roles(ctx, payload.roles)
+    groups = _check_groups(ctx, payload.groups)
     if email in live_emails(ctx):
         raise CommandRejected(f"{email} is already a member (or invited)")
-    return Member(email=email, roles=roles)
+    return Member(email=email, groups=groups)
 
 
 @module.command(contract.set_membership_policy, aggregate=MembershipPolicy, permission=PERM_MEMBERS_ADMIN)
 def set_membership_policy(ctx: CommandCtx, payload: SetMembershipPolicy) -> MembershipPolicy:
-    """Open membership on or off, and the roles people who join this way get (V3-D38)."""
-    roles = _check_roles(ctx, payload.roles)
-    if payload.open and not roles:
-        raise CommandRejected("give the roles people get when they join without an invitation (for example 'public')")
+    """Open membership on or off, and the groups people who join this way are in (V3-D38)."""
+    groups = _check_groups(ctx, payload.groups)
     try:
         policy = ctx.load(MembershipPolicy, MEMBERSHIP_POLICY_STREAM_ID)
     except AggregateNotFound:
         policy = MembershipPolicy.blank(MEMBERSHIP_POLICY_STREAM_ID)
-    policy._set(open=payload.open, roles=roles)
+    policy._set(open=payload.open, groups=groups)
     return policy
-
-
-@module.command(contract.set_member_roles, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
-def set_roles(ctx: CommandCtx, member: Member, payload: SetMemberRoles) -> None:
-    """Replace a member's org roles."""
-    _not_removed(member)
-    _check_cap_on(ctx, member)
-    roles = _check_roles(ctx, payload.roles)
-    if roles != member.roles:
-        member._set_roles(roles)
 
 
 @module.command(contract.suspend_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
@@ -329,7 +331,7 @@ class MembersProjection(Projection):
                         issuer=None,
                         subject=None,
                         name=None,
-                        roles=list(ev.data["roles"]),
+                        groups=list(ev.data["groups"]),
                         state="invited",
                         version=v,
                     )
@@ -347,8 +349,6 @@ class MembersProjection(Projection):
                 if email:  # a removed member's row gives way, as for an invitation
                     conn.execute(delete(t).where(t.c.email == email, t.c.state == "removed", t.c.id != ev.aggregate_id))
                 conn.execute(update(t).where(row).values(name=ev.data.get("name"), email=email, version=v))
-            case "org.Member.RolesSet":
-                conn.execute(update(t).where(row).values(roles=list(ev.data["roles"]), version=v))
             case "org.Member.Suspended":
                 conn.execute(update(t).where(row).values(state="suspended", version=v))
             case "org.Member.Reactivated":
@@ -365,7 +365,7 @@ org_membership_policy = Table(
     MetaData(),
     Column("id", String(64), primary_key=True),
     Column("open", Boolean, nullable=False),
-    Column("roles", JSON, nullable=False),
+    Column("groups", JSON, nullable=False),
 )
 
 
@@ -378,7 +378,7 @@ class MembershipPolicyProjection(Projection):
         conn.execute(delete(org_membership_policy))
         conn.execute(
             insert(org_membership_policy).values(
-                id=ev.aggregate_id, open=bool(ev.data["open"]), roles=list(ev.data["roles"])
+                id=ev.aggregate_id, open=bool(ev.data["open"]), groups=list(ev.data["groups"])
             )
         )
 
@@ -401,8 +401,8 @@ def membership_policy(ctx: QueryCtx, params: NoParams) -> MembershipPolicyRow:
     """Open membership (V3-D38): off unless an admin set it."""
     row = ctx.conn.execute(select(org_membership_policy)).first()
     if row is None:
-        return MembershipPolicyRow(open=False, roles=[])
-    return MembershipPolicyRow(open=bool(row.open), roles=list(row.roles))
+        return MembershipPolicyRow(open=False, groups=[])
+    return MembershipPolicyRow(open=bool(row.open), groups=list(row.groups))
 
 
 @module.query(contract.list_members, permission=PERM_MEMBERS_READ)
@@ -470,24 +470,23 @@ def _lookup_ids(ctx: QueryCtx, params: contract.LookupParams) -> list[contract.L
 
 @module.page("members", permission=PERM_MEMBERS_ADMIN)
 def members_page(ctx: QueryCtx) -> dict[str, Any]:
-    """Invite members, change their roles, suspend or remove them."""
-    org = ctx.module.org
+    """Invite members (into groups), suspend or remove them. Group memberships change on
+    the Access page."""
     me = ctx.principal
-    roles = org.roles.known()
+    groups = sorted(_group_names(ctx.conn) | {"admins"})
     member = Member.TOPIC
     ui = RemoteUI()
     act = ui.actions
 
     ui.label("Members").classes("text-2xl")
     ui.markdown(
-        "Who may use this org, and with which roles. An invited person becomes a member at their first "
+        "Who may use this org. An invited person becomes a member at their first "
         "sign-in, with the invited email verified by the identity provider."
     ).classes("opacity-70")
 
     with ui.column().classes("w-full gap-2").mark("members"):
         for m in _member_rows(ctx.conn):
             key = m.id
-            mine = all(_grants(me.permissions, p) for p in org.roles.permissions_for(m.roles))
             is_me = (m.issuer, m.subject) == (me.issuer, me.subject)
             with ui.row().classes("w-full items-center gap-4 border-b py-2 no-wrap").mark(f"member-{key}"):
                 with ui.column().classes("gap-0 min-w-48"):
@@ -496,21 +495,10 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                         ui.label(m.name).classes("text-sm opacity-70")
                 color = {"active": "positive", "invited": "info", "suspended": "warning"}.get(m.state, "grey")
                 ui.chip(m.state, color=color).mark(f"state-{key}")
-                roles_marker = f"roles-{key}"
-                ui.select(sorted(set(roles) | set(m.roles)), value=list(m.roles), multiple=True, label="Roles").classes(
-                    "grow"
-                ).props("use-chips" + ("" if mine else " disable")).mark(roles_marker)
-                if not mine:
-                    ui.label("beyond your permissions").classes("opacity-70")
-                    continue
-                ui.button(
-                    icon="save",
-                    on_click=[
-                        act.command(f"{member}.set_roles", key, values={"roles": roles_marker}),
-                        act.notify("Roles saved", type="positive"),
-                        act.reload(),
-                    ],
-                ).props("flat round").tooltip("Save roles").mark(f"save-{key}")
+                if m.state == "invited" and m.groups:
+                    ui.label("joins " + ", ".join(m.groups)).classes("grow opacity-70").mark(f"groups-{key}")
+                else:
+                    ui.space()
                 if is_me:
                     ui.label("you").classes("opacity-70")
                     continue
@@ -541,40 +529,43 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
         ui.label("Invite").classes("text-lg")
         with ui.row().classes("w-full items-center gap-4 no-wrap"):
             ui.input("Email", placeholder="someone@example.com").mark("invite-email")
-            ui.select(roles, value=["member"] if "member" in roles else [], multiple=True, label="Roles").classes(
-                "grow"
-            ).props("use-chips").mark("invite-roles")
+            ui.select(groups, value=[], multiple=True, label="Groups").classes("grow").props("use-chips").mark(
+                "invite-groups"
+            )
             ui.button(
                 "Invite",
                 icon="person_add",
                 on_click=[
-                    act.command(f"{member}.invite", values={"email": "invite-email", "roles": "invite-roles"}),
+                    act.command(f"{member}.invite", values={"email": "invite-email", "groups": "invite-groups"}),
                     act.notify("Invited", type="positive"),
                     act.reload(),
                 ],
             ).mark("invite-member")
 
     policy = ctx.conn.execute(select(org_membership_policy)).first()
-    is_open, open_roles = (bool(policy.open), list(policy.roles)) if policy is not None else (False, [])
+    is_open, open_groups = (bool(policy.open), list(policy.groups)) if policy is not None else (False, [])
     with ui.card().classes("w-full").mark("open-membership"):
         ui.label("Open membership").classes("text-lg")
         ui.markdown(
             "With it on, any person of this org's identity provider who signs in with a verified email "
-            "becomes a member with these roles, without an invitation. For service and community orgs. "
+            "becomes a member, in these groups, without an invitation. For service and community orgs. "
             "A removed or suspended member stays out."
         ).classes("opacity-70")
         with ui.row().classes("w-full items-center gap-4 no-wrap"):
             ui.switch("Open", value=is_open).mark("open-membership-open")
             ui.select(
-                sorted(set(roles) | set(open_roles)), value=open_roles, multiple=True, label="Roles for people who join"
-            ).classes("grow").props("use-chips").mark("open-membership-roles")
+                sorted(set(groups) | set(open_groups)),
+                value=open_groups,
+                multiple=True,
+                label="Groups for people who join",
+            ).classes("grow").props("use-chips").mark("open-membership-groups")
             ui.button(
                 "Save",
                 icon="save",
                 on_click=[
                     act.command(
                         f"{MembershipPolicy.TOPIC}.set_policy",
-                        values={"open": "open-membership-open", "roles": "open-membership-roles"},
+                        values={"open": "open-membership-open", "groups": "open-membership-groups"},
                     ),
                     act.notify("Open membership saved", type="positive"),
                     act.reload(),

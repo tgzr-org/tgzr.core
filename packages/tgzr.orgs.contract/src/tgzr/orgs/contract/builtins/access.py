@@ -2,10 +2,10 @@
 
 Access is a set of relation tuples ``object#relation@subject``::
 
-    entity:8c0e#editor@user:https://id.alpha.tgzr.net|4711
+    entity:8c0e#editor@user:https://id.public.tgzr.net|4711
     entity:8c0e#viewer@group:compositors#member
     org:self#admin@group:admins#member
-    group:compositors#member@user:https://id.alpha.tgzr.net|4712
+    group:compositors#member@user:https://id.public.tgzr.net|4712
     org:self#member@*
 
 - **Objects:** ``org:self``, ``entity:<id>``, ``group:<id>``, ``module:<ns>``, ``secret:<id>`` and
@@ -30,7 +30,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 from tgzr.orgs.contract.events import DomainEvent
-from tgzr.orgs.contract.refs import CommandRef, QueryRef
+from tgzr.orgs.contract.refs import CommandRef, NoParams, QueryRef
 
 __all__ = [
     "OBJECT_PATTERN",
@@ -43,6 +43,9 @@ __all__ = [
     "CheckResult",
     "Grant",
     "Holder",
+    "OrgRelationRow",
+    "PermissionGrant",
+    "PermissionRow",
     "ResetBinding",
     "Revoke",
     "SetBinding",
@@ -57,6 +60,8 @@ __all__ = [
     "revoke",
     "set_binding",
     "tuple_stream_id",
+    "org_relations",
+    "permissions",
     "who",
 ]
 
@@ -187,5 +192,35 @@ class Holder(BaseModel):
     relations: list[str] = Field(default_factory=list[str])  # what it gives on the object asked about
 
 
+class PermissionGrant(BaseModel):
+    permission: str
+    overridden: bool = False  # the binding in force is an admin override (access.Binding.Set)
+
+
+class OrgRelationRow(BaseModel):
+    """A relation on ``org:self`` (V3-D84): built in, declared by a module, or named by tuples of
+    a module no longer installed (``installed`` False: its tuples grant nothing)."""
+
+    relation: str  # "admin", "member", "storage:manager"...
+    title: str
+    description: str = ""
+    module: str  # "org" for the built-in ones
+    installed: bool = True
+    permissions: list[PermissionGrant] = Field(default_factory=list[PermissionGrant])  # granted on org:self
+    holders: list[str] = Field(default_factory=list[str])  # the tuples' subjects
+
+
+class PermissionRow(BaseModel):
+    """For each permission, the relations that grant it on ``org`` and on ``entity``."""
+
+    permission: str
+    module: str
+    org: list[str] = Field(default_factory=list[str])
+    entity: list[str] = Field(default_factory=list[str])
+    overridden: bool = False
+
+
 check = QueryRef[CheckParams, CheckResult]("access.check")
 who = QueryRef[WhoParams, list[Holder]]("access.who")
+org_relations = QueryRef[NoParams, list[OrgRelationRow]]("access.org_relations")
+permissions = QueryRef[NoParams, list[PermissionRow]]("access.permissions")

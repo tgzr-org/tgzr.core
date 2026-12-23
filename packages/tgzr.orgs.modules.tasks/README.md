@@ -58,8 +58,9 @@ uv run tgzr.orgs.org modules install <path to>/packages/tgzr.orgs.modules.tasks 
 uv run tgzr.orgs.org migrate
 ```
 
-Then give roles their permissions in the org's `.env`, for example
-`"member": ["directory:read", "tasks:*"]` in `TGZR_ORG_ROLE_PERMISSIONS`.
+Then grant relations on the projects (admin UI Access page): `viewer` reads the
+tasks under a project, `contributor` assigns and completes them, for example
+`entity:<project id>#contributor@group:compositors#member`.
 
 ## Using it from a client
 

@@ -25,7 +25,7 @@ extra = Module(
     namespace="naming_sep",
     version="1.0.0",
     publisher="platform",
-    org_api=">=2.2,<3",
+    org_api=">=3,<4",
     requires=("naming",),
     contributes={"naming.schemes": [SchemeProvider("sep", "Separated", SepOptions)]},
 )

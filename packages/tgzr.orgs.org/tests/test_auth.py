@@ -17,7 +17,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from org_conftest import add_member, bearer, make_org_settings, post_path, sync_members
+from org_conftest import add_member, bearer, make_org_settings, post_path, sync_access, sync_members
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import AUTHENTICATED, Authenticator, AuthError
 from tgzr.orgs.org.org import Org
@@ -33,9 +33,6 @@ SAMPLE_PAYLOADS = {
     ("tasks.Assignment", "unassign"): {},
     ("tasks.Assignment", "complete"): {},
     ("tasks.Assignment", "reopen"): {},
-    ("org.Role", "create"): {"name": "temp", "permissions": ["tasks:read"]},
-    ("org.Role", "set_permissions"): {"permissions": ["tasks:read"]},
-    ("org.Role", "delete"): {},
     ("org.ModuleChange", "request"): {"op": "install", "requirement": "acme.notes"},
     ("org.ModuleChange", "complete"): {"ok": True},
     ("entities.EntityType", "define"): {"name": "shot", "title": "Shot", "allowed_parents": ["project"]},
@@ -48,22 +45,20 @@ SAMPLE_PAYLOADS = {
     ("entities.Entity", "change_status"): {"status": "wip"},
     ("entities.Entity", "archive"): {},
     ("entities.Entity", "restore"): {},
-    ("org.Service", "register"): {"name": "svc", "issuer": "https://issuer.test", "client_id": "c1"},
-    ("org.Service", "set_roles"): {"roles": ["member"]},
-    ("org.Service", "rotate"): {"client_id": "c1"},
+    ("org.Service", "register"): {"name": "svc", "client_id": "tgzr-svc-c1"},
     ("org.Service", "remove"): {},
     ("org.Service", "issue_credential"): {"secret_hash": "0" * 64},
     ("org.Host", "enroll"): {"name": "h1", "secret_hash": "0" * 64},
     ("org.Host", "remove"): {},
     ("org.Host", "report_dccs"): {"dccs": []},
-    ("org.Member", "invite"): {"email": "new@test.example", "roles": ["member"]},
-    ("org.Member", "set_roles"): {"roles": ["member"]},
+    ("org.Member", "invite"): {"email": "new@test.example", "groups": ["staff"]},
     ("org.Member", "suspend"): {},
     ("org.Member", "reactivate"): {},
     ("org.Member", "remove"): {},
     ("org.Member", "activate"): {"issuer": "https://issuer.test", "subject": "x", "name": "x", "email": "x@x.io"},
     ("org.Member", "refresh_profile"): {"name": "x", "email": "x@x.io"},
     ("org.Membership", "set_policy"): {"open": False},
+    ("org.Log", "start"): {"format": 1, "version": "0.400"},
     ("user_documents.Document", "create"): {"app": "x", "name": "x", "content": {}},
     ("user_documents.Document", "replace"): {"base_revision": 1, "content": {}},
     ("user_documents.Document", "delete"): {"base_revision": 1},
@@ -161,7 +156,10 @@ def all_routes(org):
     for (ns, name), spec in org.registry.pages.items():
         path = f"/pages/{ns}/{name}"
         routes.append((f"page {ns}.{name}", lambda c, h, p=path: c.get(p, headers=h), spec.permission == AUTHENTICATED))
-    assert len(routes) == 117  # 76 commands + 39 queries + 2 pages: update when modules change
+    counts = {
+        kind: sum(label.startswith(kind + " ") for label, _, _ in routes) for kind in ("command", "query", "page")
+    }
+    assert counts == {"command": 71, "query": 40, "page": 1}  # update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command avatar.Avatar.set_picture",  # each member sets their own picture (V3-D81)
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
@@ -196,7 +194,7 @@ REFUSALS = {
     "wrong audience": (dict(aud="another-service"), 401),
     "expired": (dict(exp_in=-120), 401),  # beyond the 30 s leeway
     "not yet valid": (dict(nbf_in=600), 401),
-    "user without permission": (dict(sub="norole"), 403),  # a member without roles
+    "user without permission": (dict(sub="norole"), 403),  # a member in no group
     "not a member": (dict(sub="stranger"), 403),
 }
 
@@ -235,9 +233,9 @@ def test_every_command_and_query_accepts_a_permitted_call(client, org, issuer):
         assert r.status_code not in (401, 403), f"{label}: {r.status_code} {r.text}"
 
 
-def test_permissions_come_from_roles_not_scopes(client, org, issuer):
+def test_permissions_come_from_relations_not_scopes(client, org, issuer):
     add_member(org, "r", "reader")
-    # Reader role: may read, may not write, whatever scopes the token carries.
+    # A member: may read, may not create a root entity, whatever scopes the token carries.
     reader = bearer(issuer.token(sub="r", scope="openid tasks:* directory:*"))
     assert client.get("/queries/tasks/board", headers=reader).status_code == 200
     assert (
@@ -246,7 +244,7 @@ def test_permissions_come_from_roles_not_scopes(client, org, issuer):
         ).status_code
         == 403
     )
-    # Admin user: the token's scopes do not narrow the role (D37).
+    # Admin user: the token's scopes do not narrow the relations (D37).
     narrow = bearer(issuer.token(scope="openid"))
     assert client.get("/queries/directory/people", headers=narrow).status_code == 200
     assert (
@@ -311,8 +309,8 @@ def test_key_rotation_refetches_jwks_but_rate_limits_unknown_kids(client, org, i
 
 
 def test_identity_is_issuer_and_subject_not_email(client, org, issuer):
-    add_member(org, "user-1", "member", email="one@example.com")
-    add_member(org, "user-2", "member", email="two@example.com")
+    add_member(org, "user-1", "admin", email="one@example.com")
+    add_member(org, "user-2", "admin", email="two@example.com")
     # Both now claim the same email: each is still their own (issuer, subject).
     a = issuer.token(sub="user-1", extra={"email": "same@example.com"})
     b = issuer.token(sub="user-2", extra={"email": "same@example.com"})
@@ -444,7 +442,7 @@ def test_first_sign_in_reads_the_email_from_userinfo(config, tmp_path, issuer, f
         post_path(
             c,
             "/aggregates/org.Member/commands/invite",
-            json={"email": "bob@test.example", "roles": ["reader"]},
+            json={"email": "bob@test.example", "groups": ["reader"]},
             headers=bearer(issuer.token()),
         )
         mode["wrong_sub"] = True
@@ -458,8 +456,9 @@ def test_first_sign_in_reads_the_email_from_userinfo(config, tmp_path, issuer, f
         mode["fail"] = False
         bob = bearer(issuer.token(sub="bob", extra=NO_EMAIL))
         assert c.get("/queries/tasks/board", headers=bob).status_code == 200
+        sync_access(n)  # the invitation's group tuples, written at activation
         me = c.get("/me", headers=bob).json()
-        assert me["roles"] == ["reader"]
+        assert me["groups"] == ["reader"]
         sync_members(n)
         rows = c.get("/queries/org/members", headers=bearer(issuer.token())).json()
         assert {(m["email"], m["name"], m["subject"], m["state"]) for m in rows} >= {

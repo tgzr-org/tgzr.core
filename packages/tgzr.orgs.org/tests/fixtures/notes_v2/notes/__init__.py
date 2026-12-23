@@ -26,8 +26,8 @@ class Note(OrgAggregate):
         priority: str
 
         @staticmethod
-        def upcast_v1_v2(state: dict) -> None:
-            state["priority"] = "normal"
+        def upcast_v1_v2(state: dict) -> dict:
+            return {**state, "priority": "normal"}
 
     @event(Created)
     def __init__(self, text: str, priority: str) -> None:

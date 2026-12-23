@@ -44,7 +44,7 @@ dailies = Module(
     namespace="dailies",
     version="1.0.0",
     publisher="platform",
-    org_api=">=2.3,<3",
+    org_api=">=3,<4",
     requires=("entity_collections",),
     contributes={"entity_collections.types": [review]},
     settings=[SettingsKey(shot_key, title="Shot")],
@@ -518,10 +518,10 @@ def test_view_table_columns_read_and_flag_edits_where_the_data_lives(studio):
     assert rows["SH020"][3].present is False  # not a member
     assert rows["SH020"][3].addable and not rows["SH020"][3].editable  # ben may add it at EP01
     assert not status.addable  # already a member
-    # cy views PX: the member role still grants entities:write org-wide (the transitional
-    # rule, Org.decide), so cells say what the org would allow; neither settings nor the collection
+    # cy views PX: being an org member grants no entities:write (relations decide, V3-D84),
+    # so no cell is editable for cy
     cy = studio.q(studio.cy, "view_table", {"view_id": vid, "entity_id": studio.ep01})
-    assert [[c.editable for c in r.cells] for r in cy.rows] == [[True, True, False, False]] * 2
+    assert [[c.editable for c in r.cells] for r in cy.rows] == [[False, False, False, False]] * 2
     assert not any(c.addable for r in cy.rows for c in r.cells)  # cy may not write the collection
 
 

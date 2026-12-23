@@ -151,10 +151,10 @@ with different issuers is refused.
   person from another org is invited by email and is an ordinary member
   (groups, relations, directory, assignments, removal). For a partner who
   should see only one project, create a dedicated org for it.
-- **Open membership** (`org.Membership.set_policy {open, roles}`, needs
-  `org:members:admin` and the permissions of `roles`): any person of the
-  org's issuer who signs in with a verified email becomes a member with
-  `roles`, through the same `invite` and `activate` events. A removed or
+- **Open membership** (`org.Membership.set_policy {open, groups}`, needs
+  `org:members:admin` and `access:admin` on each group): any person of the
+  org's issuer who signs in with a verified email becomes a member in
+  `groups`, through the same `invite` and `activate` events. A removed or
   suspended member stays refused. For service and community orgs.
 - Removing or suspending a member ends their access at once, open SSE streams
   included (`tgzr.access_revoked`).
@@ -167,16 +167,21 @@ relations granting it, per object type (above). An org admin overrides a
 binding with `access.Binding.set {permission, bindings}` and goes back with
 `access.Binding.reset`. `org:self#admin` grants everything regardless.
 
-### The transitional rule (M3)
+### No roles (V3-D84)
 
-Until org roles are fully replaced by groups:
-
-- a permission the caller's **org roles** grant is granted on **every object**
-  (as before M3);
-- otherwise the **relations on the object** decide;
-- a member with role `R` is in `group:R`, so relations can be granted to role
-  groups (`entity:<id>#editor@group:compositors#member`);
-- system principals (reactions, maintenance) have their own permissions only:
+- The **relations on the object** decide, always (`Org.decide`). Org-level
+  permissions are checked on `org:self` and granted through relations on
+  `org`: the built-in `admin`, `member`, `reactor`, `reactor_host`, and the
+  relations modules declare (`OrgRelationRef`, `org:self#storage:manager@...`).
+- Groups are stored tuples (`group:compositors#member@user:<iss>|<sub>`,
+  nesting allowed), so `access.who`, mentions and `group_member_ids` see every
+  membership. Invitations and the join policy carry `groups`, written at the
+  member's activation.
+- `TGZR_ORG_ACCESS_SEED` (default `org:self#member@*` and
+  `org:self#admin@group:admins#member`) writes each tuple once.
+- Root entities are containers ("Projects", "Forums"): grant several items at
+  once by putting them under one entity and granting on it.
+- System principals (reactions, maintenance) have their own permissions only:
   reactions keep `ns:*` on their module.
 
 ## Checking: `on=` and row filters
@@ -214,7 +219,8 @@ Declare `projections=` with `entities.tree` when you join the tree, so
 ## Events and SSE
 
 `GET /events` and `GET /events/stream` return an event when the caller may
-read its aggregate type through their roles, or, when relations grant the
+may use its read permission on `org:self` and the permission is bound on `org`
+only (a directory event), or, when relations grant the
 type's read permission, may use it on the event's access object
 (`entity:<id>`). Give extension aggregates `access_object() ->
 f"entity:{self.id}"`, so a member of shot A never receives shot B's events.
@@ -234,6 +240,6 @@ guess. `access.who {object}` lists who holds what, direct and inherited.
 - Create entities with a system principal, grant tuples, then call
   `org.catch_up()`: the closure index is a projection (kept with the tree, in
   the same transaction).
-- Build a user principal with no role permissions to exercise relations:
+- Build a user principal to exercise relations (it carries no permissions):
   `Principal(issuer=..., subject="bob", app="test")`.
 - Run on SQLite and PostgreSQL (the `config` fixture of the org tests).

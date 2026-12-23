@@ -160,12 +160,12 @@ def test_remote_ui_bodies_need_the_permission(people, org, issuer):
     body = json.dumps(ui_.dump())
     with pytest.raises(CommandRejected, match="messages:send_ui"):
         ada.send([f"member:{ben.id}"], "Approve?", body, body_format="remote_ui")
+    # messages:send_ui is for org admins only by default; an admin may bind it to more.
     org.commands.execute(
-        A, "org.Role", "create", {"name": "bots", "permissions": ["messages:send_ui", "messages:send"]}
+        A, "access.Binding", "set", {"permission": "messages:send_ui", "bindings": {"org": ["admin", "member"]}}
     )
-    org.projections.get("org.roles").catch_up()
-    org.roles.refresh()  # the role catalog reloads from its projection
-    bot = Member(org, issuer, "bot", "bots")
+    org.catch_up()
+    bot = Member(org, issuer, "bot")
     bot.send([f"member:{ben.id}"], "Approve?", body, body_format="remote_ui", sender_label="Review bot")
     [m] = ben.inbox()
     assert m.body_format == "remote_ui" and json.loads(m.body or "")["elements"]

@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 env:
-  INDEX: https://pi.alpha.tgzr.net/tgzr/beta
+  INDEX: https://pi.public.tgzr.net/tgzr/beta
 
 jobs:
   version:

@@ -1,10 +1,12 @@
-"""org core tables (V3: one fresh history, V3-D2)
+"""org core tables (tgzr 0.400: one fresh history, V3-D85)
 
-The event store's tables (event-store.md, "Tables") and the org's own
-``installed_modules``. Written out explicitly rather than taken from
-``tgzr.orgs.eventstore.schema`` so this revision never changes meaning.
+The event store's tables (event-store.md, "Tables"), the org's own
+``installed_modules`` and the blob links (V3-D79). Written out explicitly rather
+than taken from ``tgzr.orgs.eventstore.schema`` so this revision never changes
+meaning. A database of an org from before 0.400 has another revision: it is
+refused (``Org.check_log_format``), never upgraded.
 
-Revision ID: core_0001
+Revision ID: core_0400
 Revises:
 """
 
@@ -12,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "core_0001"
+revision = "core_0400"
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -104,10 +106,25 @@ def upgrade() -> None:
         sa.Column("version", sa.String(64), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
+    # Blob links (V3-D79): which purpose and object each blob is used for. Size and content
+    # type are filled from the store when a link is first shown, if not known at upload.
+    op.create_table(
+        "org_blob_links",
+        sa.Column("sha256", sa.String(64), primary_key=True),
+        sa.Column("purpose", sa.String(200), primary_key=True),
+        sa.Column("object", sa.String(400), primary_key=True),
+        sa.Column("uploader", sa.String(400), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("size", sa.BigInteger(), nullable=True),
+        sa.Column("content_type", sa.String(200), nullable=True),
+    )
+    op.create_index("ix_org_blob_links_object", "org_blob_links", ["purpose", "object"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_org_blob_links_object", "org_blob_links")
     for t in (
+        "org_blob_links",
         "installed_modules",
         "erased_subjects",
         "subject_keys",

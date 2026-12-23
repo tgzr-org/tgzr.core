@@ -43,7 +43,7 @@ cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true 
 
 [[tool.uv.index]]
 name = "tgzr"
-url = "https://pi.alpha.tgzr.net/tgzr/beta"
+url = "https://pi.public.tgzr.net/tgzr/beta"
 ```
 
 An **org module** is packaged contract-first: its base install is the
@@ -98,7 +98,7 @@ tickets = "acme_tickets.server:module"
 
 Use semantic versions. Compatibility is declared in both directions:
 - A module declares the org module API it supports: `Module(org_api=">=2,<3")` (module API 2).
-- A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=3,<4")` (client API 3).
+- A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=4,<5")` (client API 3).
 - Dependencies on tgzr packages use ranges: a lower bound on the features
   you use and an upper bound on the next series (`tgzr.orgs.org>=0.302,<0.400`).
   Platform releases follow the package index's numbering: V1 `0.1xx`, V2 `0.2xx`,
@@ -153,7 +153,7 @@ came from its publisher's index:
    GitHub package registry, a private PyPI...).
 2. Set `Module(publisher="acme-dev", ...)`.
 3. The org's operator adds you:
-   `TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.alpha.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'`
+   `TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.public.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'`
 4. The operator installs the module with its server extra:
    `tgzr.orgs.org modules install "acme.tickets[org]"`,
    or from the admin UI's Modules page.
@@ -202,7 +202,7 @@ member's hatch-vcs settings, `version-file`, `cache-keys` and
 4. checks every wheel's `METADATA`: version `X.Y.Z`, every sibling pinned
    `==X.Y.Z`, no path or workspace references, a wheel for every member;
 5. uploads to the tgzr index (`--index`, by default
-   `https://pi.alpha.tgzr.net/tgzr/beta`) only with `--publish`.
+   `https://pi.public.tgzr.net/tgzr/beta`) only with `--publish`.
 
 Push the tag only after the upload succeeded, as for your own packages.
 
@@ -232,13 +232,13 @@ uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]  # ini
 1. `git tag -a v<version>` on the release commit (versions follow the index:
    V3 is `0.3xx`, for example `0.300`).
 2. `uv run python tools/release.py build --version <version> --out <dir>`.
-3. Upload the wheels with twine to `https://pi.alpha.tgzr.net/tgzr/beta/`
+3. Upload the wheels with twine to `https://pi.public.tgzr.net/tgzr/beta/`
    (https; the password from the owner's token file through `TWINE_PASSWORD`,
    never on the command line).
 4. Third-party dependencies come from `pypi/allowed`, which `tgzr/beta`
    inherits: a dependency missing there (for Linux and Windows, Python 3.12
    to 3.14) is downloaded from PyPI and uploaded to
-   `https://pi.alpha.tgzr.net/pypi/allowed/`.
+   `https://pi.public.tgzr.net/pypi/allowed/`.
 5. Push the tag, then publish a GitHub release on it: the `executables`
    workflow builds the Linux and Windows `tgzr` executables and attaches them,
    and the `image` workflow pushes `ghcr.io/tgzr-org/tgzr-org:<version>` and

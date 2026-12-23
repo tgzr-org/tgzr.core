@@ -2,8 +2,8 @@
 
 No HTTP route, reaction or CLI call reaches a module handler except through
 :meth:`CommandBus.execute`, :meth:`QueryBus.run` or :meth:`PageBus.render`,
-and each calls
-``principal.require(spec.permission)`` before the handler.
+and each checks ``spec.permission`` before the handler (``Org.decide``, on the
+object the spec names; a system principal by its own permissions).
 """
 
 from __future__ import annotations
@@ -17,9 +17,15 @@ from typing import Any
 from opentelemetry import metrics, trace
 from pydantic import BaseModel
 from sqlalchemy import Engine
-from tgzr.orgs.eventstore import AggregateNotFound, AppendContext, ConcurrencyError, EventStore, Idempotency
+from tgzr.orgs.eventstore import (
+    AggregateNotFound,
+    AppendContext,
+    ConcurrencyError,
+    EventStore,
+    Idempotency,
+    OrgAggregate,
+)
 from tgzr.orgs.org.auth import Forbidden, Principal
-from tgzr.orgs.org.domain import OrgAggregate
 from tgzr.orgs.org.modules.api import CommandRejected
 from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, OwnershipError, QueryCtx
 from tgzr.orgs.org.modules.loader import ModuleRegistry
@@ -214,8 +220,8 @@ class CommandBus:
         """The central policy check (overridden by the org once the access index exists)."""
         if self.access_check is not None:
             self.access_check(principal, permission, obj)
-        else:
-            principal.require(permission, obj)
+        elif not principal.allows(permission):
+            raise Forbidden(permission, obj)
 
     access_check: Any = None  # set by the Org: callable(principal, permission, object) raising Forbidden
 
@@ -235,7 +241,7 @@ class CommandBus:
 
     @staticmethod
     def _check_owned(agg: OrgAggregate, module: str) -> None:
-        for ev in agg._pending_events:
+        for ev in agg.pending_events:
             topic = type(ev).TOPIC
             if not topic.startswith(module + "."):
                 raise OwnershipError(f"module {module!r} produced foreign event {topic!r}")
@@ -317,11 +323,19 @@ class PageBus:
         self.store = store
         self.timeout = timeout
 
+    access_check: Any = None  # set by the Org: callable(principal, permission, object) raising Forbidden
+
+    def check(self, principal: Principal, permission: str, obj: str = "org:self") -> None:
+        if self.access_check is not None:
+            self.access_check(principal, permission, obj)
+        elif not principal.allows(permission):
+            raise Forbidden(permission, obj)
+
     def render(self, principal: Principal, namespace: str, name: str) -> Any:
         spec = self.registry.pages.get((namespace, name))
         if spec is None:
             raise UnknownPage(f"{namespace}/{name}")
-        principal.require(spec.permission)
+        self.check(principal, spec.permission)
         names = spec.projections or tuple(self.registry.projections_of(namespace))
         head = self.store.max_position()
         if names and head and not self.projections.wait_for(names, head, self.timeout):

@@ -1,13 +1,13 @@
 """talky conversations: messages, followers, reactions, mentions and read markers (V3-D76)
 
-Revision ID: talky_0001
+Revision ID: talky_0400
 Revises:
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "talky_0001"
+revision = "talky_0400"
 down_revision = None
 branch_labels = None
 depends_on = None

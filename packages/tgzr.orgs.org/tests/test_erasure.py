@@ -12,11 +12,11 @@ import tgzr.orgs.modules.directory.server
 from cryptography.exceptions import InvalidTag
 from org_conftest import add_member, bearer, make_org_settings, member_token, new_project, new_task, post_path
 from sqlalchemy import select
-from tgzr.orgs.eventstore.schema import events
+from tgzr.orgs.eventstore.crypto import SqlKeyStore, generate_master_key
+from tgzr.orgs.eventstore.schema import events, subject_keys
 from tgzr.orgs.modules.directory.server import people
 from tgzr.orgs.modules.tasks.server import task_people
 from tgzr.orgs.org.auth import system_principal
-from tgzr.orgs.org.crypto import SqlKeyStore, generate_master_key, subject_keys
 from tgzr.orgs.org.org import Org, OrgError
 
 ADMIN = system_principal("test")

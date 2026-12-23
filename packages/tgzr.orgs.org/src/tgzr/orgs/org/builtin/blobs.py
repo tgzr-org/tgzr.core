@@ -22,7 +22,7 @@ from tgzr.orgs.contract.builtins.blobs import (
 )
 from tgzr.orgs.org.auth import PERM_BLOBS_READ, Principal
 from tgzr.orgs.org.blobs import BlobStoreUnavailable
-from tgzr.orgs.org.builtin.roles import module
+from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.modules import QueryCtx
 
 

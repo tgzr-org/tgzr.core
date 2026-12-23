@@ -13,7 +13,6 @@ token source, and refuses clearly when the credentials are missing.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Literal
 
@@ -69,12 +68,6 @@ class ReactorSettings(BaseSettings):
             from tgzr.orgs.connect import FileTokens
 
             return FileTokens(self.token_file)
-        if os.environ.get("TGZR_REACTOR_API_TOKEN"):
-            raise MissingCredentials(
-                "TGZR_REACTOR_API_TOKEN is no longer used: org API tokens were removed (V3-D12). "
-                "Ask the org admin for a service ('tgzr.orgs.org services create <name>') and set "
-                "TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET instead"
-            )
         secret = self.client_secret.get_secret_value() if self.client_secret is not None else ""
         missing = [
             name

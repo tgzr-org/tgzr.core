@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 2,
-`MODULE_API_VERSION = "2.4"`):
+`MODULE_API_VERSION = "3.0"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=2,<3",  # org module API versions you support (this org provides 2.4); 2.4 features need ">=2.4,<3"
+    org_api=">=3,<4",  # org module API versions you support (this org provides 3.0)
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -372,11 +372,37 @@ follows one pattern; `tgzr.orgs.modules.messages` is the reference.
   the payload (a stricter rule for some values; the declared permission is
   still checked first).
 - **Another member's permission:** `ctx.module.member_allows(member_id, "talky:read",
-  "entity:42")` decides as if that member called (their roles and relations); False for a
+  "entity:42")` decides as if that member called (their relations); False for a
   member who is not active. Use it to notify only members who may read what notifies them.
 - **Members' permissions:** a third-party module cannot use `authenticated`
   (built-in modules only). Bind a permission to the org's members instead:
   `Module(..., permissions={"tickets:read": {"org": "member"}})`.
+- **Org relations (module API 3.0, V3-D84):** there are no roles. To let non-admins hold an
+  org-level permission, declare a relation on `org` in the contract and bind the permission
+  to it; admins grant it to groups, users or services on the Access page
+  (`org:self#tickets:triager@group:support#member`):
+
+  ```python no-check
+  # contract.py
+  from tgzr.orgs.contract import OrgRelationRef
+
+  TRIAGER = OrgRelationRef(
+      "tickets", "triager", title="Ticket triagers", description="Assign and close any ticket."
+  )
+
+  # server.py
+  module = Module(
+      namespace="tickets",
+      ...,
+      org_relations=[contract.TRIAGER],
+      permissions={"tickets:triage": {"org": ["admin", contract.TRIAGER.relation]}},
+  )
+  ```
+
+  The relation is named `<namespace>:<name>`; it takes users, services, links and usersets,
+  never `*`, with no includes or inheritance. Uninstalling the module removes it from the
+  model: its tuples stay in the log and grant nothing. Admins review every relation and
+  permission (`access.org_relations`, `access.permissions`, `tgzr.orgs.org access relations`).
 - **One aggregate per member and item**, not one per member: a member's
   inbox as one aggregate is an unbounded, contended stream. Give it a
   deterministic id (`create_id(item_id, member)` returning a `uuid5`) so a
@@ -512,7 +538,8 @@ module = Module(namespace="tickets", version="1.2.0", publisher="acme-dev", edge
 ```
 
 The org calls this each time a desktop client asks, with the client's exact
-version, platform (`edge.target`) and the caller's roles (`edge.roles`). It
+version, platform (`edge.target`) and the caller's groups and relations on `org:self`
+(`edge.groups`, `edge.relations`). It
 resolves the answers of all modules together against its trusted indexes.
 The client then installs them in its venv and offers a restart.
 
@@ -523,8 +550,8 @@ on another index is ignored where that index comes later, and confuses
 anyone who installs with a different order. When the agent cannot build the
 org's UI environment, the client's Updates page says why (uv's cause) and the
 agent tries again later. It is a
-callable so the answer can depend on the client version, the platform or the
-roles.
+callable so the answer can depend on the client version, the platform, the
+groups or the org relations.
 
 ## Extension points, object types and org secrets (API 2.1)
 
@@ -703,8 +730,8 @@ venv, with pydantic only, and imports its `contract` module.
 ## Trying it on a local org
 
 ```sh
-uvx --index-url https://pi.alpha.tgzr.net/tgzr/beta tgzr.orgs.org init ../dev-org \
-  --organization "Dev" --org-index https://pi.alpha.tgzr.net/tgzr/beta --allow-local-modules \
+uvx --index-url https://pi.public.tgzr.net/tgzr/beta tgzr.orgs.org init ../dev-org \
+  --organization "Dev" --org-index https://pi.public.tgzr.net/tgzr/beta --allow-local-modules \
   --admin-email you@example.com
 cd ../dev-org
 uv run tgzr.orgs.org modules install ../acme-tickets     # a local folder: installed editable
@@ -721,7 +748,7 @@ uv run tgzr.orgs.org run
 - **Trust your publisher.** A module loads only if its `publisher` is one of
   the org's trusted publishers, a local module too. Add yours to the org's
   `.env`, with the index you will publish to:
-  `TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.alpha.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'`.
+  `TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.public.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'`.
   A publisher may list several indexes, its main one first (an index inheriting another).
   `modules install` pins a module to its publisher's main index when uv resolved it from
   another one; `tgzr.orgs.org modules pin` (or the admin UI's Modules page, Pin) does it for

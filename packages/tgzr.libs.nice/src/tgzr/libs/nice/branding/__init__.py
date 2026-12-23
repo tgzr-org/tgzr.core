@@ -19,16 +19,11 @@ from importlib import metadata
 
 from .base import Branding
 
-__all__ = ["ENTRY_POINT_GROUP", "Branding", "BrandingConflict", "find_branding_class", "get_branding"]
+__all__ = ["ENTRY_POINT_GROUP", "Branding", "find_branding_class", "get_branding"]
 
 log = logging.getLogger("tgzr.libs.nice.branding")
 
 ENTRY_POINT_GROUP = "tgzr.libs.nice.branding"
-
-
-class BrandingConflict(Exception):
-    """Several installed brandings share the highest weight. No longer raised (V3-D44): the
-    first by entry point name is used and the tie is logged; kept for code that catches it."""
 
 
 def find_branding_class() -> type[Branding]:

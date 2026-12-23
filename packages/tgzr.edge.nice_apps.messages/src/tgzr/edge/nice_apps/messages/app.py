@@ -24,7 +24,7 @@ app = NiceApp(
     title="Messages",
     description="Your messages: inbox, outbox, an unread count and a mini inbox.",
     icon="mail",
-    client_api=">=3.2,<4",  # 3: org events (V3-D45), mentions; 3.2: action contexts
+    client_api=">=4,<5",  # 3: org events (V3-D45), mentions; 3.2: action contexts
 )
 # Where other packages' actions show (V3-D58): part of this app's API.
 entity_context = app.action_context(

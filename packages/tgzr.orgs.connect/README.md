@@ -9,8 +9,8 @@ The client side of a [tgzr.orgs.org](../tgzr.orgs.org) org:
 - **Token sources**: where a session gets its access tokens.
   - `OrgConnection`: a person signs in with OAuth 2 authorization code + PKCE
     (standalone tools). Tokens are kept in the OS credential store and refreshed.
-  - `ClientCredentials`: a service (reactor, integration) authenticates with an
-    identity provider client id and secret (OAuth client credentials grant).
+  - `ClientCredentials`: a service (reactor, integration) authenticates with the
+    client id and secret the org issued it (OAuth client credentials grant).
   - `StaticToken`: a token you already have (tests, one-off tools).
   - `agent.AgentTokens`: on desktops, the agent's **token broker** hands out
     tokens to processes it started (DCC sessions, scripts), through
@@ -122,11 +122,12 @@ log instead (`GET /events`).
 ### Services: client credentials
 
 A service registered on the org (`tgzr.orgs.org services create <name>`) gets
-an identity provider client id and secret. `ClientCredentials.for_org(...)`
-reads the issuer and the audience from the org's `/info`. You can also give
-them yourself: `ClientCredentials(client_id, secret, issuer=..., audience=...)`,
-or `token_url=` to skip OIDC discovery. The token is cached until shortly
-before it expires, and fetched under one lock.
+a client id (`tgzr-svc-...`) and a secret issued by the org (V3-D55).
+`ClientCredentials.for_org(org_url, client_id, secret)` exchanges them at the
+org's `POST /services/token` for short org-signed tokens; any other client id
+is refused. `ClientCredentials(client_id, secret, issuer=...)` or `token_url=`
+talks to an OAuth token endpoint you name (an org-to-org link uses it). The
+token is cached until shortly before it expires, and fetched under one lock.
 
 ### People: PKCE sign-in
 

@@ -38,7 +38,7 @@ app = NiceApp(
     title="Hub",
     description="Find and install apps.",
     icon="storefront",
-    client_api=">=3,<4",  # the PackageInstaller service (installs are overlay locks, V3-D22)
+    client_api=">=4,<5",  # the PackageInstaller service (installs are overlay locks, V3-D22)
 )
 installer = app.require(PackageInstaller)
 
@@ -632,8 +632,8 @@ class OrgFacts:
 def org_facts(permissions: Iterable[str] = ()) -> OrgFacts | None:
     """Blocking. None when the org cannot say (not signed in, unavailable): the hub then
     lists what an app needs without telling what the org has. Each permission is asked
-    with ``access.check`` on ``org:self``, so roles and relation bindings (``entities:read``
-    for every member) both count."""
+    with ``access.check`` on ``org:self``, so every relation bound to it on ``org`` counts
+    (``entities:read`` for every member, a module relation, admin)."""
     try:
         rt = app.context.runtime
         modules = rt.read_org_modules()

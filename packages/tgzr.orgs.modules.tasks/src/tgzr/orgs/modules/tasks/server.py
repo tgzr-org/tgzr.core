@@ -38,7 +38,7 @@ module = Module(
     namespace="tasks",
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2,<3",
+    org_api=">=3,<4",
     description="Assignments of task entities to directory people",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),

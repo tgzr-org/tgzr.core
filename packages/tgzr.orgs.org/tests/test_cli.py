@@ -127,9 +127,25 @@ def _project_with_issuer(tmp_path, monkeypatch):
         ],
     )
     assert r.exit_code == 0, r.output
-    with open(proj / ".env", "a") as f:
-        f.write('TGZR_ORG_ROLE_PERMISSIONS={"admin": ["*"], "member": ["tasks:read"]}\n')
     return proj
+
+
+def _first_start(proj) -> None:
+    """What the org's first start writes: the log marker and the access seed."""
+    r = CliRunner().invoke(main, ["--project-dir", str(proj), "migrate"])
+    assert r.exit_code == 0, r.output
+    import os
+
+    cwd = os.getcwd()
+    os.chdir(proj)
+    try:
+        org = Org(load_settings())
+        try:
+            org.seed_access()
+        finally:
+            org.close()
+    finally:
+        os.chdir(cwd)
 
 
 def test_init_writes_oidc_client_settings(tmp_path, monkeypatch):
@@ -166,6 +182,7 @@ def _wire_fake_provider(monkeypatch, issuer):
 
 def test_login_signs_in_and_explains_the_token(tmp_path, monkeypatch, issuer):
     proj = _project_with_issuer(tmp_path, monkeypatch)
+    _first_start(proj)
     provider = _wire_fake_provider(monkeypatch, issuer)
     seen = {}
     original = provider.browser
@@ -188,12 +205,13 @@ def test_login_signs_in_and_explains_the_token(tmp_path, monkeypatch, issuer):
     assert "scope=openid+offline_access+email+profile&" in seen["url"]
     # The bootstrap admin's first sign-in activates the membership (D52).
     assert "ACCEPTED as https://issuer.test|alice" in r.stderr
-    assert "roles        admin" in r.stderr
-    assert "yes  tasks:write" in r.stderr and "yes  org:events:read" in r.stderr  # admin role: '*'
+    assert "groups       admins" in r.stderr
+    assert "relations    admin, member" in r.stderr and "permissions  *" in r.stderr
 
 
 def test_check_token_explains_rejections(tmp_path, monkeypatch, issuer):
     proj = _project_with_issuer(tmp_path, monkeypatch)
+    _first_start(proj)
     _wire_fake_provider(monkeypatch, issuer)
     runner = CliRunner()
     bad = issuer.token(aud="someone-else")
@@ -205,12 +223,12 @@ def test_check_token_explains_rejections(tmp_path, monkeypatch, issuer):
     assert r.exit_code == 1
     assert "NOT A MEMBER: bob@test.example is not a member" in r.stderr
     assert "email        bob@test.example  verified: True" in r.stderr
-    r = runner.invoke(main, ["--project-dir", str(proj), "members", "invite", "bob@test.example", "--role", "member"])
+    r = runner.invoke(main, ["--project-dir", str(proj), "members", "invite", "bob@test.example", "--group", "staff"])
     assert r.exit_code == 0, r.output
     r = runner.invoke(main, ["--project-dir", str(proj), "check-token", good])
     assert r.exit_code == 0, r.stderr
-    assert "roles        member" in r.stderr
-    assert "yes  tasks:read" in r.stderr and " no  tasks:write" in r.stderr
+    assert "groups       staff" in r.stderr and "relations    member  (on org:self)" in r.stderr
+    assert "tasks:read" in r.stderr and "tasks:write" not in r.stderr
 
 
 def test_members_cli(tmp_path, monkeypatch, issuer):
@@ -226,14 +244,13 @@ def test_members_cli(tmp_path, monkeypatch, issuer):
 
     cli("migrate")
     assert cli("members", "list") == "no members\n"
-    out = cli("members", "invite", "Carol@Example.com", "--role", "member")
+    out = cli("members", "invite", "Carol@Example.com", "--group", "admins")
     mid = out.split()[-1]
     assert out.startswith("invited carol@example.com as ")
-    assert "already a member" in cli("members", "invite", "carol@example.com", "--role", "member", ok=False)
-    assert "unknown role(s): nope" in cli("members", "invite", "dan@example.com", "--role", "nope", ok=False)
-    cli("members", "set-roles", mid, "--role", "admin")
+    assert "already a member" in cli("members", "invite", "carol@example.com", ok=False)
+    assert "invalid group" in cli("members", "invite", "dan@example.com", "--group", "no pe", ok=False)
     listed = cli("members", "list")
-    assert mid in listed and "invited" in listed and "admin" in listed
+    assert mid in listed and "invited" in listed and "admins" in listed
     assert "not signed in yet" in cli("members", "suspend", mid, ok=False)
     cli("members", "remove", mid)
     assert cli("members", "list") == "no members\n"

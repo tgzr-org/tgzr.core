@@ -44,7 +44,7 @@ build-backend = "hatchling.build"
 """
 BAD_MODULE = """\
 from tgzr.orgs.org.modules import Module
-module = Module("futuremod", "1.0.0", publisher="platform", org_api=">=3,<4")
+module = Module("futuremod", "1.0.0", publisher="platform", org_api=">=4,<5")
 """
 
 

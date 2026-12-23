@@ -22,7 +22,7 @@ is a complete reactor built on it.
 | --- | --- | --- |
 | Installed | as a module, by the org's operator | nowhere: a process with client credentials |
 | Identity | the module | a **service** of the org (`<issuer>\|<client id>`) |
-| Permissions | its own module's (`<ns>:*`) | whatever the service's roles grant |
+| Permissions | its own module's (`<ns>:*`) | whatever the service's relations grant |
 | Delivery | exactly once | at least once, made effectively once by idempotency keys |
 | Reads | its own projections, directly | the modules' queries, over HTTP |
 | Good for | the module's own invariants | glue between modules, organization-specific automation, integrations |
@@ -138,8 +138,9 @@ def main(argv: list[str] | None = None) -> None:
 ## Running it
 
 1. **The org admin registers the reactor as a service:** `tgzr.orgs.org
-   services create onboarding --role reactor` (or the admin UI's Services
-   page). Give it a role with only what its rules need (`needs=`). The org
+   services create onboarding` (or the admin UI's Services page), then grant
+   it relations with only what its rules need (`needs=`): `org:self#reactor@service:<id>`,
+   an entity relation for the entities it works on, a module relation. The org
    issues its credential (V3-D55): a client id `tgzr-svc-...` and a secret shown
    **once**. Nothing is configured in the identity provider; the reactor
    exchanges the credential at the org's `POST /services/token` for short tokens
@@ -154,10 +155,6 @@ def main(argv: list[str] | None = None) -> None:
 
 Removing the service on the org stops the reactor: its calls are refused at
 once and its stream ends with "access revoked"; `run` exits with an error.
-
-Org API tokens (`tgzr_...`, `TGZR_REACTOR_API_TOKEN`) and the generated SDK
-(`tgzr.orgs.client`) no longer exist: use client credentials and `ctx.command` /
-`ctx.query`.
 
 ### Declared, watched and deployed by the org
 

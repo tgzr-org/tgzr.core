@@ -155,8 +155,8 @@ def test_publisher_allowlist(tmp_path):
 
 
 def test_org_api_compatibility(tmp_path):
-    m = Module("future", "1.0.0", publisher="platform", org_api=">=3,<4")
-    with pytest.raises(ModuleLoadError, match="supports org module API >=3,<4"):
+    m = Module("future", "1.0.0", publisher="platform", org_api=">=4,<5")
+    with pytest.raises(ModuleLoadError, match="supports org module API >=4,<5"):
         build_registry(_settings(tmp_path), [m])
 
 
@@ -177,9 +177,11 @@ def test_default_trusts_platform_modules_from_the_platform_index(tmp_path, monke
     monkeypatch.delenv("TGZR_ORG_TRUSTED_PUBLISHERS", raising=False)
     s = OrgSettings(_env_file=None, project_dir=tmp_path)  # type: ignore[call-arg]
     m = Module("directory", "1.0.0", publisher="platform")
-    # what uv.lock records for a package from 'init --org-index https://pi.alpha.tgzr.net/tgzr/beta'
-    lock = {"tgzr-orgs-modules-directory": {"registry": "https://pi.alpha.tgzr.net/tgzr/beta"}}
-    assert check_provenance(m, "tgzr.orgs.modules.directory", s, lock) == "registry:https://pi.alpha.tgzr.net/tgzr/beta"
+    # what uv.lock records for a package from 'init --org-index https://pi.public.tgzr.net/tgzr/beta'
+    lock = {"tgzr-orgs-modules-directory": {"registry": "https://pi.public.tgzr.net/tgzr/beta"}}
+    assert (
+        check_provenance(m, "tgzr.orgs.modules.directory", s, lock) == "registry:https://pi.public.tgzr.net/tgzr/beta"
+    )
 
 
 def test_provenance_from_lockfile(tmp_path):
@@ -218,7 +220,7 @@ def test_discovery_through_entry_points(tmp_path):
     project.mkdir()
     (project / "uv.lock").write_text(LOCAL_MODULES_LOCK)
     # The workspace also installs tgzr.orgs.modules.community (publisher 'tgzr').
-    publishers = {"platform": "https://pi.alpha.tgzr.net/tgzr/beta", "tgzr": "https://pi.alpha.tgzr.net/tgzr/beta"}
+    publishers = {"platform": "https://pi.public.tgzr.net/tgzr/beta", "tgzr": "https://pi.public.tgzr.net/tgzr/beta"}
     s = _settings(tmp_path, project_dir=project, allow_local_modules=True, trusted_publishers=publishers)
     found = {lm.module.namespace: lm for lm in discover(s)}
     assert {"directory", "tasks"} <= set(found)
@@ -317,8 +319,8 @@ def test_upgrade_runs_migrations_rebuilds_and_upcasts(org_settings, issuer):
         with n.engine.connect() as c:
             rows = sorted(map(tuple, c.execute(select(notes.notes_table.c.text, notes.notes_table.c.priority))))
         assert rows == [("note 0", "normal"), ("note 1", "normal"), ("note 2", "normal")]
-        evs = n.store.read(after=0)
-        assert all(e.schema_version == 2 and e.data["priority"] == "normal" for e in evs)
+        evs = [e for e in n.store.read(after=0) if e.module == "notes"]
+        assert evs and all(e.schema_version == 2 and e.data["priority"] == "normal" for e in evs)
         # New events use v2 directly; the aggregate loads through the upcaster.
         nid = n.commands.execute(ADMIN, "notes.Note", "create", {"text": "new", "priority": "high"}).aggregate_id
         assert n.store.load(notes.Note, nid).priority == "high"

@@ -21,8 +21,12 @@ from tgzr.orgs.org.db import StoreConfig
 # "profile" release the email, email_verified and name claims a first sign-in
 # needs, from the access token or else UserInfo.
 OIDC_SCOPES = ("openid", "offline_access", "email", "profile")
-PLATFORM_ISSUER = "https://id.collab-platform.example"  # placeholder until the platform OIDC URL is fixed
-PLATFORM_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta"  # the platform's package index (the Docker image's default)
+PLATFORM_ISSUER = "https://id.public.tgzr.net"  # the platform's identity provider (V3-D85)
+PLATFORM_INDEX = "https://pi.public.tgzr.net/tgzr/beta"  # the platform's package index (the Docker image's default)
+
+
+# Every active member is an org member; the group 'admins' holds org:self#admin (V3-D84).
+DEFAULT_ACCESS_SEED = ("org:self#member@*", "org:self#admin@group:admins#member")
 
 
 class OrgSettings(BaseSettings):
@@ -59,13 +63,14 @@ class OrgSettings(BaseSettings):
     # D52: an active member's name and verified email are re-read from the
     # provider at most this often (per member and process); 0 turns it off.
     member_profile_refresh_seconds: int = Field(default=3600, ge=0)
-    # Bootstrap (D52): invited as 'admin' when the org has no members yet.
+    # Bootstrap (D52, V3-D84): invited into the group 'admins' when the org has no members yet.
     admin_email: str | None = None
-    # Seed (D46): org role -> permissions ("*" and "<namespace>:*" wildcards
-    # allowed), in effect until a role is created through the built-in 'org'
-    # module (admin UI Roles page); from then on the org's stored roles apply.
-    # 'admin' is built in (always "*") and needs no entry.
-    role_permissions: dict[str, list[str]] = Field(default_factory=lambda: {"member": []})
+    # The access seed (V3-D84, TGZR_ORG_ACCESS_SEED): a JSON list of tuples the org writes
+    # once each, at start. A tuple whose stream ever existed is never written again (even
+    # after a revoke). A tuple naming a relation the model does not have yet (a module not
+    # installed) waits, logged, until a start where the relation exists. Tuples only:
+    # bindings are the modules' defaults plus admin overrides.
+    access_seed: list[str] = Field(default_factory=lambda: list(DEFAULT_ACCESS_SEED))
 
     # -- modules (D9, D10) -----------------------------------------------
     # publisher name -> the package index (or indexes) that publisher's modules must come from.
@@ -131,9 +136,6 @@ class OrgSettings(BaseSettings):
     max_request_bytes: int = 1_048_576
     rate_limit_per_minute: int = 600  # per client; 0 disables
     read_your_writes_timeout: float = 2.0
-    # The IdP adapter creating service clients (V3-D33): 'manual' or an installed
-    # tgzr.orgs.idp_adapters entry point.
-    idp_adapter: str = "manual"
     # The entity types a new org starts with (V3-D36): 'minimal' (project, task) or 'empty'.
     entity_template: str = "minimal"
     # /health is degraded when a follower lags more than this for a minute.
@@ -200,25 +202,3 @@ def load_settings(secrets_dir: str | Path | None = "secrets", **overrides) -> Or
             if f.is_file() and f.name in OrgSettings.model_fields and f"TGZR_ORG_{f.name.upper()}" not in os.environ:
                 overrides.setdefault(f.name, f.read_text().strip())
     return OrgSettings(**overrides)
-
-
-# Replaced by org membership (D52); still set in old orgs' .env files.
-_GROUPS = "org membership replaced group mapping (D52)"
-# Variable -> why the org ignores it (warned about at start).
-OBSOLETE_SETTINGS = {
-    "TGZR_ORG_ROLE_MAPPING": _GROUPS,
-    "TGZR_ORG_ROLE_CLAIM": _GROUPS,
-    "TGZR_ORG_ROLE_CLAIM_SOURCE": _GROUPS,
-    "TGZR_ORG_OIDC_SCOPES": "the org always requests " + " ".join(OIDC_SCOPES) + " (D52)",
-}
-
-
-def obsolete_settings(env_file: str | Path | None = ".env") -> list[str]:
-    """Obsolete variables set in the environment or in ``env_file``."""
-    found = {n for n in OBSOLETE_SETTINGS if n in os.environ}
-    if env_file is not None and Path(env_file).is_file():
-        for line in Path(env_file).read_text().splitlines():
-            name = line.split("=", 1)[0].strip().removeprefix("export ").strip()
-            if name.upper() in OBSOLETE_SETTINGS:
-                found.add(name.upper())
-    return sorted(found)

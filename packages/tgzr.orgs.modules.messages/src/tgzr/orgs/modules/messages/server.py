@@ -85,11 +85,12 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2,<3",
+    org_api=">=3,<4",
     description="Messages between the members of the org: inboxes, outboxes, read receipts",
     migrations=Path(__file__).parent / "migrations",
     # Every member reads their own mailboxes and sends plain messages (each command and query
-    # only reaches the caller's own copies); remote UI bodies are a role's (apps, services).
+    # only reaches the caller's own copies); remote UI bodies (messages:send_ui)
+    # are for org admins unless an admin binds the permission to more (apps, services).
     permissions={PERM_READ: {"org": "member"}, PERM_SEND: {"org": "member"}},
     edge_requirements=edge_requirements,
 )

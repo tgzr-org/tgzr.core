@@ -204,7 +204,7 @@ def store(s: SlideContext) -> None:
             "Widgets for the home screen: **New apps**, **App updates**",
         ],
         built=[
-            '`tgzr.edge.nice_apps.hub`, a NiceApp with `client_api=">=3,<4"`',
+            '`tgzr.edge.nice_apps.hub`, a NiceApp with `client_api=">=4,<5"`',
             "`HubSource` is what pages read; `IndexSource` the only one",
             "Reads indexes in a background thread, every 15 min at most",
             "The cached catalog shows at once, and offline",
@@ -534,8 +534,9 @@ connect the product to the user's org and to other products.
 check with `app.modules_available([...])`. The hub reads the org's modules and versions and warns
 "(not installed)" or "the org has 0.9", linking to the module's own hub page when the hub lists it.
 `[permissions]` maps each permission to why, in words; the hub asks the org `access.check` on
-`org:self` for each one, so a role or a relation binding both count. Permissions, not roles: each
-org names its own roles. Nothing is blocked; an org that cannot answer just gets no marks.
+`org:self` for each one, through the org relations bound to it. Name permissions, never groups or
+relations: each org grants them its own way. Nothing is blocked; an org that cannot answer just gets
+no marks.
 
 **Services** (V3-D43): what the app provides, with the apps that use it and the other providers,
 and what it needs, with the apps that provide it, "Provided by TGZR" for the client's own services,
@@ -583,8 +584,8 @@ def installing(s: SlideContext) -> None:
 
 INSTALLING_NOTES = """
 **The UI environment is a lock** (V3-D22): the org's `edge_requirements` answers with a lock (hash
-and text) for the client version, the platform and the user's roles; the agent builds it once by
-hash and the client runs in it (`TGZR_LOCK_HASH`). The client never builds environments.
+and text) for the client version, the platform and the user's groups and relations on `org:self`;
+the agent builds it once by hash and the client runs in it (`TGZR_LOCK_HASH`). The client never builds environments.
 
 **The user's packages** (D61 amended) are the `manage/packages` user document, so they follow the
 user to other machines. `PackageInstaller.install(name)` (Manage's `ClientInstaller`) adds the name

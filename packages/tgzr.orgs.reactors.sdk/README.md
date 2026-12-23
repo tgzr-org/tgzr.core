@@ -42,10 +42,11 @@ from tgzr.orgs.reactors.sdk.cli import reactor_main
 ## How it works
 
 - **Credentials:** the org admin registers the reactor with
-  `tgzr.orgs.org services create <name> --role <role>` and hands over the
-  client id and secret. `ClientCredentials.for_org` reads the identity provider
-  and the audience from the org's `/info`, and refreshes the token before it
-  expires. Org API tokens (`tgzr_...`) no longer exist (V3-D12).
+  `tgzr.orgs.org services create <name>`, grants it relations
+  (`org:self#reactor@service:<client id>`, entity relations) and hands over the
+  client id and secret the org issued. `ClientCredentials.for_org` exchanges
+  them at the org's `POST /services/token` and refreshes the token before it
+  expires.
 - **Events:** `GET /events/stream` (SSE), filtered by the rules' event types,
   resumed with `Last-Event-ID` after a dropped connection. Rules get
   `StoredEvent`s.

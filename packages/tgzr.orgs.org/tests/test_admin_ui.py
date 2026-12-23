@@ -27,7 +27,6 @@ from org_conftest import (  # noqa: E402  # noqa: E402
     add_member,
     bearer,
     make_org_settings,
-    member_token,
     sync_members,
 )
 from tgzr.orgs.org.api.app import create_app  # noqa: E402
@@ -188,10 +187,13 @@ async def test_token_the_org_refuses_shows_the_reason(env):
     await env.user.should_see(marker="sign-in")
 
 
-async def test_user_without_role(env):
+async def test_member_in_no_group_sees_no_admin_page(env):
+    """V3-D84: a member in no group is an org member (default seed), with no admin relation."""
     add_member(env.org, "norole")
     await env.sign_in(sub="norole")
-    await env.user.should_see(marker="no-role")
+    await env.user.should_see("Overview")
+    for nav in ("nav-events", "nav-members", "nav-services", "nav-modules", "nav-access"):
+        await env.user.should_not_see(marker=nav)
 
 
 async def test_not_a_member_sees_why(env):
@@ -223,7 +225,8 @@ async def test_events_need_org_events_read(env):
 
 async def test_admin_pages_through_events(env, monkeypatch):
     monkeypatch.setattr(admin, "EVENTS_PAGE", 3)
-    assert env.org.store.max_position() == 4  # alice: Invited, Activated, her directory Person; org:self#member@*
+    # The log marker, the two seed tuples; alice: her group tuple, Invited, Activated, her directory Person.
+    assert env.org.store.max_position() == 7
     for i in range(5):
         env.org.commands.execute(ADMIN, "directory.Person", "register", {"name": f"p{i}", "email": f"p{i}@x.io"})
     await env.sign_in()
@@ -233,7 +236,7 @@ async def test_admin_pages_through_events(env, monkeypatch):
     await _until(lambda: [r["position"] for r in table.rows] == [1, 2, 3])  # rows load asynchronously
     first = env.org.store.read(after=0, limit=3)
     assert [r["event_type"] for r in table.rows] == [e.event_type for e in first]
-    assert table.rows[0]["event_type"] == "org.Member.Invited"
+    assert table.rows[0]["event_type"] == "org.Log.Started"
     env.user.find(marker="next").click()
     await _until(lambda: [r["position"] for r in table.rows] == [4, 5, 6])
     env.user.find(marker="next").click()
@@ -309,62 +312,20 @@ async def test_register_with_an_org_issued_credential(env):
     assert env.org.service_book.by_identity(ORG_ISSUER, cid) is not None
 
 
-async def test_register_with_the_manual_adapter_then_remove(env):
+async def test_remove_a_service(env):
+    from org_conftest import add_service
+
+    sid = add_service(env.org, "reactor")
     await env.sign_in()
-    await env.user.should_see(marker="nav-services")
     await env.user.open("/adminui/services")
-    await env.user.should_see(marker="no-services")
-    env.user.find(marker="service-name").type("reactor")
-    env.user.find(marker="service-client-id").type("reactor-client")  # deprecated: an IdP client (V3-D12)
-    roles = env.user.find(marker="service-roles").elements.pop()
-    roles.value = ["member"]
-    env.user.find(marker="service-create").click()
-    await _until(lambda: env.org.service_book.by_identity("https://issuer.test", "reactor-client") is not None)
-    sid = env.org.service_book.by_identity("https://issuer.test", "reactor-client").id
     await env.user.should_see(marker=f"service-{sid}", retries=50)
     env.user.find(marker=f"remove-{sid}").click()
-    await _until(
-        lambda: (
-            (env.org.service_book.refresh() or True)
-            and env.org.service_book.by_identity("https://issuer.test", "reactor-client") is None
-        )
-    )
+    await _until(lambda: (env.org.service_book.refresh() or True) and env.org.service_book.by_id(sid) is None)
 
 
 async def _el(env, marker):
     await env.user.should_see(marker=marker, retries=20)
     return env.user.find(marker=marker).elements.pop()
-
-
-# -- roles (D46): the built-in module's remote_ui page ---------------------------------------------
-
-
-async def test_roles_need_org_roles_admin(env):
-    add_member(env.org, "m", "member")
-    await env.sign_in(sub="m")
-    await env.user.should_not_see(marker="nav-roles")
-    await env.user.open("/adminui/roles")
-    await env.user.should_see(marker="forbidden")
-
-
-async def test_roles_page_edits_roles_through_the_api(env, issuer):
-    await env.sign_in()
-    await env.user.should_see(marker="nav-roles")
-    await env.user.open("/adminui/roles")
-    await env.user.should_see(marker="seed-banner", retries=20)
-    # Save the seed 'member' role with fewer permissions: roles are stored from now on.
-    (await _el(env, "perms-member")).value = ["tasks:read"]
-    env.user.find(marker="save-member").click()
-    await _until(lambda: env.org.roles.source == "events", timeout=5)
-    assert env.org.roles.snapshot() == {"admin": {"*"}, "member": {"tasks:read"}}
-    await env.user.should_not_see(marker="seed-banner", retries=50)  # reloaded
-    await env.user.should_see(marker="delete-member", retries=20)
-    # A rejected command shows the API's reason.
-    env.user.find(marker="new-name").type("member")
-    env.user.find(marker="create-role").click()
-    await env.user.should_see("already exists", retries=50)
-    member = await env.http.get("/me", headers=bearer(member_token(env.org, issuer, "m", "member")))
-    assert member.json()["permissions"] == ["tasks:read"]
 
 
 # -- members (D52): the built-in module's remote_ui page ---------------------------------------------
@@ -385,12 +346,12 @@ async def test_members_page_invites_and_suspends(env, issuer):
     await env.user.open("/adminui/members")
     await env.user.should_see(marker=f"member-{bob}", retries=20)
     await env.user.should_see(marker=f"suspend-{bob}")
-    # Invite carol as a reader.
+    # Invite carol into bob's group.
     env.user.find(marker="invite-email").type("Carol@Example.com")
-    (await _el(env, "invite-roles")).value = ["reader"]
+    (await _el(env, "invite-groups")).value = ["member"]
     env.user.find(marker="invite-member").click()
     await _until(lambda: env.org.member_book.by_email("carol@example.com") is not None, timeout=5)
-    assert env.org.member_book.by_email("carol@example.com").roles == ("reader",)
+    assert list(env.org.member_book.by_email("carol@example.com").groups) == ["member"]
     # Suspend bob: his next request is refused with the reason.
     await env.user.should_see(marker=f"suspend-{bob}", retries=20)
     env.user.find(marker=f"suspend-{bob}").click()
@@ -495,12 +456,13 @@ async def test_modules_page_warns_about_home_plugin_conflicts(tmp_path, issuer, 
         await env.sign_in()
         await env.user.open("/adminui/modules")
         await env.user.should_see(marker="edge-none", retries=20)
-        env.user.find(marker="edge-roles").type("member")
+        env.user.find(marker="edge-groups").type("td")
+        env.user.find(marker="edge-relations").type("member")
         env.user.find(marker="edge-check").click()
         await env.user.should_see(marker="edge-check-result", retries=50)
         await env.user.should_see("Conflict between acme, other on acme-plugin")
         await env.user.should_see(marker="edge-warning")  # now among the recent requests
-        assert [r.roles for r in env.org.edge_requirements.recent()] == [["member"]]
+        assert [(r.groups, r.relations) for r in env.org.edge_requirements.recent()] == [(["td"], ["member"])]
 
 
 # -- Entities page (V3-D15) -------------------------------------------------------------
@@ -558,9 +520,11 @@ async def test_entities_page_sets_and_resets_settings(tmp_path, issuer, first_pa
 
 async def test_services_page_shows_the_reactors_health(env):
     """headless-and-farm.md: heartbeats shown in the admin UI."""
-    from org_conftest import add_service
+    from org_conftest import add_service, service_client_id
     from tgzr.orgs.contract.builtins.reactors import ReactorHeartbeat
+    from tgzr.orgs.org.auth import Principal
     from tgzr.orgs.org.builtin.reactors import record_heartbeat
+    from tgzr.orgs.org.service_tokens import ORG_ISSUER
 
     sid = add_service(env.org, "bridge-client")
     for name in ("bridge", "quiet"):
@@ -573,9 +537,7 @@ async def test_services_page_shows_the_reactors_health(env):
         }
         env.org.commands.execute(ADMIN, "org.Reactor", "declare", payload)
     env.org.catch_up()
-    principal = env.org.authenticator.principal_from_claims(
-        {"iss": env.org.settings.oidc_issuer, "sub": "bridge-client"}
-    )
+    principal = Principal(issuer=ORG_ISSUER, subject=service_client_id("bridge-client"), app="bridge", kind="service")
     record_heartbeat(env.org, principal, "bridge", ReactorHeartbeat(position=0, version="1.2.1"))
     await env.sign_in()
     await env.user.open("/adminui/services")
@@ -736,20 +698,26 @@ async def test_publishers_page_sets_and_resets_the_policy(env):
 
 
 async def test_members_page_turns_open_membership_on(env, issuer):
+    from org_conftest import sync_access
+
+    add_member(env.org, "r", "reader")  # the group 'reader' exists
     await env.sign_in()
     await env.user.open("/adminui/members")
     await env.user.should_see(marker="open-membership", retries=20)
     (await _el(env, "open-membership-open")).value = True
-    (await _el(env, "open-membership-roles")).value = ["reader"]
+    (await _el(env, "open-membership-groups")).value = ["reader"]
     env.user.find(marker="open-membership-save").click()
 
     def policy() -> Any:
         return env.org.queries.run(ADMIN, "org", "membership_policy", {}, env.org.store.max_position() or None)
 
     await _until(lambda: policy().open, timeout=5)
-    assert policy().roles == ["reader"]
+    assert policy().groups == ["reader"]
     r = await env.http.get("/me", headers=bearer(issuer.token(sub="walk-in")))
-    assert r.status_code == 200 and r.json()["roles"] == ["reader"]
+    assert r.status_code == 200
+    sync_access(env.org)  # the policy's group tuples, written at activation
+    r = await env.http.get("/me", headers=bearer(issuer.token(sub="walk-in")))
+    assert r.json()["groups"] == ["reader"]
 
 
 async def test_secrets_need_secrets_admin(env):

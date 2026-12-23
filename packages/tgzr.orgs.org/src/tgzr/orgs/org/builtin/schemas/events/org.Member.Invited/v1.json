@@ -6,17 +6,17 @@
       "type": "string",
       "x-tgzr-personal": true
     },
-    "roles": {
+    "groups": {
       "items": {
         "type": "string"
       },
-      "title": "Roles",
+      "title": "Groups",
       "type": "array"
     }
   },
   "required": [
     "email",
-    "roles"
+    "groups"
   ],
   "title": "Invited",
   "type": "object",

@@ -19,14 +19,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, ClassVar, TypeVar
+from typing import Any, ClassVar, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr, computed_field
 
 __all__ = ["DomainEvent", "StoredEvent", "typed", "upcast", "upcasters_of"]
 
-# The stream id is the data subject (V2 spelled it "originator_id").
-_STREAM_SUBJECT = (None, "originator_id", "stream_id")
+# The stream id is the data subject.
+_STREAM_SUBJECT = (None, "stream_id")
 
 
 class DomainEvent(BaseModel):
@@ -77,9 +77,7 @@ def upcasters_of(cls: type[DomainEvent]) -> list[Callable[[dict[str, Any]], Any]
 def upcast(cls: type[DomainEvent], data: dict[str, Any], stored_version: int) -> dict[str, Any]:
     """Bring ``data`` stored at ``stored_version`` to ``cls.class_version``.
 
-    Upcasters receive a copy and return the new dict. For compatibility with V2
-    upcasters, one that mutates its argument and returns ``None`` also works.
-    Personal fields are still encrypted markers here: upcasters may move or
+    Upcasters receive a copy and return the new dict. Personal fields are still encrypted markers here: upcasters may move or
     default them but never read their values.
     """
     if stored_version > cls.class_version:
@@ -92,9 +90,10 @@ def upcast(cls: type[DomainEvent], data: dict[str, Any], stored_version: int) ->
         fn = getattr(cls, f"upcast_v{n}_v{n + 1}", None)
         if fn is None:
             raise TypeError(f"{cls.TOPIC}: missing upcast_v{n}_v{n + 1}")
-        result = fn(current)
-        if result is not None:
-            current = dict(result)
+        result: Any = fn(current)
+        if not isinstance(result, dict):
+            raise TypeError(f"{cls.TOPIC}: upcast_v{n}_v{n + 1} must return the new dict")
+        current = dict(cast("dict[str, Any]", result))
     return current
 
 

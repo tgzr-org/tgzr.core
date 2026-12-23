@@ -4,7 +4,7 @@ Importable without the org server or a database: module contracts, NiceApps,
 reactors and DCC plugins depend on it. It imports only pydantic and the
 standard library.
 
-- events: ``DomainEvent`` (alias ``EventModel``), ``StoredEvent``, ``typed`` (V3-D66), ``upcast``;
+- events: ``DomainEvent``, ``StoredEvent``, ``typed`` (V3-D66), ``upcast``;
 - envelopes: ``CommandEnvelope``, ``CommandResult``, ``QueryEnvelope``, ``QueryResponse``, header names;
 - problems: ``Problem``, ``ProblemCode``, ``ProblemError`` (RFC 9457);
 - refs: ``CommandRef``, ``QueryRef``, ``NoPayload``, ``NoParams``;
@@ -26,7 +26,6 @@ from .envelopes import (
     IDEMPOTENCY_KEY_HEADER,
     IDEMPOTENT_REPLAYED_HEADER,
     LAST_EVENT_ID,
-    LAST_EVENT_ID_HEADER,
     QUERY_NAME_PATTERN,
     TRACEPARENT_HEADER,
     CommandEnvelope,
@@ -38,9 +37,8 @@ from .envelopes import (
 )
 from .events import DomainEvent, StoredEvent, typed, upcast, upcasters_of
 from .problems import PROBLEM_BASE, PROBLEM_MEDIA_TYPE, Problem, ProblemCode, ProblemError
-from .refs import CommandRef, NoParams, NoPayload, QueryRef, SettingsKeyRef
+from .refs import CommandRef, NoParams, NoPayload, OrgRelationRef, QueryRef, SettingsKeyRef
 
-EventModel = DomainEvent
 """The name api.md's contract examples use for :class:`DomainEvent`."""
 
 __all__ = [
@@ -50,7 +48,6 @@ __all__ = [
     "IDEMPOTENCY_KEY_HEADER",
     "IDEMPOTENT_REPLAYED_HEADER",
     "LAST_EVENT_ID",
-    "LAST_EVENT_ID_HEADER",
     "PROBLEM_BASE",
     "PROBLEM_MEDIA_TYPE",
     "QUERY_NAME_PATTERN",
@@ -59,9 +56,9 @@ __all__ = [
     "CommandRef",
     "CommandResult",
     "DomainEvent",
-    "EventModel",
     "NoParams",
     "NoPayload",
+    "OrgRelationRef",
     "Problem",
     "ProblemCode",
     "ProblemError",

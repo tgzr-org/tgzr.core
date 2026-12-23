@@ -8,7 +8,7 @@ to start your own app.
 
 | Declaration | Where | What it does |
 |---|---|---|
-| `NiceApp("example", title=..., description=..., icon=..., client_api=">=2.4,<3", layout=ShellLayout(...))` | `app.py` | the app; its name is in its URLs and widget ids; `layout` opens the right drawer when the app is first shown |
+| `NiceApp("example", title=..., description=..., icon=..., client_api=">=4,<5", layout=ShellLayout(...))` | `app.py` | the app; its name is in its URLs and widget ids; `layout` opens the right drawer when the app is first shown |
 | `@app.setup` | `open_store` | at load, before the client is ready: opens the notes file in the org's `apps/example/` folder |
 | `@app.startup` (async) | `remember_ready` | once, when the client is ready |
 | `@app.connect` | `count_connection` | each time a window or tab connects |

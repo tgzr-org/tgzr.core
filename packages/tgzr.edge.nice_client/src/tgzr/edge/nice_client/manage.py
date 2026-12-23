@@ -12,6 +12,8 @@
                                 clear a spec, refresh the locks; the agent's store
 ``/access``                     who has access to the current entity; grant, revoke
 ``/blobs``                      the org's blob store and its links (``org:blobs:read``)
+``/org_relations``              the relations on ``org:self`` and the permissions they
+                                grant (read-only, ``access:read``; V3-D84)
 ``/plugins``                    the apps, the refused plugins, the services
 ``/packages``                   your own packages (an overlay on the org's UI lock)
 ``/updates``                    the org's UI environment against the running one
@@ -304,8 +306,8 @@ def build_app() -> NiceApp:
             with ui.column().classes("gap-1"):
                 ui.label("You").classes("text-lg")
                 ui.label(f"Subject: {me.get('subject', '')}").mark("whoami")
-                ui.label(f"Roles: {', '.join(me.get('roles', [])) or 'none'}").mark("roles")
                 ui.label(f"Groups: {', '.join(me.get('groups', [])) or 'none'}").mark("groups")
+                ui.label(f"Org relations: {', '.join(me.get('relations', [])) or 'none'}").mark("relations")
             await _home_section(rt())
         entity = rt().context.entity
         ui.label(f"Context: {entity.label if entity else 'none'}").classes("mt-4").mark("overview-context")
@@ -759,6 +761,61 @@ def build_app() -> NiceApp:
         await blobs_view(
             lambda: run_query(blobs.blob_store, {}),
             lambda params: run_query(blobs.blob_links, params),
+        )
+
+    # -- org relations (V3-D84) -------------------------------------------------------------
+
+    @app.page("/org_relations", title="Org relations")
+    async def org_relations_page() -> None:
+        s = rt().require_session()
+        ui.label("Org relations").classes("text-2xl")
+        ui.label(
+            "Org-level permissions come through relations on org:self, built in or declared by modules. "
+            "Org admins change them in the admin UI's Access page."
+        ).classes("opacity-70")
+        error = ui.label("").classes("text-negative").mark("org-relations-error")
+        try:
+            relations = await io(s.q, access.org_relations, {})
+            permissions = await io(s.q, access.permissions, {})
+        except QueryFailed as e:
+            forbidden = getattr(e.problem, "status", 0) == 403
+            error.set_text("You cannot read the org's access: it needs access:read." if forbidden else str(e))
+            return
+        except NotSignedIn:
+            rt().signed_out()
+            return
+        except OrgUnavailable as e:
+            error.set_text(f"The org is unavailable: {e}")
+            return
+        _table(
+            [
+                {
+                    "relation": r.relation,
+                    "title": r.title + ("" if r.installed else " (relation not installed)"),
+                    "module": r.module,
+                    "grants": "every permission"
+                    if r.relation == "admin"
+                    else ", ".join(g.permission + (" (override)" if g.overridden else "") for g in r.permissions),
+                    "holders": ", ".join(r.holders),
+                }
+                for r in relations
+            ],
+            ["relation", "title", "module", "grants", "holders"],
+            "org-relations",
+        )
+        ui.label("Permissions").classes("text-lg mt-4")
+        _table(
+            [
+                {
+                    "permission": r.permission,
+                    "org": ", ".join(r.org),
+                    "entity": ", ".join(r.entity),
+                    "override": "yes" if r.overridden else "",
+                }
+                for r in permissions
+            ],
+            ["permission", "org", "entity", "override"],
+            "org-permissions",
         )
 
     # -- plugins ------------------------------------------------------------------------

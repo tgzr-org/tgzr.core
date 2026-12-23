@@ -118,7 +118,8 @@ class FakeOrg:
                     "issuer": ISSUER,
                     "subject": SUBJECT,
                     "app": SUBJECT,
-                    "roles": ["reactor"],
+                    "groups": [],
+                    "relations": ["reactor"],
                     "permissions": self.permissions,
                 },
             )

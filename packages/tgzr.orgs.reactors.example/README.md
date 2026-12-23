@@ -27,13 +27,13 @@ The rules call the org through typed handles from the contracts: `entities.creat
 
 You need an org running with the `directory` and `tasks` modules, and a `project` entity to hold the onboarding tasks (create one in the desktop client and copy its id).
 
-1. **Register the reactor as a service** of the org, with a role that grants only what its rules need (`directory:read`, `entities:read`, `entities:write`, `tasks:read`, `tasks:write`). On the org host:
+1. **Register the reactor as a service** of the org. On the org host:
 
    ```sh
-   uv run tgzr.orgs.org services create onboarding-reactor --role reactor
+   uv run tgzr.orgs.org services create onboarding-reactor
    ```
 
-   or from the admin UI's Services page. The org obtains an identity provider client for the service through its IdP adapter. With the manual adapter it tells you what to create at the provider, and you pass the client id with `--client-id`. The client secret is shown **once**.
+   or from the admin UI's Services page. The org issues its client id (`tgzr-svc-...`) and secret; the secret is shown **once**. Then grant it only what its rules need, as relations on `service:<client id>` (admin UI Access page): `org:self#reactor`, and `editor` on the onboarding project (entities and tasks, read and write).
 
 2. **Configure the reactor:**
 

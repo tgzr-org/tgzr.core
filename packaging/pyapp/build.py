@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # the tgzr.core repository
 DISTRIBUTION = "tgzr.edge.bootstrap"  # what PyApp installs: the launcher, which installs the desktop
-DEFAULT_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta"
+DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta"
 DEFAULT_PYAPP = "0.31.0"
 DEFAULT_PYTHON = "3.12"
 

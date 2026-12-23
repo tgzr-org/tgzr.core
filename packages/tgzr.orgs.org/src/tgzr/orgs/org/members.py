@@ -1,10 +1,10 @@
-"""Org membership (D52): who may use the org, and with which roles.
+"""Org membership (D52): who may use the org.
 
 Members are ``org.Member`` aggregates of the built-in ``org`` module
 (:mod:`tgzr.orgs.org.builtin.members`). The ``org.members`` projection (table
 ``org_members``) is what authentication reads, through the in-memory
-:class:`MemberBook`, and :class:`Membership` turns a validated OIDC token into
-the member's roles:
+:class:`MemberBook`, and :class:`Membership` checks that a validated OIDC token
+belongs to an active member:
 
 * A bound member is found by (issuer, subject), never by email.
 * The first sign-in claims an invitation by email, only when the provider
@@ -12,7 +12,9 @@ the member's roles:
   the ``activate`` command, dispatched as the org itself.
 * With **open membership** (V3-D38, ``org.Membership``), a person with no
   invitation becomes a member at their first verified sign-in: the org runs
-  ``invite`` (with the policy's roles) then ``activate``, as for an invitation.
+  ``invite`` (with the policy's groups) then ``activate``, as for an invitation.
+* At activation the org writes the invitation's group memberships
+  (``group:<id>#member@user:<iss>|<sub>``, V3-D84): the user subject is known only then.
   A removed member is not let in again this way: an admin invites them.
 * Suspended members, removed members and strangers get :class:`NotAMember`
   (403, with the reason).
@@ -23,8 +25,8 @@ the member's roles:
   member, or not verified, keeps the stored one. The identity stays
   (issuer, subject).
 
-The book reloads like :class:`~tgzr.orgs.org.roles.RoleBook`: right after the
-projection applies a batch, and at most every ``ttl`` seconds otherwise.
+The book reloads right after the projection applies a batch, and at most every
+``ttl`` seconds otherwise (a projection run by another process).
 """
 
 from __future__ import annotations
@@ -39,8 +41,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from sqlalchemy import JSON, Column, Engine, Index, Integer, MetaData, String, Table, select
 from sqlalchemy.exc import SQLAlchemyError
 from tgzr.orgs.eventstore import ConcurrencyError, EventFilter
+from tgzr.orgs.eventstore.schema import followers
 from tgzr.orgs.org.auth import NotAMember, system_principal
-from tgzr.orgs.org.projections import projection_positions
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.bus import CommandBus
@@ -64,7 +66,7 @@ org_members = Table(
     Column("issuer", String(500), nullable=True),
     Column("subject", String(255), nullable=True),
     Column("name", String(200), nullable=True),
-    Column("roles", JSON, nullable=False),
+    Column("groups", JSON, nullable=False),
     Column("state", String(16), nullable=False),
     Column("version", Integer, nullable=False),
     Index("ix_org_members_identity", "issuer", "subject", unique=True),
@@ -88,7 +90,7 @@ class MemberRecord:
     issuer: str | None
     subject: str | None
     name: str | None
-    roles: tuple[str, ...]
+    groups: tuple[str, ...]
     state: MemberState
 
 
@@ -154,14 +156,14 @@ class MemberBook:
         assert self._engine is not None
         with self._engine.connect() as conn:
             pos = conn.execute(
-                select(projection_positions.c.position).where(projection_positions.c.name == MEMBERS_PROJECTION)
+                select(followers.c.position).where(followers.c.name == MEMBERS_PROJECTION)
             ).scalar_one_or_none()
             if pos is None or pos == self._position or pos < self._position:
                 return  # unchanged, or rebuilding: keep the snapshot until it catches up
             rows = conn.execute(select(org_members)).all()
         by_identity, by_email = {}, {}
         for r in rows:
-            rec = MemberRecord(r.id, r.email, r.issuer, r.subject, r.name, tuple(r.roles or ()), r.state)
+            rec = MemberRecord(r.id, r.email, r.issuer, r.subject, r.name, tuple(r.groups or ()), r.state)
             if r.issuer is not None and r.subject is not None:
                 by_identity[(r.issuer, r.subject)] = rec
             if r.email:
@@ -173,7 +175,7 @@ class MemberBook:
 
 
 class Membership:
-    """Resolves a token's identity to the member's roles (D52)."""
+    """Checks that a token's identity is an active member (D52)."""
 
     def __init__(self, book: MemberBook, commands: CommandBus, refresh_every: float = 3600):
         self.book = book
@@ -182,17 +184,17 @@ class Membership:
         self._refreshed_at: dict[str, float] = {}  # member id -> monotonic time
         self._refresh_lock = threading.Lock()
 
-    def roles_for(self, issuer: str, subject: str, profile: Callable[[], dict[str, Any]]) -> frozenset[str]:
+    def check_member(self, issuer: str, subject: str, profile: Callable[[], dict[str, Any]]) -> None:
         """``profile`` returns the claims holding ``email``, ``email_verified``
         and ``name`` (the token's, or UserInfo's); it is called for a first
         sign-in, and for a profile refresh at most every ``refresh_every``
         seconds per member."""
         rec = self.book.by_identity(issuer, subject)
         if rec is not None and rec.state != "removed":
-            roles = self._check_state(rec.state, frozenset(rec.roles))
+            self._check_state(rec.state)
             self._maybe_refresh(rec, profile)
-            return roles
-        return self._claim(issuer, subject, profile())
+            return
+        self._claim(issuer, subject, profile())
 
     def _maybe_refresh(self, rec: MemberRecord, profile: Callable[[], dict[str, Any]]) -> None:
         if self.refresh_every <= 0:
@@ -238,14 +240,14 @@ class Membership:
         return True
 
     @staticmethod
-    def _check_state(state: str, roles: frozenset[str]) -> frozenset[str]:
+    def _check_state(state: str) -> None:
         if state == "active":
-            return roles
+            return
         if state == "suspended":
             raise NotAMember("membership suspended")
         raise NotAMember("not a member of this org")
 
-    def _claim(self, issuer: str, subject: str, info: dict[str, Any]) -> frozenset[str]:
+    def _claim(self, issuer: str, subject: str, info: dict[str, Any]) -> None:
         from tgzr.orgs.org.builtin.members import ActivateMember, Member
         from tgzr.orgs.org.modules.api import CommandRejected
 
@@ -269,7 +271,7 @@ class Membership:
             member = self._commands.store.load(Member, member_id)
             if member.state != "invited":
                 if (member.issuer, member.subject) == (issuer, subject):
-                    return self._check_state(member.state, frozenset(member.roles))
+                    return self._check_state(member.state)
                 raise NotAMember(f"{email} is not a member of this org: ask an org admin to invite {email}")
             try:
                 self._commands.execute(
@@ -282,8 +284,21 @@ class Membership:
             except (ConcurrencyError, CommandRejected):
                 continue  # another first request bound it meanwhile: re-read
             log.info("member %s activated by %s|%s", member_id, issuer, subject)
-            return frozenset(member.roles)
+            self._join_groups(member_id, issuer, subject, list(member.groups))
+            return
         raise NotAMember("membership could not be activated, retry")
+
+    def _join_groups(self, member_id: str, issuer: str, subject: str, groups: list[str]) -> None:
+        """Write the invitation's group memberships once the member's user subject is known
+        (V3-D84). The grant is idempotent; it runs again when a removed member is invited again."""
+        from tgzr.orgs.org.access.closure import principal_subjects
+
+        user = principal_subjects(issuer=issuer, subject=subject)[0]
+        who = system_principal(MEMBERS_ACTOR, ("access:admin",))
+        for group in groups:
+            obj = f"group:{group}"
+            self._commands.execute(who, "access.Tuple", "grant", {"object": obj, "relation": "member", "subject": user})
+            log.info("member %s joined group %s", member_id, group)
 
     def _open_policy(self) -> tuple[bool, list[str]]:
         """The open-membership policy, read from the log (never stale)."""
@@ -295,30 +310,30 @@ class Membership:
             policy = self._commands.store.load(MembershipPolicy, MEMBERSHIP_POLICY_STREAM_ID)
         except AggregateNotFound:
             return False, []
-        return bool(policy.open), list(policy.roles)
+        return bool(policy.open), list(policy.groups)
 
     def _join(self, issuer: str, subject: str, email: str) -> str:
-        """Open membership (V3-D38): invite ``email`` with the policy's roles, as the org.
+        """Open membership (V3-D38): invite ``email`` with the policy's groups, as the org.
         Refused when the org is not open, or for a removed member (an admin invites them)."""
         from tgzr.orgs.contract.builtins.org import InviteMember
         from tgzr.orgs.org.modules.api import CommandRejected
 
-        open_, roles = self._open_policy()
+        open_, groups = self._open_policy()
         if not open_:
             raise NotAMember(f"{email} is not a member of this org: ask an org admin to invite {email}")
         for rec in (self.book.by_identity(issuer, subject), self.book.by_email(email)):
             if rec is not None and rec.state == "removed":
                 raise NotAMember(f"{email} was removed from this org: ask an org admin to invite {email} again")
-        who = system_principal(MEMBERS_ACTOR, ("*",))  # the roles were capped when the policy was set
+        who = system_principal(MEMBERS_ACTOR, ("*",))  # the groups were checked when the policy was set
         try:
-            res = self._commands.execute(who, MEMBER_TOPIC, "invite", InviteMember(email=email, roles=roles))
+            res = self._commands.execute(who, MEMBER_TOPIC, "invite", InviteMember(email=email, groups=groups))
         except CommandRejected:
             # A concurrent first request invited them meanwhile: claim that invitation.
             found = self._invitation(email)
             if found is None:
                 raise NotAMember("membership could not be created, retry") from None
             return found
-        log.info("open membership: %s joined with roles %s", email, ", ".join(roles))
+        log.info("open membership: %s joined with groups %s", email, ", ".join(groups) or "(none)")
         return str(res.aggregate_id)
 
     def _invitation(self, email: str) -> str | None:

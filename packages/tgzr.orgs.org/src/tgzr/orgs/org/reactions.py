@@ -29,8 +29,8 @@ def reaction_principal(spec: ReactionSpec) -> Principal:
         issuer="org",
         subject=f"reaction:{spec.module}.{spec.name}",
         app="org",
-        roles=frozenset({"system"}),
         permissions=frozenset({f"{spec.module}:*"}),
+        kind="system",
     )
 
 

@@ -59,7 +59,7 @@ the tgzr packages, which are not on PyPI. Put this in `pyproject.toml`:
 ```toml
 [[tool.uv.index]]
 name = "tgzr"
-url = "https://pi.alpha.tgzr.net/tgzr/beta"
+url = "https://pi.public.tgzr.net/tgzr/beta"
 ```
 
 Then add the dependencies for your kind of package, plus the devops tools:

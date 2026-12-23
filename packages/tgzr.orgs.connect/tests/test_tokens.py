@@ -80,11 +80,11 @@ def test_a_token_url_needs_no_discovery():
     assert idp.form()["scope"] == "tgzr"
 
 
-def test_for_org_reads_issuer_and_audience_from_info():
-    idp = IdP()
-    cc = ClientCredentials.for_org(ORG, "svc", "secret", http=idp.rec.client())
-    assert cc.issuer == ISSUER and cc.audience == "https://org.test/api"
-    assert cc.access_token() == "access-1"
+def test_for_org_needs_an_org_issued_client_id():
+    with pytest.raises(ValueError, match="tgzr-svc-"):
+        ClientCredentials.for_org(ORG, "svc", "secret")
+    cc = ClientCredentials.for_org(ORG, "tgzr-svc-1", "secret")
+    assert cc._token_url == f"{ORG}/services/token"
 
 
 def test_the_token_is_cached_until_shortly_before_expiry(monkeypatch):

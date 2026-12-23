@@ -3,7 +3,7 @@
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.plugins import AppPlugin
 
-app = NiceApp("old", client_api=">=2.4,<3")
+app = NiceApp("old", client_api=">=3.8,<4")
 
 
 class OldPlugin(AppPlugin):

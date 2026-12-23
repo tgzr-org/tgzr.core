@@ -1,6 +1,6 @@
 """Modules built into tgzr.orgs.org (D46): always loaded, namespace reserved.
 
-* ``org``: org roles (D46, :mod:`.roles`), module changes (D47,
+* ``org``: members, services and the join policy (D52, V3-D12, V3-D38), module changes (D47,
   :mod:`.module_changes`) and members (D52, :mod:`.members`).
 * ``edge_requirements``: the home plugins desktops need (D48,
   :mod:`.edge_requirements`).
@@ -35,7 +35,7 @@ from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_
 from tgzr.orgs.org.builtin.entities import module as entities_module
 from tgzr.orgs.org.builtin.environments import module as environments_module
 from tgzr.orgs.org.builtin.links import module as links_module
-from tgzr.orgs.org.builtin.roles import module as org_module
+from tgzr.orgs.org.builtin.org_module import module as org_module
 from tgzr.orgs.org.builtin.secrets import module as secrets_module
 from tgzr.orgs.org.builtin.settings import module as settings_module
 from tgzr.orgs.org.builtin.terms import module as terms_module

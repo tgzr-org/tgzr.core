@@ -89,10 +89,10 @@ def chapter_map(s: SlideContext) -> None:
             w,
             h,
             icon="person",
-            sub="OIDC, roles",
+            sub="OIDC, groups",
             step=2,
-            info="People sign in through OIDC and are members (invited, or through open membership) with "
-            "roles; machines are services with credentials issued by the org.",
+            info="People sign in through OIDC and are members (invited, or through open membership) in "
+            "groups; machines are services with credentials issued by the org.",
         ),
         Node(
             "access",
@@ -172,7 +172,7 @@ def what_org(s: SlideContext) -> None:
         used=[
             "One org per organization: a studio, a vendor, a community",
             "Members open it from the org rail of the TGZR desktop",
-            "Admins use its admin UI at `/adminui`: members, roles, entities, access, links, modules",
+            "Admins use its admin UI at `/adminui`: members, services, entities, access, links, modules",
             "Operators run the Docker image, or `tgzr.orgs.org run`",
         ],
         built=[
@@ -541,14 +541,14 @@ def members_slide(s: SlideContext) -> None:
         used=[
             "Sign in through the identity provider, in the desktop (PKCE)",
             "Admins invite by email: `org.Member.invite`, `members invite`",
-            "Open membership: anyone of the issuer joins with default roles (V3-D38)",
+            "Open membership: anyone of the issuer joins, in the policy's groups (V3-D38)",
             "Suspend or remove: access ends at once, open streams too",
         ],
         built=[
             "The same person in every org: `<issuer>|<subject>`",
-            "Roles grant permissions org-wide: `tasks:write`, `tasks:*`, `*`",
-            "A member with role `R` is in `group:R`",
+            "Relations on `org:self`: `admin`, `member`, `storage:manager`...",
             "Groups are tuples, and nest: `group:<name>#member`",
+            "The seed writes each tuple once: `org:self#member@*`",
             "Services: credentials the org issues, `POST /services/token` (V3-D55, chapter 6)",
         ],
         dev=[
@@ -892,7 +892,7 @@ SLIDES = [
         "a command from a client down to the event store and back out to projections, reactions and the SSE "
         "stream, and look at the API exactly as a client sees it, with `OrgSession`.\n\n"
         "The second half is about people and data: members and identity (OIDC, invitations, open membership, "
-        "roles, groups), the entity tree with its relation-based access, settings inherited down the tree, the "
+        "groups), the entity tree with its relation-based access, settings inherited down the tree, the "
         "attention count behind the org's badge, and the messages module. We end with **org links**, the way two "
         "organizations work together on a project while each keeps its own org.\n\n"
         "Machines (services, reactors, hosts) are chapter 6; the event store itself is described in more depth "
@@ -925,7 +925,7 @@ SLIDES = [
         "(`ghcr.io/tgzr-org/tgzr-org:<version>`, built from `deploy/Dockerfile`); the org project (its "
         "`pyproject.toml`, lockfile, `.env`, secrets and data) lives in a volume, so installed modules persist "
         "and stay pinned. Production servers run on Linux (V3-D31).\n\n"
-        "**Built-in modules** are always loaded and their namespaces are reserved: `org` (roles, members, module "
+        "**Built-in modules** are always loaded and their namespaces are reserved: `org` (members, services, module "
         "changes, the publisher policy, reactor declarations), `entities`, `access`, `settings`, `environments` "
         "(inherited Python requirements and locks), `links`, `edge_requirements` (the apps desktops need) and "
         "`user_documents` (per-member app documents synced across machines).\n\n"
@@ -992,7 +992,7 @@ SLIDES = [
         "exists and has that type, and creates the extension on its first command (`OrgAggregate.blank`).\n\n"
         "Handlers are written to be idempotent (completing a done task emits nothing), raise "
         '`CommandRejected("why")` for domain refusals (`400 rejected`), and never add permission checks of '
-        'their own. In the real module the `Module(...)` call also names `org_api=">=2,<3"`, '
+        'their own. In the real module the `Module(...)` call also names `org_api=">=3,<4"`, '
         '`requires=("directory",)`, the migrations folder and the permission bindings.',
     ),
     Slide(
@@ -1083,15 +1083,21 @@ SLIDES = [
         "verifies their tokens. There are no org API tokens.\n\n"
         "**Membership** is the org's own: an admin invites a person by email (`org.Member.invite`, the admin "
         "UI's Members page, or `tgzr.orgs.org members invite`); their first sign-in activates them. An org can "
-        "instead switch on **open membership** (`org.Membership.set_policy {open, roles}`, V3-D38): any person "
-        "of the issuer with a verified email becomes a member with the default roles, through the same events. "
+        "instead switch on **open membership** (`org.Membership.set_policy {open, groups}`, V3-D38): any person "
+        "of the issuer with a verified email becomes a member in the policy's groups, through the same events. "
         "That is for service and community orgs. Suspending or removing a member ends their access at once, "
         "and their open SSE streams receive `tgzr.access_revoked`.\n\n"
-        "**Roles** (`org.Role.create`, `set_permissions`) grant permissions org-wide: `tasks:write`, `tasks:*` "
-        "or `*`. During the transition from roles to groups, a member with role `R` is also in `group:R`, so "
-        "relations can be granted to role groups. **Groups** are relation tuples and nest.\n\n"
-        "**Services** (reactors, integrations, farm hosts) are principals with roles, holding credentials the "
-        "org issues (V3-D55); chapter 6 covers them. In module code, `ctx.member_id` names the calling member, "
+        "There are no roles (V3-D84): what anyone may do comes from **relations**. **Groups** are stored "
+        "relation tuples and nest (`group:layout#member@user:...`); invitations and the join policy carry "
+        "groups, written when the member is activated. On `org:self`, `admin` grants everything, `member` "
+        "what modules bind to members, and modules declare their own relations, named `<module>:<name>` "
+        "(`storage:manager`, `directory:editor`, `org:members_manager`). The default seed "
+        "(`TGZR_ORG_ACCESS_SEED`, each tuple written once) is `org:self#member@*` and "
+        "`org:self#admin@group:admins#member`. Admins review every relation and permission on the admin UI's "
+        "Access page; `/me` lists the caller's groups and relations.\n\n"
+        "**Services** (reactors, integrations, farm hosts) are principals holding credentials the org issues "
+        "(V3-D55), granted relations like a member (`org:self#reactor@service:<client id>`); chapter 6 covers "
+        "them. In module code, `ctx.member_id` names the calling member, "
         "and `ctx.module.member_names`, `active_members` and `group_members` answer questions about people.",
     ),
     Slide(
@@ -1121,14 +1127,13 @@ SLIDES = [
         notes="`Module(permissions=...)` **binds** each permission to the relations that grant it, per object "
         "type: `tasks:read` is granted by `viewer` on an entity or `member` on the org; `tasks:write` by "
         "`contributor` on an entity or `admin` on the org. An org admin can override a binding "
-        "(`access.Binding.set`, back with `reset`); `org:self#admin` grants everything. During the transition, "
-        "a permission the caller's org roles grant is granted on every object; otherwise the relations on the "
-        "object decide.\n\n"
+        "(`access.Binding.set`, back with `reset`); `org:self#admin` grants everything. Otherwise the relations on "
+        "the object decide, for everyone: being an org member grants only what is bound to `member`.\n\n"
         "Commands: the bus checks the declared permission on the object `on=` names, a string or a callable "
         "`(ctx, payload, aggregate_id) -> str` that must not load anything. `entity_on` checks on "
         "`entity:<aggregate id>`; a creating command checks on its parent entity.\n\n"
-        "Queries over many entities filter rows with `ctx.visible(col, permission)`: a WHERE clause that is "
-        "true for role holders and admins, otherwise one indexed probe of the closure per row. Declare "
+        "Queries over many entities filter rows with `ctx.visible(col, permission)`: a WHERE clause with "
+        "one indexed probe of the closure per row (org admins see every row). Declare "
         '`projections=(..., "entities.tree")` when you join the tree. The event stream applies the same rule '
         "through each aggregate's `access_object()`: a member of shot A never receives shot B's events.\n\n"
         'A refusal answers `403 permission_denied` with a `detail` for a person: "tasks:write is needed on '

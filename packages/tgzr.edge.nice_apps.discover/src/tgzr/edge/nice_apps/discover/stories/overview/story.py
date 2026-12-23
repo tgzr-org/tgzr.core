@@ -149,8 +149,8 @@ The org is one Python service per organization, shipped as a Docker image. Insid
    tasks, messages...). The module records what happened as an **event** in the **event log**,
    append-only: the history of everything. **Projections** build tables from the events, for the
    queries; they can be rebuilt from the log.
-2. **People and the tree.** **Members** have roles; machines are services with a credential the org
-   issues. **Entities** are the typed tree (projects, episodes, shots, tasks). **Access** says who may
+2. **People and the tree.** **Members** are in groups; machines are services with a credential the
+   org issues. **Entities** are the typed tree (projects, episodes, shots, tasks). **Access** says who may
    see or change what, granted on entities and inherited down the tree, checked on every call.
    **Reactions** are module code run once per event.
 3. **What members share.** **Settings** and **environments** are set on any level of the tree,
@@ -178,7 +178,7 @@ One command, followed through the org. Each step opens a part: its connections a
 1. Alice renames a shot in the Entity Browser: her client sends the command
    `entities.Entity.rename` to the **API**, with her token.
 2. **Access**: the command needs a permission on that entity; the org checks Alice's relations
-   (her roles, the groups she is in, what was granted on the shot or above it).
+   (the groups she is in, what was granted on the shot or above it).
 3. The **entities module** loads the shot (its events), checks the change, and returns a new event.
 4. The event is appended to the **log**, with Alice as its actor and the time. Nothing is ever
    overwritten: the history is the data.
@@ -468,7 +468,7 @@ AUTO_REACTORS = scene(
 1. A reactor follows the org's events (a live stream) and calls its commands like any client. The
    reactor toolkit gives each call an idempotency key: after a crash, an event is applied once.
    The reference reactor creates an onboarding task for each new member and triages new tasks.
-2. It signs in as a **service**: the org issues its credential, with roles like a member's.
+2. It signs in as a **service**: the org issues its credential, and grants it relations like a member's.
 3. A reactor can also talk to other tools. **Kitsu** is an example: a reactor you would write could
    push task changes to Kitsu and turn Kitsu changes into org commands. TGZR does not ship it.
 """,

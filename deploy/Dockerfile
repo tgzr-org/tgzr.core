@@ -22,7 +22,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.29 /uv /uvx /usr/local/bin/
 
 # The index everything is installed from (the org's own packages and their
 # dependencies), and the tgzr.orgs.org version (empty: the latest there).
-ARG TGZR_ORG_INDEX=https://pi.alpha.tgzr.net/tgzr/beta
+ARG TGZR_ORG_INDEX=https://pi.public.tgzr.net/tgzr/beta
 ARG TGZR_ORG_VERSION=
 
 ENV UV_LINK_MODE=copy \

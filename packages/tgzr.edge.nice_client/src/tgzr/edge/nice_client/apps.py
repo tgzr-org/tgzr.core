@@ -373,7 +373,7 @@ class NiceApp:
         title: str | None = None,
         description: str = "",
         icon: str = "extension",
-        client_api: str = ">=3,<4",
+        client_api: str = ">=4,<5",
         layout: ShellLayout | None = None,
     ) -> None:
         if not _NAME.match(name):

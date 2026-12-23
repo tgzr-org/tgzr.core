@@ -346,7 +346,7 @@ def reaction_or_reactor(s: SlideContext) -> None:
         [
             ("Installed", "In the org, as a module", "Nowhere: a process with credentials"),
             ("Identity", "The module", "A **service** of the org"),
-            ("Permissions", "Its own module's (`ns:*`)", "What the service's roles grant"),
+            ("Permissions", "Its own module's (`ns:*`)", "What the service's relations grant"),
             ("Delivery", "Exactly once", "At least once, keys make it once"),
             ("Reads", "Its own projections, directly", "Module queries over HTTP"),
             ("Good for", "The module's own invariants", "Glue, studio rules, integrations"),
@@ -365,7 +365,7 @@ def running(s: SlideContext) -> None:
         "Running and supervising a reactor",
         subtitle="Credentials issued by the org (V3-D55): nothing to set up in the identity provider",
         used=[
-            "An admin creates a **service** and gives it a role",
+            "An admin creates a **service** and grants it relations",
             "Its secret is shown **once**; `services rotate` replaces it",
             "`check`, then `run`: it says what is missing",
             "Removing the service stops the reactor at once",
@@ -822,7 +822,7 @@ or from another module's events about things it owns. It ships with the module a
 operator.
 
 A **reactor** is installed nowhere on the org: it is a process with a service credential, and the org treats
-it like any other caller. It has only what its service's roles grant, reads through module queries over HTTP,
+it like any other caller. It has only what its service's relations grant, reads through module queries over HTTP,
 and receives events at least once (made once by idempotency keys). Use it for **glue between modules**,
 **studio-specific rules** that should not be baked into a shared module, and **integrations** with systems
 outside the org. A studio can write, deploy and change a reactor without asking the org's operator to install
@@ -838,8 +838,10 @@ studio or a bridge to something else, write a reactor.
         steps=3,
         notes="""
 **Identity (V3-D55).** The identity provider knows people and the org's own clients only. A reactor is a
-**service** of the org: `tgzr.orgs.org services create <name> --role <role>` (or the admin UI's Services page)
-makes the org issue a client id `tgzr-svc-...` and a secret shown once; the org keeps only its hash. The reactor
+**service** of the org: `tgzr.orgs.org services create <name>` (or the admin UI's Services page) makes the
+org issue a client id `tgzr-svc-...` and a secret shown once; the org keeps only its hash. An admin then
+grants it relations, only what its rules need: `org:self#reactor@service:<client id>`, an entity relation
+on the entities it works on. The reactor
 exchanges it at `POST /services/token` for 15-minute tokens signed by the org (`ClientCredentials.for_org`).
 `services rotate` makes the old secret stop working at once; removing the service ends the reactor's stream
 with "access revoked".

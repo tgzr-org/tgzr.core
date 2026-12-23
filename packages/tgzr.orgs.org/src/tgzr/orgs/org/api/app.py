@@ -128,10 +128,9 @@ class MeResponse(BaseModel):
     issuer: str
     subject: str
     app: str
-    roles: list[str]
-    permissions: list[str]
-    groups: list[str] = Field(default_factory=list[str])  # access groups (roles act as groups in M3)
+    groups: list[str] = Field(default_factory=list[str])  # access groups, direct and nested (V3-D84)
     relations: list[str] = Field(default_factory=list[str])  # relations held on org:self
+    permissions: list[str] = Field(default_factory=list[str])  # what those relations grant on org:self
     # What a UI shows, from the IdP's claims and UserInfo (empty/None when it knows nothing).
     name: str = ""
     display_name: str = ""  # name, else the email's local part, else the subject
@@ -468,7 +467,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.get("/me", tags=["org"], response_model=MeResponse, operation_id="me")
     def me(p: Auth, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> dict[str, Any]:
-        """Who the token belongs to, and what the org's roles grant them."""
+        """Who the token belongs to: groups, relations on org:self and what they grant there."""
         token = creds.credentials if creds is not None else ""
         return {
             **org.authenticator.display_profile(token, p.claims),
@@ -476,8 +475,6 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
             "issuer": p.issuer,
             "subject": p.subject,
             "app": p.app,
-            "roles": sorted(p.roles),
-            "permissions": sorted(p.permissions),
             "member": _member_of(p),
             **org.access_summary(p),
         }
@@ -494,9 +491,9 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
             raise HTTPException(404, f"unknown module {namespace!r}")
         d = lm.module.describe()
         for item in d["commands"] + d["queries"] + d["pages"]:
-            item["allowed"] = p.allows(item["permission"])
+            item["allowed"] = org.allows(p, item["permission"])
         for agg in d["aggregates"]:
-            agg["allowed"] = p.allows(agg["read_permission"]) or p.allows(PERM_EVENTS_READ)
+            agg["allowed"] = org.allows(p, agg["read_permission"]) or org.allows(p, PERM_EVENTS_READ)
         return d
 
     @app.get("/modules", tags=["org"], response_model=list[ModuleDetail], operation_id="modules")
@@ -617,7 +614,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     )
     def erase_subject(subject_id: str, p: Auth) -> dict[str, Any]:
         """Crypto-shred a person's personal data. Requires ``org:subjects:erase``."""
-        p.require(PERM_SUBJECTS_ERASE)
+        org.require(p, PERM_SUBJECTS_ERASE)
         return org.erase_subject(subject_id)
 
     # -- module changes (D47) ---------------------------------------------------
@@ -634,7 +631,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     def module_changes(p: Auth, limit: Annotated[int, Query(ge=1, le=200)] = 20) -> dict[str, Any]:
         """The pending module change and the latest results. Request one with
         ``POST /commands`` with ``org.ModuleChange.request``. Requires ``org:modules:admin``."""
-        p.require(PERM_MODULES_ADMIN)
+        org.require(p, PERM_MODULES_ADMIN)
         ops = ModuleOps(org.settings.project_dir)
         pending = ops.pending()
         return {
@@ -652,7 +649,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     def module_updates(p: Auth, refresh: bool = False) -> list[dict[str, Any]]:
         """Installed modules with the latest version on their index (cached
         for 5 minutes; ``refresh`` asks the indexes again). Requires ``org:modules:admin``."""
-        p.require(PERM_MODULES_ADMIN)
+        org.require(p, PERM_MODULES_ADMIN)
         return [u.as_dict() for u in updates.check(org.registry, refresh=refresh)]
 
     # -- optional blob store: without one, both routes refuse clearly -------------
@@ -677,7 +674,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         store = blob_store()
         link: tuple[str, str] | None = None
         if for_ is None:
-            p.require(PERM_BLOBS_WRITE)
+            org.require(p, PERM_BLOBS_WRITE)
         else:
             purpose_name, sep, obj = for_.partition("@")
             purpose = org.registry.blob_purposes.get(purpose_name)
@@ -711,7 +708,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         """Download a blob by its SHA-256. Requires ``org:blobs:read``, or the read
         permission of one of the blob's purposes on that link's object (V3-D79)."""
         store = blob_store()
-        if not p.allows(PERM_BLOBS_READ):
+        if not org.allows(p, PERM_BLOBS_READ):
             links = org.blob_links.links(sha256)
             purposes = org.registry.blob_purposes
             if not any(pn in purposes and org.decide(p, purposes[pn].read, obj).allowed for pn, obj in links):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from org_conftest import add_service
+from org_conftest import add_service, service_token
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import system_principal
@@ -54,12 +54,12 @@ def test_declarations_need_an_accepted_publisher_and_an_active_service(org):
 
 def test_heartbeats_show_the_health_and_only_the_reactors_service_may_send_them(org, issuer):
     sid = add_service(org, "bridge-client")
-    add_service(org, "other-client")
+    other_sid = add_service(org, "other-client")
     rid = _declare(org, sid)
     org.catch_up()
     with TestClient(create_app(org)) as http:
-        own = {"Authorization": f"Bearer {issuer.token(sub='bridge-client')}"}
-        other = {"Authorization": f"Bearer {issuer.token(sub='other-client')}"}
+        own = {"Authorization": f"Bearer {service_token(org, sid)}"}
+        other = {"Authorization": f"Bearer {service_token(org, other_sid)}"}
         assert (
             http.post(
                 "/admin/reactors/deadline-bridge/heartbeat", json={"position": 1, "version": "1.2.0"}, headers=own

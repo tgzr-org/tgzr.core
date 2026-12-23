@@ -1,13 +1,13 @@
 """tasks board tables (V3: tasks are entities; this module keeps their assignments)
 
-Revision ID: tasks_0001
+Revision ID: tasks_0400
 Revises:
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "tasks_0001"
+revision = "tasks_0400"
 down_revision = None
 branch_labels = None
 depends_on = None

@@ -9,5 +9,5 @@ def hello(ctx):
 
 
 good = ActionPackage("good", actions=[hello])
-future = ActionPackage("future", actions=[hello], client_api=">=4,<5")
+future = ActionPackage("future", actions=[hello], client_api=">=5,<6")
 not_a_package = object()

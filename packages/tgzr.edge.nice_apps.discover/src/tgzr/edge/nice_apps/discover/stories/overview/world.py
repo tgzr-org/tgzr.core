@@ -80,8 +80,8 @@ def _org() -> list[Part]:
             0,
             "Members",
             "group",
-            "people, roles, services",
-            "People with a membership and roles. Machines (reactors, farm hosts) are services with a "
+            "people, groups, services",
+            "People with a membership, in groups. Machines (reactors, farm hosts) are services with a "
             "credential the org issues.",
         ),
         box(
@@ -423,7 +423,7 @@ LINKS: list[Link] = [
     Link("org_proj", "org_api", "queries"),
     Link("org_log", "org_reactions", "each event once"),
     Link("org_reactions", "org_modules", "commands"),
-    Link("org_members", "org_access", "roles, groups"),
+    Link("org_members", "org_access", "groups"),
     Link("org_entities", "org_access", "relations"),
     Link("org_settings", "org_entities", "cascading"),
     Link("org_envs", "org_entities", "inherited"),

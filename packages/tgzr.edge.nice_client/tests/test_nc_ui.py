@@ -342,6 +342,17 @@ async def test_the_attention_page_explains_the_badge(user: User, started):
     await user.should_see(marker="attention-row-tasks", retries=60)
 
 
+async def test_org_relations_page_lists_relations_and_permissions(user: User, started):
+    """Manage > Org relations (V3-D84): the relations on org:self and what they grant, read-only."""
+    await user.open("/apps/manage/org_relations")
+    await user.should_see(marker="org-relations", retries=60)
+    table = user.find(marker="org-relations").elements.pop()
+    relations = {row["relation"]: row for row in table.rows}
+    assert {"admin", "member"} <= set(relations)
+    assert relations["admin"]["grants"] == "every permission"
+    await user.should_see(marker="org-permissions")
+
+
 async def test_blobs_page_shows_the_store(user: User, started):
     """The live test org keeps no blobs: the page says so (the content is tested in the
     org's admin UI tests, which share tgzr.libs.nice.controls.blob_views)."""

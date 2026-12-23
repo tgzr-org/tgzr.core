@@ -1,5 +1,6 @@
 """D52: org membership. Invitations by email, first sign-in with a verified
-email, (issuer, subject) binding, suspension, removal, bootstrap admin."""
+email, (issuer, subject) binding, suspension, removal, bootstrap admin; groups on
+invitations and the join policy (V3-D84)."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import threading
 
 import pytest
 from fastapi.testclient import TestClient
-from org_conftest import ISSUER, add_member, bearer, make_org_settings, post_path, store_roles, sync_members
+from org_conftest import ISSUER, add_member, bearer, grant, make_org_settings, post_path, sync_access, sync_members
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import NotAMember, system_principal
 from tgzr.orgs.org.members import MEMBERS_ACTOR
@@ -23,8 +24,8 @@ def cmd(path_or_id: str, command: str | None = None) -> str:
     return f"/aggregates/org.Member/{path_or_id}/commands/{command}" if command else path_or_id
 
 
-def invite(client, issuer, email, *roles, sub="alice"):
-    r = post_path(client, INVITE, json={"email": email, "roles": list(roles)}, headers=bearer(issuer.token(sub=sub)))
+def invite(client, issuer, email, *groups, sub="alice"):
+    r = post_path(client, INVITE, json={"email": email, "groups": list(groups)}, headers=bearer(issuer.token(sub=sub)))
     return r
 
 
@@ -42,11 +43,12 @@ def test_invite_then_first_sign_in_activates(client, org, issuer):
     bob = issuer.token(sub="bob")  # email bob@test.example, verified
     got = me(client, bob)
     assert got.status_code == 200, got.text
-    assert got.json()["roles"] == ["reader"] and got.json()["permissions"] == [
-        "directory:read",
-        "entities:read",
-        "tasks:read",
-    ]
+    sync_access(org)  # the activation wrote group:reader#member@user:...|bob
+    got = me(client, bob).json()
+    assert "roles" not in got
+    assert got["groups"] == ["reader"] and got["relations"] == ["member"]
+    assert {"directory:read", "entities:read", "tasks:read"} <= set(got["permissions"])
+    assert "tasks:write" not in got["permissions"]
     (act,) = events(org, "org.Member.Activated")[1:]  # [0] is alice's
     assert act.data == {"issuer": ISSUER, "subject": "bob", "name": "bob@test.example", "email": "bob@test.example"}
     assert act.actor == f"org|{MEMBERS_ACTOR}"
@@ -83,7 +85,7 @@ def test_unknown_user_and_missing_email(client, issuer):
 
 
 def test_suspend_reactivate_remove_and_invite_again(client, org, issuer):
-    mid = add_member(org, "bob", "member")
+    mid = add_member(org, "bob")
     admin = bearer(issuer.token())
     bob = issuer.token(sub="bob")
     assert me(client, bob).status_code == 200
@@ -98,14 +100,16 @@ def test_suspend_reactivate_remove_and_invite_again(client, org, issuer):
     sync_members(org)
     r = me(client, bob)
     assert r.status_code == 403 and "not a member" in r.json()["detail"]
-    r = post_path(client, cmd(mid, "set_roles"), json={"roles": ["admin"]}, headers=admin)
+    r = post_path(client, cmd(mid, "suspend"), json={}, headers=admin)
     assert r.status_code == 400 and "removed" in r.json()["detail"]
     # Invited again: a new membership, bound at the next sign-in.
     r = invite(client, issuer, "bob@test.example", "reader")
     assert r.status_code == 200 and r.json()["aggregate_id"] != mid
     sync_members(org)
     got = me(client, issuer.token(sub="bob", extra={"jti": "again"}))
-    assert got.status_code == 200 and got.json()["roles"] == ["reader"]
+    assert got.status_code == 200
+    sync_access(org)
+    assert me(client, issuer.token(sub="bob", extra={"jti": "again2"})).json()["groups"] == ["reader"]
     sync_members(org)
     rows = client.get("/queries/org/members", params={"include_removed": True}, headers=admin).json()
     assert sorted((m["email"], m["state"]) for m in rows) == [
@@ -118,8 +122,8 @@ def test_invitation_rules(client, org, issuer):
     assert invite(client, issuer, "bob@test.example", "reader").status_code == 200
     r = invite(client, issuer, "BOB@test.example", "member")
     assert r.status_code == 400 and "already a member" in r.json()["detail"]
-    r = invite(client, issuer, "carol@test.example", "nope")
-    assert r.status_code == 400 and r.json()["detail"] == "unknown role(s): nope"
+    r = invite(client, issuer, "carol@test.example", "no pe")
+    assert r.status_code == 400 and r.json()["detail"].startswith("invalid group id(s): no pe")
     r = invite(client, issuer, "not an email", "reader")
     assert r.status_code == 400 and "invalid email" in r.json()["detail"]
     # Only the org activates a membership.
@@ -134,35 +138,31 @@ def test_invitation_rules(client, org, issuer):
     assert r.status_code == 400 and "only the org" in r.json()["detail"]
 
 
-def test_roles_cap_and_self_protection(client, org, issuer):
-    store_roles(
-        org,
-        {
-            "member": ["directory:read", "directory:write", "tasks:read", "tasks:write"],
-            "tasks_reader": ["tasks:read"],
-            "members_admin": ["org:members:admin", "tasks:read"],
-        },
-    )
-    ma = add_member(org, "ma", "members_admin")
+def test_member_managers_cap_and_self_protection(client, org, issuer):
+    """org:members_manager (V3-D84) invites and manages members, but only into groups whose
+    memberships it may grant, never on an org admin, never on itself."""
+    ma = add_member(org, "ma", "staff")
+    grant(org, f"org:self#org:members_manager@user:{ISSUER}|ma")
+    sync_access(org)
     h = bearer(issuer.token(sub="ma"))
-    # Only roles whose permissions the caller holds.
-    r = post_path(client, INVITE, json={"email": "x@test.example", "roles": ["member"]}, headers=h)
-    assert r.status_code == 400 and "beyond your own permissions" in r.json()["detail"]
-    assert post_path(client, INVITE, json={"email": "x@test.example", "roles": "admin"}, headers=h).status_code == 400
-    r = post_path(client, INVITE, json={"email": "x@test.example", "roles": "tasks_reader"}, headers=h)
+    r = post_path(client, INVITE, json={"email": "x@test.example", "groups": ["admins"]}, headers=h)
+    assert r.status_code == 400 and r.json()["detail"] == "you may not add members to: admins"
+    r = post_path(client, INVITE, json={"email": "x@test.example", "groups": []}, headers=h)
     assert r.status_code == 200, r.text
-    # Not on members whose roles are beyond the caller: the admin.
+    # Not on an org admin.
     alice = org.member_book.by_identity(ISSUER, "alice").id
     r = post_path(client, cmd(alice, "suspend"), json={}, headers=h)
-    assert r.status_code == 400 and "beyond your own permissions" in r.json()["detail"]
+    assert r.status_code == 400 and "org admin" in r.json()["detail"]
     # Never on yourself.
     r = post_path(client, cmd(ma, "remove"), json={}, headers=h)
     assert r.status_code == 400 and "your own membership" in r.json()["detail"]
     r = post_path(client, cmd(alice, "suspend"), json={}, headers=bearer(issuer.token()))
     assert r.status_code == 400 and "your own membership" in r.json()["detail"]
+    # An admin invites into any group.
+    assert invite(client, issuer, "y@test.example", "admins").status_code == 200
     # Without org:members:admin.
-    add_member(org, "r", "tasks_reader")
-    r = post_path(client, INVITE, json={"email": "y@test.example", "roles": []}, headers=bearer(issuer.token(sub="r")))
+    add_member(org, "r", "readers")
+    r = post_path(client, INVITE, json={"email": "z@test.example", "groups": []}, headers=bearer(issuer.token(sub="r")))
     assert r.status_code == 403
 
 
@@ -170,7 +170,7 @@ def test_bound_member_keeps_access_after_an_email_change(client, org, issuer):
     add_member(org, "bob", "reader")
     moved = issuer.token(sub="bob", extra={"email": "robert@elsewhere.example", "email_verified": False})
     got = me(client, moved)
-    assert got.status_code == 200 and got.json()["roles"] == ["reader"]
+    assert got.status_code == 200 and got.json()["groups"] == ["reader"]
     # Someone else showing bob's invited email does not get bob's membership.
     r = me(client, issuer.token(sub="impostor", extra={"email": "bob@test.example"}))
     assert r.status_code == 403
@@ -183,7 +183,7 @@ def test_concurrent_first_sign_ins_bind_once(client, org, issuer):
 
     def sign_in():
         try:
-            results.append(org.authenticator.authenticate(token).roles)
+            results.append(org.authenticator.authenticate(token).subject)
         except Exception as e:  # noqa: BLE001
             results.append(e)
 
@@ -192,7 +192,7 @@ def test_concurrent_first_sign_ins_bind_once(client, org, issuer):
         t.start()
     for t in threads:
         t.join()
-    assert results == [frozenset({"reader"})] * 6, results
+    assert results == ["bob"] * 6, results
     assert len(events(org, "org.Member.Activated")) == 2  # alice's, and bob's once
 
 
@@ -219,8 +219,10 @@ def test_bootstrap_admin_only_when_the_org_has_no_members(config, tmp_path, issu
         assert me_
         assert n.bootstrap_admin() is None  # idempotent
         with TestClient(create_app(n)) as c:  # start: bootstrap again, nothing to do
-            boss = c.get("/me", headers=bearer(issuer.token(sub="boss")))
-            assert boss.status_code == 200 and boss.json()["roles"] == ["admin"]
+            assert c.get("/me", headers=bearer(issuer.token(sub="boss"))).status_code == 200
+            sync_access(n)  # the activation wrote group:admins#member@user:...|boss
+            boss = c.get("/me", headers=bearer(issuer.token(sub="boss", extra={"jti": "2"}))).json()
+            assert boss["groups"] == ["admins"] and "admin" in boss["relations"] and boss["permissions"] == ["*"]
         invited = events(n, "org.Member.Invited")
         assert [e.aggregate_id for e in invited] == [me_] and invited[0].data["email"] == "boss@test.example"
         # Every member removed: still "has members", no new admin (recovery is the CLI).
@@ -228,29 +230,6 @@ def test_bootstrap_admin_only_when_the_org_has_no_members(config, tmp_path, issu
         assert n.bootstrap_admin() is None
     finally:
         n.close()
-
-
-def test_bootstrap_is_skipped_for_an_org_with_members(org):
-    org.settings.admin_email = "boss@test.example"
-    assert org.bootstrap_admin() is None
-    assert len(events(org, "org.Member.Invited")) == 1
-
-
-def test_obsolete_group_settings_are_reported(org, tmp_path, monkeypatch, caplog):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / ".env").write_text(
-        'TGZR_ORG_ROLE_MAPPING={"a": "admin"}\n# TGZR_ORG_ROLE_CLAIM=groups\nTGZR_ORG_OIDC_SCOPES=["openid"]\n'
-    )
-    monkeypatch.setenv("TGZR_ORG_ROLE_CLAIM_SOURCE", "userinfo")
-    with caplog.at_level(logging.WARNING):
-        org.start()
-    org.stop()
-    msgs = [r.getMessage() for r in caplog.records if "D52" in r.getMessage()]
-    assert msgs == [
-        "TGZR_ORG_OIDC_SCOPES is ignored: the org always requests openid offline_access email profile (D52)",
-        "TGZR_ORG_ROLE_CLAIM_SOURCE is ignored: org membership replaced group mapping (D52)",
-        "TGZR_ORG_ROLE_MAPPING is ignored: org membership replaced group mapping (D52)",
-    ]
 
 
 def test_erasing_a_member(client, org, issuer):
@@ -362,7 +341,7 @@ def test_a_failing_profile_never_blocks_the_sign_in(org, issuer, caplog):
 
     rec = org.member_book.by_identity(ISSUER, "bob")
     with caplog.at_level(logging.WARNING):
-        assert org.members.roles_for(ISSUER, "bob", broken) == frozenset({"reader"})
+        assert org.members.check_member(ISSUER, "bob", broken) is None
     assert f"member {bob}: profile not refreshed: UserInfo unavailable" in caplog.text
     assert rec is not None
 
@@ -391,17 +370,18 @@ def test_open_membership_is_off_by_default(client, issuer):
     r = me(client, issuer.token(sub="stranger"))
     assert r.status_code == 403 and "ask an org admin to invite" in r.json()["detail"]
     policy = client.get("/queries/org/membership_policy", headers=bearer(issuer.token())).json()
-    assert policy == {"open": False, "roles": []}
+    assert policy == {"open": False, "groups": []}
 
 
-def test_open_membership_lets_a_verified_person_join_with_the_default_roles(client, org, issuer):
-    assert set_policy(client, issuer, open=True, roles=["reader"]).status_code == 200
+def test_open_membership_lets_a_verified_person_join_in_the_policy_groups(client, org, issuer):
+    assert set_policy(client, issuer, open=True, groups=["reader"]).status_code == 200
     r = me(client, issuer.token(sub="newcomer"))
     assert r.status_code == 200, r.text
-    assert r.json()["roles"] == ["reader"]
+    sync_access(org)
+    assert me(client, issuer.token(sub="newcomer", extra={"jti": "2"})).json()["groups"] == ["reader"]
     # An ordinary member: invited and activated by the org, listed with the others.
     (inv,) = [e for e in events(org, "org.Member.Invited") if e.data["email"] == "newcomer@test.example"]
-    assert inv.actor == f"org|{MEMBERS_ACTOR}" and inv.data["roles"] == ["reader"]
+    assert inv.actor == f"org|{MEMBERS_ACTOR}" and inv.data["groups"] == ["reader"]
     sync_members(org)
     assert org.member_book.by_identity(ISSUER, "newcomer").state == "active"
     # An unverified email is still refused.
@@ -410,7 +390,7 @@ def test_open_membership_lets_a_verified_person_join_with_the_default_roles(clie
 
 
 def test_open_membership_never_lets_a_removed_or_suspended_member_back(client, org, issuer):
-    assert set_policy(client, issuer, open=True, roles=["reader"]).status_code == 200
+    assert set_policy(client, issuer, open=True, groups=["reader"]).status_code == 200
     admin = bearer(issuer.token())
     gone, paused = add_member(org, "gone", "member"), add_member(org, "paused", "member")
     assert post_path(client, cmd(gone, "remove"), json={}, headers=admin).status_code == 200
@@ -427,16 +407,16 @@ def test_open_membership_never_lets_a_removed_or_suspended_member_back(client, o
 
 
 def test_open_membership_policy_rules(client, org, issuer):
-    r = set_policy(client, issuer, open=True, roles=[])
-    assert r.status_code == 400 and "give the roles" in r.json()["detail"]
-    r = set_policy(client, issuer, open=True, roles=["nope"])
-    assert r.status_code == 400 and "unknown role" in r.json()["detail"]
-    # Only roles whose permissions the caller holds (as for invitations).
-    store_roles(org, {"members_admin": ["org:members:admin"], "member": ["directory:read", "directory:write"]})
-    add_member(org, "ma", "members_admin")
-    r = set_policy(client, issuer, sub="ma", open=True, roles=["member"])
-    assert r.status_code == 400 and "beyond your own permissions" in r.json()["detail"]
+    r = set_policy(client, issuer, open=True, groups=["no pe"])
+    assert r.status_code == 400 and "invalid group id" in r.json()["detail"]
+    # Only groups whose memberships the caller may grant (as for invitations).
+    add_member(org, "ma", "staff")
+    grant(org, f"org:self#org:members_manager@user:{ISSUER}|ma")
+    sync_access(org)
+    r = set_policy(client, issuer, sub="ma", open=True, groups=["admins"])
+    assert r.status_code == 400 and "you may not add members to: admins" in r.json()["detail"]
+    # Open with no group: people join as plain members (org:self#member@* in the default seed).
+    assert set_policy(client, issuer, open=True, groups=[]).status_code == 200
     # Turned off again: strangers are refused.
-    assert set_policy(client, issuer, open=True, roles=["member"]).status_code == 200
     assert set_policy(client, issuer, open=False).status_code == 200
     assert me(client, issuer.token(sub="late")).status_code == 403

@@ -116,7 +116,7 @@ def _check_field(kind: str, value: Any, path: str) -> None:
     elif kind == "command_name" and not (isinstance(value, str) and COMMAND_NAME.match(value)):
         raise RemoteUIError(
             f"{path}: {value!r} is not a command name: write it '<ns>.<Aggregate>.<command>', "
-            "for example 'org.Role.create'"
+            "for example 'tasks.Assignment.complete'"
         )
     elif kind == "aggregate_id" and value is not None and not isinstance(value, str):
         raise RemoteUIError(f"{path}: must be a string, or null for a creating command")

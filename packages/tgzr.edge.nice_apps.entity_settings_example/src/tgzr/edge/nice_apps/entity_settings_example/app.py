@@ -46,7 +46,7 @@ app = NiceApp(
     title="Entity Settings Example",
     description="A color and tags per entity, inherited down the entity tree: an example of settings.",
     icon="palette",
-    client_api=">=3.5,<4",  # 3.1: settings (V3-D49); 3.5: EntityPath with its entities' actions
+    client_api=">=4,<5",  # 3.1: settings (V3-D49); 3.5: EntityPath with its entities' actions
 )
 
 # The org module this app needs (any version: the key has kept its fields since it exists).

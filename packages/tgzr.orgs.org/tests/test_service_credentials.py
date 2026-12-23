@@ -4,21 +4,17 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from org_conftest import ISSUER, add_service
 from tgzr.orgs.connect import ClientCredentials
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import AuthError, NotAMember, system_principal
-from tgzr.orgs.org.modules import CommandRejected
 from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_client_id, new_secret
 
 A = system_principal("test")
 
 
-def _service(org, name="bridge", roles=("member",)) -> tuple[str, str, str]:
+def _service(org, name="bridge") -> tuple[str, str, str]:
     cid, secret = new_client_id(), new_secret()
-    sid = org.commands.execute(
-        A, "org.Service", "register", {"name": name, "issuer": ORG_ISSUER, "client_id": cid, "roles": list(roles)}
-    ).aggregate_id
+    sid = org.commands.execute(A, "org.Service", "register", {"name": name, "client_id": cid}).aggregate_id
     org.commands.execute(A, "org.Service", "issue_credential", {"secret_hash": hash_secret(secret)}, sid)
     org.catch_up()
     org.service_book.refresh()
@@ -69,12 +65,6 @@ def test_rotation_replaces_the_secret_and_removal_refuses_tokens_at_once(org):
         assert _token(http, cid, new).status_code == 401
 
 
-def test_idp_services_keep_their_rotation_and_cannot_get_an_org_credential(org):
-    sid = add_service(org, "idp-client")
-    with pytest.raises(CommandRejected, match="IdP client"):
-        org.commands.execute(A, "org.Service", "issue_credential", {"secret_hash": "0" * 64}, sid)
-
-
 def test_a_forged_service_token_is_refused(org):
     _, cid, secret = _service(org)
     with TestClient(create_app(org)) as http:
@@ -91,9 +81,13 @@ def test_client_credentials_for_an_org_issued_credential_use_the_org(org):
         assert p.kind == "service" and p.subject == cid
 
 
-def test_services_list_marks_org_issued_credentials(org):
-    _service(org)
-    add_service(org, "idp-client")
+def test_services_list_shows_the_org_issued_client(org):
+    _, cid, _ = _service(org)
     rows = {r.name: r for r in org.queries.run(A, "org", "services", {})}
-    assert rows["bridge"].org_issued and not rows["idp-client"].org_issued
-    assert rows["idp-client"].issuer == ISSUER
+    assert rows["bridge"].client_id == cid and rows["bridge"].issuer == ORG_ISSUER
+    assert rows["bridge"].rotated_at is not None
+
+
+def test_a_client_id_must_be_org_issued(org):
+    with pytest.raises(Exception, match="client_id"):
+        org.commands.execute(A, "org.Service", "register", {"name": "x", "client_id": "my-idp-client"})

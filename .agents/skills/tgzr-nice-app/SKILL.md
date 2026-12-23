@@ -1,6 +1,6 @@
 ---
 name: tgzr-nice-app
-description: Write a NiceApp, an app plugin for the tgzr org client (tgzr.edge.nice_client, client API 3) built with NiceGUI, with pages, header items, a header menu, a right-drawer panel, widgets, a shell layout, lifecycle handlers, the current entity context, the Host service and the local agent. Use when creating or changing a tgzr desktop app or client plugin, calling the org from the desktop UI, keeping user settings or other per-user data (user documents), storing an app's files in the tgzr home, testing an app, or deploying it to an org's members.
+description: Write a NiceApp, an app plugin for the tgzr org client (tgzr.edge.nice_client, client API 4) built with NiceGUI, with pages, header items, a header menu, a right-drawer panel, widgets, a shell layout, lifecycle handlers, the current entity context, the Host service and the local agent. Use when creating or changing a tgzr desktop app or client plugin, calling the org from the desktop UI, keeping user settings or other per-user data (user documents), storing an app's files in the tgzr home, testing an app, or deploying it to an org's members.
 ---
 
 # Writing a NiceApp for tgzr.edge.nice_client
@@ -20,7 +20,7 @@ Every page belongs to an app, and the shell frames the **shown app**:
   centered over the middle third; on the right, every app's
   `@header` items; the shown app's `@header_menu` (⋮); the user's avatar
   (their OIDC UserInfo picture; a card with their name, email verification,
-  roles and **Sign out**). When the header items do not fit they wrap and the
+  groups and **Sign out**). When the header items do not fit they wrap and the
   header grows; the page area and the drawers start below it, so size a page
   from `q-page` (its min-height), never from a fixed header height.
 - **Left drawer**: the shown app's pages that have a `title` and no path
@@ -99,7 +99,7 @@ app = NiceApp(
     title="Tickets",
     description="Acme support tickets",
     icon="confirmation_number",  # a Material icon name
-    client_api=">=3,<4",  # client app API versions you support (client API 3)
+    client_api=">=4,<5",  # client app API versions you support (client API 4)
     # Optional, these are the defaults except the right drawer: open on first show.
     layout=ShellLayout(
         header=Panel(open=True, toggle=True),
@@ -116,7 +116,7 @@ class TicketsPlugin(AppPlugin):  # the entry point target, built without argumen
 
 The client refuses a plugin, with the reason on Manage's Plugins page
 (`/apps/manage/plugins`), if `get_app()` fails, the client's API version
-(currently `3.8`) is outside `client_api`, its name is `apps` or `manage`, or
+(currently `4.0`) is outside `client_api`, its name is `apps` or `manage`, or
 a `@setup` handler raises, or a service it requires cannot be given (see
 "Services between apps"). A refused plugin does not stop the client.
 
@@ -233,7 +233,7 @@ def open_count(options: OpenCountOptions) -> None:
 ## Services between apps
 
 An app can offer a typed service to other apps (since client API 2.5,
-`client_api=">=3,<4"`). The **base app** defines the contract, an abstract
+`client_api=">=4,<5"`). The **base app** defines the contract, an abstract
 subclass of `Service`, and its own implementation:
 
 ```python
@@ -378,7 +378,7 @@ module stay usable: do not guard the whole app.
 ## Actions (V3-D58, client API 3.2)
 
 Actions are commands a package adds to **other apps' pages**, in the places those apps offer
-(**action contexts**). Declare `client_api=">=3.2,<4"`.
+(**action contexts**). Declare `client_api=">=4,<5"`.
 
 **Offer a context** (a host app): declare it at module level, place it in a page. Its name
 (`<app>.<name>`) and item type are part of your app's API.
@@ -435,7 +435,7 @@ async def submit_render(ctx: ActionCtx) -> ActionResult | None:
     return ActionResult.notify(f"Render job {job} submitted")
 
 
-package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=3.2,<4")
+package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=4,<5")
 # pyproject.toml: [project.entry-points."tgzr.edge.actions"]  studio_farm = "studio_farm.actions:package"
 ```
 
@@ -552,7 +552,7 @@ await EntityPath.load(session, at, on_pick=...)  # or: it reads the path first
 show but are not picked. Markers: `entity-path-crumb-<i>`, `entity-path-under-<i>`,
 `entity-path-child-<code>` (`marker=` to change the prefix).
 
-**Actions** (client API 3.5, declare `client_api=">=3.5,<4"` to rely on them): a right click
+**Actions** (client API 3.5, declare `client_api=">=4,<5"` to rely on them): a right click
 on each code opens that entity's actions, and an arrow after the last code
 (`entity-path-actions`) opens the same menu; items `action-menu-<id>`. Codes above `top` have
 none. `actions=` chooses the context:
@@ -599,8 +599,8 @@ only, nothing is blocked): `org_modules = ["tasks>=1.0"]` (the specs your pages
 check; the hub warns when the user's org lacks one) and a `[permissions]` table,
 permission → why in words (`"tasks:write" = "Assign tasks to people"`): the hub
 asks the org (`access.check` on `org:self`) and marks those granted to the user
-across the org, by a role or a relation binding. Permissions, not roles: each
-org names its own roles. A hub up to 0.311 does not know these two fields and
+on `org:self`, through the org relations bound to them. Name permissions, never
+groups or relations: each org grants them its own way. A hub up to 0.311 does not know these two fields and
 reports a hub data problem: depend on the tgzr release that adds them.
 `uvx tgzr.tools.devops hub-data init` writes one, `hub-data check` builds the
 wheel and shows what the hub will show. Write for users, not developers: no
@@ -643,7 +643,7 @@ entry="studio.batch:build")` runs a function in Blender without its window, V3-D
 environments, `agent.context(entity, profile)` gives the org's answer (lock
 hash, env, requirements, explain).
 
-**Settings (V3-D49, client API 3.1: declare `client_api=">=3.1,<4"`):** `app.context.settings(ref)` gives a module's settings key for the current
+**Settings (V3-D49, client API 3.1: declare `client_api=">=4,<5"`):** `app.context.settings(ref)` gives a module's settings key for the current
 context (the org root's without one), typed: `app.context.settings(acme.project).fps`. Values are
 folded down the entity tree by the org and cached until settings change; follow changes with
 `@app.on_org_events("settings.Value")`. Blocking on a cache miss: call it from `io_bound` in async
@@ -653,7 +653,7 @@ worked example is `tgzr.edge.nice_apps.entity_settings_example` with its module
 `tgzr.orgs.modules.entity_settings_example` (a color and a tag list per entity: where each field
 comes from with `session.settings_explain`, "Set here" and "Reset to inherited").
 To edit one settings field as the Settings app does (client API 3.8: declare
-`client_api=">=3.8,<4"`), read its key's schema from `settings.keys`, pick the field with
+`client_api=">=4,<5"`), read its key's schema from `settings.keys`, pick the field with
 `tgzr.edge.nice_client.settings_schema.fields_of(key.schema_)`, read the rows of its hints'
 queries (`info.queries()`) into a `settings_editors.Hints`, and build it with
 `settings_editors.make_editor(info, value, marker, hints)`; `editor.value()` gives the JSON value
@@ -705,8 +705,8 @@ def _close(ticket_id: str) -> None:
 
 Errors are `tgzr.orgs.contract.ProblemError` (`session.q` / `session.c` turn
 them into the client's `NotSignedIn`, `NotAMember`, `OrgUnavailable` and
-`QueryFailed`). `run_query(path, params)` and `run_command(path, ...)` of
-client API 2 still work but warn, until client API 4. The org checks every
+`QueryFailed`). Who the user is: `session.groups()` and `session.relations()` (their
+relations on `org:self`, client API 4.0; there are no roles). The org checks every
 call's permission: show a clear message when it refuses one, and do not hide
 the UI based on guesses about permissions.
 
@@ -715,7 +715,7 @@ the UI based on guesses about permissions.
 What the app keeps **for its user** (settings, a layout, recent items) goes
 in user documents: named pydantic models, stored in the app's folder and
 synced by the org to the user's other machines and clients. Needs
-`client_api=">=3,<4"`.
+`client_api=">=4,<5"`.
 
 ```python
 from pydantic import BaseModel, Field

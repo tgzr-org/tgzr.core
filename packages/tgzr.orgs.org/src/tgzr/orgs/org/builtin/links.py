@@ -50,9 +50,9 @@ from tgzr.orgs.contract.builtins.links import (
     link_tuples,
 )
 from tgzr.orgs.eventstore import AggregateNotFound
+from tgzr.orgs.eventstore.schema import followers
 from tgzr.orgs.org.access import AccessModelError, make_tuple
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, Module, OrgAggregate, Projection, QueryCtx, event
-from tgzr.orgs.org.projections import projection_positions
 
 log = logging.getLogger(__name__)
 
@@ -460,7 +460,7 @@ class LinkBook:
             self._checked_at = time.monotonic()
             with self._engine.connect() as conn:
                 pos = conn.execute(
-                    select(projection_positions.c.position).where(projection_positions.c.name == LINKS_PROJECTION)
+                    select(followers.c.position).where(followers.c.name == LINKS_PROJECTION)
                 ).scalar_one_or_none()
                 if pos is None or pos <= self._position:
                     return

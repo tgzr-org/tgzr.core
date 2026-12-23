@@ -644,8 +644,9 @@ NOTES_AUTH = """
 **People.** The org trusts one configured OIDC issuer and validates access tokens with PyJWT:
 the signature against the issuer's JWKS (refetched when an unknown `kid` appears, rate-limited),
 then `iss`, `aud`, `exp` and `nbf`, asymmetric algorithms only. A user is the pair (issuer,
-subject). Roles come from the org membership; the first sign-in claims an invitation by verified
-email. The desktop signs in once and shares the token with every app.
+subject). What a member may do comes from relations, never from the token; the first sign-in
+claims an invitation by verified email and joins the invitation's groups. The desktop signs in
+once and shares the token with every app.
 
 **Services (V3-D55).** Reactors and integrations get no identity provider client. `services create`
 issues a client id (`tgzr-svc-...`) and a secret shown once; the org keeps only its hash. The

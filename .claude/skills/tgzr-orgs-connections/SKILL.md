@@ -65,7 +65,7 @@ from nicegui import run
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.host import Host
 
-app = NiceApp("acme", client_api=">=3,<4")
+app = NiceApp("acme", client_api=">=4,<5")
 host = app.require(Host)
 
 

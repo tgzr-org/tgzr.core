@@ -68,7 +68,7 @@ app = NiceApp(
     title="Storage",
     description="The org's storages on this computer: local folders, browse, pull and push; admins define them.",
     icon="cloud_sync",
-    client_api=">=3.3,<4",  # 3.2: actions (the browser's menus); 3.3: the folder tile offered for an item
+    client_api=">=4,<5",  # 3.2: actions (the browser's menus); 3.3: the folder tile offered for an item
     layout=ShellLayout(left_drawer=Panel(open=False)),  # the listing needs the width
 )
 host = app.require(Host)  # the folder picker, showing a local file or folder

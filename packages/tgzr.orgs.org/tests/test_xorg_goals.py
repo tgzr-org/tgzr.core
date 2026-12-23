@@ -159,10 +159,8 @@ def points(orgs):
     }
     assert svc.command("links.Policy.set", policy).status_code == 200
     wait_until(lambda: svc.query("links.policy").json()["result"]["auto_accept"], what="policy")
-    # Open membership: any person of the issuer joins at first sign-in, with the role 'public'.
-    assert svc.command("org.Role.create", {"name": "public", "permissions": []}).status_code == 200
-    wait_until(lambda: "public" in svc.org.roles.snapshot(), what="the role 'public'")
-    r = svc.command("org.Membership.set_policy", {"open": True, "roles": ["public"]})
+    # Open membership: any person of the issuer joins at first sign-in, in the group 'public'.
+    r = svc.command("org.Membership.set_policy", {"open": True, "groups": ["public"]})
     assert r.status_code == 200, r.text
     links = {
         "studio": link(studio, svc, connections=["points_client"]),
@@ -208,7 +206,7 @@ def test_goal2_a_person_spends_their_own_points_once_per_idempotency_key(points)
     assert len(spent) == 1 and spent[0].data["charged_by"] == mia
     # She is an ordinary member now (the book follows the projection: wait for it).
     member = wait_until(lambda: svc.org.member_book.by_identity(ISSUER, "mia"), what="mia as a member")
-    assert member.roles == ("public",)
+    assert tuple(member.groups) == ("public",)
     # Balances may go negative; she reads hers with her own identity.
     wait_until(
         lambda: svc.query("points.balance", {"member": mia}, sub="mia").json()["result"]["balance"] == -30,

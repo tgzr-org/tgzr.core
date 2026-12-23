@@ -8,9 +8,9 @@
   browser-id cookie). Every page build re-validates the access token with the
   org's own :class:`~tgzr.orgs.org.auth.Authenticator`, so the UI applies exactly
   the API's checks and permissions (fail closed).
-* Pages: Overview (any member with an org role), Events
+* Pages: Overview (any member), Events
   (``org:events:read``), Entities and Access (M3), Followers, Services
-  (``org:services:admin``, V3-D12), Roles (``org:roles:admin``, D46), Members
+  (``org:services:admin``, V3-D12), Members
   (``org:members:admin``, D52; with open membership, V3-D38), Links
   (``links:admin``: requests, accept, refuse, revoke, the auto-accept policy;
   cross-org.md), Publishers (``org:publishers:admin``, V3-D26) and Modules
@@ -66,9 +66,7 @@ from tgzr.orgs.org.builtin.edge_requirements import EdgeQuery, EdgeRequirements
 from tgzr.orgs.org.builtin.links import PERM_ADMIN as PERM_LINKS_ADMIN
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN, ModuleChange
 from tgzr.orgs.org.builtin.publisher_policy import PERM_POLICY_ADMIN as PERM_PUBLISHERS_ADMIN
-from tgzr.orgs.org.builtin.roles import PERM_ROLES_ADMIN
 from tgzr.orgs.org.builtin.secrets import PERM_ADMIN as PERM_SECRETS_ADMIN
-from tgzr.orgs.org.idp import IdpAdapterError, ManualStepRequired, load_adapter
 from tgzr.orgs.org.members import PERM_MEMBERS_ADMIN
 from tgzr.orgs.org.module_ops import ModuleOps, OpResult, supervisor_pid
 from tgzr.orgs.org.modules.api import CommandRejected
@@ -302,7 +300,6 @@ async def root() -> None:
                 "/blobs": blobs_page,
                 "/links": links_page,
                 "/publishers": publishers_page,
-                "/roles": roles,
                 "/members": members,
                 "/modules": modules,
                 "/login": login,
@@ -333,29 +330,27 @@ class Shell:
         if p is not None:
             with self.nav:
                 ui.link("Overview", "/").mark("nav-overview")
-                if p.allows(PERM_EVENTS_READ):
+                if org().allows(p, PERM_EVENTS_READ):
                     ui.link("Events", "/events").mark("nav-events")
-                if p.allows("entities:read"):
+                if org().allows(p, "entities:read"):
                     ui.link("Entities", "/entities").mark("nav-entities")
-                if p.allows("access:admin"):
+                if org().allows(p, "access:admin"):
                     ui.link("Access", "/access").mark("nav-access")
-                if p.allows(PERM_FOLLOWERS_ADMIN):
+                if org().allows(p, PERM_FOLLOWERS_ADMIN):
                     ui.link("Followers", "/followers").mark("nav-followers")
-                if p.allows(PERM_SERVICES_ADMIN):
+                if org().allows(p, PERM_SERVICES_ADMIN):
                     ui.link("Services", "/services").mark("nav-services")
-                if p.allows(PERM_SECRETS_ADMIN):
+                if org().allows(p, PERM_SECRETS_ADMIN):
                     ui.link("Secrets", "/secrets").mark("nav-secrets")
-                if p.allows(PERM_BLOBS_READ):
+                if org().allows(p, PERM_BLOBS_READ):
                     ui.link("Blobs", "/blobs").mark("nav-blobs")
-                if p.allows(PERM_ROLES_ADMIN):
-                    ui.link("Roles", "/roles").mark("nav-roles")
-                if p.allows(PERM_MEMBERS_ADMIN):
+                if org().allows(p, PERM_MEMBERS_ADMIN):
                     ui.link("Members", "/members").mark("nav-members")
-                if p.allows(PERM_LINKS_ADMIN):
+                if org().allows(p, PERM_LINKS_ADMIN):
                     ui.link("Links", "/links").mark("nav-links")
-                if p.allows(PERM_PUBLISHERS_ADMIN):
+                if org().allows(p, PERM_PUBLISHERS_ADMIN):
                     ui.link("Publishers", "/publishers").mark("nav-publishers")
-                if p.allows(PERM_MODULES_ADMIN):
+                if org().allows(p, PERM_MODULES_ADMIN):
                     ui.link("Modules", "/modules").mark("nav-modules")
 
     def sign_out(self) -> None:
@@ -373,15 +368,10 @@ def _shell() -> Shell | None:
 
 
 async def _guard() -> Principal | None:
-    """Principal with an org role, else render why not (or go to login)."""
+    """The signed-in member's principal, else go to login."""
     p = await current_principal()
     if p is None:
         ui.navigate.to("/login")
-        return None
-    if not p.roles:
-        ui.label(
-            f"Signed in as {p.subject}, but your membership has no org role. Ask an org admin to give you one."
-        ).classes("text-negative").mark("no-role")
         return None
     return p
 
@@ -511,7 +501,7 @@ async def entities_page() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(ENT_READ):
+    if not org().allows(p, ENT_READ):
         ui.label(f"Forbidden: needs {ENT_READ}").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -597,7 +587,7 @@ async def entities_page() -> None:
                 with ui.row().classes("items-center gap-2"):
                     ui.icon(t.icon or DEFAULT_TYPE_ICON).classes("text-xl").mark(f"type-icon-{t.name}")
                     ui.label(f"{t.name}: {t.title} (under {parents})").mark(f"type-{t.name}")
-                    if p.allows(ENT_ADMIN):
+                    if org().allows(p, ENT_ADMIN):
                         ui.button(icon="edit", on_click=lambda _e=None, t=t: edit_type(t)).props(
                             "flat dense round size=sm"
                         ).tooltip("Edit the type").mark(f"edit-type-{t.name}")
@@ -626,7 +616,7 @@ async def entities_page() -> None:
                     ui.button("Copy ID", icon="content_copy", on_click=copy_id).props("flat dense").tooltip(
                         f"Copies entity:{r.id}, the object to give the Access page"
                     ).mark(f"copy-id-{r.code}")
-                    if p.allows("entities:write") and not r.archived:
+                    if org().allows(p, "entities:write") and not r.archived:
 
                         async def archive(r: Any = r) -> None:
                             if await execute("entities.Entity", "archive", {}, r.id):
@@ -714,7 +704,7 @@ async def entities_page() -> None:
     ui.label("Tree").classes("text-lg mt-4")
     await tree_view()
     await settings_view()
-    if p.allows("entities:write"):
+    if org().allows(p, "entities:write"):
         ui.label("New entity here").classes("text-lg mt-4")
         with ui.row().classes("items-end gap-2"):
             etype = ui.input("Type").mark("new-entity-type")
@@ -733,7 +723,7 @@ async def entities_page() -> None:
                     tree_view.refresh()
 
             ui.button("Create", on_click=create).mark("new-entity-create")
-    if p.allows(ENT_ADMIN):
+    if org().allows(p, ENT_ADMIN):
         ui.label("New entity type").classes("text-lg mt-4")
         with ui.row().classes("items-end gap-2"):
             tname = ui.input("Name").mark("new-type-name")
@@ -784,7 +774,7 @@ async def access_page() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows("access:admin"):
+    if not org().allows(p, "access:admin"):
         ui.label("Forbidden: needs access:admin").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -805,6 +795,90 @@ async def access_page() -> None:
             return False
         return True
 
+    # V3-D84: what admins review first, the relations on org:self and what they grant.
+    @ui.refreshable
+    async def org_relations_view() -> None:
+        from tgzr.orgs.contract import NoParams
+
+        rows = await run.io_bound(
+            n.queries.run, p, "access", "org_relations", NoParams(), n.store.max_position() or None
+        )
+        with ui.column().classes("w-full gap-2").mark("org-relations"):
+            for r in rows or []:
+                with ui.card().classes("w-full").mark(f"org-relation-{r.relation}"):
+                    with ui.row().classes("items-center gap-2"):
+                        ui.label(r.title).classes("font-medium")
+                        ui.label(f"org:self#{r.relation}").classes("font-mono text-xs opacity-70")
+                        ui.chip(r.module).props("dense outline")
+                        if not r.installed:
+                            ui.chip("relation not installed", color="warning").props("dense").mark(
+                                f"not-installed-{r.relation}"
+                            )
+                    if r.description:
+                        ui.label(r.description).classes("text-sm opacity-70")
+                    if r.relation == "admin":
+                        grants = "every permission"
+                    else:
+                        grants = ", ".join(
+                            g.permission + (" (override)" if g.overridden else "") for g in r.permissions
+                        )
+                    ui.label(f"Grants: {grants or 'nothing bound'}").classes("text-sm")
+                    with ui.row().classes("items-center gap-1"):
+                        for subject in r.holders:
+
+                            async def revoke(rel: str = r.relation, subject: str = subject) -> None:
+                                payload = {"object": "org:self", "relation": rel, "subject": subject}
+                                if await execute("access.Tuple", "revoke", payload):
+                                    org_relations_view.refresh()
+
+                            ui.chip(subject, removable=True, on_value_change=revoke).props("dense").mark(
+                                f"holder-{r.relation}-{subject}"
+                            )
+                        if r.installed:
+                            new_subject = (
+                                ui.input(placeholder="group:td#member, user:<iss>|<sub>, service:<id>")
+                                .props("dense")
+                                .classes("w-80")
+                                .mark(f"grant-subject-{r.relation}")
+                            )
+
+                            async def grant_to(rel: str = r.relation, field: Any = new_subject) -> None:
+                                payload = {
+                                    "object": "org:self",
+                                    "relation": rel,
+                                    "subject": (field.value or "").strip(),
+                                }
+                                if await execute("access.Tuple", "grant", payload):
+                                    org_relations_view.refresh()
+
+                            ui.button(icon="add", on_click=grant_to).props("flat dense round").mark(
+                                f"grant-{r.relation}"
+                            )
+
+    @ui.refreshable
+    async def permissions_view() -> None:
+        from tgzr.orgs.contract import NoParams
+
+        rows = await run.io_bound(n.queries.run, p, "access", "permissions", NoParams(), n.store.max_position() or None)
+        with ui.column().classes("w-full gap-0").mark("permissions-view"):
+            for r in rows or []:
+                with ui.row().classes("w-full items-center gap-4 border-b").mark(f"permission-{r.permission}"):
+                    ui.label(r.permission).classes("font-mono text-sm w-72")
+                    ui.label(f"org: {', '.join(r.org) or '-'}").classes("text-sm w-72")
+                    ui.label(f"entity: {', '.join(r.entity) or '-'}").classes("text-sm w-48")
+                    if r.overridden:
+                        ui.chip("override", color="info").props("dense")
+
+    ui.label("Org relations").classes("text-lg")
+    ui.label(
+        "Org-level permissions come through relations on org:self, built in or declared by modules. "
+        "Org admins hold every permission."
+    ).classes("opacity-70")
+    await org_relations_view()
+    with ui.expansion("Permissions: the relations granting each one").classes("w-full").mark("permissions"):
+        await permissions_view()
+
+    ui.label("Tuples on an object").classes("text-lg mt-4")
     with ui.row().classes("items-end gap-2"):
         obj = ui.input("Object", value="org:self").classes("w-96").mark("access-object")
 
@@ -905,7 +979,7 @@ async def followers() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_FOLLOWERS_ADMIN):
+    if not org().allows(p, PERM_FOLLOWERS_ADMIN):
         ui.label(f"Forbidden: needs {PERM_FOLLOWERS_ADMIN}").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -968,7 +1042,7 @@ async def events() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_EVENTS_READ):
+    if not org().allows(p, PERM_EVENTS_READ):
         ui.label(f"Forbidden: needs {PERM_EVENTS_READ}").classes("text-negative").mark("forbidden")
         return
     store = org().store
@@ -1036,24 +1110,6 @@ async def events() -> None:
     await load(0)
 
 
-async def roles() -> None:
-    """Org roles (D46): the built-in 'org' module's remote_ui page."""
-    from tgzr.libs.nice.tools.remote_ui import RemoteRenderer
-
-    p = await _guard()
-    if p is None:
-        return
-    if not p.allows(PERM_ROLES_ADMIN):
-        ui.label(f"Forbidden: needs {PERM_ROLES_ADMIN}").classes("text-negative").mark("forbidden")
-        return
-    renderer = RemoteRenderer(client=_api(), headers=_bearer)
-    try:
-        await renderer.render_url("/pages/org/admin", ui.column().classes("w-full").mark("roles-page"))
-    except Exception as e:  # HTTP error (with the API's detail), invalid document
-        log.warning("admin UI: roles page: %s", e)
-        ui.label(f"Cannot load the roles page: {e}").classes("text-negative").mark("roles-error")
-
-
 async def members() -> None:
     """Org members (D52): the built-in 'org' module's remote_ui page."""
     from tgzr.libs.nice.tools.remote_ui import RemoteRenderer
@@ -1061,7 +1117,7 @@ async def members() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_MEMBERS_ADMIN):
+    if not org().allows(p, PERM_MEMBERS_ADMIN):
         ui.label(f"Forbidden: needs {PERM_MEMBERS_ADMIN}").classes("text-negative").mark("forbidden")
         return
     renderer = RemoteRenderer(client=_api(), headers=_bearer)
@@ -1073,23 +1129,24 @@ async def members() -> None:
 
 
 async def services() -> None:
-    """Service principals (V3-D12): list, register (with the IdP adapter), remove."""
+    """Service principals (V3-D12, V3-D55): list, register (the org issues the credential), remove.
+    Relations are granted to services on the Access page (``org:self#reactor@service:<id>``)."""
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_SERVICES_ADMIN):
+    if not org().allows(p, PERM_SERVICES_ADMIN):
         ui.label(f"Forbidden: needs {PERM_SERVICES_ADMIN}").classes("text-negative").mark("forbidden")
         return
     n = org()
     ui.label("Services").classes("text-2xl")
     ui.label(
-        "Services (reactors, integrations) call this org with OAuth client credentials of the org's "
-        "identity provider, and get the roles you give them."
+        "Services (reactors, integrations) call this org with a credential the org issues. Grant them "
+        "relations on the Access page (for example org:self#reactor@service:<id>)."
     ).classes("opacity-70")
 
     async def fresh_principal() -> Principal | None:
         q = await current_principal()  # re-validate before every action (fail closed)
-        if q is None or not q.allows(PERM_SERVICES_ADMIN):
+        if q is None or not n.allows(q, PERM_SERVICES_ADMIN):
             ui.notify(f"Your session ended or lost {PERM_SERVICES_ADMIN}", type="negative")
             return None
         return q
@@ -1119,22 +1176,13 @@ async def services() -> None:
             for r in found:
                 with ui.row().classes("w-full items-center gap-4 border-b py-1").mark(f"service-{r.id}"):
                     ui.label(r.name).classes("font-medium min-w-40")
+                    ui.label(f"service:{r.id}").classes("font-mono text-xs")
                     ui.label(r.client_id).classes("font-mono text-xs")
-                    ui.label(", ".join(r.roles) or "-").classes("min-w-32")
 
                     async def do_remove(r: Any = r) -> None:
                         q = await fresh_principal()
                         if q is None or not await execute(q, "remove", {}, r.id):
                             return
-                        from tgzr.orgs.org.service_tokens import ORG_ISSUER
-
-                        if r.issuer == ORG_ISSUER:  # an org-issued credential (V3-D55): no IdP client
-                            service_list.refresh()
-                            return
-                        try:
-                            await run.io_bound(load_adapter(n.settings).delete_client, r.client_id)
-                        except IdpAdapterError as e:
-                            ui.notify(f"The IdP client was not deleted: {e}", type="warning")
                         service_list.refresh()
 
                     ui.button("Remove", on_click=do_remove).props("flat dense color=negative").mark(f"remove-{r.id}")
@@ -1142,14 +1190,6 @@ async def services() -> None:
     ui.label("New service").classes("text-lg mt-4")
     with ui.row().classes("items-end gap-2"):
         name = ui.input("Name").mark("service-name")
-        client_id = ui.input("IdP client id (deprecated; empty: the org issues the credential)").mark(
-            "service-client-id"
-        )
-        roles = (
-            ui.select(sorted(n.roles.snapshot()), multiple=True, label="Roles")
-            .classes("min-w-48")
-            .mark("service-roles")
-        )
         create_btn = ui.button("Register").mark("service-create")
     error = ui.label("").classes("text-negative").mark("service-error")
 
@@ -1158,68 +1198,27 @@ async def services() -> None:
         q = await fresh_principal()
         if q is None:
             return
-        if not (client_id.value or "").strip():
-            # V3-D55: a credential issued by the org, shown once; nothing in the IdP.
-            from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_client_id, new_secret
+        # V3-D55: a credential issued by the org, shown once; nothing in the IdP.
+        from tgzr.orgs.org.service_tokens import hash_secret, new_client_id, new_secret
 
-            cid, secret = new_client_id(), new_secret()
-            register = {
-                "name": name.value or "",
-                "issuer": ORG_ISSUER,
-                "client_id": cid,
-                "roles": list(roles.value or []),
-            }
-            try:
-                res = await run.io_bound(n.commands.execute, q, "org.Service", "register", register, None)
-                payload = {"secret_hash": hash_secret(secret)}
-                await run.io_bound(n.commands.execute, q, "org.Service", "issue_credential", payload, res.aggregate_id)
-            except (CommandRejected, Forbidden, ValidationError) as e:
-                error.set_text(str(e))
-                return
-            name.value, roles.value = "", []
-            service_list.refresh()
-            with ui.dialog().props("persistent") as dialog, ui.card().classes("gap-2"):
-                ui.label("Service credential").classes("text-lg")
-                ui.label("Copy the secret now: it will not be shown again.").classes("text-warning")
-                ui.input("Client id", value=cid).props("readonly").classes("w-[36rem] font-mono").mark("new-client-id")
-                ui.input("Client secret", value=secret).props("readonly").classes("w-[36rem] font-mono").mark(
-                    "new-secret"
-                )
-                ui.button("Close", on_click=dialog.close).props("flat")
-            dialog.open()
-            return
+        cid, secret = new_client_id(), new_secret()
+        register = {"name": name.value or "", "client_id": cid}
         try:
-            client = await run.io_bound(
-                load_adapter(n.settings).create_client,
-                name.value or "",
-                n.settings.oidc_audience,
-                client_id.value or None,
-            )
-        except ManualStepRequired as e:
-            error.set_text(e.instructions)
-            return
-        except IdpAdapterError as e:
+            res = await run.io_bound(n.commands.execute, q, "org.Service", "register", register, None)
+            payload = {"secret_hash": hash_secret(secret)}
+            await run.io_bound(n.commands.execute, q, "org.Service", "issue_credential", payload, res.aggregate_id)
+        except (CommandRejected, Forbidden, ValidationError) as e:
             error.set_text(str(e))
             return
-        payload = {
-            "name": name.value or "",
-            "issuer": n.settings.oidc_issuer,
-            "client_id": client.client_id,
-            "subject": client.subject,
-            "roles": list(roles.value or []),
-        }
-        if not await execute(q, "register", payload, None):
-            return
-        name.value, client_id.value, roles.value = "", "", []
+        name.value = ""
         service_list.refresh()
-        if client.client_secret is not None:
-            secret = client.client_secret.get_secret_value()
-            with ui.dialog().props("persistent") as dialog, ui.card().classes("gap-2"):
-                ui.label("Client secret").classes("text-lg")
-                ui.label("Copy it now: it will not be shown again.").classes("text-warning")
-                ui.input(value=secret).props("readonly").classes("w-[36rem] font-mono").mark("new-secret")
-                ui.button("Close", on_click=dialog.close).props("flat")
-            dialog.open()
+        with ui.dialog().props("persistent") as dialog, ui.card().classes("gap-2"):
+            ui.label("Service credential").classes("text-lg")
+            ui.label("Copy the secret now: it will not be shown again.").classes("text-warning")
+            ui.input("Client id", value=cid).props("readonly").classes("w-[36rem] font-mono").mark("new-client-id")
+            ui.input("Client secret", value=secret).props("readonly").classes("w-[36rem] font-mono").mark("new-secret")
+            ui.button("Close", on_click=dialog.close).props("flat")
+        dialog.open()
 
     create_btn.on_click(create)
     ui.label("Services").classes("text-lg mt-4")
@@ -1270,7 +1269,7 @@ async def secrets_page() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_SECRETS_ADMIN):
+    if not org().allows(p, PERM_SECRETS_ADMIN):
         ui.label(f"Forbidden: needs {PERM_SECRETS_ADMIN}").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -1421,7 +1420,7 @@ async def blobs_page() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_BLOBS_READ):
+    if not org().allows(p, PERM_BLOBS_READ):
         ui.label(f"Forbidden: needs {PERM_BLOBS_READ}").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -1434,7 +1433,7 @@ async def blobs_page() -> None:
     async def run_query(name: str, params: dict[str, Any]) -> dict[str, Any] | None:
         error.set_text("")
         q = await current_principal()  # re-validate before every read (fail closed)
-        if q is None or not q.allows(PERM_BLOBS_READ):
+        if q is None or not org().allows(q, PERM_BLOBS_READ):
             ui.notify(f"Your session ended or lost {PERM_BLOBS_READ}", type="negative")
             return None
         try:
@@ -1455,7 +1454,7 @@ async def links_page() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_LINKS_ADMIN):
+    if not org().allows(p, PERM_LINKS_ADMIN):
         ui.label(f"Forbidden: needs {PERM_LINKS_ADMIN}").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -1468,7 +1467,7 @@ async def links_page() -> None:
 
     async def fresh_principal() -> Principal | None:
         q = await current_principal()  # re-validate before every action (fail closed)
-        if q is None or not q.allows(PERM_LINKS_ADMIN):
+        if q is None or not org().allows(q, PERM_LINKS_ADMIN):
             ui.notify(f"Your session ended or lost {PERM_LINKS_ADMIN}", type="negative")
             return None
         return q
@@ -1623,7 +1622,7 @@ async def publishers_page() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_PUBLISHERS_ADMIN):
+    if not org().allows(p, PERM_PUBLISHERS_ADMIN):
         ui.label(f"Forbidden: needs {PERM_PUBLISHERS_ADMIN}").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -1649,7 +1648,7 @@ async def publishers_page() -> None:
 
         error.set_text("")
         q = await current_principal()
-        if q is None or not q.allows(PERM_PUBLISHERS_ADMIN):
+        if q is None or not org().allows(q, PERM_PUBLISHERS_ADMIN):
             ui.notify(f"Your session ended or lost {PERM_PUBLISHERS_ADMIN}", type="negative")
             return False
         stream = None if command == "set" else PUBLISHER_POLICY_STREAM_ID  # set creates the one policy stream
@@ -1768,9 +1767,9 @@ def _edge_result(r: EdgeRequirements, *, mark: str) -> None:
     """One edge_requirements answer (D48): its problems first, then the plugins."""
     bad = bool(r.conflicts or r.errors)
     cls = "bg-amber-100 dark:bg-amber-900" if bad else ""
-    roles = ", ".join(r.roles) or "no role"
+    who = ", ".join([*(f"group:{g}" for g in r.groups), *r.relations]) or "no group or relation"
     with ui.card().classes(f"w-full {cls}").mark(mark):
-        ui.label(f"{r.client} on {r.python_platform}, Python {r.python_version} ({roles})").classes("font-medium")
+        ui.label(f"{r.client} on {r.python_platform}, Python {r.python_version} ({who})").classes("font-medium")
         for c in r.conflicts:
             ui.label(f"Conflict between {', '.join(c.modules)} on {', '.join(c.packages)}").classes(
                 "text-negative"
@@ -1800,7 +1799,7 @@ async def modules() -> None:
     p = await _guard()
     if p is None:
         return
-    if not p.allows(PERM_MODULES_ADMIN):
+    if not org().allows(p, PERM_MODULES_ADMIN):
         ui.label(f"Forbidden: needs {PERM_MODULES_ADMIN}").classes("text-negative").mark("forbidden")
         return
     n = org()
@@ -1817,7 +1816,7 @@ async def modules() -> None:
 
     async def fresh_principal() -> Principal | None:
         q = await current_principal()
-        if q is None or not q.allows(PERM_MODULES_ADMIN):
+        if q is None or not org().allows(q, PERM_MODULES_ADMIN):
             ui.notify(f"Your session ended or lost {PERM_MODULES_ADMIN}", type="negative")
             return None
         return q
@@ -2018,8 +2017,13 @@ async def modules() -> None:
                 .classes("min-w-64")
                 .mark("edge-platform")
             )
-            edge_roles = (
-                ui.input("Roles", placeholder="comma-separated, e.g. member, editor").classes("grow").mark("edge-roles")
+            edge_groups = (
+                ui.input("Groups", placeholder="comma-separated, e.g. td, staff").classes("grow").mark("edge-groups")
+            )
+            edge_relations = (
+                ui.input("Org relations", placeholder="e.g. member, storage:manager")
+                .classes("grow")
+                .mark("edge-relations")
             )
             edge_btn = ui.button("Check", icon="rule").mark("edge-check")
         edge_out = ui.column().classes("w-full")
@@ -2034,10 +2038,11 @@ async def modules() -> None:
             except ValidationError as e:
                 ui.notify("; ".join(err["msg"] for err in e.errors()), type="warning", multi_line=True)
                 return
-            roles = frozenset(r for r in re.split(r"[\s,]+", edge_roles.value or "") if r)
+            groups = frozenset(g for g in re.split(r"[\s,]+", edge_groups.value or "") if g)
+            relations = frozenset(r for r in re.split(r"[\s,]+", edge_relations.value or "") if r)
             edge_btn.props("loading")
             try:
-                result = await run.io_bound(n.edge_requirements.get, query.edge_info(roles), refresh=True)
+                result = await run.io_bound(n.edge_requirements.get, query.edge_info(groups, relations), refresh=True)
             finally:
                 edge_btn.props(remove="loading")
             edge_out.clear()

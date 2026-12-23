@@ -127,23 +127,15 @@ class ClientCredentials:
         http: httpx.Client | None = None,
     ) -> ClientCredentials:
         """Credentials for ``org_url``: a credential issued by the org (client id
-        ``tgzr-svc-...``, V3-D55) is exchanged at its ``POST /services/token``; an
-        IdP client (V3-D12, deprecated) at its issuer, from its ``GET /info``."""
+        ``tgzr-svc-...``, V3-D55), exchanged at its ``POST /services/token``."""
+        if not client_id.startswith("tgzr-svc-"):
+            raise ValueError(
+                f"{client_id!r} is not a client id issued by an org (tgzr-svc-...): "
+                "ask the org admin for a service ('tgzr.orgs.org services create')"
+            )
         client = http or httpx.Client(timeout=10)
-        if client_id.startswith("tgzr-svc-"):
-            return cls(client_id, client_secret, token_url=f"{org_url.rstrip('/')}/services/token", http=client)
-        r = client.get(f"{org_url.rstrip('/')}/info")
-        r.raise_for_status()
-        auth: dict[str, Any] = r.json().get("auth") or {}
-        if not auth.get("issuer"):
-            raise LoginError(f"{org_url}/info publishes no auth issuer; pass issuer= or token_url= yourself")
         return cls(
-            client_id,
-            client_secret,
-            issuer=auth["issuer"],
-            audience=auth.get("audience"),
-            scope=scope,
-            http=client,
+            client_id, client_secret, token_url=f"{org_url.rstrip('/')}/services/token", scope=scope, http=client
         )
 
     # -- TokenSource -------------------------------------------------------

@@ -28,9 +28,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from tgzr.orgs.contract import CommandRef, DomainEvent, NoParams, NoPayload, QueryRef
+from tgzr.orgs.contract import CommandRef, DomainEvent, NoParams, NoPayload, OrgRelationRef, QueryRef
 
 __all__ = [
+    "MANAGER",
     "NAME_PATTERN",
     "NAMESPACE",
     "NAS",
@@ -64,6 +65,15 @@ __all__ = [
 ]
 
 NAMESPACE = "storage"
+
+# The org relation storage managers hold (V3-D84, module API 3.0; proposal under review):
+# org:self#storage:manager@group:td#member grants storage:admin without being an org admin.
+MANAGER = OrgRelationRef(
+    NAMESPACE,
+    "manager",
+    title="Storage managers",
+    description="Create, configure and delete storages, and grant their use.",
+)
 NAME_PATTERN = r"^[a-z][a-z0-9_-]{1,40}$"
 TYPE_NAME_PATTERN = r"^[a-z][a-z0-9_]{1,40}$"
 OBJECT_TYPE = "storage:storage"  # the module's access object type (relation "user")

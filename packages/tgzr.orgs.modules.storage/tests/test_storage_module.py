@@ -39,7 +39,7 @@ fake_module = Module(
     namespace="storage_fake",
     version="1.0.0",
     publisher="platform",
-    org_api=">=2.1,<3",
+    org_api=">=3,<4",
     requires=("storage",),
     contributes={"storage.types": [StorageTypeProvider(FAKE, _issue)]},
 )
@@ -171,7 +171,7 @@ def test_two_modules_with_one_type_name_are_named(org_settings):
         namespace="storage_twin",
         version="1.0.0",
         publisher="platform",
-        org_api=">=2.1,<3",
+        org_api=">=3,<4",
         requires=("storage",),
         contributes={"storage.types": [StorageTypeProvider(contract.NAS, _issue)]},
     )

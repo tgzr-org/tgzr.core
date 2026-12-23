@@ -94,7 +94,7 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2.4,<3",
+    org_api=">=3,<4",
     requires=("entities", "terms"),
     description="Conversations about entities: messages, mentions, reactions, replies and threads",
     migrations=Path(__file__).parent / "migrations",

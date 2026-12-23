@@ -34,7 +34,7 @@ class RenderForm(BaseModel):
 
 
 def build_host() -> NiceApp:
-    host = NiceApp("host", client_api=">=3.2,<4")
+    host = NiceApp("host", client_api=">=4,<5")
     host.action_context("bar", kind="toolbar", item=EntityRef, selection="many", title="Bar")
     host.action_context("menu", kind="menu", item=EntityRef)
     host.action_context("slot", kind="widget", item=EntityRef)
@@ -82,7 +82,7 @@ def build_package(calls: list) -> ActionPackage:
 def setup():
     calls: list = []
     host = build_host()
-    contributor = NiceApp("contrib", client_api=">=3.2,<4")
+    contributor = NiceApp("contrib", client_api=">=4,<5")
 
     @contributor.action("first", title="First", contexts=["host.bar"], group="b", order=200)
     def first(ctx: ActionCtx) -> ActionResult:
@@ -249,7 +249,7 @@ class TileOptions(BaseModel):
 
 
 def test_a_widget_is_offered_for_an_item_in_its_contexts():
-    app = NiceApp("tiles", client_api=">=3.3,<4")
+    app = NiceApp("tiles", client_api=">=4,<5")
     app.action_context("rows", kind="menu", item=EntityRef)
 
     @app.widget(
@@ -275,7 +275,7 @@ def test_a_widget_is_offered_for_an_item_in_its_contexts():
 
 
 def test_an_offered_widget_declares_all_its_parts():
-    app = NiceApp("tiles2", client_api=">=3.3,<4")
+    app = NiceApp("tiles2", client_api=">=4,<5")
     with pytest.raises(ValueError, match="together"):
         app.widget("a", options=TileOptions, item=EntityRef, offered_in=["x.y"])
     with pytest.raises(ValueError, match="options model"):

@@ -21,7 +21,7 @@ from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import reactors as contract
 from tgzr.orgs.contract.builtins.reactors import DeclareReactor, ReactorHeartbeat, ReactorRow, UpdateReactor
 from tgzr.orgs.org.auth import PERM_SERVICES_ADMIN, PERM_SERVICES_READ, Forbidden, Principal
-from tgzr.orgs.org.builtin.roles import module
+from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.builtin.services import org_services
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAggregate, Projection, QueryCtx, event
 

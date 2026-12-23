@@ -12,6 +12,7 @@ from typing import Any
 from packaging.version import Version
 from sqlalchemy import Column, DateTime, MetaData, String, Table, delete, insert, select, update
 from tgzr.orgs.eventstore import EventFilter, EventStore, FollowerScheduler, SqlKeyStore
+from tgzr.orgs.eventstore.schema import followers
 from tgzr.orgs.org import CLIENT_API_VERSION, MODULE_API_VERSION, __version__, migrations
 from tgzr.orgs.org.access import (
     BUILTIN_MODEL,
@@ -24,7 +25,7 @@ from tgzr.orgs.org.access import (
     parse_object,
     principal_subjects,
 )
-from tgzr.orgs.org.auth import Authenticator, Forbidden, Principal, system_principal
+from tgzr.orgs.org.auth import AUTHENTICATED, Authenticator, Forbidden, Principal, system_principal
 from tgzr.orgs.org.blobs import BlobStoreUnavailable, LocalBlobStore
 from tgzr.orgs.org.builtin import BUILTIN_MODULES
 from tgzr.orgs.org.builtin.edge_requirements import EdgeRequirementsService
@@ -33,10 +34,9 @@ from tgzr.orgs.org.db import make_engine
 from tgzr.orgs.org.members import MEMBERS_ACTOR, MEMBERS_PROJECTION, PERM_MEMBERS_ADMIN, MemberBook, Membership
 from tgzr.orgs.org.modules.api import Module
 from tgzr.orgs.org.modules.loader import ModuleRegistry, build_registry
-from tgzr.orgs.org.projections import ModuleProjectionFollower, ProjectionManager, projection_positions
+from tgzr.orgs.org.projections import ModuleProjectionFollower, ProjectionManager
 from tgzr.orgs.org.reactions import ReactionFollower, ReactionManager
-from tgzr.orgs.org.roles import ROLES_PROJECTION, RoleBook
-from tgzr.orgs.org.settings import OBSOLETE_SETTINGS, OIDC_SCOPES, OrgSettings, obsolete_settings
+from tgzr.orgs.org.settings import OIDC_SCOPES, OrgSettings
 
 log = logging.getLogger(__name__)
 
@@ -53,18 +53,26 @@ installed_modules = Table(
 TREE_PROJECTION = "entities.tree"  # keeps the access closure index (V3-D17)
 
 
+# The subjects a module's org relation takes (V3-D84): no "*", no includes or inheritance.
+ORG_RELATION_SUBJECTS = ["user", "service", "link", "userset"]
+
+
 def access_model_of(registry: ModuleRegistry) -> AuthorizationModel:
     """The built-in access model with the object types the loaded modules declare
-    (``Module.access_types``, V3-D63), named ``<namespace>:<type>``."""
+    (``Module.access_types``, V3-D63), named ``<namespace>:<type>``, and their org
+    relations (``Module.org_relations``, V3-D84), named ``<namespace>:<name>`` on ``org``."""
     model = BUILTIN_MODEL
     for ns, lm in registry.modules.items():
         declared = lm.module.access_types
-        if declared:
-            types = {
-                f"{ns}:{t}": ObjectTypeDef(relations={r: RelationDef(types=list(kinds)) for r, kinds in rels.items()})
-                for t, rels in declared.items()
-            }
-            model = model.extend(ns, types=types)
+        types = {
+            f"{ns}:{t}": ObjectTypeDef(relations={r: RelationDef(types=list(kinds)) for r, kinds in rels.items()})
+            for t, rels in declared.items()
+        }
+        rels = {
+            "org": {ref.relation: RelationDef(types=list(ORG_RELATION_SUBJECTS)) for ref in lm.module.org_relations}
+        }
+        if types or rels["org"]:
+            model = model.extend(ns, types=types, relations=rels if rels["org"] else None)
     return model
 
 
@@ -151,9 +159,6 @@ class Org:
             mctx._projections = self.projections
             mctx._read_engine = self.read_engine
             mctx._org = self  # QueryCtx.visible reads the access index through it
-        # Effective org roles (D46), reloaded as soon as the roles projection moves.
-        self.roles = RoleBook(settings.role_permissions, self.read_engine)
-        self.projections.get(ROLES_PROJECTION).on_advance.append(self.roles.refresh)
         for builtin in BUILTIN_MODULES:
             self.commands.module_context(builtin.namespace).org = self
         self.edge_requirements = EdgeRequirementsService(settings, self.registry)
@@ -207,7 +212,6 @@ class Org:
             jwks_fetch=jwks_fetch,
             userinfo_fetch=userinfo_fetch,
             services=self.service_book,
-            roles=self.roles,
             members=self.members,
             links=self.link_book,
         )
@@ -228,6 +232,7 @@ class Org:
         Bindings(self.declared_bindings).validate(self.access_model)
         self._bindings: tuple[int, Bindings] | None = None
         self.commands.access_check = self._access_check
+        self.pages.access_check = self._access_check
         self.blobs = None
         if settings.blob_store == "local":
             self.blobs = LocalBlobStore(settings.blob_dir, settings.max_blob_bytes)
@@ -261,12 +266,42 @@ class Org:
         with self.engine.connect() as conn:
             return {r.namespace: r.version for r in conn.execute(select(installed_modules))}
 
+    def check_log_format(self) -> None:
+        """Refuse a log written before 0.400 (V3-D85: no org is carried over): a log that is
+        not empty must begin with ``org.Log.Started``. A database without a log yet passes."""
+        from tgzr.orgs.contract.builtins.org import LOG_FORMAT, LOG_STARTED
+
+        try:
+            first = self.store.read(after=0, limit=1)
+        except Exception:  # noqa: BLE001 - no event tables yet: a new database
+            return
+        if not first:
+            return
+        ev = first[0]
+        if ev.event_type != LOG_STARTED or int(ev.data.get("format", 0)) != LOG_FORMAT:
+            raise OrgError(
+                "This org's log was written before tgzr 0.400 and cannot be used: 0.400 carries no org "
+                "over. Create a new org ('tgzr.orgs.org init' in a new folder, then 'migrate') and set it "
+                "up again."
+            )
+
+    def _start_log(self) -> None:
+        from tgzr.orgs.contract.builtins.org import LOG_FORMAT
+
+        self.commands.execute(
+            system_principal("org", ("org:log:start",)),
+            "org.Log",
+            "start",
+            {"format": LOG_FORMAT, "version": __version__},
+        )
+
     def migrate(self) -> list[str]:
         """Bring core and every loaded module up to date. A module whose
         version changed runs its migrations, then rebuilds the projections it
         marks in ``rebuild_on_upgrade``. Downgrades are refused (restore a
         backup instead). Returns human-readable actions."""
         actions: list[str] = []
+        self.check_log_format()
         migrations.upgrade(self.engine, "core", migrations.CORE_VERSIONS)
         installed = self._installed_versions()
         for ns, lm in self.registry.modules.items():  # registry is in dependency order
@@ -299,6 +334,9 @@ class Org:
                     f"upgraded {ns} {old} -> {m.version}"
                     + (f", rebuilt {', '.join(m.rebuild_on_upgrade)}" if m.rebuild_on_upgrade else "")
                 )
+        if self.store.max_position() == 0:
+            self._start_log()
+            actions.append("started the log (format 1)")
         return actions
 
     def drop_module(self, namespace: str, migrations_dir: Any = None) -> None:
@@ -306,12 +344,13 @@ class Org:
         if migrations_dir:
             migrations.downgrade_to_base(self.engine, namespace, migrations_dir)
         with self.engine.begin() as conn:
-            conn.execute(delete(projection_positions).where(projection_positions.c.name.like(f"{namespace}.%")))
+            conn.execute(delete(followers).where(followers.c.name.like(f"{namespace}.%")))
             conn.execute(delete(installed_modules).where(installed_modules.c.namespace == namespace))
 
     # -- lifecycle -----------------------------------------------------
 
     def start(self) -> None:
+        self.check_log_format()
         pending = self.pending_migrations()
         if pending:
             raise OrgError(f"Pending migrations for: {', '.join(pending)}. Run 'tgzr.orgs.org migrate'.")
@@ -329,8 +368,6 @@ class Org:
         self.bootstrap_admin()
         self.seed_entity_types()
         self.seed_access()
-        for name in obsolete_settings():
-            log.warning("%s is ignored: %s", name, OBSOLETE_SETTINGS[name])
         self.followers.start()
         self._started = True
         self.links.start()
@@ -345,22 +382,30 @@ class Org:
             log.info("entity types from the %r template: %s", self.settings.entity_template, ", ".join(defined))
         return defined
 
-    def seed_access(self) -> bool:
-        """Write ``org:self#member@*`` (every active member is an org member) once."""
-        from tgzr.orgs.contract.builtins.access import tuple_stream_id
+    def seed_access(self) -> list[str]:
+        """Write each tuple of ``TGZR_ORG_ACCESS_SEED`` once (V3-D84). A tuple whose stream
+        ever existed is skipped, even after a revoke. A tuple naming a relation the access
+        model lacks (its module is not installed) waits, logged, for a later start.
+        Returns the tuples written."""
         from tgzr.orgs.eventstore import EventFilter
+        from tgzr.orgs.org.access.tuples import TupleSyntaxError, parse_tuple
 
-        if self.store.read(
-            after=0, limit=1, filter=EventFilter.of(stream_ids=[tuple_stream_id("org:self", "member", "*")])
-        ):
-            return False
-        self.commands.execute(
-            system_principal("access-seed"),
-            "access.Tuple",
-            "grant",
-            {"object": "org:self", "relation": "member", "subject": "*"},
-        )
-        return True
+        written = []
+        for text in self.settings.access_seed:
+            try:
+                t = parse_tuple(text.strip())
+            except TupleSyntaxError as e:
+                raise OrgError(f"TGZR_ORG_ACCESS_SEED: {e}") from None
+            type_name = t.object.type
+            if type_name not in self.access_model.types or t.relation not in self.access_model.relations_of(type_name):
+                log.info("access seed: %s waits: the access model has no %s#%s yet", t, type_name, t.relation)
+                continue
+            if self.store.read(after=0, limit=1, filter=EventFilter.of(stream_ids=[t.stream_id])):
+                continue
+            self.commands.execute(system_principal("access-seed"), "access.Tuple", "grant", t.data())
+            log.info("access seed: wrote %s", t)
+            written.append(str(t))
+        return written
 
     # -- access ----------------------------------------------------------
 
@@ -400,17 +445,15 @@ class Org:
         if principal.kind == "link":
             return principal_subjects(link_id=principal.link_id)
         if principal.kind == "user":
-            own = principal_subjects(issuer=principal.issuer, subject=principal.subject, member=True)
-            # Roles act as groups (entities-and-access.md "Roles become groups"): a member
-            # with role R is in group:R, so relations can be granted to role groups.
-            return own + [f"group:{r}#member" for r in sorted(principal.roles)]
+            return principal_subjects(issuer=principal.issuer, subject=principal.subject, member=True)
         return []
 
     def subject_sets(self, conn: Any, principal: Principal) -> frozenset[str]:
         return self.access_index.subject_sets(conn, self.subjects_of(principal))
 
     def access_summary(self, principal: Principal) -> dict[str, list[str]]:
-        """The principal's groups and relations on ``org:self`` (``GET /me``)."""
+        """The principal's groups, relations on ``org:self`` and the permissions those
+        relations grant on ``org:self`` (``GET /me``, V3-D84). An admin holds ``*``."""
         from sqlalchemy import select
         from tgzr.orgs.org.access.closure import access_closure as c
 
@@ -427,20 +470,29 @@ class Org:
                 if sets
                 else []
             )
+            bindings = self.bindings(conn)
         groups = sorted({s.split("#", 1)[0].removeprefix("group:") for s in sets if s.startswith("group:")})
-        return {"groups": groups, "relations": sorted(rels)}
+        if principal.kind == "system":
+            perms = sorted(principal.permissions)
+        elif "admin" in rels:
+            perms = ["*"]
+        else:
+            held = set(rels)
+            perms = sorted(p for p in bindings.permissions() if held & set(bindings.relations_for(p, "org")))
+        return {"groups": groups, "relations": sorted(rels), "permissions": perms}
 
     def decide(self, principal: Principal, permission: str, obj: str = "org:self", conn: Any = None) -> Decision:
         """May ``principal`` use ``permission`` on ``obj``?
 
-        Transitional rule (M3, recorded in the handoff): a permission the principal's
-        org roles grant is granted on every object, as in M2; otherwise the relations
-        on the object decide (the closure index, with the permission's bindings).
-        System principals have only their role permissions.
+        The relations on the object decide (the closure index, with the permission's
+        bindings; ``org:self#admin`` grants everything), V3-D84. System principals have
+        only their fixed permissions.
         """
-        if principal.allows(permission):
-            return Decision(True, f"{permission}: granted org-wide by role(s) {', '.join(sorted(principal.roles))}")
+        if permission == AUTHENTICATED:
+            return Decision(True, "authenticated")
         if principal.kind == "system":
+            if principal.allows(permission):
+                return Decision(True, f"{permission}: a permission of system principal {principal.subject}")
             return Decision(False, f"{permission} is not among this system principal's permissions")
         try:
             parse_object(obj)
@@ -450,6 +502,14 @@ class Org:
             with self.read_engine.connect() as c:
                 return self.decide(principal, permission, obj, c)
         return self.access_index.check(conn, self.subjects_of(principal), permission, obj, self.bindings(conn))
+
+    def allows(self, principal: Principal, permission: str, obj: str = "org:self") -> bool:
+        """``decide(...).allowed``: the UIs' and routes' check."""
+        return bool(self.decide(principal, permission, obj).allowed)
+
+    def require(self, principal: Principal, permission: str, obj: str = "org:self") -> None:
+        """Raise :class:`Forbidden` naming the permission and the object unless ``decide`` allows it."""
+        self._access_check(principal, permission, obj)
 
     def _access_check(self, principal: Principal, permission: str, obj: str) -> None:
         decision = self.decide(principal, permission, obj)
@@ -464,13 +524,14 @@ class Org:
         return bool(self.store.read(after=0, limit=1, filter=flt))
 
     def bootstrap_admin(self) -> str | None:
-        """Invite ``admin_email`` as ``admin`` when the org has no members
-        (D52). Returns the new member's id, or None."""
+        """Invite ``admin_email`` into the group ``admins`` when the org has no members
+        (D52, V3-D84; the default seed makes ``admins`` org admins). Returns the new
+        member's id, or None."""
         email = (self.settings.admin_email or "").strip()
         if not email or self.has_members():
             return None
         who = system_principal(MEMBERS_ACTOR, (PERM_MEMBERS_ADMIN, "*"))
-        res = self.commands.execute(who, "org.Member", "invite", {"email": email, "roles": ["admin"]})
+        res = self.commands.execute(who, "org.Member", "invite", {"email": email, "groups": ["admins"]})
         log.info("invited the bootstrap admin %s (TGZR_ORG_ADMIN_EMAIL)", email.lower())
         return res.aggregate_id
 

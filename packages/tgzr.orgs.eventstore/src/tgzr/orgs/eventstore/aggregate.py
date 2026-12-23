@@ -213,10 +213,6 @@ class OrgAggregate:
     def pending_events(self) -> list[DomainEvent]:
         return list(self._tgzr_pending)
 
-    @property
-    def _pending_events(self) -> list[DomainEvent]:  # V2 name used by the command bus
-        return self._tgzr_pending
-
     def access_object(self) -> str:
         """The object read access to this aggregate's events is checked on.
         ``org:self`` by default; entity extensions return ``entity:<id>`` (M3)."""

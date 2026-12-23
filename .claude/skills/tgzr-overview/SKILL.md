@@ -43,14 +43,14 @@ credentials for services); typed calls come from each module's contract.
 | dead letter | An event a reaction (or reactor) failed on after its retries, parked for an admin to retry or resolve once the cause is fixed. |
 | page | A UI document (remote_ui JSON, no code) a module serves to clients. |
 | reactor | An external process authenticated as a service of the org (a credential issued by the org): it follows events over SSE and calls commands like any client, with automatic idempotency keys (at-least-once delivery, applied once). |
-| member | A person with an org membership and org **roles**. Roles grant **permissions** (`tasks:write`, `tasks:*`, `*`) org-wide; a member with role `R` is also in `group:R`. |
+| member | A person with an org membership (`org:self#member`, every active member with the default seed). What they may do comes from **relations**: on entities (inherited down the tree), on groups (`group:<id>#member`), and on `org:self` (`admin`, and relations modules declare, such as `storage:manager`). There are no roles (V3-D84). |
 | entity | A node of the org's typed tree (`project`, `episode`, `shot`, `task`…), from the built-in `entities` module. Types are data; modules extend a type with their own aggregate (`tasks.Assignment` on `task`, `extends=`). See `tgzr-entities-access`. |
 | relation | Access granted by a tuple `object#relation@subject` (`entity:<id>#viewer@user:<iss>\|<sub>`), inherited down the entity tree. A module's `permissions=` binds each permission to the relations granting it; the closure index answers checks in one query. See `tgzr-entities-access`. |
-| service | A **service principal** (reactor, integration) registered with `tgzr.orgs.org services create`, with roles. The org issues its credential (V3-D55: a client id and a secret shown once, exchanged at `POST /services/token` for short org-signed tokens); no identity provider client is needed. There are no org API tokens. |
+| service | A **service principal** (reactor, integration) registered with `tgzr.orgs.org services create`, holding relations like a member (`org:self#reactor@service:<id>`). The org issues its credential (V3-D55: a client id and a secret shown once, exchanged at `POST /services/token` for short org-signed tokens); no identity provider client is needed. There are no org API tokens. |
 | actor | Who caused an event: `<issuer>\|<subject>` for people, `<issuer>\|<client subject>` for services. |
 | personal data | Event fields declared `PERSONAL_FIELDS`: encrypted and erasable per person. |
 | link | A connection between two orgs on the same OIDC issuer (built-in module `links`): the requesting org acts **as an org** in the target, which grants it relations (`org:link:<id>`) and service connections. People are never linked: they are invited, or join through open membership (V3-D38). Either side unlinks at once. |
-| open membership | An org setting (`org.Membership`): any person of the org's issuer may sign in without an invitation and becomes a member with default roles. For service and community orgs (V3-D38). |
+| open membership | An org setting (`org.Membership`): any person of the org's issuer may sign in without an invitation and becomes a member, in the policy's groups. For service and community orgs (V3-D38). |
 | publisher policy | `org.PublisherPolicy`: the publishers (index URLs) the desktops an org manages accept when building any environment, including partner orgs' (V3-D26). Linking never implies publisher trust. |
 | publisher | Who ships a module. An org installs modules only from **trusted publishers**, each tied to one package index. `platform` is the tgzr publisher. |
 
@@ -65,7 +65,7 @@ credentials for services); typed calls come from each module's contract.
 | client | One org's UI process (`tgzr.edge.nice_client`), started by the agent in the org's UI environment and shown in the desktop. One per org; it does not know about other clients. |
 | context | The entity the user picked in the client's header (`app.context.entity`, `@app.on_context_change`), kept in the `manage/context` user document. |
 | Host service | What a NiceApp asks of its window (`tgzr.edge.nice_client.host.Host`): notify, rail badge, open links, file pickers, reveal; `desktop`, `browser` or `headless`. |
-| app plugin / NiceApp | A package with an entry point in `tgzr.edge.nice_client.plugins`, giving a `NiceApp` (`client_api=">=3,<4"`) with pages, header items, a menu, widgets and context handlers. |
+| app plugin / NiceApp | A package with an entry point in `tgzr.edge.nice_client.plugins`, giving a `NiceApp` (`client_api=">=4,<5"`) with pages, header items, a menu, widgets and context handlers. |
 | edge requirements | What a module asks the members' clients to install (`Module(edge_requirements=fn)`). This is how an org deploys NiceApps. |
 | user document | A named JSON document an app keeps for its user (`app.document(name, Model)`): its settings, a layout, the client's theme. A file in the app's folder of the home (`orgs/<org>/apps/<app>/documents/<name>.json`), synced with the org's built-in `user_documents` module (with live push over SSE), where it is identified by (member, app, name) and has a revision. Local first: when both sides changed, the org wins. |
 
@@ -102,7 +102,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.tools.devops` | developer tools: these skills (`tgzr.tools.devops skills sync`) |
 
 The source of each package is at `https://github.com/tgzr-org/<package name>`.
-The packages are published on the tgzr index `https://pi.alpha.tgzr.net/tgzr/beta`.
+The packages are published on the tgzr index `https://pi.public.tgzr.net/tgzr/beta`.
 
 ## Conventions across the code
 

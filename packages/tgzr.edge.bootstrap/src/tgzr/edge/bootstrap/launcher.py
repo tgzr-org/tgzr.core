@@ -19,7 +19,7 @@ from pathlib import Path
 __all__ = ["DESKTOP", "InstallLock", "SplashProcess", "install", "installed", "main", "wants_console"]
 
 DESKTOP = "tgzr.edge.desktop"
-DEFAULT_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta/+simple/"
+DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta/+simple/"
 # The desktop's commands (tgzr.edge.desktop.cli.AGENT_COMMANDS, which cannot be imported yet)
 # and PyApp's "self": they print to a console, never behind a splash.
 CONSOLE_COMMANDS = frozenset(

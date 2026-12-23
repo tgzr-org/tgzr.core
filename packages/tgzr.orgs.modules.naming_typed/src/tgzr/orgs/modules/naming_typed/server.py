@@ -30,7 +30,7 @@ module = Module(
     namespace="naming_typed",
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2.2,<3",
+    org_api=">=3,<4",
     description="The example naming scheme typed: <type>_<code> folders (V3-D64)",
     requires=("naming",),
     contributes={"naming.schemes": [TYPED]},

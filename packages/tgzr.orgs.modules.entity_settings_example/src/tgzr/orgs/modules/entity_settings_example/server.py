@@ -15,7 +15,7 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2,<3",
+    org_api=">=3,<4",
     description="Example: a color and a tag list per entity, inherited down the entity tree",
     # Whoever sees an entity may change its look (an example every member can try): entity
     # viewers, and members on the org root; reading stays settings:read. An org admin can

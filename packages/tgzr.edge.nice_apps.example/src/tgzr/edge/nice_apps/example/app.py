@@ -50,7 +50,7 @@ app = NiceApp(
     title="Example app",
     description="Showcases what a tgzr.edge.nice_client app can do: pages, header, menu and widgets.",
     icon="science",
-    client_api=">=3,<4",  # 3: the context, the Host service, the agent, OrgSession
+    client_api=">=4,<5",  # 3: the context, the Host service, the agent, OrgSession
     # Header and left drawer open (the defaults), the right drawer open too; every toggle icon shown.
     layout=ShellLayout(right_drawer=Panel(open=True)),
 )

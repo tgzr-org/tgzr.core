@@ -1,13 +1,13 @@
 """messages mailboxes: the recipients' deliveries and the senders' messages (V3-D45)
 
-Revision ID: messages_0001
+Revision ID: messages_0400
 Revises:
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "messages_0001"
+revision = "messages_0400"
 down_revision = None
 branch_labels = None
 depends_on = None

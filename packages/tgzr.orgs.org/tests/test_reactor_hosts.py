@@ -7,16 +7,14 @@ from fastapi.testclient import TestClient
 from org_conftest import ISSUER, member_token
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import AuthError, system_principal
-from tgzr.orgs.org.service_tokens import ORG_ISSUER, hash_secret, new_client_id, new_secret
+from tgzr.orgs.org.service_tokens import hash_secret, new_client_id, new_secret
 
 A = system_principal("test")
 
 
 def _service(org) -> str:
     cid = new_client_id()
-    sid = org.commands.execute(
-        A, "org.Service", "register", {"name": "bridge", "issuer": ORG_ISSUER, "client_id": cid, "roles": []}
-    ).aggregate_id
+    sid = org.commands.execute(A, "org.Service", "register", {"name": "bridge", "client_id": cid}).aggregate_id
     org.commands.execute(A, "org.Service", "issue_credential", {"secret_hash": hash_secret(new_secret())}, sid)
     org.catch_up()
     return sid

@@ -27,7 +27,7 @@ def register(client, token, name="Ada", email="ada@example.com"):
 def test_health_and_info_are_public(client):
     assert client.get("/health").json()["status"] == "ok"
     info = client.get("/info").json()
-    assert info["module_api"] == "2.4" and info["client_api"] == "3.8"
+    assert info["module_api"] == "3.0" and info["client_api"] == "4.0"
     assert {m["namespace"]: m["version"] for m in info["modules"]} == {
         "directory": tgzr.orgs.modules.directory.__version__,
         "org": "1.1.0",  # built in (D46; members D52)
@@ -105,8 +105,8 @@ def test_events_are_access_checked(client, issuer, org):
     ev = r.json()[0]
     assert ev["event_type"] == "directory.Person.Registered"
     assert ev["actor"] == "https://issuer.test|alice" and ev["app"] == "desktop-app"
-    # A member reads the events of the aggregates their roles may read, and those whose read
-    # permission is bound to a relation they hold (directory:read: every org member), nothing else.
+    # A member reads the events whose read permission is bound to a relation they hold
+    # (directory:read: every org member), nothing else.
     taskonly = member_token(org, issuer, "bob", "tasks_reader")
     # org:self#member@* (seeded at start) must be in the access closure first: it is
     # kept by the entities tree projection, which runs in the background here.
@@ -178,8 +178,19 @@ def test_me_reflects_membership(client, org, issuer):
     assert client.get("/me").status_code == 401
     me = client.get("/me", headers=bearer(member_token(org, issuer, "bob", "reader"))).json()
     assert me["subject"] == "bob" and me["issuer"] == "https://issuer.test" and me["app"] == "desktop-app"
-    assert me["roles"] == ["reader"]
-    assert me["permissions"] == ["directory:read", "entities:read", "tasks:read"]
+    assert me["groups"] == ["reader"] and me["relations"] == ["member"]
+    # What the modules bind to org#member by default (every active member with the default seed).
+    assert me["permissions"] == [
+        "access:read",
+        "avatar:read",
+        "directory:read",
+        "entities:read",
+        "environments:read",
+        "secrets:read",
+        "settings:read",
+        "tasks:read",
+        "terms:read",
+    ]
 
 
 def test_modules_describe_declarations_and_caller_permissions(client, issuer, org):
@@ -203,16 +214,8 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
     }
     assert mods["org"]["pages"] == [
         {
-            "name": "admin",
-            "description": "Manage org roles and the permissions they grant.",
-            "permission": "org:roles:admin",
-            "method": "GET",
-            "path": "/pages/org/admin",
-            "allowed": False,
-        },
-        {
             "name": "members",
-            "description": "Invite members, change their roles, suspend or remove them.",
+            "description": "Invite members (into groups), suspend or remove them. Group memberships change on\n    the Access page.",
             "permission": "org:members:admin",
             "method": "GET",
             "path": "/pages/org/members",
@@ -247,9 +250,10 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
     one = client.get("/modules/directory", headers=admin).json()
     assert all(c["allowed"] for c in one["commands"] + one["queries"])
     assert client.get("/modules/nope", headers=admin).status_code == 404
-    nobody = bearer(member_token(org, issuer, "eve", "tasks_reader"))
-    no_dir = client.get("/modules/directory", headers=nobody).json()
-    assert [a["allowed"] for a in no_dir["aggregates"]] == [False]
+    eve = bearer(member_token(org, issuer, "eve", "tasks_reader"))
+    eve_dir = client.get("/modules/directory", headers=eve).json()
+    assert [a["allowed"] for a in eve_dir["aggregates"]] == [True]  # directory:read: every member
+    assert not any(c["allowed"] for c in eve_dir["commands"])  # directory:write: editors and admins
 
     # Every advertised path is a real route.
     routes = set(client.get("/openapi.json").json()["paths"])

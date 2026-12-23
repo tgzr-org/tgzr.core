@@ -43,7 +43,7 @@ app = NiceApp(
     title="Native Apps",
     description="Run native apps such as Blender in an entity's context, through the plugins you install.",
     icon="apps",
-    client_api=">=3.2,<4",  # 3.2: actions (V3-D58)
+    client_api=">=4,<5",  # 3.2: actions (V3-D58)
 )
 host = app.require(Host)  # the folder picker for editable packages
 

@@ -27,5 +27,5 @@ def test_handles_are_typed_and_named_after_their_module():
         for ref in refs:
             assert ref.namespace == ns, ref
     assert org.invite_member.creates and org.invite_member.payload_model is org.InviteMember
-    assert org.InviteMember(email="a@b.c", roles="member, reader").roles == ["member", "reader"]  # type: ignore[arg-type]
+    assert org.InviteMember(email="a@b.c", groups="staff, td").groups == ["staff", "td"]  # type: ignore[arg-type]
     assert user_documents.list_documents.parse_result([]) == []

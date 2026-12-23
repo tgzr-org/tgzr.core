@@ -77,7 +77,8 @@ def check(reactor: Reactor[S], settings: S, session: OrgSession | None = None, n
     me = runner.me
     print(f"org     {settings.org_url}")
     print(f"actor   {runner.actor}  ({me.get('kind', '?')})")
-    print(f"roles   {', '.join(me.get('roles', [])) or '-'}")
+    print(f"groups  {', '.join(me.get('groups', [])) or '-'}")
+    print(f"org     {', '.join(me.get('relations', [])) or '-'}  (relations on org:self)")
     ok = True
     for permission, rules in sorted(reactor.needs().items()):
         has = grants(me.get("permissions", []), permission)

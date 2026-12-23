@@ -1,7 +1,6 @@
 """The access builtin wired into the org (M3 acceptance: relations on entities).
 
-Transitional rule (M3 handoff): permissions granted by a principal's org roles
-apply org-wide as in M2; relations decide for everyone else, on the object.
+Relations decide, on the object, for everyone (V3-D84: no roles, no transitional rule).
 """
 
 from __future__ import annotations
@@ -13,8 +12,8 @@ from tgzr.orgs.org.auth import Forbidden, Principal, system_principal
 A = system_principal("test")
 
 
-def user(sub: str, *permissions: str) -> Principal:
-    return Principal(issuer=ISSUER, subject=sub, app="test", permissions=frozenset(permissions))
+def user(sub: str) -> Principal:
+    return Principal(issuer=ISSUER, subject=sub, app="test")
 
 
 def subject(sub: str) -> str:
@@ -54,9 +53,10 @@ def test_a_project_viewer_sees_its_subtree_only(studio):
     assert codes(org.queries.run(bob, "entities", "children", {})) == ["P1"]
     assert codes(org.queries.run(bob, "entities", "search", {"text": "t"})) == ["t1"]
     assert codes(org.queries.run(bob, "entities", "children", {"parent_id": ids["p2"]})) == []
-    # Role holders keep seeing everything (transitional rule).
-    reader = user("dora", "entities:read")
-    assert codes(org.queries.run(reader, "entities", "children", {})) == ["P1", "P2"]
+    # An org admin sees everything.
+    grant(org, "org:self", "admin", subject("dora"))
+    org.catch_up()
+    assert codes(org.queries.run(user("dora"), "entities", "children", {})) == ["P1", "P2"]
 
 
 def test_viewers_cannot_write_and_the_refusal_names_the_entity(studio):
@@ -133,7 +133,9 @@ def test_invalid_tuples_and_bindings_are_rejected(studio):
 def test_the_tasks_board_is_filtered_by_relations(studio):
     org, ids = studio
     assert [r.code for r in org.queries.run(user("bob"), "tasks", "board", {})] == ["t1"]
-    assert sorted(r.code for r in org.queries.run(user("dora", "tasks:read"), "tasks", "board", {})) == ["t1", "t2"]
+    grant(org, "org:self", "admin", subject("dora"))
+    org.catch_up()
+    assert sorted(r.code for r in org.queries.run(user("dora"), "tasks", "board", {})) == ["t1", "t2"]
 
 
 def test_events_are_isolated_between_projects(studio, client, issuer):
@@ -155,9 +157,11 @@ def test_http_refusal_is_a_problem_naming_the_entity(studio, client, issuer):
     assert body["permission"] == "entities:write" and "editor" in body["detail"]
 
 
-def test_roles_act_as_groups(studio):
+def test_groups_are_stored_tuples(studio):
     org, ids = studio
-    gus = Principal(issuer=ISSUER, subject="gus", app="test", roles=frozenset({"compositors"}))
+    gus = user("gus")
+    grant(org, "group:compositors", "member", subject("gus"))
+    org.catch_up()
     with pytest.raises(Forbidden):
         org.commands.execute(gus, "entities.Entity", "rename", {"code": "c1"}, ids["t1"])
     grant(org, f"entity:{ids['p1']}", "editor", "group:compositors#member")

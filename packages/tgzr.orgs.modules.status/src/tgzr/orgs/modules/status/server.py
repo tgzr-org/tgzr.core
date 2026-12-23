@@ -150,7 +150,7 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2.4,<3",
+    org_api=">=3,<4",
     requires=("entities",),  # contributes its status check to the builtin
     description="Entity statuses typed by schemes from modules, one per entity type (V3-D75)",
     permissions={PERM_READ: {"entity": "viewer", "org": "member"}},  # like entities:read

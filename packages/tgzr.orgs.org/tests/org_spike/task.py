@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tgzr.orgs.org.domain import OrgAggregate, event
+from tgzr.orgs.eventstore import OrgAggregate, event
 
 MODULE = "spike"
 

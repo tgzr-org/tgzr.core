@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "title": "Format",
+      "type": "integer"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "format",
+    "version"
+  ],
+  "title": "Started",
+  "type": "object",
+  "x-tgzr-event-type": "org.Log.Started",
+  "x-tgzr-schema-version": 1
+}

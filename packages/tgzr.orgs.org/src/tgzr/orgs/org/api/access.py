@@ -1,10 +1,11 @@
 """Which events a principal may read (``GET /events``, ``GET /events/stream``).
 
-M3 rule (transitional, see ``Org.decide``):
+Rules (V3-D84, decided by ``Org.decide``):
 
-- ``org:events:read`` reads everything;
-- an aggregate type whose read permission the principal's org roles grant is
-  readable whole (the M2 rule);
+- ``org:events:read`` on ``org:self`` reads everything (org admins);
+- an aggregate type whose read permission is bound only on ``org`` and granted
+  to the principal on ``org:self`` is readable whole (a system principal: its
+  fixed permissions);
 - otherwise, when relations grant that read permission (the module's bindings),
   each event is readable if the principal may use the permission on the event's
   access object (``entity:<id>``: the access closure, V3-D17), one indexed probe
@@ -62,17 +63,29 @@ def read_scope(org, principal: Principal, requested: EventFilter) -> ReadScope |
         member = org.member_book.by_identity(principal.issuer, principal.subject)
         if member is not None:
             user_object = f"{USER_OBJECT_PREFIX}{member.id}"
-    if principal.allows(PERM_EVENTS_READ):
-        return ReadScope(requested, user_object, True)
-    readable = {
-        t
-        for t, spec in org.registry.aggregates.items()
-        if principal.allows(spec.read_permission) or _owner_readable(spec.cls)
-    }
-    relational: dict[str, str] = {}
-    if principal.kind != "system" and hasattr(org, "bindings"):
+    system = principal.kind == "system"
+    bindings = None
+    if not system:
         with org.read_engine.connect() as conn:
             bindings = org.bindings(conn)
+
+    def granted(permission: str) -> bool:
+        return principal.allows(permission) if system else org.allows(principal, permission)
+
+    def whole(permission: str) -> bool:
+        if system:
+            return principal.allows(permission)
+        # Bound on org only (directory:read...): granted on org:self, readable whole. A permission
+        # also bound on entities is read per object below, never whole.
+        return set(bindings.effective(permission)) <= {"org"} and org.allows(principal, permission)
+
+    if granted(PERM_EVENTS_READ):
+        return ReadScope(requested, user_object, True)
+    readable = {
+        t for t, spec in org.registry.aggregates.items() if whole(spec.read_permission) or _owner_readable(spec.cls)
+    }
+    relational: dict[str, str] = {}
+    if bindings is not None:
         for t, spec in org.registry.aggregates.items():
             if t not in readable and bindings.effective(spec.read_permission):
                 relational[t] = spec.read_permission

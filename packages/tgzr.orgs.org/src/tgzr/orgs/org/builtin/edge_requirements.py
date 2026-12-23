@@ -22,7 +22,7 @@ client itself (its exact version), resolved with
 with hashes (``lock_text``) named by its ``lock_hash``; the agent builds the
 org client's UI environment from it. Both are None on a conflict.
 
-Results are cached per (edge, platform, roles) for ``ttl`` seconds, and the
+Results are cached per (edge, platform, groups, relations) for ``ttl`` seconds, and the
 latest result of each is kept in memory for the admin UI.
 """
 
@@ -98,8 +98,8 @@ class EdgeQuery(BaseModel):
     def target(self) -> Target:
         return Target(self.python_version, self.python_platform)
 
-    def edge_info(self, roles: frozenset[str]) -> EdgeInfo:
-        return EdgeInfo(parse_client(self.client), self.target(), frozenset(roles))
+    def edge_info(self, groups: frozenset[str] = frozenset(), relations: frozenset[str] = frozenset()) -> EdgeInfo:
+        return EdgeInfo(parse_client(self.client), self.target(), frozenset(groups), frozenset(relations))
 
     @model_validator(mode="after")
     def _target(self) -> EdgeQuery:
@@ -137,7 +137,8 @@ class EdgeRequirements(BaseModel):
     client: str
     python_version: str
     python_platform: str
-    roles: list[str]
+    groups: list[str] = Field(default_factory=list[str])
+    relations: list[str] = Field(default_factory=list[str], description="The caller's relations on org:self")
     indexes: list[str] = Field(description="Where to install the plugins from, in priority order")
     plugins: list[EdgePlugin]
     conflicts: list[EdgeConflict]
@@ -209,7 +210,7 @@ class EdgeRequirementsService:
         return self.settings.trusted_indexes()
 
     def get(self, edge: EdgeInfo, *, refresh: bool = False) -> EdgeRequirements:
-        key = (str(edge.client), edge.target, edge.roles)
+        key = (str(edge.client), edge.target, edge.groups, edge.relations)
         with self._lock:
             hit = self._cache.get(key)
             if hit and not refresh and time.monotonic() - hit[0] < self.ttl:
@@ -222,7 +223,7 @@ class EdgeRequirementsService:
             return result
 
     def recent(self) -> list[EdgeRequirements]:
-        """The latest result of each (edge, platform, roles) asked since the
+        """The latest result of each (edge, platform, groups, relations) asked since the
         org started, newest first; at most ``keep``."""
         with self._lock:
             return [r for _, r in reversed(self._cache.values())]
@@ -256,7 +257,8 @@ class EdgeRequirementsService:
             client=str(edge.client),
             python_version=edge.target.python_version,
             python_platform=edge.target.python_platform,
-            roles=sorted(edge.roles),
+            groups=sorted(edge.groups),
+            relations=sorted(edge.relations),
             indexes=self.indexes,
             plugins=[
                 EdgePlugin(name=m.name, requirement=str(m.requirement), version=pins.get(m.name), declared_by=m.sources)
@@ -278,9 +280,10 @@ def edge_requirements(ctx: QueryCtx, params: EdgeQuery) -> EdgeRequirements:
     """Home plugins this org's modules need on the calling desktop: each
     plugin's merged requirement and its exact version for the caller's
     platform, with any conflicts and module errors (D48). Open to any valid
-    token; the modules may answer differently per role."""
+    token; the modules may answer differently per group or org relation."""
     org = ctx.module.org
-    answer = org.edge_requirements.get(params.edge_info(ctx.principal.roles))
+    who = org.access_summary(ctx.principal)
+    answer = org.edge_requirements.get(params.edge_info(frozenset(who["groups"]), frozenset(who["relations"])))
     connections = [
         EdgeConnection(org=link.peer_url, for_app=c.for_app)
         for link in org.link_book.all()

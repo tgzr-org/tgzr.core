@@ -97,13 +97,14 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2.1,<3",
+    org_api=">=3,<4",
     description="Storages: named places apps move files to and from, typed by modules (V3-D63)",
     migrations=Path(__file__).parent / "migrations",
+    org_relations=[contract.MANAGER],
     permissions={
         PERM_READ: {"org": "member"},
         PERM_USE: {contract.OBJECT_TYPE: "user"},  # granted per storage
-        PERM_ADMIN: {"org": "admin"},
+        PERM_ADMIN: {"org": ["admin", contract.MANAGER.relation]},
     },
     access_types={"storage": {"user": ["user", "service", "link", "userset"]}},
     extension_points={"types": StorageTypeProvider},

@@ -26,7 +26,7 @@ from packaging.utils import canonicalize_name
 from tgzr.orgs.contract.builtins import org as contract
 from tgzr.orgs.contract.builtins.org import CompleteModuleChange, RequestModuleChange
 from tgzr.orgs.org.auth import system_principal
-from tgzr.orgs.org.builtin.roles import module
+from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.module_ops import ModuleOp, ModuleOps, notify_supervisor, supervisor_pid
 from tgzr.orgs.org.modules import (
     CommandCtx,
@@ -226,7 +226,7 @@ def request(ctx: CommandCtx, payload: RequestModuleChange) -> ModuleChange:
 def complete(ctx: CommandCtx, change: ModuleChange, payload: CompleteModuleChange) -> None:
     """Recorded by the org itself after a restart; refused for any other caller."""
     p = ctx.principal
-    if not (p.issuer == "org" and p.subject == SUPERVISOR and "system" in p.roles):
+    if not (p.issuer == "org" and p.subject == SUPERVISOR and p.kind == "system"):
         raise CommandRejected("only the org records the outcome of a module change")
     if change.status == "requested":
         change._complete(payload.ok, payload.error, payload.backup)

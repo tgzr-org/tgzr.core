@@ -6,12 +6,13 @@ The org is an OAuth 2 resource server trusting ONE configured OIDC issuer.
   when an unknown ``kid`` appears, i.e. key rotation, rate-limited), plus
   ``iss``, ``aud``, ``exp`` and ``nbf``. Only asymmetric algorithms are allowed.
 * A user is the pair (issuer, subject), never an email address.
-* Org roles come from the user's org membership (D52, :mod:`.members`):
-  a bound member is found by (issuer, subject); the first sign-in claims an
-  invitation by verified email. Roles grant permissions. Apps are not authorized separately: the desktop client signs in
-  once and shares its token with every app (D37).
-* Deny by default: :meth:`Principal.allows` is the single policy check, called
-  by the command bus, the query bus, the log endpoint and subscriptions.
+* A person must be an active org member (D52, :mod:`.members`): a bound member
+  is found by (issuer, subject); the first sign-in claims an invitation by
+  verified email. Apps are not authorized separately: the desktop client signs
+  in once and shares its token with every app (D37).
+* Deny by default: ``Org.decide`` is the single policy check (relations on the
+  object, V3-D84), called by the buses, the routes, the log endpoint and
+  subscriptions. Only system principals carry permissions.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import jwt
 from jwt import PyJWK, PyJWKSet
-from tgzr.orgs.org.roles import RoleBook
 from tgzr.orgs.org.settings import OrgSettings
 
 if TYPE_CHECKING:
@@ -52,15 +52,10 @@ ORG_PERMISSIONS = (
     PERM_SERVICES_ADMIN,
     PERM_SERVICES_READ,
 )
-# The built-in 'org' module (D46) declares org:roles:read and org:roles:admin.
 # Not a permission but a requirement any valid caller meets, like GET /modules.
 # Only tgzr.orgs.org's built-in modules may declare it (D48: edge_requirements).
 # It can never be granted: it does not match the '<ns>:<action>' form.
 AUTHENTICATED = "authenticated"
-
-# V2's org-issued API tokens (D40) are gone (V3-D12); they are recognized only to
-# refuse them with a clear reason.
-REMOVED_TOKEN_PREFIX = "tgzr_"
 
 
 class AuthError(Exception):
@@ -96,8 +91,9 @@ class Principal:
     issuer: str
     subject: str
     app: str
-    roles: frozenset[str] = frozenset()
-    # user, service, link (a linked org acting as an org) or system (identity.md "Principals").
+    # A system principal's fixed permissions (V3-D84 rule 7: reactions, module changes, the
+    # seed, the members CLI acting as the org). Empty for every other kind: users, services and
+    # links hold relations, and Org.decide checks them on the object.
     permissions: frozenset[str] = frozenset()
     claims: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
     kind: str = "user"
@@ -111,13 +107,9 @@ class Principal:
         return f"{self.issuer}|{self.subject}"
 
     def allows(self, permission: str) -> bool:
+        """``authenticated``, or one of a system principal's fixed permissions. Not the
+        access decision for anyone else: that is ``Org.decide`` (relations on the object)."""
         return permission == AUTHENTICATED or _grants(self.permissions, permission)
-
-    def require(self, permission: str, object: str = "org:self") -> None:  # noqa: A002 - api.md's word
-        """Raise :class:`Forbidden` naming the permission and the object (M3 checks
-        relations on the object; M2 checks the permission org-wide)."""
-        if not self.allows(permission):
-            raise Forbidden(permission, object)
 
 
 def system_principal(name: str, permissions: Iterable[str] = ("*",)) -> Principal:
@@ -126,7 +118,6 @@ def system_principal(name: str, permissions: Iterable[str] = ("*",)) -> Principa
         issuer="org",
         subject=name,
         app="org",
-        roles=frozenset({"system"}),
         permissions=frozenset(permissions),
         kind="system",
     )
@@ -162,7 +153,7 @@ class JWKSCache:
 class Authenticator:
     """Validates access tokens; builds the Principal.
 
-    Roles come from the org membership (``members``). A first sign-in needs
+    A person must be an active member (``members``). A first sign-in needs
     the ``email``, ``email_verified`` and ``name`` claims: from the access
     token, or, when it lacks them, from the issuer's UserInfo endpoint, called
     with the (already validated) access token. The UserInfo ``sub`` must equal
@@ -176,13 +167,10 @@ class Authenticator:
         jwks_fetch: Callable[[], dict] | None = None,
         userinfo_fetch: Callable[[str], dict] | None = None,
         services: Any = None,
-        roles: RoleBook | None = None,
         members: Membership | None = None,
         links: Any = None,
     ):
         self.settings = settings
-        # Effective roles (D46); without a database, the ROLE_PERMISSIONS seed.
-        self.roles = roles if roles is not None else RoleBook(settings.role_permissions)
         self.services = services  # ServiceBook: active service principals (V3-D12)
         self.members = members  # None: no org database, nobody is a member
         self.links = links  # LinkBook: linked orgs' principals (cross-org.md)
@@ -278,7 +266,9 @@ class Authenticator:
                 rec = book.by_identity(issuer, subject) if book is not None else None
                 if rec is None or rec.state == "removed":
                     raise NotAMember("the job's submitter is not a member of this org any more")
-            base = self.principal_from_claims({"iss": issuer, "sub": subject}, lambda: {})
+                base = self.principal_from_claims({"iss": issuer, "sub": subject}, lambda: {})
+            else:
+                base = Principal(issuer=issuer, subject=subject, app=service.client_id, kind="service")
             return dataclasses.replace(
                 base,
                 app=f"job:{claims['job']}",
@@ -297,8 +287,13 @@ class Authenticator:
                 raise NotAMember("this service was removed from the org (its tokens are refused at once)")
             if self.service_claim_check is not None and (claims.get("reactor") or claims.get("host")):
                 self.service_claim_check(claims)
-            base = self.principal_from_claims({"iss": rec.issuer, "sub": rec.subject}, lambda: {})
-            return dataclasses.replace(base, app=str(claims.get("app") or rec.client_id), claims=dict(claims))
+            return Principal(
+                issuer=rec.issuer,
+                subject=rec.subject,
+                app=str(claims.get("app") or rec.client_id),
+                claims=dict(claims),
+                kind="service",
+            )
         claims = self.verify(token)
         return self.principal_from_claims(claims, lambda: self.profile(token, claims))
 
@@ -308,11 +303,6 @@ class Authenticator:
         A token of another issuer says so (linking orgs with different issuers is refused)."""
         if not isinstance(token, str):
             raise AuthError("malformed token")
-        if token.startswith(REMOVED_TOKEN_PREFIX):  # JWTs start with "ey"
-            raise AuthError(
-                "org API tokens were removed in tgzr V3: register a service "
-                "('tgzr.orgs.org services create') and use its client credentials"
-            )
         try:
             header = jwt.get_unverified_header(token)
         except jwt.PyJWTError as e:
@@ -375,27 +365,11 @@ class Authenticator:
     def principal_from_claims(
         self, claims: dict[str, Any], profile: Callable[[], dict[str, Any]] | None = None
     ) -> Principal:
-        """A registered service's client resolves to its service principal;
-        anyone else must be a member. Raises :class:`NotAMember` otherwise."""
+        """An identity provider's token: a linked org, or a member. Raises
+        :class:`NotAMember` otherwise. (Services authenticate with org-signed
+        service tokens only, V3-D55.)"""
         issuer, subject = claims["iss"], str(claims["sub"])
         app = str(claims.get("azp") or claims.get("client_id") or "")
-        svc = self.services.by_identity(issuer, subject) if self.services is not None else None
-        if svc is not None:
-            roles = frozenset(svc.roles)
-            return Principal(
-                issuer=issuer,
-                subject=subject,
-                app=app or svc.client_id,
-                roles=roles,
-                permissions=self.roles.permissions_for(roles),
-                claims=claims,
-                kind="service",
-            )
-        if self.services is not None and self.services.is_removed(issuer, subject):
-            raise NotAMember(
-                "this service was removed from the org; an admin can register it again "
-                "('tgzr.orgs.org services create')"
-            )
         link = self.links.by_peer(issuer, subject) if self.links is not None else None
         if link is not None:
             # A linked org acting as an org: only the relations its link was granted.
@@ -405,6 +379,5 @@ class Authenticator:
         if self.members is None:
             raise NotAMember("this org has no membership store")
         # A person: an invited member, or one who joined through open membership (V3-D38).
-        roles = self.members.roles_for(issuer, subject, profile or (lambda: claims))
-        perms = self.roles.permissions_for(roles)
-        return Principal(issuer=issuer, subject=subject, app=app, roles=roles, permissions=perms, claims=claims)
+        self.members.check_member(issuer, subject, profile or (lambda: claims))
+        return Principal(issuer=issuer, subject=subject, app=app, claims=claims)

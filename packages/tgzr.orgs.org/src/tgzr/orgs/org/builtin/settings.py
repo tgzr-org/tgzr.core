@@ -181,16 +181,13 @@ def _check_values(ctx: CommandCtx, key: SettingsKey, values: Mapping[str, Any]) 
         key.check(ctx.module.org.commands.module_context(key.ref.namespace), dict(values))
 
 
-validate_values = validate_fields  # shared with other modules (tgzr.orgs.org.levels)
-
-
 @module.command(contract.set_settings, aggregate=Value, permission=AUTHENTICATED, on=_on, creates=True)
 def set_values(ctx: CommandCtx, payload: SetSettings) -> Value:
     """Set some fields of a key at one level (the others keep what they were)."""
     key = _key(ctx, payload.key)
     _require(ctx, key.write or PERM_WRITE, payload.entity_id)
     _check_level(ctx, key, payload.entity_id)
-    values = validate_values(key.model, payload.values)
+    values = validate_fields(key.model, payload.values)
     agg = _load_or_blank(ctx, value_stream_id(payload.entity_id, payload.key))
     _check_values(ctx, key, {**(agg.values or {}), **values})
     if values and any(agg.values.get(k, object()) != v for k, v in values.items()):
@@ -263,8 +260,6 @@ module.projection(ValuesProjection())
 # The chain of levels and the fold are shared with other modules (module API 2.3):
 # tgzr.orgs.org.levels and tgzr.orgs.contract.cascading.fold_levels.
 
-fold = fold_levels
-
 
 def _chain(conn: Any, entity_id: str | None) -> list[str]:
     """The levels from the most general: the org root, the ancestors, the entity."""
@@ -282,18 +277,15 @@ def _raw(ctx: QueryCtx, levels: Sequence[str], key: str) -> dict[str, Any]:
     return {r.level: r for r in rows}
 
 
-_name = level_name
-
-
 def _effective(
     key: SettingsKey, entity_id: str | None, levels: Sequence[str], raw: Mapping[str, Any], labels: Mapping[str, str]
 ) -> EffectiveSettings:
     held = [(lvl, dict(raw[lvl].data)) for lvl in levels if lvl in raw]
-    effective, sources, ignored = fold(key.model, held)
+    effective, sources, ignored = fold_levels(key.model, held)
     readable = set(labels) | {ORG_ROOT}
 
     def source(lvl: str) -> FieldSource:
-        return FieldSource(level=lvl if lvl in readable else None, label=_name(lvl, labels))
+        return FieldSource(level=lvl if lvl in readable else None, label=level_name(lvl, labels))
 
     return EffectiveSettings(
         key=key.name,
@@ -301,7 +293,7 @@ def _effective(
         values=effective.model_dump(mode="json"),
         sources={name: source(lvl) for name, lvl in sources.items()},
         ignored=[
-            IgnoredField(level=lvl if lvl in readable else None, label=_name(lvl, labels), field=f, reason=why)
+            IgnoredField(level=lvl if lvl in readable else None, label=level_name(lvl, labels), field=f, reason=why)
             for lvl, f, why in ignored
         ],
         entry_sources={
@@ -389,7 +381,7 @@ def levels_query(ctx: QueryCtx, params: LevelsParams) -> list[LevelRow]:
         out.append(
             LevelRow(
                 level=lvl if readable else None,
-                label=_name(lvl, labels),
+                label=level_name(lvl, labels),
                 values=dict(r.data) if r is not None else {},
                 changed_by=r.changed_by if r is not None and readable else None,
                 changed_at=changed_at,
@@ -413,7 +405,7 @@ def overrides_query(ctx: QueryCtx, params: OverridesParams) -> list[OverrideRow]
     out: list[OverrideRow] = []
     root = rows.pop(ORG_ROOT, None)
     if root is not None and ctx.module.allows(ctx.principal, permission, ORG_ROOT):
-        out.append(OverrideRow(level=ORG_ROOT, label=_name(ORG_ROOT, {}), fields=sorted(root.data)))
+        out.append(OverrideRow(level=ORG_ROOT, label=level_name(ORG_ROOT, {}), fields=sorted(root.data)))
     if not rows:
         return out
     e = entities_tree

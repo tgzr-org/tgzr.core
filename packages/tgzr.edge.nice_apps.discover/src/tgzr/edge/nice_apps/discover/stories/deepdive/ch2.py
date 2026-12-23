@@ -271,7 +271,7 @@ from nicegui import ui
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.plugins import AppPlugin
 
-app = NiceApp("notes", title="Notes", client_api=">=3,<4")
+app = NiceApp("notes", title="Notes", client_api=">=4,<5")
 
 
 class NotesPlugin(AppPlugin):
@@ -400,7 +400,7 @@ SHELL_NOTES = """
 - **Header**: the org name and the app's title; back, home (`/`) and an **app switcher** (Home,
   then the apps visited since the client started); every app's `@header` items (the context chip,
   the theme button, an update tag); the shown app's `@header_menu` (⋮); the member's avatar and
-  card (name, roles, **Sign out**).
+  card (name, groups, **Sign out**).
 - **Left drawer**: the shown app's titled pages. **Right drawer**: one vertical tab per app with a
   `@right_panel`. Both are resizable (160 to 640 px).
 - Three **toggle icons** show or hide the left drawer, the header and the right drawer.
@@ -695,7 +695,7 @@ CONTEXT_CODE_NOTES = """
 `name`; `label` is the path, else the code, else the id), or `None`. `@app.on_context_change`
 runs outside any page, so it only notes the change; open pages follow with a binding or a timer.
 
-**Settings** (V3-D49, client API 3.1: declare `client_api=">=3.1,<4"`). An org module declares
+**Settings** (V3-D49, client API 3.1: declare `client_api=">=4,<5"`). An org module declares
 **settings keys** (`Module(settings=[SettingsKey(...)])`), each a pydantic model whose fields all
 have defaults; its contract exposes a typed handle, here `contract.look`, a
 `SettingsKeyRef[EntityLook]` (a color and a tag list). Values can be set on the org root and on any

@@ -29,7 +29,6 @@ from typing import Any, ClassVar, Literal
 from sqlalchemy import Connection, MetaData, delete
 from tgzr.orgs.eventstore import EventFilter, FollowerScheduler, StoredEvent
 from tgzr.orgs.eventstore import Projection as FollowerProjection
-from tgzr.orgs.eventstore.schema import followers as projection_positions
 
 __all__ = [
     "ModuleProjectionFollower",
@@ -37,7 +36,6 @@ __all__ = [
     "ProjectionLagging",
     "ProjectionManager",
     "ProjectionRebuilding",
-    "projection_positions",
 ]
 
 

@@ -73,7 +73,7 @@ def admin(s: SlideContext) -> None:
         "Organization admin",
         ".shield",
         "Admin",
-        [("group", "Members and roles"), ("puzzle", "Modules, with rollback"), ("chart", "Health")],
+        [("group", "Members and groups"), ("puzzle", "Modules, with rollback"), ("chart", "Health")],
     )
     tagline(s, "Upgrades roll back by themselves when something fails. Backups while it runs.", step=3)
 
@@ -152,7 +152,7 @@ STORY = Story(
             title="Administered from a web page",
             render=admin,
             steps=3,
-            notes="Members and roles, modules (install, upgrade, uninstall, with automatic rollback), background "
+            notes="Members and groups, modules (install, upgrade, uninstall, with automatic rollback), background "
             "processing status. Backups can run while the organization is live.",
         ),
         Slide(

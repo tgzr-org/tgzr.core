@@ -55,7 +55,7 @@ def test_the_entry_point_is_declared():
 
 
 # Another app's action written for an entity (as Show in Entity Browser): in the members' menus
-elsewhere = NiceApp("elsewhere", client_api=">=3.4,<4")
+elsewhere = NiceApp("elsewhere", client_api=">=4,<5")
 
 
 @elsewhere.action("look", title="Look", contexts=["entity_collections.member_entity"], item=EntityRef)

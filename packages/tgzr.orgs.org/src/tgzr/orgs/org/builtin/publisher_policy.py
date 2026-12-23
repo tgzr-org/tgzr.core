@@ -26,7 +26,7 @@ from tgzr.orgs.contract.builtins.org import (
 )
 from tgzr.orgs.eventstore import AggregateNotFound
 from tgzr.orgs.org.auth import AUTHENTICATED
-from tgzr.orgs.org.builtin.roles import module
+from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAggregate, Projection, QueryCtx, event
 
 PERM_POLICY_ADMIN = "org:publishers:admin"

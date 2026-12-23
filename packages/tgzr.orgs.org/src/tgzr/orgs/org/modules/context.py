@@ -133,21 +133,14 @@ class ModuleContext:
 
     def member_allows(self, member_id: str, permission: str, obj: str = "org:self") -> bool:
         """May the member ``member_id`` use ``permission`` on ``obj``, as if they called (their
-        roles and relations)? False for a member who is not active. For deciding who a mention
-        may notify (V3-D76)."""
+        relations)? False for a member who is not active. For deciding who a mention may notify
+        (V3-D76)."""
         rec = next((r for r in self._org.member_book.records() if r.id == member_id), None)
         if rec is None or rec.state != "active" or rec.issuer is None or rec.subject is None:
             return False
         from tgzr.orgs.org.auth import Principal
 
-        roles = frozenset(rec.roles)
-        principal = Principal(
-            issuer=rec.issuer,
-            subject=rec.subject,
-            app="module",
-            roles=roles,
-            permissions=self._org.roles.permissions_for(roles),
-        )
+        principal = Principal(issuer=rec.issuer, subject=rec.subject, app="module")
         return bool(self._org.decide(principal, permission, obj).allowed)
 
     def erase_subjects(self, subject_ids: Iterable[str]) -> int:
@@ -281,16 +274,15 @@ class QueryCtx:
         """A WHERE clause keeping the rows whose ``col`` (object ids without the
         ``<type>:`` prefix) names an object the caller may use ``permission`` on.
 
-        True for a caller whose org roles grant the permission (M3's transitional
-        rule, see ``Org.decide``) or who is an org admin; otherwise one indexed
-        probe of the closure index per row.
+        True for a system principal holding the permission; otherwise one indexed
+        probe of the closure index per row (an org admin sees every row).
         """
         from sqlalchemy import false, true
 
         org = getattr(self.module, "org", None) or getattr(self.module, "_org", None)
-        if self.principal.allows(permission):
-            return true()
-        if org is None or self.principal.kind == "system":
+        if self.principal.kind == "system":
+            return true() if self.principal.allows(permission) else false()
+        if org is None:
             return false()
         sets = org.subject_sets(self.conn, self.principal)
         index = org.access_index

@@ -42,7 +42,7 @@ __all__ = [
     "smoke",
 ]
 
-DEFAULT_INDEX = "https://pi.alpha.tgzr.net/tgzr/beta"
+DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta"
 IMAGE = "ghcr.io/tgzr-org/tgzr-org"  # what image.yml publishes
 LOCAL_IMAGE = "tgzr.orgs.org:dev"
 ORG = "tgzr.orgs.org"

@@ -132,7 +132,7 @@ class Runs:
 
 def _contributor() -> NiceApp:
     """An app adding an action above the selected run's output."""
-    contrib = NiceApp("contrib", client_api=">=3.2,<4")
+    contrib = NiceApp("contrib", client_api=">=4,<5")
 
     @contrib.action("copy_id", title="Copy id", contexts=["processes.process"], item=Run)
     def copy_id(ctx: ActionCtx) -> ActionResult:

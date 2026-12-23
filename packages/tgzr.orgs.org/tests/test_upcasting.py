@@ -13,8 +13,8 @@ from uuid import uuid4
 
 from org_testing import command_context
 from sqlalchemy import insert
+from tgzr.orgs.eventstore import OrgAggregate, event
 from tgzr.orgs.eventstore.schema import events
-from tgzr.orgs.org.domain import OrgAggregate, event
 
 
 class Note(OrgAggregate):
@@ -27,8 +27,8 @@ class Note(OrgAggregate):
         priority: str
 
         @staticmethod
-        def upcast_v1_v2(state: dict) -> None:
-            state["priority"] = "normal"
+        def upcast_v1_v2(state: dict) -> dict:
+            return {**state, "priority": "normal"}
 
     @event(Created)
     def __init__(self, title: str, priority: str) -> None:

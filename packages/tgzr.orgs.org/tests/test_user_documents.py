@@ -164,9 +164,9 @@ def test_the_size_limit_is_a_setting(config, tmp_path):
     assert make_org_settings(config, tmp_path, user_document_max_bytes=10).user_document_max_bytes == 10
 
 
-def test_services_have_no_documents(client, org, issuer):
-    add_service(org, "bot", "admin")
-    h = bearer(service_token(issuer, "bot"))
+def test_services_have_no_documents(client, org):
+    sid = add_service(org, "bot", "admin")
+    h = bearer(service_token(org, sid))
     r = post_path(client, CREATE, json={"app": "notes", "name": "prefs", "content": {}}, headers=h)
     assert r.status_code == 400
     assert r.json()["detail"] == "user documents belong to org members, and this caller is not one"

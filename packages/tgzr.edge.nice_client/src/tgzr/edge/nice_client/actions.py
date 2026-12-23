@@ -20,7 +20,7 @@ group :data:`ACTIONS_GROUP`, no app)::
         ...
         return ActionResult.notify("Submitted")
 
-    package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=3.2,<4")
+    package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=4,<5")
 
 The host renders actions from their metadata (title, icon, tooltip, group, order); only the
 ``widget`` kind calls an action's ``render``. Matching is declarative (context names or globs,
@@ -225,7 +225,7 @@ class ActionPackage:
 
     name: str
     actions: Sequence[Action] = ()
-    client_api: str = ">=3.2,<4"
+    client_api: str = ">=4,<5"
     title: str = ""
 
     def bound(self) -> list[Action]:

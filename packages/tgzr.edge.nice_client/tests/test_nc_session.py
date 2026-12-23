@@ -94,17 +94,3 @@ def test_transport_errors_are_org_unavailable():
     s = ClientSession(ORG, StaticToken("t"), httpx.Client(transport=httpx.MockTransport(boom)), retries=0)
     with pytest.raises(OrgUnavailable, match="cannot be reached"):
         s.q("x.y", {})
-
-
-def test_run_query_and_run_command_are_shims_that_warn():
-    seen: list[httpx.Request] = []
-    s = session(seen)
-    with pytest.warns(DeprecationWarning, match="session.query"):
-        rows = s.run_query("/queries/tasks/board", {"done": False})
-    assert json.loads(seen[-1].content) == {"query": "tasks.board", "params": {"done": False}}
-    assert rows[0]["q"]["query"] == "tasks.board"
-    with pytest.warns(DeprecationWarning, match="session.command"):
-        result = s.run_command("/aggregates/tasks.Assignment/{aggregate_id}/commands/complete", {}, "t1")
-    sent = json.loads(seen[-1].content)
-    assert sent["command"] == "tasks.Assignment.complete" and sent["aggregate_id"] == "t1"
-    assert result["position"] == 4

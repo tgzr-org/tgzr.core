@@ -124,7 +124,9 @@ class Context(Generic[S]):
     reactor: str  # the reactor's name
     rule: str  # the rule's name
     actor: str  # this reactor's own actor ("<issuer>|<client subject>"), to recognise its own events
-    me: dict[str, Any] = field(default_factory=dict[str, Any])  # the org's /me answer: roles and permissions
+    me: dict[str, Any] = field(
+        default_factory=dict[str, Any]
+    )  # the org's /me answer: groups, relations and permissions on org:self
     log: logging.Logger = field(default=log)
     calls: int = 0  # commands sent so far in this run
 

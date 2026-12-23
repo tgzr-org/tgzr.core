@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import httpx
 import pytest
 import tgzr.orgs.org.api.stream as stream_mod
-from org_conftest import add_member, bearer, new_project, new_task
+from org_conftest import add_member, bearer, grant, new_project, new_task, sync_access
 from tgzr.orgs.org.auth import system_principal
 
 ADMIN = system_principal("test")
@@ -134,7 +134,10 @@ def test_events_are_filtered_by_read_permission(live_org, org, issuer):
     add_member(org, "taskonly", "tasks_reader")
     ada = org.commands.execute(ADMIN, "directory.Person", "register", {"name": "Ada", "email": "ada@x.io"}).aggregate_id
     org.catch_up()
-    new_task(org, "visible", new_project(org), assignee=ada)
+    project = new_project(org)
+    new_task(org, "visible", project, assignee=ada)
+    grant(org, f"entity:{project}#viewer@group:tasks_reader#member")  # tasks are read where granted
+    sync_access(org)
     head = org.store.max_position()
     frames = read_stream(
         live_org,

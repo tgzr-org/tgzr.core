@@ -226,7 +226,7 @@ def native_login(
             "client_id": client_id,
             "redirect_uri": receiver.redirect_uri,
             # The scopes the org publishes in /info (e.g. "email", "profile"); permissions
-            # come from the user's roles, not from scopes (D37).
+            # come from the user's relations in the org, not from scopes (D37).
             "scope": " ".join(dict.fromkeys(scopes or ["openid", "offline_access"])),
             "state": state,
             "code_challenge": challenge,
@@ -278,17 +278,12 @@ class OrgConnection:
         client_id: str | None = None,
         token_store: TokenStore | None = None,
         http: httpx.Client | None = None,
-        api_token: str | None = None,
     ):
-        """``api_token``: a V2 org API token (D40) for headless use; then no
-        sign-in, refresh or token store is used. V3 removes org API tokens
-        (V3-D12): services use :class:`~tgzr.orgs.connect.ClientCredentials`
-        and tools/tests :class:`~tgzr.orgs.connect.StaticToken` instead."""
+        """A signed-in user's connection. Headless processes use
+        :class:`~tgzr.orgs.connect.ClientCredentials` (services) or
+        :class:`~tgzr.orgs.connect.StaticToken` (tools, tests) instead."""
         self.org_url = org_url.rstrip("/")
         self._client_id = client_id
-        self.api_token = api_token
-        if api_token is not None:
-            token_store = token_store if token_store is not None else MemoryTokenStore()
         self.store = token_store if token_store is not None else KeyringTokenStore()
         self.http = http or httpx.Client(timeout=10)
         self._info: dict[str, Any] | None = None
@@ -339,8 +334,6 @@ class OrgConnection:
         return token_request(self._oidc_meta(), form, self.http)
 
     def access_token(self) -> str:
-        if self.api_token is not None:
-            return self.api_token
         tokens = self.store.load(self.org_url)
         if tokens is None:
             raise LoginError("not signed in to this org; call login()")
@@ -372,8 +365,6 @@ class OrgConnection:
         If another connection to this org has already stored a newer access
         token, it is left alone, so concurrent 401s cause one refresh, not one each.
         """
-        if self.api_token is not None:
-            return  # a refresh cannot fix an API token
         with _refresh_lock(self.org_url):
             tokens = self.store.load(self.org_url)
             if tokens is not None and tokens.access_token == self._handed_out:
@@ -387,11 +378,8 @@ class OrgConnection:
         ``email_verified``, ``picture``, ... as the provider releases them for
         the org's scopes), from the issuer's ``userinfo_endpoint``.
 
-        Raises ``LoginError`` when signed in with an API token or the provider
-        publishes no UserInfo endpoint, ``httpx.HTTPStatusError`` when it refuses
+        Raises ``LoginError`` when the provider publishes no UserInfo endpoint, ``httpx.HTTPStatusError`` when it refuses
         the token."""
-        if self.api_token is not None:
-            raise LoginError("an org API token has no OIDC UserInfo")
         url = self._oidc_meta().get("userinfo_endpoint")
         if not url:
             raise LoginError("the identity provider publishes no userinfo_endpoint")

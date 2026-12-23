@@ -281,11 +281,10 @@ def test_levels_list_each_level_with_who_changed_it(tree):
     e = tree.effective(tree.ben, tree.sh030)  # ben manages EP03
     assert e.sources["fps"].label == "EP03"
     levels = tree.org.queries.run(tree.ben, "settings", "levels", {"entity_id": tree.sh030, "key": "acme.shot"})
-    # Every member reads the entity tree (entities:read); a level a caller could not read
-    # would be named "inherited", without its id.
-    assert [lv.label for lv in levels] == ["the organization", "PX", "EP03", "SH030"]
+    # ben holds a relation on EP03 only (V3-D84): PX, above it, is named "inherited", without its id.
+    assert [lv.label for lv in levels] == ["the organization", "inherited", "EP03", "SH030"]
     assert levels[2].values == {"fps": 25} and levels[2].changed_by == "org|test" and levels[2].changed_at
-    assert levels[1].values == {} and levels[1].level == tree.px
+    assert levels[1].values == {} and levels[1].level is None
 
 
 def test_keys_are_published_with_their_schema(tree):
@@ -295,12 +294,12 @@ def test_keys_are_published_with_their_schema(tree):
 
 
 def test_a_stored_value_that_no_longer_fits_is_skipped():
-    from tgzr.orgs.org.builtin.settings import fold
+    from tgzr.orgs.contract.cascading import fold_levels
 
     class Old(BaseModel):
         fps: float = 24.0
 
-    model, sources, ignored = fold(Old, [("org:self", {"fps": 30, "gone": 1}), ("e1", {"fps": "fast"})])
+    model, sources, ignored = fold_levels(Old, [("org:self", {"fps": 30, "gone": 1}), ("e1", {"fps": "fast"})])
     assert model.fps == 30 and sources == {"fps": "org:self"}
     assert ignored == [("org:self", "gone", "not in the model any more"), ("e1", "fps", "no longer a valid value")]
 

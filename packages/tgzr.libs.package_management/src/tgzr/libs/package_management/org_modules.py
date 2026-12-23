@@ -20,7 +20,7 @@ from packaging.version import InvalidVersion, Version
 
 __all__ = ["NAMESPACE_RE", "PERMISSION_RE", "ModuleSpec", "check_permission", "parse_module_spec", "unmet_modules"]
 
-# As the org checks them (tgzr.orgs.org: modules.api.NAMESPACE_RE, roles.PERMISSION_RE).
+# As the org names them (tgzr.orgs.org: modules.api.NAMESPACE_RE; permissions '<ns>:<action>').
 NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 PERMISSION_RE = re.compile(r"^[a-z][a-z0-9_]*:(\*|[a-z0-9_][a-z0-9_.:-]*)$")
 

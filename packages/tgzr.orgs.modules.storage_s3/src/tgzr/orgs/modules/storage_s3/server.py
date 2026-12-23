@@ -66,7 +66,7 @@ module = Module(
     namespace="storage_s3",
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2.1,<3",
+    org_api=">=3,<4",
     description="The S3 storage type, a broker issuing short-lived keys (V3-D63)",
     requires=("storage",),
     contributes={"storage.types": [StorageTypeProvider(S3, issue)]},

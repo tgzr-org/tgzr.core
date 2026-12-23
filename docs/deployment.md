@@ -30,7 +30,7 @@ docker run -d --name acme-org --restart unless-stopped \
 ```
 
 **Building it yourself.** `deploy/Dockerfile` installs a released `tgzr.orgs.org` from
-the package index `https://pi.alpha.tgzr.net/tgzr/beta`, which serves the tgzr packages
+the package index `https://pi.public.tgzr.net/tgzr/beta`, which serves the tgzr packages
 and all their dependencies (`tgzr/beta` inherits the curated `pypi/allowed`; nothing
 comes from PyPI). Build it with `deploy/` as the context. Build arguments:
 - `TGZR_ORG_VERSION`: the version to install. Empty (the default) means the latest on the index.
@@ -118,7 +118,7 @@ Notes:
 ### Without Docker
 
 `tgzr.orgs.org` and its dependencies are published to the package index
-`https://pi.alpha.tgzr.net/tgzr/beta`. `init --org-index <URL>` makes it the
+`https://pi.public.tgzr.net/tgzr/beta`. `init --org-index <URL>` makes it the
 project's only index, and `--org-version` pins `tgzr.orgs.org`. Alternatives:
 `init --wheels-dir <folder>` with wheels of the org's four packages
 (`uv build --wheel` in each checkout), or, for development,
@@ -129,8 +129,8 @@ package. It depends on `tgzr.orgs.org` (`tgzr.orgs.org[admin-ui]` with `--admin-
 and `tgzr.orgs.connect`; add modules with `tgzr.orgs.org modules install`.
 
 ```sh
-uvx --index-url https://pi.alpha.tgzr.net/tgzr/beta tgzr.orgs.org init /srv/acme-org \
-  --organization "Acme" --org-index https://pi.alpha.tgzr.net/tgzr/beta --org-version 0.300
+uvx --index-url https://pi.public.tgzr.net/tgzr/beta tgzr.orgs.org init /srv/acme-org \
+  --organization "Acme" --org-index https://pi.public.tgzr.net/tgzr/beta --org-version 0.300
 cd /srv/acme-org
 uv run tgzr.orgs.org migrate
 uv run tgzr.orgs.org run            # put it under systemd, see below
@@ -206,7 +206,7 @@ Secrets never go in the database or the logs.
 | `OIDC_USERINFO_URL` | discovered | Override the UserInfo endpoint (asked for the email claims when the access token lacks them) |
 | `MEMBER_PROFILE_REFRESH_SECONDS` | `3600` | How often (at most, per member) a member's name and verified email are re-read from the provider at sign-in and stored when they changed (§5); `0` turns it off |
 | `USERINFO_CACHE_SECONDS` | `300` | UserInfo answers are cached per token for this long (never past its expiry) |
-| `ROLE_PERMISSIONS` | `{"member": []}` | JSON: role → permissions. The **seed**: applies until roles are managed in the org (admin UI Roles page), then ignored. `admin` is built in (always `*`) and needs no entry |
+| `ACCESS_SEED` | `["org:self#member@*", "org:self#admin@group:admins#member"]` | JSON list of relation tuples the org writes **once each** at start (V3-D84). A tuple ever written is never written again, even after a revoke. A tuple naming a relation of a module not installed yet waits (logged) until a start where the module is installed. Tuples only: permission bindings are the modules' defaults plus admin overrides |
 | `TRUSTED_PUBLISHERS` | `{"platform": <platform index>}` | JSON: publisher → package index URL, or a list of them (the first is the main one) |
 | `ALLOW_LOCAL_MODULES` | `false` | Development only: accept modules from local paths, whose publisher cannot be verified (D22). `init --editable-packages-dir` turns it on |
 | `MODULE_CONFIG` | `{}` | JSON: namespace → module settings |
@@ -241,35 +241,38 @@ The org never sees passwords. It accepts access tokens from one OIDC issuer. Eac
    - a **public** client for desktop apps (authorization code + PKCE, loopback redirect `http://127.0.0.1/*`);
    - an API audience matching `OIDC_AUDIENCE`.
 2. Make sure access tokens (or, failing that, the provider's UserInfo endpoint) carry the user's `email`, `email_verified` and `name`. Most providers release them with the `email` and `profile` scopes; clients always request `openid offline_access email profile` (fixed, not a setting). The org only trusts an email the provider marks as verified.
-3. **Members** (D52). Only members of the org can use it. Org admins invite people by email, with org roles, on the admin UI's **Members** page, through the `org` module's commands (`/aggregates/org.Member/...`, permission `org:members:admin`), or on the host:
+3. **Members** (D52). Only members of the org can use it. Org admins (and holders of `org:self#org:members_manager`) invite people by email, optionally into groups, on the admin UI's **Members** page, through the `org` module's commands (`/aggregates/org.Member/...`, permission `org:members:admin`), or on the host:
 
    ```sh
-   tgzr.orgs.org members invite ada@acme.example --role member
+   tgzr.orgs.org members invite ada@acme.example --group compositors
    tgzr.orgs.org members list
-   tgzr.orgs.org members set-roles <member id> --role member --role reader
    tgzr.orgs.org members suspend <member id>       # reactivate, remove
    ```
 
-   The invited person's first sign-in with that email, verified by the provider, activates the membership and binds it to their (issuer, subject). From then on the email is never used to recognize them: a member who changes their email at the provider stays a member, and another account showing that email gets nothing. The member's name and email are kept in step with the provider: at most once an hour per member (`MEMBER_PROFILE_REFRESH_SECONDS`), a sign-in re-reads them and stores any change. A new email is stored only when the provider marks it verified and no other member holds it; otherwise the old one stays. This never blocks a sign-in. Anyone else gets **403** with the reason (not a member, email not verified, membership suspended), and open subscriptions close within 30 s (code 4403). A removed member can be invited again. You can only grant roles, and act on members whose roles, you hold the permissions of, and you cannot suspend or remove yourself. The directory module, when installed, links each new member to the person with the same email, or registers them.
+   The invited person's first sign-in with that email, verified by the provider, activates the membership, binds it to their (issuer, subject) and writes the invitation's group memberships (`group:compositors#member@user:<issuer>|<subject>`). From then on the email is never used to recognize them: a member who changes their email at the provider stays a member, and another account showing that email gets nothing. The member's name and email are kept in step with the provider: at most once an hour per member (`MEMBER_PROFILE_REFRESH_SECONDS`), a sign-in re-reads them and stores any change. A new email is stored only when the provider marks it verified and no other member holds it; otherwise the old one stays. This never blocks a sign-in. Anyone else gets **403** with the reason (not a member, email not verified, membership suspended), and open subscriptions close within 30 s (code 4403). A removed member can be invited again. You can only invite into groups whose memberships you may grant (`access:admin` on the group), only an org admin acts on an org admin's membership, and you cannot suspend or remove yourself. The directory module, when installed, links each new member to the person with the same email, or registers them.
 
-   **The first admin:** set `TGZR_ORG_ADMIN_EMAIL` (or `init --admin-email`). At start, while no one was ever invited, the org invites that email as `admin`. **Recovery:** the `members` commands act as the org itself, so whoever can run commands on the host can always fix memberships.
+   **The first admin:** set `TGZR_ORG_ADMIN_EMAIL` (or `init --admin-email`). At start, while no one was ever invited, the org invites that email into the group `admins`, which the default access seed makes org admins. **Recovery:** the `members` commands act as the org itself, so whoever can run commands on the host can always fix memberships.
 
-   Groups and roles from the identity provider are ignored. `ROLE_MAPPING`, `ROLE_CLAIM` and `ROLE_CLAIM_SOURCE` no longer exist; the org logs a warning at start if they are still set.
-4. **Roles.** `admin` is built in and always grants every permission. The other roles are managed in the org itself (D46): on the admin UI's **Roles** page, or through the `org` module's commands (`/aggregates/org.Role/...`, permission `org:roles:admin`). `ROLE_PERMISSIONS` is only the **seed**: it applies until the first role is saved in the org, and is ignored from then on (the Roles page's *Keep all* stores every seed role as it is). Role changes are recorded in the event log and apply within a second, without a restart. You can only save a role whose permissions you hold yourself.
+   Groups from the identity provider are ignored: groups live in the org.
+4. **Access: groups and relations** (V3-D84). There are no roles. Every grant is a relation tuple, `object#relation@subject`, recorded in the event log:
+   - **Org membership** is `org:self#member`. The default seed gives it to every active member (`org:self#member@*`). To limit it to a group, revoke `*` and grant the group instead, or set the seed before the first start:
 
-   ```sh
-   TGZR_ORG_ROLE_PERMISSIONS='{"member": ["directory:*", "tasks:*"], "reader": ["directory:read", "tasks:read"]}'
-   ```
-5. Permissions are `<module>:<action>`. Each command and query documents the permission it needs in the OpenAPI document at `/docs`. Org-level permissions:
+     ```sh
+     TGZR_ORG_ACCESS_SEED='["org:self#member@group:staff#member", "org:self#admin@group:admins#member"]'
+     ```
+   - **Org admins** hold `org:self#admin`: every permission on every object. The default seed grants it to the group `admins`.
+   - **Org-level permissions** come through relations on `org:self`: the built-in `admin`, `member`, `reactor` and `reactor_host`, and the relations modules declare, named `<module>:<name>` (`org:self#storage:manager@group:td#member` lets the group `td` manage storages; `org:self#directory:editor@...` edits the directory; `org:self#org:members_manager@...` manages members).
+   - **Entity access** is granted on entities and flows down the tree. Root entities are containers ("Projects", "Forums"...): to grant several items at once, put them under one entity and grant on it.
+   - **Review:** the admin UI's **Access** page lists every org relation (title, module, what it grants, holders; grant and revoke) and, per permission, the relations granting it on `org` and on `entity`. The desktop's Manage app shows both read-only, the `access.org_relations` and `access.permissions` queries return them, and `tgzr.orgs.org access relations` / `access permissions` print them on the host. Tuples of a module that is no longer installed show as "relation not installed" and grant nothing. Admins can rebind any permission (`access.Binding.Set`).
+5. Permissions are `<module>:<action>`. Each command and query documents the permission it needs in the OpenAPI document at `/docs`. Org-level permissions (org admins; some are bound to module relations):
    - `org:events:read`: the raw log, and all events in subscriptions;
    - `org:subjects:erase`;
    - `org:blobs:read`: download any blob, and see the blob store and its links (the **Blobs** page of the admin UI and of the desktop's Manage app);
    - `org:blobs:write`: upload a blob without a purpose;
-   - `org:tokens:admin`: manage API tokens through the HTTP API and the admin UI;
-   - `org:roles:read` and `org:roles:admin`: read and manage org roles (D46);
-   - `org:members:read` and `org:members:admin`: list and manage org members (D52);
+   - `org:members:read` and `org:members:admin`: list and manage org members (D52; also `org:members_manager`);
+   - `org:services:read` and `org:services:admin`: services (V3-D12);
    - `org:modules:admin`: install, upgrade and uninstall modules from the admin UI or the API (D47).
-6. What a user can do is decided by their membership's roles only. The desktop client signs in once and shares its token with every app, so the org does not tell apps apart and does not read the token's `scope` claim for authorization.
+6. What a user can do is decided by relations only (`Org.decide`). The desktop client signs in once and shares its token with every app, so the org does not tell apps apart and does not read the token's `scope` claim for authorization.
 
 ### Registering the desktop client
 
@@ -288,7 +291,7 @@ The org never sees passwords. It accepts access tokens from one OIDC issuer. Eac
 ```sh
 tgzr.orgs.org login                 # browser sign-in like a desktop app, then explains the token
 TOKEN=$(tgzr.orgs.org login)        # the access token alone goes to stdout
-tgzr.orgs.org check-token "$TOKEN"  # explain any token: claims, accepted or why not, membership, roles, permissions
+tgzr.orgs.org check-token "$TOKEN"  # explain any token: claims, accepted or why not, membership, groups, relations, permissions
 curl -H "Authorization: Bearer $TOKEN" https://org.acme.example/queries/directory/people
 ```
 
@@ -296,36 +299,30 @@ curl -H "Authorization: Bearer $TOKEN" https://org.acme.example/queries/director
 
 **Leaving the platform:** point `OIDC_ISSUER` at your own provider. Users are keyed by (issuer, subject), so accounts are never silently merged. Migrating users' history to new subjects is your responsibility (no DIDs, by design).
 
-### API tokens for headless processes
+### Services for headless processes
 
-A process that runs without a person at the keyboard (a reactor, which reacts to module events from outside the org like a module reaction does inside it; a script; CI) cannot use the browser sign-in. Give it a **org API token** instead (D40). The org issues the token itself and gives it org roles, like a user's.
+A process that runs without a person at the keyboard (a reactor, which reacts to module events from outside the org like a module reaction does inside it; a script; CI) cannot use the browser sign-in. Register it as a **service** (V3-D12, V3-D55): the org issues its credential, and the service holds relations like a user.
 
-1. Define a role with only what the process needs, for example `reactor` with `directory:read`, `tasks:read` and `tasks:write`, on the admin UI's Roles page (or in the `ROLE_PERMISSIONS` seed, while roles are not yet managed in the org).
-
-2. Create the token on the org host:
+1. On the org host (or the admin UI's **Services** page):
 
    ```sh
-   tgzr.orgs.org tokens create onboarding-reactor --role reactor --expires-in 365d
+   tgzr.orgs.org services create onboarding-reactor
    ```
 
-   The token (`tgzr_<id>_<secret>`) is printed once on stdout. The org keeps only a hash of it, so store it straight away in the process's secret store or `.env`. Without `--expires-in`, the token never expires.
-3. The process sends it as `Authorization: Bearer <token>`, or as the `token` of its `/subscribe` first frame. With `tgzr.orgs.connect`, use `OrgConnection(url, api_token=token)`.
-4. `tgzr.orgs.org tokens list` shows each token's id, name, roles, creator, expiry and status. `tgzr.orgs.org tokens revoke <id>` stops a token at once; its open subscriptions close within 30 s.
-
-Events record the token as actor `org|token:<id>`, with the token's name as the app. A token's permissions follow the org's current roles: changing a role changes every token that carries it, and deleting it leaves the token with no permissions from it.
-
-The same operations are available as `GET`/`POST /admin/tokens` and `DELETE /admin/tokens/{id}`, and on the admin UI's Tokens page, to users with `org:tokens:admin`. Through those, a user can grant only roles whose permissions they hold themselves, and an API token can never create another token. The CLI has neither limit, because it runs on the org host.
+   The client id and secret are printed once: store them in the process's secret store or `.env` (`TGZR_REACTOR_CLIENT_ID`, `TGZR_REACTOR_CLIENT_SECRET`). The process exchanges them at `POST /services/token` (client credentials) for short-lived org-signed tokens.
+2. Grant it what it needs, as relations on `service:<id>`: `org:self#reactor@service:<id>` for a reactor, an entity relation for the entities it works on (`entity:<id>#editor@service:<id>`), a module relation (`org:self#storage:manager@service:<id>`).
+3. `tgzr.orgs.org services rotate <id>` issues a new secret (the old one stops at once); `services remove <id>` refuses its tokens from then on.
 
 ### Admin UI
 
-The org can serve a small browser admin UI at `/adminui` (D38). It has an Overview page (version, modules, auth settings, log position, projection and reaction status), an Events page (the log, paged, for users with `org:events:read`), a Tokens page (API tokens, for users with `org:tokens:admin`), a Roles page (org roles and their permissions, for users with `org:roles:admin`, D46), a Members page (invite, change roles, suspend, remove, for users with `org:members:admin`, D52) and a Modules page (details, updates, install, upgrade and uninstall, for users with `org:modules:admin`, D47; see Modules). It is off by default.
+The org can serve a small browser admin UI at `/adminui` (D38). It has an Overview page (version, modules, auth settings, log position, projection and reaction status), an Events page (the log, paged, for users with `org:events:read`), an Access page (the org relations and permissions, tuples on any object, binding overrides; `access:admin`, V3-D84), a Services page (`org:services:admin`), a Members page (invite into groups, suspend, remove, the join policy; `org:members:admin`, D52) and a Modules page (details, updates, install, upgrade and uninstall, for users with `org:modules:admin`, D47; see Modules). It is off by default.
 
 1. Install the extra: create the project with `tgzr.orgs.org init --admin-ui`, or in an existing project's `pyproject.toml` change `"tgzr.orgs.org"` to `"tgzr.orgs.org[admin-ui]"`, then run `uv sync`.
 2. Set `TGZR_ORG_ADMIN_UI=true`. `init` writes `secrets/admin_ui_storage_secret`, which signs the session cookie. Older projects need that file created: any long random string, mode 0600.
 3. At your provider, add `https://<org>/adminui/callback` to the redirect URIs of the desktop client (`OIDC_CLIENT_ID`). To use a different client, set `TGZR_ORG_ADMIN_OIDC_CLIENT_ID`; it must be a public client with PKCE.
 4. Behind a reverse proxy, set `TGZR_ORG_PUBLIC_URL=https://<org>` so the redirect URI is right. Your proxy must also forward WebSockets for `/adminui/_nicegui_ws/`.
 
-Signing in uses the authorization code flow with PKCE. Tokens stay on the server in `ADMIN_UI_STORAGE_DIR` (default `data/admin-ui`) and never reach the browser. Every page re-validates the token with the same checks as the API, and a user needs an active membership with an org role to see anything; a refused sign-in shows the reason. The UI keeps state in the process, so run a single worker, as `tgzr.orgs.org run` does.
+Signing in uses the authorization code flow with PKCE. Tokens stay on the server in `ADMIN_UI_STORAGE_DIR` (default `data/admin-ui`) and never reach the browser. Every page re-validates the token with the same checks as the API, and a user needs an active membership to see anything (each page then needs its permission); a refused sign-in shows the reason. The UI keeps state in the process, so run a single worker, as `tgzr.orgs.org run` does.
 
 ## 6. Modules
 
@@ -362,10 +359,10 @@ The supervisor forwards `SIGTERM`/`SIGINT` to the org and exits like it, so Dock
 **Trust.** Modules run inside the org process with full access. The allowlist and the pinned lockfile are the only controls; there is no sandbox. Only add publishers you would give database access to. Platform modules come from the `platform` publisher. To trust another publisher, add it with its package index:
 
 ```sh
-TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.alpha.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'
+TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": "https://pi.public.tgzr.net/tgzr/beta", "acme-dev": "https://pkgs.acme.example/simple"}'
 ```
 
-The default trusts only `platform` modules from `https://pi.alpha.tgzr.net/tgzr/beta`.
+The default trusts only `platform` modules from `https://pi.public.tgzr.net/tgzr/beta`.
 
 **An org installing from its own index** (`init --org-index`, the image's `TGZR_ORG_INDEX`), for example a studio index that inherits the platform's on devpi, resolves platform modules through that index too. Two ways to keep them trusted:
 
@@ -375,7 +372,7 @@ The default trusts only `platform` modules from `https://pi.alpha.tgzr.net/tgzr/
 - **Or list both indexes for the publisher:** a publisher takes a list, its main index first:
 
 ```sh
-TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": ["https://pi.alpha.tgzr.net/tgzr/beta", "https://pi.example/studio/beta"], "studio": "https://pi.example/studio/beta"}'
+TGZR_ORG_TRUSTED_PUBLISHERS='{"platform": ["https://pi.public.tgzr.net/tgzr/beta", "https://pi.example/studio/beta"], "studio": "https://pi.example/studio/beta"}'
 ```
 
 Anyone who can upload to the second index can then publish a `platform` module there: list it only when you control it.
@@ -414,7 +411,7 @@ The person's data then appears in no query, subscription or replay.
 
 The org refuses to start while migrations are pending.
 
-**Upgrading to D52 (org membership, `tgzr.orgs.org` 0.103):** group mapping is gone, so an existing org has no members after the upgrade. **Set `TGZR_ORG_ADMIN_EMAIL` before deploying**: at start the org invites that email as `admin`, and its first sign-in activates it. Without it nobody can sign in, and the way back is `tgzr.orgs.org members invite <email> --role admin` on the host. Then invite the others from the Members page. Remove `TGZR_ORG_ROLE_MAPPING`, `TGZR_ORG_ROLE_CLAIM` and `TGZR_ORG_ROLE_CLAIM_SOURCE`. From 0.104 the scopes are fixed (`openid offline_access email profile`) and `TGZR_ORG_OIDC_SCOPES` is ignored; with 0.103, set it to that list if you set it at all. Users already signed in must sign out and in again, so their tokens carry the email. The org also needs `master_key` now (members' emails are personal data); every project made by `init` has one.
+**Upgrading to 0.400:** no org is carried over (V3-D85). An org refuses to start (and `migrate` refuses to run) on a log written before 0.400: create a new org with `init`, set `TGZR_ORG_ADMIN_EMAIL`, and set it up again. `TGZR_ORG_ROLE_PERMISSIONS` is gone: use groups, relations and `TGZR_ORG_ACCESS_SEED`.
 
 ## 9. Operations
 

@@ -59,7 +59,7 @@ blob_links = Table(
     Column("object", String(400), primary_key=True),
     Column("uploader", String(400), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    # core_0003: null for links made before; filled from the store when first shown.
+    # Null when not known at upload; filled from the store when first shown.
     Column("size", BigInteger, nullable=True),
     Column("content_type", String(200), nullable=True),
 )
@@ -128,7 +128,7 @@ class BlobLinks:
 
     def summary(self) -> list[dict[str, Any]]:
         """Per purpose: links, distinct blobs, their total size (known sizes only) and how many
-        sizes are not known yet (links made before core_0003, until shown once)."""
+        sizes are not known yet (until shown once)."""
         t = blob_links
         q = (
             select(

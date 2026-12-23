@@ -71,10 +71,10 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 from pydantic import BaseModel, TypeAdapter
 from tgzr.libs.package_management.resolve import Target
-from tgzr.orgs.contract import CommandRef, NoPayload, QueryRef
+from tgzr.orgs.contract import CommandRef, NoPayload, OrgRelationRef, QueryRef
+from tgzr.orgs.eventstore import OrgAggregate, event_types
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.blob_links import BlobPurpose
-from tgzr.orgs.org.domain import OrgAggregate, event_types
 from tgzr.orgs.org.live import LiveTopic
 from tgzr.orgs.org.projections import Projection
 
@@ -92,13 +92,15 @@ class EdgeInfo:
 
     ``client`` is the edge's distribution at its exact version
     (``tgzr.edge.nice_client==1.2.3``); ``target`` its Python version and platform
-    (``target.marker_environment()`` for PEP 508 markers); ``roles`` the
-    caller's org roles.
+    (``target.marker_environment()`` for PEP 508 markers); ``groups`` the
+    caller's groups (direct and nested) and ``relations`` their relations on
+    ``org:self`` (built-in and module ones, V3-D84).
     """
 
     client: Requirement
     target: Target
-    roles: frozenset[str] = frozenset()
+    groups: frozenset[str] = frozenset()
+    relations: frozenset[str] = frozenset()
 
     @property
     def client_name(self) -> str:
@@ -141,11 +143,6 @@ class CommandRejected(Exception):
     def __init__(self, message: str = "", *, reason: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
-
-
-# The contract's empty payload (frozen, refuses unknown fields), so handlers and
-# contracts name the same class.
-EmptyPayload = NoPayload
 
 
 @dataclass(frozen=True)
@@ -306,7 +303,7 @@ class Module:
     namespace: str
     version: str
     publisher: str
-    org_api: str = ">=2,<3"
+    org_api: str = ">=3,<4"
     description: str = ""
     # Directory of Alembic revision files for this module's projection tables.
     migrations: Path | str | None = None
@@ -318,7 +315,7 @@ class Module:
     # Home plugins this module needs on the desktop (D48): called with an
     # EdgeInfo each time an edge asks, returns requirements (strings or
     # packaging Requirements). A callable, so the answer can depend on the
-    # edge version, its platform and the caller's roles.
+    # edge version, its platform and the caller's groups and org relations.
     edge_requirements: Callable[[EdgeInfo], Iterable[Requirement | str]] | None = None
     # What needs the caller's attention (desktop.md badges): called with a QueryCtx for
     # the member, returns a count (assigned tasks not done, unread notifications...).
@@ -352,6 +349,11 @@ class Module:
     # Blob purposes (V3-D79): name -> BlobPurpose(write=, read=), named "<namespace>.<name>";
     # uploads with ?for=<purpose>@<object> are checked and linked, reads follow the links.
     blob_purposes: Mapping[str, BlobPurpose] = field(default_factory=dict)
+    # Org relations (V3-D84, module API 3.0): OrgRelationRef("<namespace>", "<name>", title=...)
+    # adds the relation "<namespace>:<name>" on org; bind the module's permissions to it
+    # (permissions={PERM: {"org": ["admin", REF.relation]}}). Subjects: user, service, link,
+    # userset; no "*", no includes.
+    org_relations: Iterable[OrgRelationRef] = ()
 
     aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
     commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
@@ -394,6 +396,16 @@ class Module:
                 if perm is not None:
                     self._check_permission(perm)
         self._check_extensions()
+        self.org_relations = tuple(self.org_relations)
+        for ref in self.org_relations:
+            if not isinstance(ref, OrgRelationRef):
+                raise ModuleDefinitionError(f"{self.namespace}: org_relations holds OrgRelationRef(...) declarations")
+            if ref.namespace != self.namespace:
+                raise ModuleDefinitionError(
+                    f"org relation {ref.relation} must be in the module's namespace ('{self.namespace}:<name>')"
+                )
+        if len({r.relation for r in self.org_relations}) != len(self.org_relations):
+            raise ModuleDefinitionError(f"{self.namespace}: an org relation is declared twice")
         self.permissions = {p: dict(b) for p, b in self.permissions.items()}
         for perm, bindings in self.permissions.items():
             self._check_permission(perm)
@@ -514,7 +526,7 @@ class Module:
             if aggregate_cls.TOPIC not in self.aggregates:
                 raise ModuleDefinitionError(f"Declare {aggregate_cls.TOPIC} with module.aggregate() first")
             hints = typing.get_type_hints(fn)
-            model = hints.get("payload", EmptyPayload)
+            model = hints.get("payload", NoPayload)
             if ref is not None:
                 if "payload" in hints and model is not ref.payload_model:
                     raise ModuleDefinitionError(
@@ -562,7 +574,7 @@ class Module:
 
         def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
             hints = typing.get_type_hints(fn)
-            model = hints.get("params", EmptyPayload)
+            model = hints.get("params", NoPayload)
             response = hints.get("return", Any)
             if ref is not None:
                 if "params" in hints and model is not ref.params_model:

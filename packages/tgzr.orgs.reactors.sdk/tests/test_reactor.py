@@ -92,7 +92,6 @@ def test_settings_from_the_environment(monkeypatch):
 
 
 def test_missing_credentials_are_refused_clearly(settings, monkeypatch):
-    monkeypatch.delenv("TGZR_REACTOR_API_TOKEN", raising=False)
     with pytest.raises(MissingCredentials, match="set TGZR_REACTOR_CLIENT_ID and TGZR_REACTOR_CLIENT_SECRET") as e:
         settings.token_source()
     assert "services create" in str(e.value)
@@ -101,14 +100,7 @@ def test_missing_credentials_are_refused_clearly(settings, monkeypatch):
         settings.token_source()
 
 
-def test_old_api_token_is_refused(settings, monkeypatch):
-    monkeypatch.setenv("TGZR_REACTOR_API_TOKEN", "tgzr_x")
-    with pytest.raises(MissingCredentials, match="org API tokens were removed"):
-        settings.token_source()
-
-
 def test_run_without_credentials_is_fatal(reactor, settings, monkeypatch):
-    monkeypatch.delenv("TGZR_REACTOR_API_TOKEN", raising=False)
     with pytest.raises(Fatal, match="no client credentials"):
         reactor.run(settings)
 

@@ -58,11 +58,9 @@ uv run tgzr.orgs.org modules install <path to>/packages/tgzr.orgs.modules.direct
 uv run tgzr.orgs.org migrate
 ```
 
-Then give roles their permissions in the org's `.env`, for example:
-
-```
-TGZR_ORG_ROLE_PERMISSIONS={"admin": ["*"], "member": ["directory:read"], "hr": ["directory:*"]}
-```
+Every member reads the directory. To let a group edit it, an org admin grants
+the module's relation on the admin UI's Access page, for example
+`org:self#directory:editor@group:hr#member`.
 
 ## Using it from a client
 

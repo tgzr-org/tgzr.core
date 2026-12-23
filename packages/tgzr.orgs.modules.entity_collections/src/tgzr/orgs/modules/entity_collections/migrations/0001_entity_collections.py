@@ -1,13 +1,14 @@
 """entity_collections tables (V3-D66): collections, their levels, the member index, views
+(tgzr 0.400: one fresh history, V3-D85)
 
-Revision ID: entity_collections_0001
+Revision ID: entity_collections_0400
 Revises:
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "entity_collections_0001"
+revision = "entity_collections_0400"
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -51,6 +52,7 @@ def upgrade() -> None:
         sa.Column("criteria", sa.JSON, nullable=False),
         sa.Column("columns", sa.JSON, nullable=False),
         sa.Column("version", sa.Integer, nullable=False),
+        sa.Column("group_by", sa.JSON, nullable=False, server_default=sa.text("'[]'")),
     )
 
 

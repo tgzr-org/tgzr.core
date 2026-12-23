@@ -1,13 +1,13 @@
 """storage tables (V3-D63): the live storages
 
-Revision ID: storage_0001
+Revision ID: storage_0400
 Revises:
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "storage_0001"
+revision = "storage_0400"
 down_revision = None
 branch_labels = None
 depends_on = None

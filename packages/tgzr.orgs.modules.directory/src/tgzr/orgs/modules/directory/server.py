@@ -28,19 +28,20 @@ from tgzr.orgs.org.modules import (
 
 from . import contract
 from ._version import __version__
-from .contract import ChangeEmail, LinkToMember, PeopleParams, PersonRow, RegisterPerson, RenamePerson
+from .contract import EDITOR, ChangeEmail, LinkToMember, PeopleParams, PersonRow, RegisterPerson, RenamePerson
 
 module = Module(
     namespace="directory",
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2,<3",
+    org_api=">=3,<4",
     description="People directory",
     migrations=Path(__file__).parent / "migrations",
+    org_relations=[EDITOR],
     permissions={
         "directory:read": {"org": "member"},
-        # directory:write and directory:admin: org roles (and org admins) only, until
-        # roles become groups (entities-and-access.md "Roles become groups").
+        "directory:write": {"org": ["admin", EDITOR.relation]},
+        # directory:admin: org admins only.
     },
 )
 

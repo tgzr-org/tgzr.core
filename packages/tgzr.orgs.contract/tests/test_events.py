@@ -36,8 +36,8 @@ class Renamed(DomainEvent):
         return {"title": data["name"]}
 
     @staticmethod
-    def upcast_v2_v3(data: dict[str, Any]) -> None:
-        data["lang"] = "en"  # V2 style: mutates and returns None
+    def upcast_v2_v3(data: dict[str, Any]) -> dict[str, Any]:
+        return {**data, "lang": "en"}
 
 
 def test_domain_events_are_frozen_and_strict() -> None:
@@ -55,12 +55,6 @@ def test_subject_of() -> None:
     assert Mentioned.subject_of({"who": "p-1", "who_name": "n"}, "stream-1") == "p-1"
     with pytest.raises(ValueError, match="DATA_SUBJECT field 'who' is empty"):
         Mentioned.subject_of({"who": None, "who_name": "n"}, "stream-1")
-
-    class V2Style(DomainEvent):
-        TOPIC = "contracttest.X.Y"
-        DATA_SUBJECT = "originator_id"
-
-    assert V2Style.subject_of({}, "s") == "s"
 
 
 def test_upcast_step_by_step() -> None:

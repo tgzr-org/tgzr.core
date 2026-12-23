@@ -42,7 +42,7 @@ The stories:
 Without TGZR (the packages are on the TGZR index):
 
 ```sh
-uvx --index https://pi.alpha.tgzr.net/tgzr/beta --from "tgzr.edge.nice_apps.discover[standalone]" tgzr-discover
+uvx --index https://pi.public.tgzr.net/tgzr/beta --from "tgzr.edge.nice_apps.discover[standalone]" tgzr-discover
 ```
 
 In the workspace: `uv run --with nicegui tgzr-discover` (`--port`, `--no-show`, `--host`).

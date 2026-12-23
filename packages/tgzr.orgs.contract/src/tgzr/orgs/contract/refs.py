@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from .envelopes import CommandEnvelope, QueryEnvelope, check_command_name, check_query_name
 
-__all__ = ["CommandRef", "NoParams", "NoPayload", "QueryRef", "SettingsKeyRef"]
+__all__ = ["CommandRef", "NoParams", "NoPayload", "OrgRelationRef", "QueryRef", "SettingsKeyRef"]
 
 PayloadT = TypeVar("PayloadT", bound=BaseModel)
 ParamsT = TypeVar("ParamsT", bound=BaseModel)
@@ -326,3 +326,54 @@ class SettingsKeyRef(Generic[SettingsT]):
     def validate(self, values: Mapping[str, Any]) -> SettingsT:
         """Effective values (``settings.effective``'s ``values``) as the model."""
         return self.model.model_validate(dict(values))
+
+
+_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+class OrgRelationRef:
+    """A relation a module declares on ``org`` (V3-D84, module API 3.0).
+
+    ``OrgRelationRef("storage", "manager", title=..., description=...)`` names the
+    relation ``storage:manager``: tuples are ``org:self#storage:manager@<subject>``.
+    The module lists it in ``Module(org_relations=[...])`` and binds its permissions
+    to :attr:`relation`; clients, reactors and docs name it through the ref, and admins
+    read its title and description in the Org relations views."""
+
+    __slots__ = ("_namespace", "_name", "title", "description")
+
+    def __init__(self, namespace: str, name: str, *, title: str, description: str = "") -> None:
+        if not _NAME.match(namespace) or not _NAME.match(name):
+            raise ValueError(f"org relation {namespace}:{name}: write lowercase names like 'storage', 'manager'")
+        if not title.strip():
+            raise ValueError(f"org relation {namespace}:{name} needs a title (admins read it)")
+        self._namespace = namespace
+        self._name = name
+        self.title = title
+        self.description = description
+
+    def __repr__(self) -> str:
+        return f"OrgRelationRef({self.relation!r})"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, OrgRelationRef) and other.relation == self.relation
+
+    def __hash__(self) -> int:
+        return hash(self.relation)
+
+    @property
+    def namespace(self) -> str:
+        return self._namespace
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def relation(self) -> str:
+        """The relation's name on ``org``: ``<namespace>:<name>``."""
+        return f"{self._namespace}:{self._name}"
+
+    def tuple_for(self, subject: str) -> str:
+        """The tuple granting this relation to ``subject`` (``group:td#member``, ``user:<iss>|<sub>``...)."""
+        return f"org:self#{self.relation}@{subject}"

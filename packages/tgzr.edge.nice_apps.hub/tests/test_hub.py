@@ -504,7 +504,7 @@ def test_source_labels_and_slugs():
     import importlib
 
     module = importlib.import_module("tgzr.edge.nice_apps.hub.app")
-    assert module.source_label("https://pi.alpha.tgzr.net/andartech/beta") == "andartech/beta"
+    assert module.source_label("https://pi.public.tgzr.net/andartech/beta") == "andartech/beta"
     assert module.source_label("https://pi.test/acme/beta/+simple/") == "acme/beta"
     assert module.source_label("https://pkgs.example/") == "pkgs.example"
     assert module.source_label("") == "This computer"

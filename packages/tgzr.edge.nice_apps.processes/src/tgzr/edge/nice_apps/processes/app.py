@@ -47,7 +47,7 @@ app = NiceApp(
     title="Processes",
     description="The apps and scripts started for this organization: their output, and Stop.",
     icon="memory",
-    client_api=">=3.2,<4",  # 3.2: action contexts
+    client_api=">=4,<5",  # 3.2: action contexts
     layout=ShellLayout(left_drawer=Panel(open=False)),  # the list needs the width; its toggle stays
 )
 

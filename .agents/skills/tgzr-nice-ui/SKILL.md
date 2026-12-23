@@ -100,16 +100,16 @@ An org takes commands only as envelopes on `POST /commands` (the old
 
 ```python
 act = ui.actions
-ui.input("Name").mark("new-name")
+ui.input("Code").mark("new-code")
 ui.button(
     "Create",
     on_click=[
-        act.command("org.Role.create", values={"name": "new-name"}, payload={"permissions": []}),
-        act.notify("Role created", type="positive"),
+        act.command("entities.Entity.create", values={"code": "new-code"}, payload={"type": "project"}),
+        act.notify("Project created", type="positive"),
         act.reload(),  # a command answers a CommandResult: reload the page to show the change
     ],
 )
-ui.button("Delete", on_click=act.command("org.Role.delete", role_id, expected_version=3))
+ui.button("Archive", on_click=act.command("entities.Entity.archive", entity_id, expected_version=3))
 ```
 
 The renderer POSTs `{"command", "aggregate_id", "expected_version", "payload"}`
@@ -117,7 +117,7 @@ to `<base_url>/commands` with the user's own headers (their token), where
 `payload` is the static `payload` with the collected `values` merged over it.
 The name must be `<ns>.<Aggregate>.<command>`; `aggregate_id` is `None` for a
 creating command. In the document the action is
-`{"action": "command", "command": "org.Role.delete", "aggregate_id": "r1", "expected_version": 3, "payload": {...}, "values": {"field": "marker"}, "target": "marker"}`
+`{"action": "command", "command": "entities.Entity.archive", "aggregate_id": "e1", "expected_version": 3, "payload": {...}, "values": {"field": "marker"}, "target": "marker"}`
 (fields left at `None` are omitted). `post` stays for non-org backends.
 - The renderer validates each document before building it: only catalog
   elements and parameters, no `:prop` (JavaScript) props, no unsafe URLs, no

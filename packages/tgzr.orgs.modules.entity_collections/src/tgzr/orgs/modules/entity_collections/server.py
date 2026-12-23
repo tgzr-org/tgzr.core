@@ -106,7 +106,7 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=2.3,<3",
+    org_api=">=3,<4",
     description="Entity collections (ordered, typed lists of entities cascading down the tree) and entity views (V3-D66)",
     migrations=Path(__file__).parent / "migrations",
     permissions={

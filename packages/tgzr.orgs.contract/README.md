@@ -6,7 +6,7 @@ reactors and module contracts.
 
 ## Events (`events.py`)
 
-- `DomainEvent` (alias `EventModel`): the base class of every event type (pydantic, frozen; `TOPIC`, `class_version`, `PERSONAL_FIELDS`, `DATA_SUBJECT`).
+- `DomainEvent`: the base class of every event type (pydantic, frozen; `TOPIC`, `class_version`, `PERSONAL_FIELDS`, `DATA_SUBJECT`).
 - `StoredEvent`: an event read back from the log.
 - `upcast()`, `upcasters_of()`: bring stored data to the current `class_version`.
 

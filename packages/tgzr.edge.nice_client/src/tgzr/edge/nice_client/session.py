@@ -13,16 +13,14 @@ module contracts::
 
     rows = app.context.session.query(entities.children, {"parent_id": None})
 
-``run_query`` and ``run_command`` (client API 2) remain as shims that warn,
-until client API 4.
+There are no roles (client API 4.0, V3-D84): ``session.groups()`` and
+``session.relations()`` (the user's relations on ``org:self``) come from ``/me``.
 """
 
 from __future__ import annotations
 
 import logging
-import re
 import threading
-import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, TypeVar
@@ -94,9 +92,9 @@ class Profile:
 
     subject: str = ""
     issuer: str = ""
-    roles: tuple[str, ...] = ()
-    groups: tuple[str, ...] = ()
-    permissions: tuple[str, ...] = ()
+    groups: tuple[str, ...] = ()  # direct and nested
+    relations: tuple[str, ...] = ()  # on org:self: member, admin, storage:manager...
+    permissions: tuple[str, ...] = ()  # what those relations grant on org:self
     name: str = ""
     display_name_: str = ""  # the org's display_name; see display_name
     preferred_username: str = ""
@@ -113,8 +111,8 @@ class Profile:
         return cls(
             subject=str(me.get("subject", "")),
             issuer=str(me.get("issuer", "")),
-            roles=tuple(me.get("roles", ())),
             groups=tuple(me.get("groups", ())),
+            relations=tuple(me.get("relations", ())),
             permissions=tuple(me.get("permissions", ())),
             name=str(me.get("name") or ""),
             display_name_=str(me.get("display_name") or ""),
@@ -122,10 +120,6 @@ class Profile:
             picture=me.get("picture") or None,
             member=me.get("member") or None,
         )
-
-
-_QUERY_PATH = re.compile(r"^/queries/(?P<ns>[^/]+)/(?P<name>[^/]+)$")
-_COMMAND_PATH = re.compile(r"^/aggregates/(?P<type>[^/]+)(/[^/]+)?/commands/(?P<name>[^/]+)$")
 
 
 class ClientSession(OrgSession):
@@ -205,6 +199,14 @@ class ClientSession(OrgSession):
     def subject(self) -> str:
         return str(self.me_cached().get("subject", ""))
 
+    def groups(self) -> tuple[str, ...]:
+        """The user's groups, direct and nested (client API 4.0)."""
+        return self.profile().groups
+
+    def relations(self) -> tuple[str, ...]:
+        """The user's relations on ``org:self``, built-in and module ones (client API 4.0)."""
+        return self.profile().relations
+
     def org_info(self) -> dict[str, Any]:
         return self.call(self.info)
 
@@ -229,28 +231,3 @@ class ClientSession(OrgSession):
     def c(self, ref: Any, payload: Any = None, **kw: Any) -> Any:
         """``command`` with the client's exceptions."""
         return self.call(self.command, ref, payload, **kw)
-
-    # -- client API 2 shims ----------------------------------------------------------------
-
-    def run_query(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        """Deprecated (client API 3): use ``query(ref_or_name, params)``."""
-        warnings.warn(
-            "ClientSession.run_query is deprecated: use session.query(<QueryRef or 'ns.name'>, params)",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        m = _QUERY_PATH.match(path)
-        name = f"{m['ns']}.{m['name']}" if m else path
-        return self.q(name, params or {})
-
-    def run_command(self, path: str, payload: dict[str, Any], aggregate_id: str | None = None) -> Any:
-        """Deprecated (client API 3): use ``command(ref_or_name, payload, aggregate_id=...)``."""
-        warnings.warn(
-            "ClientSession.run_command is deprecated: use session.command(<CommandRef or 'Type.name'>, payload)",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        m = _COMMAND_PATH.match(path)
-        name = f"{m['type']}.{m['name']}" if m else path
-        result = self.c(name, payload, aggregate_id=aggregate_id)
-        return result.model_dump() if hasattr(result, "model_dump") else result

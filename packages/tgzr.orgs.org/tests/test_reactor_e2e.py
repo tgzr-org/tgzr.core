@@ -26,7 +26,7 @@ import pytest
 
 pytest.importorskip("tgzr.orgs.reactors.example")
 
-from org_conftest import ISSUER, add_service, new_project, service_token  # noqa: E402
+from org_conftest import add_service, new_project, service_client_id, service_token  # noqa: E402
 from tgzr.orgs.connect import OrgSession, StaticToken  # noqa: E402
 from tgzr.orgs.org.auth import system_principal  # noqa: E402
 from tgzr.orgs.reactors.example.config import Settings  # noqa: E402
@@ -81,8 +81,9 @@ def _assigned(org) -> list[Any]:
 
 def test_the_example_reactor_processes_a_duplicated_event_once(org, live_org, issuer, tmp_path, caplog):
     project = new_project(org, "ONBOARDING")
-    add_service(org, CLIENT_ID, "member")  # directory, entities and tasks: read and write
-    session = OrgSession(live_org, StaticToken(service_token(issuer, CLIENT_ID, exp_in=600)))
+    # directory, entities and tasks, read and write: org#member takes no service, so admin (to review)
+    sid = add_service(org, CLIENT_ID, "admin")
+    session = OrgSession(live_org, StaticToken(service_token(org, sid)))
     settings = Settings(  # type: ignore[call-arg]
         _env_file=None,
         org_url=live_org,
@@ -117,7 +118,7 @@ def test_the_example_reactor_processes_a_duplicated_event_once(org, live_org, is
     # one task per registered person (the fixture's members are people too), each assigned once
     assert [e.data["name"] for e in created].count("Onboard Ada") == 1
     assert sorted(e.stream_id for e in assigned) == sorted(e.stream_id for e in created)
-    assert {e.actor for e in created + assigned} == {f"{ISSUER}|{CLIENT_ID}"}
+    assert {e.actor for e in created + assigned} == {f"tgzr-org|{service_client_id(CLIENT_ID)}"}
     first_board = sorted((r["id"], r["name"], r["assignee_id"]) for r in board())
     assert "was already created" not in caplog.text
 

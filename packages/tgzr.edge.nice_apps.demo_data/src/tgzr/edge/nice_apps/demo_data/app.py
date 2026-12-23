@@ -45,7 +45,7 @@ app = NiceApp(
     title="Demo Data",
     description="Create projects, episodes and shots to test with.",
     icon="dataset",
-    client_api=">=3,<4",
+    client_api=">=4,<5",
 )
 
 
