@@ -151,6 +151,7 @@ def test_appearance():
         model.set_appearance(doc, dock_opacity=1.5)
     assert model.set_appearance(doc, size=150).size == 150 and doc.size == 100
     assert not model.set_appearance(doc, dock_chrome=False).dock_chrome and doc.dock_chrome
+    assert not model.set_appearance(doc, shortcut_tooltips=False).shortcut_tooltips and doc.shortcut_tooltips
     with pytest.raises(LayoutError, match="from 50% to 200%"):
         model.set_appearance(doc, size=300)
     with pytest.raises(LayoutError, match="from 48 to 320 pixels"):

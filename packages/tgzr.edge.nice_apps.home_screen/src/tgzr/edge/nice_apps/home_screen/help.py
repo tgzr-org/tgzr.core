@@ -31,7 +31,8 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
         "preferences",
         "Preferences",
         [
-            "The home screen's preferences (grid sizes, widget size and opacity, the dock, the screens, "
+            "The home screen's preferences (grid sizes, widget size and opacity, the app shortcuts' tooltips, "
+            "the dock, the screens, "
             "**Revert to default**): the preferences widget, **Home screen preferences** in the header's ⋮ menu, "
             "or **Preferences** in the edit toolbar.",
             "The client's own preferences and themes are in the **Manage** app: its Preferences and Themes pages.",

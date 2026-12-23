@@ -57,8 +57,8 @@ size of the widgets' text and icons (50% to 200%), the
 opacity of the widgets' background and border (the widgets stay opaque), the
 dock's height and background opacity, the dock's background in grey or in the
 theme's chrome color (with its pattern; the dock's corners follow the theme's
-radius), and
-the screens: add, rename, recolor, reorder by dragging, delete (asks first if the
+radius), whether app shortcuts show a tooltip (the app's description; on by
+default), and the screens: add, rename, recolor, reorder by dragging, delete (asks first if the
 screen holds widgets; the last one stays). **Revert to default** drops your layout.
 
 ## Storage

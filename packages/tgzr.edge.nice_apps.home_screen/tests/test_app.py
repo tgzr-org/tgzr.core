@@ -327,6 +327,20 @@ async def test_a_change_from_elsewhere_rebuilds_the_page(user: User, manager):
     await user.should_not_see(marker="home-shortcut-example")
 
 
+def _has_tooltip(element: ui.element) -> bool:
+    return any(isinstance(e, ui.tooltip) for e in element.descendants())
+
+
+async def test_app_shortcuts_tooltips_follow_the_preference(user: User, manager):
+    await user.open("/apps/home_screen")  # the default layout has a shortcut to each app
+    await user.should_see(marker="home-shortcut-example")
+    assert _has_tooltip(user.find(marker="home-shortcut-example").elements.pop())  # on by default
+    home_screens.save(HomeScreens(shortcut_tooltips=False))
+    await user.open("/apps/home_screen")
+    await user.should_see(marker="home-shortcut-example")
+    assert not _has_tooltip(user.find(marker="home-shortcut-example").elements.pop())
+
+
 async def test_preferences_screens_and_grid_sizes(user: User, manager):
     doc = HomeScreens(screens=[model.Screen(id="s1", title="One")])
     doc, _ = model.place(doc, "s1", CLOCK, 6, 0, (2, 1))
@@ -370,6 +384,9 @@ async def test_preferences_screens_and_grid_sizes(user: User, manager):
     background = user.find(marker="home-dock-background").elements.pop()
     assert "tgzr-chrome" in background.classes and "rounded-borders" in background.classes
     await user.open("/apps/home_screen/preferences")
+    user.find(marker="home-preferences-shortcut-tooltips").elements.pop().value = False
+    await user.should_see(marker="home-preferences-screen-s1")
+    assert not saved().shortcut_tooltips
 
     user.find(marker="home-preferences-delete-s1").click()
     await user.should_see(marker="home-preferences-delete-ok")

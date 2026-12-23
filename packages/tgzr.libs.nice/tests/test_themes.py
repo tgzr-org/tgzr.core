@@ -69,7 +69,8 @@ def test_css_follows_the_theme():
     assert "font-size: 16px;" in css and "--nicegui-default-gap: 0.5rem;" in css
     assert "html { font-size: 18.29px; }" in css  # headings (rem) scale with the base size: 16 * 16 / 14
     assert "--nicegui-default-padding: 2.0rem;" in css and "border-radius: 10px;" in css
-    assert "box-shadow: none !important" in css
+    assert "box-shadow: none !important" in css and ".q-layout__shadow:after { box-shadow: none" in css
+    assert "body.body--dark .q-layout__shadow:after { box-shadow: 0 0 10px 2px rgba(0, 0, 0, 0.2)" in css
     assert "body.body--dark { --jse-theme-color: #2f6dd0;" in css  # ui.json_editor in dark mode
     assert "letter-spacing" not in css  # tracking "normal" keeps Quasar's
     wide = theme_css(Theme(name="W", typography=Typography(tracking="wider")))
@@ -77,7 +78,7 @@ def test_css_follows_the_theme():
     assert "body .q-icon, body .material-icons" in wide  # icons keep theirs
     default_css = theme_css(Theme(name="D"))
     assert "html { font-size: 16px; }" in default_css  # size 14 (Quasar's) keeps the browser default
-    assert "@import" not in default_css and "font-family" not in default_css and "box-shadow" not in default_css
+    assert "@import" not in default_css and "font-family" not in default_css and "box-shadow: none" not in default_css
 
 
 def test_bundled_fonts_load_locally_never_from_google():

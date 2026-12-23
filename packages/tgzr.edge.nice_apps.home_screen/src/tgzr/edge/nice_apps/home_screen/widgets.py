@@ -10,7 +10,7 @@ from typing import Annotated
 
 from nicegui import ui
 from pydantic import BaseModel, Field
-from tgzr.edge.nice_apps.home_screen.app import app
+from tgzr.edge.nice_apps.home_screen.app import app, current_layout
 from tgzr.edge.nice_apps.home_screen.help import help_dialog
 from tgzr.edge.nice_apps.home_screen.welcome import welcome_tile, welcome_widget
 from tgzr.libs.nice.controls.pydantic_ui import ColorField
@@ -43,7 +43,8 @@ def app_shortcut(options: AppShortcut) -> None:
         if options.color:
             icon.style(f"color: {options.color}")
         ui.label(target.title).classes("text-sm text-center leading-tight")
-        ui.tooltip(target.description or target.title)
+        if current_layout()[0].shortcut_tooltips:  # a home screen preference
+            ui.tooltip(target.description or target.title)
 
 
 class ClockOptions(BaseModel):
@@ -119,7 +120,9 @@ def help_button() -> None:
         ui.tooltip("How to use the home screen")
 
 
-@app.widget("preferences", title="Home screen preferences", icon="settings", description="Opens the home screen's preferences.")
+@app.widget(
+    "preferences", title="Home screen preferences", icon="settings", description="Opens the home screen's preferences."
+)
 def preferences_shortcut() -> None:
     with ui.link(target=app.url("/preferences")).classes(TILE).mark("home-preferences-shortcut"):
         ui.icon("settings").classes("text-4xl")

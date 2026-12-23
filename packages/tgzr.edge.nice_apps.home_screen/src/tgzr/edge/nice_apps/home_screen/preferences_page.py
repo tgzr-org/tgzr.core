@@ -105,6 +105,11 @@ def preferences_page() -> None:
             on_change=lambda e: apply(model.set_welcome, e.value),
         ).mark("home-preferences-welcome")
         ui.switch(
+            "Show a tooltip on app shortcuts",
+            value=doc.shortcut_tooltips,
+            on_change=lambda e: apply(model.set_appearance, shortcut_tooltips=e.value),
+        ).mark("home-preferences-shortcut-tooltips")
+        ui.switch(
             "Dock in the theme's chrome color",
             value=doc.dock_chrome,
             on_change=lambda e: apply(model.set_appearance, dock_chrome=e.value),
@@ -143,7 +148,9 @@ def preferences_page() -> None:
                                     "round dense unelevated"
                                 ).style(f"background: {color} !important; width: 24px")
                             ui.color_picker(on_pick=lambda e, s=s: apply(model.edit_screen, s.id, color=e.color))
-                    title = ui.input(value=s.title).props("dense").classes("w-64").mark(f"home-preferences-title-{s.id}")
+                    title = (
+                        ui.input(value=s.title).props("dense").classes("w-64").mark(f"home-preferences-title-{s.id}")
+                    )
                     title.on("keydown.enter", lambda _, s=s, t=title: rename(s.id, t.value))
                     title.on("blur", lambda _, s=s, t=title: rename(s.id, t.value))
                     ui.label(f"{len(s.placements)} widget(s)").classes("text-xs opacity-60 w-20")

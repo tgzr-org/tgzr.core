@@ -16,6 +16,7 @@ import pytest
 from nc_helpers import FakeAgent
 from tgzr.edge.nice_client.agent import ClientAgent
 from tgzr.edge.nice_client.cli import build_runtime, check, parse_args
+from tgzr.edge.nice_client.plugins import CLIENT_API_VERSION
 
 ENV = {
     "TGZR_ORG": "https://org.test/",
@@ -54,7 +55,7 @@ def test_without_the_agent_there_is_no_session():
 
 def test_check_report():
     report = check()
-    assert report["client_api"] == "3.7"
+    assert report["client_api"] == CLIENT_API_VERSION
     assert report["builtin"] == ["apps", "manage"]
     names = [p["name"] for p in report["loaded"]]
     assert "example" in names  # the workspace installs the example apps
@@ -121,7 +122,7 @@ def test_the_client_process_reports_ready_and_serves_launch_links(tmp_path: Path
             time.sleep(0.1)
         assert received, (tmp_path / "client.log").read_text(errors="replace")
         port = received[0]["port"]
-        assert received[0]["client_api"] == "3.7"  # pid: the venv launcher on Windows runs a child python
+        assert received[0]["client_api"] == CLIENT_API_VERSION  # pid: the venv launcher on Windows runs a child python
         base = f"http://127.0.0.1:{port}"
         assert httpx.get(f"{base}/").status_code == 403  # no cookie, no launch token
         link = httpx.get(f"{base}/_tgzr/launch-link", headers={"Authorization": "Bearer link-secret"}).json()["url"]

@@ -63,7 +63,6 @@ def context_chip() -> None:
         # the accent, readable on a light accent too.
         ui.chip("", icon="account_tree", color="accent", on_click=lambda: ui.navigate.to(app.url("/")))
         .props("outline dense")
-        .tooltip("The context: opens the Entity Browser there")
         .mark("context-chip")
     )
     seen = {"revision": -1}

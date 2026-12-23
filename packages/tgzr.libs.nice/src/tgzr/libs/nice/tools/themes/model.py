@@ -104,7 +104,7 @@ class Shape(BaseModel):
     padding: Annotated[
         float, SliderField.Options(step=0.25), Field(ge=0, le=3, description="NiceGUI default padding, in rem")
     ] = 1.0
-    shadows: Annotated[bool, UI(hint="off: flat cards, menus and buttons")] = True
+    shadows: Annotated[bool, UI(hint="off: flat cards, menus, buttons and drawers")] = True
 
 
 PatternColor = Literal["text", "primary", "secondary", "accent", "positive", "negative", "info", "warning"]

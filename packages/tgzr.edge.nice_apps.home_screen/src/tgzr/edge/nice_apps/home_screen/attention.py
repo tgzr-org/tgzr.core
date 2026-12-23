@@ -96,11 +96,10 @@ def attention_item(shown: NiceApp, path: str) -> None:
         await run.io_bound(refresh, True)
         details.refresh()
 
-    with ui.button(icon="notifications").props("flat round dense color=white").mark("attention-item") as button:
+    with ui.button(icon="notifications").props("flat round dense color=white").mark("attention-item"):
         ui.badge(color="negative").props("floating").mark("attention-count").bind_text_from(
             attention, "version", backward=lambda _v: str(attention.count or "")
         ).bind_visibility_from(attention, "version", backward=lambda _v: bool(attention.count))
-        button.tooltip("What needs your attention")
         with ui.menu().on("before-show", opened):
             details()
 

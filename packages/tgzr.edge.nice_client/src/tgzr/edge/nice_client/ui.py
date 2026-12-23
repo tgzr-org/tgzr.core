@@ -339,13 +339,13 @@ class ShellView:
                 self.app_title = ui.label("").classes("text-lg truncate").mark("app-title")
 
             with ui.row().classes("items-center justify-around no-wrap w-full").mark("nav-buttons"):
-                ui.icon("arrow_back_ios").classes("hover:cursor-pointer p-4").on("click", ui.navigate.back).tooltip(
-                    "Back"
-                ).mark("nav-back")
+                ui.icon("arrow_back_ios").classes("hover:cursor-pointer p-4").on("click", ui.navigate.back).mark(
+                    "nav-back"
+                )
                 ui.icon("radio_button_unchecked").classes("hover:cursor-pointer p-4").on(
                     "click", lambda: ui.navigate.to("/")
-                ).tooltip("Home").mark("nav-home")
-                with ui.icon("crop_square").classes("hover:cursor-pointer p-4").tooltip("Apps").mark("nav-apps"):
+                ).mark("nav-home")
+                with ui.icon("crop_square").classes("hover:cursor-pointer p-4").mark("nav-apps"):
                     self.switcher = ui.menu().mark("app-switcher")
 
             # The apps' items wrap (the header grows: Quasar's layout moves the page and
@@ -384,8 +384,14 @@ class ShellView:
 
         # No padding of the drawer's own (NiceGUI gives 1rem, and the tab panel as much again):
         # each panel has a small one and fills the drawer's height, so an app's panel can size
-        # itself with h-full and never makes the drawer scroll.
-        with ui.right_drawer(value=False).props("bordered").classes("!p-0").mark("shell-right") as self.right_drawer:
+        # itself with h-full and never makes the drawer scroll. Raised (a shadow on the page) so
+        # its panels read apart from the page; a theme without shadows keeps only the border.
+        with (
+            ui.right_drawer(value=False)
+            .props("bordered elevated")
+            .classes("!p-0")
+            .mark("shell-right") as self.right_drawer
+        ):
             self.right_drawer.props["width"] = RIGHT_DRAWER_WIDTH
             resize_handle(
                 lambda w: self.resize_drawer("right_drawer", w),

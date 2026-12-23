@@ -90,6 +90,7 @@ class HomeScreens(BaseModel):
         default=True, description="The clock shows the welcome until every step of Getting started is ticked"
     )
     welcome_steps: list[str] = Field(default=[], description="The welcome checklist's steps the user ticked")
+    shortcut_tooltips: bool = Field(default=True, description="App shortcuts show the app's description on hover")
     dock: list[Placement] = []
     screens: list[Screen] = []
 
@@ -310,9 +311,11 @@ def set_appearance(
     dock_height: int | None = None,
     size: int | None = None,
     dock_chrome: bool | None = None,
+    shortcut_tooltips: bool | None = None,
 ) -> HomeScreens:
     """The look of the home: the opacity of the widgets' and the dock's
-    backgrounds, the dock's height, the size of the widgets' content."""
+    backgrounds, the dock's height, the size of the widgets' content, the app
+    shortcuts' tooltips."""
     update: dict[str, float | int] = {}
     for name, value in (("tile_opacity", tile_opacity), ("dock_opacity", dock_opacity)):
         if value is not None:
@@ -331,6 +334,8 @@ def set_appearance(
         update["size"] = size
     if dock_chrome is not None:
         update["dock_chrome"] = dock_chrome
+    if shortcut_tooltips is not None:
+        update["shortcut_tooltips"] = shortcut_tooltips
     return doc.model_copy(deep=True, update=update)
 
 
