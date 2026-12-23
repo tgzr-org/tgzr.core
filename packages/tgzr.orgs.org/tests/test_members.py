@@ -420,3 +420,29 @@ def test_open_membership_policy_rules(client, org, issuer):
     # Turned off again: strangers are refused.
     assert set_policy(client, issuer, open=False).status_code == 200
     assert me(client, issuer.token(sub="late")).status_code == 403
+
+
+def test_a_removed_member_keeps_no_relation_when_invited_again(client, org, issuer):
+    """V3-D84: removal revokes every tuple naming the person (group memberships included), so a
+    members manager who invites a removed admin again cannot bring their admin rights back."""
+    boss = add_member(org, "boss", "admin", email="boss@test.example")
+    add_member(org, "ma", "staff")
+    grant(org, f"org:self#org:members_manager@user:{ISSUER}|ma")
+    sync_access(org)
+    r = post_path(client, cmd(boss, "remove"), json={}, headers=bearer(issuer.token(sub="alice")))
+    assert r.status_code == 200, r.text
+    org.catch_up()  # the reaction revokes boss's tuples
+    sync_members(org)
+    sync_access(org)
+    r = post_path(
+        client, INVITE, json={"email": "boss@test.example", "groups": []}, headers=bearer(issuer.token(sub="ma"))
+    )
+    assert r.status_code == 200, r.text
+    sync_members(org)
+    claims = {"email": "boss@test.example", "email_verified": True, "name": "B"}
+    got = me(client, issuer.token(sub="boss", extra=claims))
+    assert got.status_code == 200, got.text
+    sync_access(org)
+    got = me(client, issuer.token(sub="boss", extra={**claims, "jti": "again"}))
+    assert "admin" not in got.json()["relations"] and got.json()["groups"] == []
+

@@ -269,21 +269,25 @@ class Org:
     def check_log_format(self) -> None:
         """Refuse a log written before 0.400 (V3-D85: no org is carried over): a log that is
         not empty must begin with ``org.Log.Started``. A database without a log yet passes."""
+        from sqlalchemy import inspect as sa_inspect
         from tgzr.orgs.contract.builtins.org import LOG_FORMAT, LOG_STARTED
 
+        refused = (
+            "This org's log was written before tgzr 0.400 and cannot be used: 0.400 carries no org "
+            "over. Create a new org ('tgzr.orgs.org init' in a new folder, then 'migrate') and set it "
+            "up again."
+        )
+        if not sa_inspect(self.engine).has_table("events"):
+            return  # a new database
         try:
             first = self.store.read(after=0, limit=1)
-        except Exception:  # noqa: BLE001 - no event tables yet: a new database
-            return
+        except Exception as e:  # an event this version cannot read: fail closed
+            raise OrgError(f"{refused} (its first event cannot be read: {e})") from e
         if not first:
             return
         ev = first[0]
         if ev.event_type != LOG_STARTED or int(ev.data.get("format", 0)) != LOG_FORMAT:
-            raise OrgError(
-                "This org's log was written before tgzr 0.400 and cannot be used: 0.400 carries no org "
-                "over. Create a new org ('tgzr.orgs.org init' in a new folder, then 'migrate') and set it "
-                "up again."
-            )
+            raise OrgError(refused)
 
     def _start_log(self) -> None:
         from tgzr.orgs.contract.builtins.org import LOG_FORMAT

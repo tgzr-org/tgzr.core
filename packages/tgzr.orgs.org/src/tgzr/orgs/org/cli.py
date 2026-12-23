@@ -813,15 +813,15 @@ def _service_cmd(command: str, service_id: str | None, payload: dict | None = No
 @click.option("--description", default="")
 def services_create(name: str, description: str) -> None:
     """Register a service. The org issues its credential (V3-D55): a client id and a secret
-    shown once, exchanged at the org's POST /services/token. Grant it relations with
-    'access grant' (for example org:self#reactor@service:<id>)."""
+    shown once, exchanged at the org's POST /services/token. Grant it relations on the
+    admin UI's Access page (for example org:self#reactor@service:<client id>)."""
     from tgzr.orgs.org.service_tokens import hash_secret, new_client_id, new_secret
 
     cid, secret = new_client_id(), new_secret()
     payload = {"name": name, "description": description, "client_id": cid}
     sid = _service_cmd("register", None, payload)
     _service_cmd("issue_credential", sid, {"secret_hash": hash_secret(secret)})
-    click.echo(f"service {sid} registered, with a credential issued by the org (subject service:{sid})")
+    click.echo(f"service {sid} registered, with a credential issued by the org (subject service:{cid})")
     click.echo(f"client id: {cid}")
     click.echo("client secret (shown once, store it where the service runs):")
     click.echo(secret)
@@ -1024,7 +1024,7 @@ def services_list(all_: bool) -> None:
         click.echo("no services")
         return
     for r in rows:
-        click.echo(f"{r.id}  {r.state:8} {r.name:24} client={r.client_id} subject=service:{r.id}")
+        click.echo(f"{r.id}  {r.state:8} {r.name:24} client={r.client_id} subject=service:{r.client_id}")
 
 
 @services.command("rotate")

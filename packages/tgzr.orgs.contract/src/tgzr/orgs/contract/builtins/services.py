@@ -1,7 +1,7 @@
 """The ``org`` builtin's service principals (V3-D12, V3-D55): reactors and integrations
 authenticating with a credential the org issues (client credentials at the org's
 ``POST /services/token``). A service holds
-relations through tuples, like a user (``org:self#reactor@service:<id>``, V3-D84)."""
+relations through tuples, like a user (``org:self#reactor@service:<client id>``, V3-D84)."""
 
 from __future__ import annotations
 

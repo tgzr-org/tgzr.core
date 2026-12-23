@@ -10,7 +10,7 @@ Access is a set of relation tuples ``object#relation@subject``::
 
 - **Objects:** ``org:self``, ``entity:<id>``, ``group:<id>``, ``module:<ns>``, ``secret:<id>`` and
   module-defined types (``<ns>:<type>:<id>``).
-- **Subjects:** ``user:<issuer>|<subject>``, ``service:<id>``, a linked org acting
+- **Subjects:** ``user:<issuer>|<subject>``, ``service:<client id>``, a linked org acting
   as an org ``org:link:<id>`` (cross-org.md; no cross-org usersets, V3-D38), a
   userset ``<object>#<relation>``, or ``*`` (every member; on ``org:self#member`` only).
 
@@ -69,7 +69,7 @@ __all__ = [
 OBJECT_PATTERN = r"^[a-z][a-z0-9_]*:[^\s#@]+$"
 # ``viewer``, or a module's relation ``tickets:watcher``.
 RELATION_PATTERN = r"^(?:[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*$"
-# ``user:<iss>|<sub>``, ``service:<id>``, ``*``, a linked org ``org:link:<id>`` or a
+# ``user:<iss>|<sub>``, ``service:<client id>``, ``*``, a linked org ``org:link:<id>`` or a
 # userset ``<object>#<relation>`` (the model refuses ``org:link:<id>#<group>``, V3-D38).
 SUBJECT_PATTERN = r"^(?:\*|user:\S+\|\S+|service:\S+|org:link:[^\s#@]+|[a-z][a-z0-9_]*:[^\s#@]+#(?:[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*)$"
 PERMISSION_PATTERN = r"^[a-z][a-z0-9_]*:[a-z0-9_*][a-z0-9_.*-]*$"

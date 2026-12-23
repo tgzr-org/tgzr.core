@@ -60,6 +60,7 @@ from tgzr.orgs.org.modules import (
     OrgAggregate,
     Projection,
     QueryCtx,
+    ReactionCtx,
     StoredEvent,
     event,
 )
@@ -191,7 +192,7 @@ def _check_cap_on(ctx: CommandCtx, member: Member) -> None:
     me = ctx.principal
     if me.kind == "system" or not _is_org_admin(ctx, member.issuer, member.subject):
         return
-    if not _is_org_admin(ctx, me.issuer, me.subject):
+    if "admin" not in ctx.module.org.access_summary(me)["relations"]:  # the caller as they are (user, service, link)
         raise CommandRejected("this member is an org admin: only an org admin may change their membership")
 
 
@@ -275,6 +276,34 @@ def remove(ctx: CommandCtx, member: Member, payload: NoPayload) -> None:
     _not_self(ctx, member, "remove")
     if member.state != "removed":
         member._remove()
+
+
+@module.reaction(Member.Removed.TOPIC, name="revoke_removed_member_tuples")
+def revoke_removed_member_tuples(ctx: ReactionCtx, ev: StoredEvent) -> None:
+    """A removed member keeps no relation (V3-D84): every tuple naming their user subject
+    (group memberships included) is revoked, so inviting them again grants only what the
+    new invitation says. Read from the log, never from a projection that may lag."""
+    from tgzr.orgs.contract.builtins.access import TupleDeleted, TupleWritten
+    from tgzr.orgs.org.access.closure import principal_subjects
+    from tgzr.orgs.org.auth import system_principal
+
+    member = ctx.load(Member, ev.stream_id)
+    if member.state != "removed" or member.issuer is None or member.subject is None:
+        return  # invited, never signed in: no tuple names them (or invited again since)
+    user = principal_subjects(issuer=member.issuer, subject=member.subject)[0]
+    held: dict[tuple[str, str], bool] = {}
+    flt = EventFilter(event_types=frozenset({TupleWritten.TOPIC, TupleDeleted.TOPIC}))
+    after = 0
+    while batch := ctx.module.read_events(after=after, limit=500, filter=flt):
+        for t in batch:
+            if t.data.get("subject") == user:
+                held[(t.data["object"], t.data["relation"])] = t.event_type == TupleWritten.TOPIC
+        after = batch[-1].position
+    who = system_principal(MEMBERS_ACTOR, ("access:admin",))
+    commands = ctx.module.org.commands
+    for (obj, relation), present in sorted(held.items()):
+        if present:
+            commands.execute(who, "access.Tuple", "revoke", {"object": obj, "relation": relation, "subject": user})
 
 
 @module.command(contract.activate_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)

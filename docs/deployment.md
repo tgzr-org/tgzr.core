@@ -310,7 +310,7 @@ A process that runs without a person at the keyboard (a reactor, which reacts to
    ```
 
    The client id and secret are printed once: store them in the process's secret store or `.env` (`TGZR_REACTOR_CLIENT_ID`, `TGZR_REACTOR_CLIENT_SECRET`). The process exchanges them at `POST /services/token` (client credentials) for short-lived org-signed tokens.
-2. Grant it what it needs, as relations on `service:<id>`: `org:self#reactor@service:<id>` for a reactor, an entity relation for the entities it works on (`entity:<id>#editor@service:<id>`), a module relation (`org:self#storage:manager@service:<id>`).
+2. Grant it what it needs, as relations on `service:<client id>`: `org:self#reactor@service:<client id>` for a reactor, an entity relation for the entities it works on (`entity:<id>#editor@service:<client id>`), a module relation (`org:self#storage:manager@service:<client id>`).
 3. `tgzr.orgs.org services rotate <id>` issues a new secret (the old one stops at once); `services remove <id>` refuses its tokens from then on.
 
 ### Admin UI

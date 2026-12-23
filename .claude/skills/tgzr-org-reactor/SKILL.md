@@ -139,7 +139,7 @@ def main(argv: list[str] | None = None) -> None:
 
 1. **The org admin registers the reactor as a service:** `tgzr.orgs.org
    services create onboarding` (or the admin UI's Services page), then grant
-   it relations with only what its rules need (`needs=`): `org:self#reactor@service:<id>`,
+   it relations with only what its rules need (`needs=`): `org:self#reactor@service:<client id>`,
    an entity relation for the entities it works on, a module relation. The org
    issues its credential (V3-D55): a client id `tgzr-svc-...` and a secret shown
    **once**. Nothing is configured in the identity provider; the reactor

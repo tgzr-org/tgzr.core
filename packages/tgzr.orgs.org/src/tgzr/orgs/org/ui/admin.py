@@ -762,7 +762,7 @@ def _subject_choices(n: Any) -> dict[str, str]:
         rows = conn.execute(select(org_services).order_by(org_services.c.name)).all()
     for r in rows:
         if r.state == "active":
-            choices[f"service:{r.id}"] = f"Service: {r.name}"
+            choices[f"service:{r.client_id}"] = f"Service: {r.name}"
     return choices
 
 
@@ -836,7 +836,7 @@ async def access_page() -> None:
                             )
                         if r.installed:
                             new_subject = (
-                                ui.input(placeholder="group:td#member, user:<iss>|<sub>, service:<id>")
+                                ui.input(placeholder="group:td#member, user:<iss>|<sub>, service:<client id>")
                                 .props("dense")
                                 .classes("w-80")
                                 .mark(f"grant-subject-{r.relation}")
@@ -919,7 +919,7 @@ async def access_page() -> None:
     with ui.row().classes("items-end gap-2"):
         relation = ui.input("Relation").mark("grant-relation")
         subject = (
-            ui.input("Subject (user:<iss>|<sub>, service:<id>, group:<name>#member, org:self#member)")
+            ui.input("Subject (user:<iss>|<sub>, service:<client id>, group:<name>#member, org:self#member)")
             .classes("w-96")
             .mark("grant-subject")
         )
@@ -1130,7 +1130,7 @@ async def members() -> None:
 
 async def services() -> None:
     """Service principals (V3-D12, V3-D55): list, register (the org issues the credential), remove.
-    Relations are granted to services on the Access page (``org:self#reactor@service:<id>``)."""
+    Relations are granted to services on the Access page (``org:self#reactor@service:<client id>``)."""
     p = await _guard()
     if p is None:
         return
@@ -1141,7 +1141,7 @@ async def services() -> None:
     ui.label("Services").classes("text-2xl")
     ui.label(
         "Services (reactors, integrations) call this org with a credential the org issues. Grant them "
-        "relations on the Access page (for example org:self#reactor@service:<id>)."
+        "relations on the Access page (for example org:self#reactor@service:<client id>)."
     ).classes("opacity-70")
 
     async def fresh_principal() -> Principal | None:
@@ -1176,8 +1176,7 @@ async def services() -> None:
             for r in found:
                 with ui.row().classes("w-full items-center gap-4 border-b py-1").mark(f"service-{r.id}"):
                     ui.label(r.name).classes("font-medium min-w-40")
-                    ui.label(f"service:{r.id}").classes("font-mono text-xs")
-                    ui.label(r.client_id).classes("font-mono text-xs")
+                    ui.label(f"service:{r.client_id}").classes("font-mono text-xs").mark(f"service-subject-{r.id}")
 
                     async def do_remove(r: Any = r) -> None:
                         q = await fresh_principal()

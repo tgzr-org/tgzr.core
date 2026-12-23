@@ -90,7 +90,7 @@ A **tuple** says a subject holds a relation on an object:
 `entity:8c0e#viewer@user:https://idp.example|alice`.
 
 - **Objects**: `entity:<id>`, `org:self`, `group:<name>`.
-- **Subjects**: `user:<issuer>|<subject>`, `service:<id>`, a userset
+- **Subjects**: `user:<issuer>|<subject>`, `service:<client id>`, a userset
   `group:<name>#member` (or `entity:<id>#editor`), and `*` (every member, only
   on `org:self#member`). Cross-org (links, below): `org:link:<id>`, a linked
   org acting as an org. There are no cross-org usersets (V3-D38): the model
