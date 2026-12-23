@@ -14,7 +14,7 @@ from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui.testing import User
 from org_conftest import ISSUER
 from tgzr.edge.nice_apps.entity_browser import EntityBrowserPlugin
-from tgzr.edge.nice_apps.entity_browser.app import app, current_preferences, save_preferences, preferences
+from tgzr.edge.nice_apps.entity_browser.app import app, current_preferences, preferences, save_preferences
 from tgzr.edge.nice_apps.entity_browser.model import Preferences
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP

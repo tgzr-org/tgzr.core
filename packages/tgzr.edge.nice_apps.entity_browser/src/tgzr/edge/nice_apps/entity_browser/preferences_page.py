@@ -35,7 +35,9 @@ def preferences_page() -> None:
         try:
             value, own = preferences.load(), preferences.exists()
         except DocumentInvalid as e:  # e.g. saved by another version of the app: Revert is the way out
-            ui.label(f"The stored preferences cannot be used: {e}").classes("text-negative").mark("eb-preferences-invalid")
+            ui.label(f"The stored preferences cannot be used: {e}").classes("text-negative").mark(
+                "eb-preferences-invalid"
+            )
             value, own = None, True
         if value is not None:
             ui.label("Your own preferences." if own else "The default preferences.").classes("opacity-70").mark(

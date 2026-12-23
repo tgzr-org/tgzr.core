@@ -10,8 +10,8 @@ from __future__ import annotations
 import sys
 import warnings
 
-from tgzr.edge.native_apps.blender_appui import BlenderUI, ask_operator
 from tgzr.edge.native_apps.blender_appui import SERVICES as _APPUI_SERVICES
+from tgzr.edge.native_apps.blender_appui import BlenderUI, ask_operator
 from tgzr.libs.services import ServicePackage
 
 from ._version import __version__ as __version__

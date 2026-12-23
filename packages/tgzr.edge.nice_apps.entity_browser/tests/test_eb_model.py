@@ -8,8 +8,8 @@ import pytest
 from pydantic import ValidationError
 from tgzr.edge.nice_apps.entity_browser.model import (
     Columns,
-    SearchPage,
     Preferences,
+    SearchPage,
     code_path,
     container_types,
     label,

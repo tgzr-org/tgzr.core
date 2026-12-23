@@ -220,7 +220,9 @@ class HomePage:
             ui.button("Undo", icon="undo", on_click=self.undo).props("flat").mark("home-undo").set_enabled(
                 self.undo_doc is not None
             )
-            ui.button("Preferences", icon="settings", on_click=lambda: ui.navigate.to(app.url("/preferences"))).props("flat")
+            ui.button("Preferences", icon="settings", on_click=lambda: ui.navigate.to(app.url("/preferences"))).props(
+                "flat"
+            )
             ui.button("Done", icon="check", on_click=lambda: self.set_editing(False)).mark("home-done")
 
     def grid(self, grid: str, classes: str) -> ui.element:

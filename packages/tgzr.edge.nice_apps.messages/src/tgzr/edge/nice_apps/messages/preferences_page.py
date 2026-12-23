@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.messages import views
-from tgzr.edge.nice_apps.messages.app import app, session, preferences, state
+from tgzr.edge.nice_apps.messages.app import app, preferences, session, state
 from tgzr.edge.nice_apps.messages.model import CategoryStyle, Preferences
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm

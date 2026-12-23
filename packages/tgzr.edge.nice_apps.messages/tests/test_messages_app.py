@@ -15,7 +15,7 @@ from nicegui import run
 from nicegui.testing import User
 from org_conftest import ISSUER
 from tgzr.edge.nice_apps.messages import MessagesPlugin
-from tgzr.edge.nice_apps.messages.app import app, save_preferences, preferences, state
+from tgzr.edge.nice_apps.messages.app import app, preferences, save_preferences, state
 from tgzr.edge.nice_apps.messages.model import CategoryStyle, Preferences
 from tgzr.edge.nice_apps.messages.service import DefaultMessageService, MessageService
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
