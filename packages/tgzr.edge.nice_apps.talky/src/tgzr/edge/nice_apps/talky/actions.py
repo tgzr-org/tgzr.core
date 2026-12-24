@@ -52,7 +52,7 @@ async def talk_about(ctx: ActionCtx) -> ActionResult | None:
 
 
 def _conv(ref: MessageRef) -> Conversation | None:
-    return conversation_of(ref.id)
+    return conversation_of(ref.id, ref.view)
 
 
 def _row(ref: MessageRef) -> MessageRow | None:

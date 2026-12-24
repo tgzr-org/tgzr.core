@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import uuid
 import weakref
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -47,6 +48,7 @@ class MessageRef:
     mine: bool = False
     deleted: bool = False
     thread_root: str | None = None  # set for a message in a thread
+    view: str = ""  # the conversation view showing it (Conversation.key): the menu acts there
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,7 @@ class Conversation:
     last_read: datetime | None = None
     last_read_sent: float = 0.0
     refs: dict[str, EntityRef] = field(default_factory=dict)  # entity id -> with its path
+    key: str = field(default_factory=lambda: uuid.uuid4().hex)  # names this view (MessageRef.view)
 
     def __post_init__(self) -> None:
         self._loading = threading.Lock()  # one load at a time: an older answer never replaces a newer one
@@ -365,9 +368,14 @@ def _live() -> Any:
     return app.context.runtime.live if app.context is not None else None
 
 
-def conversation_of(message_id: str) -> Conversation | None:
-    """The open conversation showing a message (the panel's first)."""
-    for conv in [panel, *(c for c in list(_open) if c is not panel)]:
+def conversation_of(message_id: str, view: str = "") -> Conversation | None:
+    """The open conversation showing a message: the view ``view`` names (a message menu's), or
+    without it the first showing the message (the panel's first). The right drawer and a page
+    may show the same conversation: a page's menu must act on the page's."""
+    convs = [panel, *(c for c in list(_open) if c is not panel)]
+    if view:
+        convs = [c for c in convs if c.key == view]
+    for conv in convs:
         if conv.find(message_id) is not None:
             return conv
     return None

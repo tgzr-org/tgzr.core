@@ -472,7 +472,8 @@ refuse with `enabled=lambda ctx: "Save first" if ctx.item.has_changes else True`
   an `EntityRef`, and offers `talky.composer` (a toolbar beside the message box, item:
   `tgzr.edge.nice_apps.talky.ConversationRef` with `entity_id` and `asked_entity_id`), `talky.conversation` (the menu beside a conversation's title, item: its `ConversationRef`, so not every entity action), `talky.entity` (the menu of an entity named in a message, item: `EntityRef`: entity actions list there; it drops from the chip). Talky offers a `conversation` home screen widget for `ConversationRef` in `talky.conversation` (Add to Home Screen) and `talky.message` (a message's menu, item:
   `tgzr.edge.nice_apps.talky.MessageRef` with `id`, `entity_id`, `author`, `mine`, `deleted`,
-  `thread_root`). Link to a message with `/apps/talky/c/<entity_id>?m=<message_id>` (and
+  `thread_root`, and `view`: the conversation view showing it, so an action acts on the drawer's
+  or the page's conversation, whichever the menu belongs to). Link to a message with `/apps/talky/c/<entity_id>?m=<message_id>` (and
   `&t=<thread_root>` for a message in a thread).
 
 ## Mentions

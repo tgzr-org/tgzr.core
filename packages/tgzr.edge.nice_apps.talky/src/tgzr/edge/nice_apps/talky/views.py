@@ -88,14 +88,16 @@ def body_markdown(body: str) -> str:
     return _HERE.sub("**@here**", body)
 
 
-def ref(row: MessageRow, me: str | None) -> MessageRef:
+def ref(row: MessageRow, conv: Conversation) -> MessageRef:
+    """The message as its menu's actions get it, naming the view that shows it."""
     return MessageRef(
         id=row.id,
         entity_id=row.entity_id,
         author=row.author,
-        mine=row.author == me,
+        mine=row.author == conv.me,
         deleted=row.deleted,
         thread_root=row.thread_root,
+        view=conv.key,
     )
 
 
@@ -294,7 +296,7 @@ def message(
                         .classes("talky-hover" if compact else "")
                         .mark(f"talky-menu-{row.id}")
                     ):
-                        ActionMenu(message_context, item=ref(row, conv.me))
+                        ActionMenu(message_context, item=ref(row, conv))
             if row.reply_to is not None:
                 quote = row.reply_to
                 text = quote.excerpt if quote.excerpt is not None else "(message removed)"

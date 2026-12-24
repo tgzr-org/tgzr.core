@@ -283,14 +283,14 @@ async def test_reply_thread_react_and_delete_through_the_message_menu(user: User
     from tgzr.edge.nice_apps.talky.views import ref
 
     row = next(r for r in panel.rows if r.id == root)
-    await run_action(manager, "talky.reply", context="talky.message", item=ref(row, panel.me))
+    await run_action(manager, "talky.reply", context="talky.message", item=ref(row, panel))
     assert panel.reply_to is not None and panel.reply_to.id == root
     await user.should_see(marker="talky-replying", retries=60)
     await _send(user, "Agreed")
     await until(lambda: any(r.reply_to and r.reply_to.id == root for r in panel.rows), timeout=10)
     await user.should_see(marker="talky-quote", retries=60)
 
-    await run_action(manager, "talky.thread", context="talky.message", item=ref(row, panel.me))
+    await run_action(manager, "talky.thread", context="talky.message", item=ref(row, panel))
     await user.should_see(marker="talky-thread", retries=60)
     await _send(user, "In the thread")
     await until(lambda: [r.body for r in panel.thread_rows] == ["In the thread"], timeout=10)
@@ -304,12 +304,38 @@ async def test_reply_thread_react_and_delete_through_the_message_menu(user: User
     await until(lambda: next(r for r in panel.rows if r.id == root).reactions == {"👍": [side.alice]}, timeout=10)
 
     mine = next(r for r in panel.rows if r.body == "Agreed")
-    assert ref(mine, panel.me).mine
+    assert ref(mine, panel).mine
     import tgzr.edge.nice_apps.talky.actions as acts
 
-    result = await acts._do(ref(mine, panel.me), rt.session.c, acts.contract.delete, {}, aggregate_id=mine.id)
+    result = await acts._do(ref(mine, panel), rt.session.c, acts.contract.delete, {}, aggregate_id=mine.id)
     assert result is None, result.notify_text if hasattr(result, "notify_text") else result
     await until(lambda: next(r for r in panel.rows if r.id == mine.id).deleted, timeout=10)
+
+
+async def test_a_page_s_message_menu_acts_on_the_page_not_the_drawer(user: User, started):
+    """The right drawer and a page show the same conversation: Reply and Open thread from the
+    page's menu (its MessageRef names the page's view) change the page's conversation."""
+    from tgzr.edge.nice_apps.talky.views import ref
+    from tgzr.edge.nice_client.actions import run_action
+
+    rt, side = started
+    px = side.ids["PX"]
+    root = side.post(px, "Root")
+    await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
+    await until(lambda: any(r.id == root for r in panel.rows), timeout=10)
+    page = Conversation()
+    try:
+        await run.io_bound(page.open, EntityRef(id=px))
+        row = next(r for r in page.rows if r.id == root)
+        manager = app.context.manager
+        await run_action(manager, "talky.reply", context="talky.message", item=ref(row, page))
+        assert page.reply_to is not None and page.reply_to.id == root
+        assert panel.reply_to is None
+        await run_action(manager, "talky.thread", context="talky.message", item=ref(row, page))
+        assert page.thread_root is not None and page.thread_root.id == root
+        assert panel.thread_root is None
+    finally:
+        page.close()
 
 
 async def test_the_pages_list_conversations_and_mentions_and_open_the_large_view(user: User, started):
