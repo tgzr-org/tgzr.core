@@ -145,7 +145,8 @@ conn.logout()  # forget this org's tokens
 - **Org settings:** `login()` reads the identity provider, the public client id
   and the scopes from the org's `/info`, so an app only needs the org URL.
 - **Token stores:** without the keyring extra, pass `token_store=MemoryTokenStore()`
-  or your own store.
+  or your own store. `KeyringTokenStore(scope=...)` keeps separate sign-ins per scope
+  (the agent passes its home folder, V3-D87).
 - **Refresh:** `access_token()` refreshes under one lock per org in the process.
   `invalidate()` forgets a refused access token and keeps the refresh token.
 - **Desktop apps:** in V3, desktop apps will get tokens from the agent's broker

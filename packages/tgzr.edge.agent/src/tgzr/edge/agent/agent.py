@@ -32,6 +32,7 @@ from typing import Any, TypedDict
 from tgzr.edge.home_manager import pid_alive
 from tgzr.edge.home_manager.home import read_json, write_json
 from tgzr.libs.localserver import Principal, Secrets
+from tgzr.orgs.connect import KeyringTokenStore
 
 from . import gc as _gc
 from .broker import TokenBroker
@@ -244,7 +245,10 @@ class Agent:
     ) -> None:
         self.home = home
         self.agent_dir = home / "agent"
-        self.broker = broker if broker is not None else TokenBroker(self.agent_dir / "locks")
+        if broker is None:
+            # Sign-ins belong to this home (V3-D87): the keyring entry names its folder.
+            broker = TokenBroker(self.agent_dir / "locks", store=KeyringTokenStore(scope=str(home.resolve())))
+        self.broker = broker
         self.org_api = org_api if org_api is not None else OrgApi(self.broker.access_token, self.broker.invalidate)
         # Which org manages this home, and its publisher policy (V3-D26, managed.py).
         self.managing = Managing(self.agent_dir, lambda: self.clients.known_orgs())

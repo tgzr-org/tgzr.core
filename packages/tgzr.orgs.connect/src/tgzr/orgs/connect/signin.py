@@ -6,6 +6,7 @@ Kept from V2 (identity.md: the agent and standalone tools reuse this code).
   loopback redirect on 127.0.0.1 and a random port.
 * Token storage in the operating system's credential store (``keyring``),
   one entry per org URL, so a client can be connected to several orgs at once.
+  A ``scope`` (the agent passes its home) gives each scope its own sign-ins.
 * :meth:`OrgConnection.access_token` refreshes under one lock per org (per process).
 * :meth:`OrgConnection.userinfo`: the user's OIDC UserInfo claims.
 
@@ -79,11 +80,16 @@ class TokenStore(Protocol):
 
 class KeyringTokenStore:
     """OS credential store (macOS Keychain, Windows Credential Locker,
-    Secret Service on Linux) via the ``keyring`` package."""
+    Secret Service on Linux) via the ``keyring`` package.
+
+    Entries are in the service ``tgzr.orgs.org``, keyed by the org URL, or by
+    ``<org URL> home:<scope>`` with a ``scope``: the agent passes its home folder, so
+    two homes of one OS user sign in to an org separately (V3-D87)."""
 
     SERVICE = "tgzr.orgs.org"
 
-    def __init__(self) -> None:
+    def __init__(self, scope: str | None = None) -> None:
+        self.scope = scope or None
         try:
             self._kr: Any = importlib.import_module("keyring")
         except ImportError:
@@ -92,16 +98,20 @@ class KeyringTokenStore:
                 "or pass token_store=MemoryTokenStore()"
             ) from None
 
+    def key(self, org_url: str) -> str:
+        """The keyring entry's name for ``org_url``."""
+        return f"{org_url} home:{self.scope}" if self.scope else org_url
+
     def load(self, org_url: str) -> Tokens | None:
-        raw = self._kr.get_password(self.SERVICE, org_url)
+        raw = self._kr.get_password(self.SERVICE, self.key(org_url))
         return Tokens(**json.loads(raw)) if raw else None
 
     def save(self, org_url: str, tokens: Tokens) -> None:
-        self._kr.set_password(self.SERVICE, org_url, json.dumps(asdict(tokens)))
+        self._kr.set_password(self.SERVICE, self.key(org_url), json.dumps(asdict(tokens)))
 
     def delete(self, org_url: str) -> None:
         try:
-            self._kr.delete_password(self.SERVICE, org_url)
+            self._kr.delete_password(self.SERVICE, self.key(org_url))
         except self._kr.errors.PasswordDeleteError:
             pass
 

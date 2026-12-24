@@ -4,8 +4,9 @@ The agent is the only owner of refresh tokens:
 
 * **Sign-in:** PKCE with a loopback redirect, by ``tgzr.orgs.connect``'s
   :class:`~tgzr.orgs.connect.OrgConnection`. Tokens go to the OS keyring,
-  one entry per org (``connect``'s :class:`KeyringTokenStore`: service
-  ``tgzr.orgs.org``, key the org URL).
+  one entry per org and home (``connect``'s :class:`KeyringTokenStore`: service
+  ``tgzr.orgs.org``, key ``<org URL> home:<home folder>``, V3-D87): two homes of one
+  OS user sign in to an org separately, as different people if need be.
 * **Access tokens** are cached in memory per org and refreshed under **one
   lock per org** that holds across processes: a thread lock for this process,
   then a file lock in ``<home>/agent/locks``. Whoever gets the lock second

@@ -114,6 +114,24 @@ def test_refresh_tokens_live_in_the_keyring_one_entry_per_org(tmp_path, fake_org
     assert not list((tmp_path / "locks").glob("*.json"))  # no token on disk
 
 
+def test_each_home_keeps_its_own_sign_in_to_an_org(tmp_path, fake_org, memory_keyring):
+    """V3-D87: two homes of one OS user, signed in to one org as two people, keep both."""
+    from tgzr.edge.agent import Agent
+
+    first, second = Agent(tmp_path / "home-a"), Agent(tmp_path / "home-b")
+    first.broker.store.save(fake_org.url, Tokens(access_token="alice", expires_at=9e12, refresh_token="ra"))
+    assert not second.broker.signed_in(fake_org.url)
+    second.broker.store.save(fake_org.url, Tokens(access_token="ben", expires_at=9e12, refresh_token="rb"))
+    assert first.broker.access_token(fake_org.url) == "alice"
+    assert second.broker.access_token(fake_org.url) == "ben"
+    assert sorted(memory_keyring.data) == [
+        ("tgzr.orgs.org", f"{fake_org.url} home:{(tmp_path / 'home-a').resolve()}"),
+        ("tgzr.orgs.org", f"{fake_org.url} home:{(tmp_path / 'home-b').resolve()}"),
+    ]
+    second.broker.sign_out(fake_org.url)
+    assert first.broker.access_token(fake_org.url) == "alice"  # signing out of one home only
+
+
 class CountingStore(MemoryTokenStore):
     def __init__(self):
         super().__init__()

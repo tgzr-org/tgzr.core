@@ -130,7 +130,7 @@ def desktop_map(s: SlideContext) -> None:
             w,
             h,
             icon="key",
-            sub="one entry per org",
+            sub="one entry per org and home",
             info="The refresh tokens, owned by the agent alone (V3-D14). Nothing secret is written in the home.",
             step=2,
         ),
@@ -610,9 +610,9 @@ def signing_in(s: SlideContext) -> None:
             w,
             h,
             icon="key",
-            sub="one entry per org",
-            info="Access and refresh tokens, one entry per org URL. Every process of the computer gets "
-            "access tokens through the agent, never from here.",
+            sub="one entry per org and home",
+            info="Access and refresh tokens, one entry per org URL and home: two homes sign in "
+            "separately. Every process of the computer gets access tokens through the agent, never from here.",
             step=3,
         ),
         Node(
@@ -664,7 +664,7 @@ provider, **once for every TGZR client and tool of that org** on the computer. F
    the provider, and runs the **authorization code flow with PKCE** (RFC 7636) with a **loopback
    redirect** on `127.0.0.1` and a random port (RFC 8252), in the system browser.
 3. The code comes back to the agent, which exchanges it and stores the tokens in the **OS
-   keyring**, one entry per org URL.
+   keyring**, one entry per org URL and home (two homes of one user sign in separately).
 4. Every process gets short-lived access tokens from `GET /tokens/{org}`: the client, and the
    native apps the agent spawns (`BrokerTokenSource` in `tgzr.edge.agent.client`).
 
