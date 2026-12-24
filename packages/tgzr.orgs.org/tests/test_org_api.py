@@ -211,7 +211,10 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
     assert mods["org"]["pages"] == [
         {
             "name": "members",
-            "description": "Invite members (into groups), suspend or remove them. Group memberships change on\n    the Access page.",
+            "description": (
+                "Invite members (into groups, typing a new name creates one), suspend or remove them.\n"
+                "    Group memberships change on the Access page."
+            ),
             "permission": "org:members:admin",
             "method": "GET",
             "path": "/pages/org/members",

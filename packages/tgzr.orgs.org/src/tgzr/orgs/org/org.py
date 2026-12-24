@@ -176,7 +176,12 @@ class Org:
         self.member_book = MemberBook(self.read_engine)
         self.projections.get(MEMBERS_PROJECTION).on_advance.append(self.member_book.refresh)
         self.members = Membership(
-            self.member_book, self.commands, refresh_every=settings.member_profile_refresh_seconds
+            self.member_book,
+            self.commands,
+            refresh_every=settings.member_profile_refresh_seconds,
+            access_settled=lambda position: self.followers.wait_for(
+                TREE_PROJECTION, position, self.settings.read_your_writes_timeout
+            ),
         )
         # Service principals (V3-D12), reloaded as soon as their projection moves.
         from tgzr.orgs.org.builtin.services import SERVICES_PROJECTION, ServiceBook

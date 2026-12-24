@@ -43,8 +43,9 @@ def test_invite_then_first_sign_in_activates(client, org, issuer):
     bob = issuer.token(sub="bob")  # email bob@test.example, verified
     got = me(client, bob)
     assert got.status_code == 200, got.text
-    sync_access(org)  # the activation wrote group:reader#member@user:...|bob
-    got = me(client, bob).json()
+    # The activation wrote group:reader#member@user:...|bob and waited for the access
+    # index: the first request already sees the group.
+    got = got.json()
     assert "roles" not in got
     assert got["groups"] == ["reader"] and got["relations"] == ["member"]
     assert {"directory:read", "entities:read", "tasks:read"} <= set(got["permissions"])
@@ -107,9 +108,7 @@ def test_suspend_reactivate_remove_and_invite_again(client, org, issuer):
     assert r.status_code == 200 and r.json()["aggregate_id"] != mid
     sync_members(org)
     got = me(client, issuer.token(sub="bob", extra={"jti": "again"}))
-    assert got.status_code == 200
-    sync_access(org)
-    assert me(client, issuer.token(sub="bob", extra={"jti": "again2"})).json()["groups"] == ["reader"]
+    assert got.status_code == 200 and got.json()["groups"] == ["reader"]
     sync_members(org)
     rows = client.get("/queries/org/members", params={"include_removed": True}, headers=admin).json()
     assert sorted((m["email"], m["state"]) for m in rows) == [
@@ -377,8 +376,7 @@ def test_open_membership_lets_a_verified_person_join_in_the_policy_groups(client
     assert set_policy(client, issuer, open=True, groups=["reader"]).status_code == 200
     r = me(client, issuer.token(sub="newcomer"))
     assert r.status_code == 200, r.text
-    sync_access(org)
-    assert me(client, issuer.token(sub="newcomer", extra={"jti": "2"})).json()["groups"] == ["reader"]
+    assert r.json()["groups"] == ["reader"]  # the first request sees the policy's groups
     # An ordinary member: invited and activated by the org, listed with the others.
     (inv,) = [e for e in events(org, "org.Member.Invited") if e.data["email"] == "newcomer@test.example"]
     assert inv.actor == f"org|{MEMBERS_ACTOR}" and inv.data["groups"] == ["reader"]

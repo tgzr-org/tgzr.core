@@ -177,9 +177,18 @@ class MemberBook:
 class Membership:
     """Checks that a token's identity is an active member (D52)."""
 
-    def __init__(self, book: MemberBook, commands: CommandBus, refresh_every: float = 3600):
+    def __init__(
+        self,
+        book: MemberBook,
+        commands: CommandBus,
+        refresh_every: float = 3600,
+        access_settled: Callable[[int], bool] | None = None,
+    ):
+        """``access_settled(position)`` waits (bounded) until the access index has seen the
+        log up to ``position``: the activating request then sees the member's groups."""
         self.book = book
         self._commands = commands
+        self._access_settled = access_settled
         self.refresh_every = refresh_every
         self._refreshed_at: dict[str, float] = {}  # member id -> monotonic time
         self._refresh_lock = threading.Lock()
@@ -290,15 +299,23 @@ class Membership:
 
     def _join_groups(self, member_id: str, issuer: str, subject: str, groups: list[str]) -> None:
         """Write the invitation's group memberships once the member's user subject is known
-        (V3-D84). The grant is idempotent; it runs again when a removed member is invited again."""
+        (V3-D84). The grant is idempotent; it runs again when a removed member is invited again.
+        Then wait for the access index to hold them, so the sign-in's own request (``/me``)
+        sees the groups (read-your-writes, as a refused check waits)."""
         from tgzr.orgs.org.access.closure import principal_subjects
 
         user = principal_subjects(issuer=issuer, subject=subject)[0]
         who = system_principal(MEMBERS_ACTOR, ("access:admin",))
+        position = 0
         for group in groups:
             obj = f"group:{group}"
-            self._commands.execute(who, "access.Tuple", "grant", {"object": obj, "relation": "member", "subject": user})
+            res = self._commands.execute(
+                who, "access.Tuple", "grant", {"object": obj, "relation": "member", "subject": user}
+            )
+            position = max(position, res.position)
             log.info("member %s joined group %s", member_id, group)
+        if position and self._access_settled is not None and not self._access_settled(position):
+            log.info("member %s: the access index has not caught up with the group memberships yet", member_id)
 
     def _open_policy(self) -> tuple[bool, list[str]]:
         """The open-membership policy, read from the log (never stale)."""
