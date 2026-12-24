@@ -191,3 +191,28 @@ def test_org_connection_invalidate_keeps_a_newer_token():
     store.save(ORG, Tokens(access_token="newer", expires_at=time.time() + 300, refresh_token="r2"))
     conn.invalidate()
     assert conn.access_token() == "newer"
+
+
+def test_a_sign_in_reads_the_org_info_and_discovery_again(monkeypatch):
+    """The agent keeps one connection per org: a sign-in follows an org whose issuer changed."""
+    from tgzr.orgs.connect import signin
+
+    issuer = {"now": "https://old-id.test"}
+
+    def respond(req: httpx.Request, i: int) -> httpx.Response:
+        url = str(req.url)
+        if url == f"{ORG}/info":
+            auth = {"issuer": issuer["now"], "client_id": "desktop", "audience": "a", "scopes": ["openid"]}
+            return httpx.Response(200, json={"auth": auth})
+        if url.endswith("/.well-known/openid-configuration"):
+            base = url.removesuffix("/.well-known/openid-configuration")
+            return httpx.Response(200, json={"issuer": base, "token_endpoint": f"{base}/token"})
+        return httpx.Response(404)
+
+    seen = []
+    monkeypatch.setattr(signin, "native_login", lambda **kw: seen.append(kw["meta"]["issuer"]) or Tokens("t", 0))
+    conn = OrgConnection(ORG, token_store=MemoryTokenStore(), http=Recorder(respond).client())
+    conn.login()
+    issuer["now"] = "https://new-id.test"  # the org moved to another identity provider
+    conn.login()
+    assert seen == ["https://old-id.test", "https://new-id.test"]

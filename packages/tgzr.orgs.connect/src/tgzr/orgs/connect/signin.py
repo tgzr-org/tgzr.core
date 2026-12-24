@@ -317,6 +317,11 @@ class OrgConnection:
         timeout: float = 300,
         redirect_port: int = 0,
     ) -> Tokens:
+        """Sign in. The org's /info and its issuer's discovery document are read again first:
+        a long-lived connection (the agent's) must follow an org that changed its identity
+        provider, which a sign-in is the way to recover from."""
+        self._info = None
+        self._oidc = None
         tokens = native_login(
             meta=self._oidc_meta(),
             client_id=self.client_id,
