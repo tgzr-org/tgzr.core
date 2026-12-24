@@ -1,875 +1,786 @@
-"""Chapter 7 of the Tech Deep Dive: Environments and DCCs (specs on entities, locks
-resolved by the org, the agent's environment store, Blender and its plugins)."""
+"""Chapter 7 of the Tech Deep Dive: under the hood.
+
+The event store, its followers (projections, reactions, subscriptions), the HTTP API,
+authentication on the org side, telemetry, and how the platform is built, checked and shipped.
+"""
 
 from __future__ import annotations
 
 from ...deck import Slide, SlideContext
-from .dkit import Edge, Node, chapter, code, concept, diagram, points, split
-
-# -- 1. divider -----------------------------------------------------------------------------
+from .dkit import Edge, Node, chapter, concept, diagram, split
 
 
 def divider(s: SlideContext) -> None:
     chapter(
         s,
         7,
-        "Environments and DCCs",
-        "Each entity says which packages it needs; the org locks them; the agent builds and runs them.",
-        ["EnvSpec", "inheritance", "locks", "explain", "environment store", "tgzr run", "Blender", "plugins"],
-    )
-
-
-# -- 2. map ---------------------------------------------------------------------------------
-
-
-def chapter_map(s: SlideContext) -> None:
-    s.title("From a requirement to a running tool")
-    diagram(
-        s,
+        "Under the hood",
+        "The event store, the followers that read it, the API around it, and how the platform ships.",
         [
-            Node(
-                "spec",
-                "Specs",
-                160,
-                250,
-                sub="on entities",
-                icon="tree",
-                info="One EnvSpec per entity and profile (python, dcc:blender, farm:<name>), folded from the org "
-                "root down to the entity.",
-            ),
-            Node(
-                "modules",
-                "Modules",
-                160,
-                560,
-                sub="contributions",
-                icon="puzzle",
-                info="An org module can add requirements to every environment it concerns, for example the dcc "
-                "module adds tgzr.dcc.blender to every dcc:blender environment.",
-            ),
-            Node(
-                "org",
-                "Org resolves",
-                820,
-                250,
-                sub="compile_lock",
-                icon="server",
-                accent=True,
-                info="The org resolves the effective spec for a target (Python version, platform, bundled "
-                "packages) with uv, against its trusted indexes.",
-            ),
-            Node(
-                "lock",
-                "Lock",
-                1480,
-                250,
-                sub="lock hash",
-                icon="lock",
-                info="Immutable and content-addressed: the sha256 of the normalized lock text. Many entities "
-                "share a few locks. GET /locks/{lock_hash} gives the text.",
-            ),
-            Node(
-                "probe",
-                "DCC probe",
-                820,
-                560,
-                sub="target, bundled",
-                icon="eye",
-                step=2,
-                info="The agent probes each DCC install once: DCC and Python versions, platform and the "
-                "distributions it bundles. Farm hosts report theirs to the org (V3-D57).",
-            ),
-            Node(
-                "agent",
-                "Local agent",
-                1480,
-                560,
-                sub="store",
-                icon="laptop",
-                step=2,
-                info="One per OS user. Builds one environment per lock hash (a venv, or a --target folder for a "
-                "DCC), reuses it, and removes unused ones.",
-            ),
-            Node(
-                "run",
-                "tgzr run",
-                1480,
-                830,
-                sub="python profile",
-                icon="code",
-                step=3,
-                info="A command, a REPL (tgzr python) or an entry point in an entity's context, with TGZR_ORG, "
-                "TGZR_CONTEXT, TGZR_LOCK_HASH and the spec's env.",
-            ),
-            Node(
-                "blender",
-                "Blender",
-                820,
-                830,
-                sub="plugins",
-                icon="brush",
-                step=3,
-                info="Started with a bootstrap that puts the environment first on sys.path and loads the studio's "
-                "plugins (BlenderPlugin) in the context of the entity.",
-            ),
-        ],
-        [
-            Edge("spec", "org", "fold"),
-            Edge("modules", "org", "adds"),
-            Edge("org", "lock", "resolved"),
-            Edge("agent", "probe", "probes", step=2),
-            Edge("probe", "org", "target", step=2),
-            Edge("lock", "agent", "by hash", step=2),
-            Edge("agent", "run", "spawns", step=3),
-            Edge("agent", "blender", "launches", step=3),
+            "event store",
+            "followers",
+            "projections",
+            "reactions",
+            "idempotency",
+            "schemas",
+            "API",
+            "auth",
+            "telemetry",
+            "releases",
         ],
     )
 
 
-# -- 3. specs ---------------------------------------------------------------------------------
+NOTES_DIVIDER = """
+This chapter is the lowest level of the platform: what happens inside an org when a command
+arrives, and how the code that does it is built and released.
+
+- The **event store** (`tgzr.orgs.eventstore`) is our own thin store over SQLAlchemy Core
+  (V3-D4). It holds the log, the followers' checkpoints, the dead letters, the idempotency
+  records and the per-person encryption keys.
+- One generic **log follower** (V3-D6) runs every reader of the log: module projections,
+  module reactions and internal readers.
+- The **HTTP API** of `tgzr.orgs.org` wraps it: command and query envelopes, problem
+  documents, and a Server-Sent Events stream.
+- **Authentication** turns a token into a principal; **telemetry** follows a command from the
+  desktop to the reactors.
+- The **monorepo** `tgzr.core` builds and releases every platform package in lockstep.
+
+Nobody needs this chapter to write a module or an app: the module API hides the store. It
+explains why the guarantees hold (exactly once, read your writes, rebuilds), and where to look
+when something goes wrong.
+"""
 
 
-def specs(s: SlideContext) -> None:
-    concept(
-        s,
-        "Environment specs",
-        subtitle="Requirements live on the entity tree and are inherited (V3-D18)",
-        used=[
-            "A project adds the studio pipeline, a shot pins a tool",
-            "A sequence enables a Blender plugin for its shots",
-            "Children inherit; a task can override or remove",
-            "Managers edit specs on their entities",
-        ],
-        built=[
-            "One `EnvSpec` per (entity, profile)",
-            "Profiles: `python`, `dcc:<name>`, `farm:<name>`",
-            "`ops`: `ReqOp` add, override, constrain, remove",
-            "`interpreter`: a Python, or a DCC range `~=5.3.0`",
-            "`env` variables (None unsets), `indexes` subset",
-        ],
-        dev=[
-            "`environments.Spec.set` / `Spec.clear`",
-            "`environments:write` for managers, `:read` viewers",
-            "`environments.specs` lists the specs",
-            "Module: `Module(environment_requirements=fn)`",
-            "`fn(ctx: EnvContext)`: pure and fast",
-        ],
-    )
+# -- the map -------------------------------------------------------------------------------
 
 
-# -- 4. the fold ------------------------------------------------------------------------------
-
-
-def the_fold(s: SlideContext) -> None:
-    s.title("Folding a spec down the tree")
-    x, w, h, gap = 160, 640, 104, 24
-    levels = [
-        (
-            "Modules",
-            "add tgzr.dcc.blender",
-            "Each module declaring environment_requirements is one 'add' level, the most general. A module's "
-            "contribution can be removed lower down; explain then says so.",
-        ),
-        (
-            "Org root",
-            "add studio-pipeline>=2,<3",
-            "The spec with entity_id None. Every project inherits it.",
-        ),
-        (
-            "Project",
-            "constrain numpy<2",
-            "constrain intersects the version range but never adds the package; while it is absent it is "
-            "passed to uv as a constraint.",
-        ),
-        (
-            "Shot SH010",
-            "add studio-fx==1.4",
-            "add: added if absent; if already present the specifiers are intersected and the extras united.",
-        ),
-        (
-            "Task",
-            "override studio-pipeline==2.3",
-            "override replaces the inherited specifier and extras. remove drops a package. interpreter and "
-            "indexes: the closest level that sets them wins; env keys merge, the closest wins.",
-        ),
-    ]
+def command_path(s: SlideContext) -> None:
+    s.title("One command through the org")
     nodes = [
-        Node(f"l{i}", label, x, 230 + i * (h + gap), w, h, sub=sub, info=info, step=1 + i)
-        for i, (label, sub, info) in enumerate(levels)
-    ]
-    nodes += [
         Node(
-            "effective",
-            "Effective spec",
-            940,
-            742,
-            320,
-            sub="spec hash",
-            icon="tree",
-            step=6,
+            "client",
+            "Client",
+            160,
+            250,
+            260,
+            110,
+            icon="laptop",
+            sub="OrgSession",
+            info="A NiceApp, a reactor, a native app or a script. It sends a command envelope with its "
+            "token, and optionally an Idempotency-Key header.",
+        ),
+        Node(
+            "api",
+            "HTTP API",
+            600,
+            250,
+            280,
+            110,
+            icon="globe",
+            sub="POST /commands",
+            info="FastAPI routes of tgzr.orgs.org. The token is verified and becomes a Principal; "
+            "errors are application/problem+json.",
+        ),
+        Node(
+            "bus",
+            "Command bus",
+            1060,
+            250,
+            280,
+            110,
+            icon="key",
+            sub="permission, handler",
+            info="The single place where the permission check runs. It loads the aggregate, runs the "
+            "module's handler and appends the pending events.",
+        ),
+        Node(
+            "store",
+            "Event store",
+            1060,
+            500,
+            280,
+            110,
+            icon="history",
+            sub="events table",
+            step=2,
             accent=True,
-            info="The normalized effective spec plus the target is hashed into the spec hash: equal effective "
-            "specs share one lock, whatever entities they come from.",
+            info="One transaction: idempotency, optimistic concurrency per stream, encryption of personal "
+            "fields, insert. Each event gets the next global position.",
         ),
         Node(
-            "lock",
-            "Lock",
-            1440,
-            420,
-            320,
-            sub="compile_lock",
-            icon="lock",
-            step=7,
-            info="uv pip compile --generate-hashes for the target's Python version and platform, against the "
-            "spec's trusted indexes. The lock hash is the sha256 of its normalized text.",
+            "sched",
+            "Follower scheduler",
+            600,
+            500,
+            280,
+            110,
+            icon="tree",
+            sub="checkpoints",
+            step=3,
+            info="One FollowerScheduler per org process runs every follower on a small thread pool, woken "
+            "after each append. Each follower keeps its position in the followers table.",
         ),
         Node(
-            "explain",
-            "Explain",
-            1440,
-            742,
-            320,
-            sub="why is it here?",
-            icon="eye",
-            step=7,
-            info="For each package, the levels and modules that added, overrode, constrained or removed it, "
-            "with the effect of each step (added, intersected, replaced, removed, ignored).",
+            "proj",
+            "Projections",
+            160,
+            750,
+            260,
+            110,
+            icon="chart",
+            sub="<ns>_* tables",
+            step=3,
+            info="Read models. A batch of events is applied to the tables and the checkpoint moved in one "
+            "transaction. Queries read them.",
+        ),
+        Node(
+            "react",
+            "Reactions",
+            600,
+            750,
+            280,
+            110,
+            icon="spark",
+            sub="exactly once",
+            step=3,
+            info="Module code run once per matching event. The commands it produces are appended together "
+            "with the move of its checkpoint.",
+        ),
+        Node(
+            "sse",
+            "SSE stream",
+            1060,
+            750,
+            280,
+            110,
+            icon="cloud",
+            sub="/events/stream",
+            step=4,
+            info="Server-Sent Events: each event the caller may read, with its position as the SSE id, "
+            "and checkpoint comments while idle.",
+        ),
+        Node(
+            "reactor",
+            "Reactors, apps",
+            1480,
+            750,
+            280,
+            110,
+            icon="server",
+            sub="Last-Event-ID",
+            step=4,
+            info="External followers. They resume after a dropped connection with Last-Event-ID, so "
+            "nothing is missed or repeated.",
         ),
     ]
-    diagram(
-        s,
-        nodes,
-        [
-            Edge("l4", "effective", "fold", step=6),
-            Edge("effective", "lock", "resolve", step=7),
-            Edge("effective", "explain", "steps", step=7),
-        ],
-    )
+    edges = [
+        Edge("client", "api", "envelope"),
+        Edge("api", "bus", "principal"),
+        Edge("bus", "store", "append", step=2),
+        Edge("store", "sched", "wake up", step=3),
+        Edge("sched", "proj", "events", step=3),
+        Edge("sched", "react", "", step=3),
+        Edge("react", "store", "commands", step=3, dashed=True),
+        Edge("store", "sse", "notify", step=4),
+        Edge("sse", "reactor", "events", step=4),
+        Edge("api", "proj", "queries", step=5, dashed=True),
+    ]
+    diagram(s, nodes, edges)
 
 
-# -- 5. a spec in code ---------------------------------------------------------------------------
+NOTES_MAP = """
+The path of one command, which the rest of the chapter takes apart. Hover a box for its role.
 
-SPEC = """
-from tgzr.orgs.contract.builtins import environments as envs
-from tgzr.orgs.contract.builtins.environments import EnvSpec, ReqOp
+1. A **client** (`OrgSession` from `tgzr.orgs.connect`) posts a command envelope to
+   `POST /commands`, with its bearer token.
+2. The **API** verifies the token and builds a `Principal`. The **command bus** checks the
+   command's permission on its object, loads the aggregate from its stream, runs the module's
+   handler and collects the aggregate's pending events.
+3. The **event store** appends them in one transaction and gives each event the next global
+   position. The command's answer carries that position.
+4. The store wakes the **follower scheduler**. Projections apply the new events to their tables;
+   reactions run module code and append the commands it produced (dashed arrow).
+5. The store's notifier also wakes every open **SSE stream**, which sends the events each caller
+   may read to reactors and apps.
+6. A **query** (dashed, step 5) reads the projections. With `min_position` set to the command's
+   position, it waits until they have caught up: read your writes.
 
-spec = EnvSpec(
-    interpreter="~=5.3.0",  # dcc:blender: a Blender version range
-    ops=[
-        ReqOp(op="add", requirement="studio-blender-tools>=1"),
-        ReqOp(op="constrain", requirement="numpy<2"),
-    ],
-    env={"STUDIO_MODE": "prod", "OLD_VAR": None},  # None: unset
-)
-session.command(
-    envs.set_spec,
-    envs.SetSpec(entity_id=shot_id, profile="dcc:blender", spec=spec),
-)
-"""
-
-MODULE = """
-from tgzr.orgs.org.modules import EnvContext, Module
-
-def env_requirements(ctx: EnvContext) -> list[str]:
-    if ctx.profile == "dcc:blender":
-        return ["studio-blender-tools>=1"]
-    return []
-
-module = Module(
-    namespace="studio", version="1.0.0", publisher="platform",
-    environment_requirements=env_requirements,
-)
+Projections are not updated in the command's transaction: they follow the log, a few
+milliseconds behind. That is what makes them rebuildable, and `min_position` closes the gap
+when a client needs it.
 """
 
 
-def spec_code(s: SlideContext) -> None:
-    s.title("A spec, and a module's contribution")
-    points(
-        s,
-        [
-            "A spec on a shot, for the `dcc:blender` profile",
-            "`interpreter` is a DCC range for `dcc:` profiles",
-            "A module adds requirements to every context it concerns",
-            "`EnvContext`: `profile`, `target`, `dcc_name`, `dcc_version`, `entity_type`, `entity_path`",
-        ],
-        x=160,
-        y=230,
-        w=520,
-        size=26,
-    )
-    code(s, SPEC, 720, 210, 1040, step=2, size=18, caption="on a shot")
-    code(s, MODULE, 720, 690, 1040, step=3, size=18, caption="in a module's server.py")
+# -- the event store -----------------------------------------------------------------------
 
 
-# -- 6. locks ----------------------------------------------------------------------------------
-
-
-def locks(s: SlideContext) -> None:
+def store_concept(s: SlideContext) -> None:
     concept(
         s,
-        "Locks resolved by the org",
-        subtitle="Content-addressed, immutable and sticky (V3-D19)",
+        "The event store",
+        subtitle="One append-only log per org database (V3-D4, V3-D5)",
         used=[
-            "Everyone on SH010 runs the same packages",
-            "A farm job names its exact environment",
-            "'Why is this package here?' has an answer",
-            "New versions only when someone refreshes",
+            "Every change in an org is an **event** in one log",
+            "Modules never write the log: the bus appends for them",
+            "**SQLite** by default, **PostgreSQL** for larger teams",
+            "Positions order everything: queries, streams, checkpoints",
         ],
         built=[
-            "`compile_lock`: `uv pip compile --generate-hashes`",
-            "Per target: Python version and platform",
-            "A DCC's bundled packages: constraints, not installed",
-            "Ahead of time on `Spec.Changed` and entity moves",
-            "Events `Lock.Resolved`, `Lock.Failed`, `Lock.Refreshed`",
+            "Our own thin store over SQLAlchemy Core",
+            "One `events` table, a global `position` per event",
+            "Streams: `stream_type`, `stream_id`, `stream_version`",
+            "Metadata in columns: filters run in SQL",
+            "Appends serialized, one transaction each",
+            "Unique (stream, version): optimistic concurrency",
         ],
         dev=[
-            "Query `environments.context`: `lock_hash`, `explain`",
-            "`GET /locks/{lock_hash}`: the lock text",
-            "`environments.Lock.refresh` for a subtree",
-            "Tests: a fake `org.environments.resolver`",
-            "Real resolutions are marked `slow`, `network`",
+            "`OrgAggregate` and `@event`: state from its own events",
+            "`store.append_aggregates(...)`",
+            "`ConcurrencyError`: reload the aggregate and retry",
+            "`store.read(after=N, filter=EventFilter.of(...))`",
+            "`store.load(Ticket, ticket_id)` replays a stream",
         ],
     )
 
 
-# -- 7. the agent -----------------------------------------------------------------------------
+NOTES_STORE = """
+**Why our own store (V3-D4).** V2 used the `eventsourcing` library, but only for the append table
+and the aggregate base class, at a high cost: private API use, two connection stacks on one
+SQLite file, metadata as opaque JSON filtered in Python after the SQL `LIMIT`. External stores
+did not fit "one Python service, SQLite by default". `tgzr.orgs.eventstore` is a few hundred lines
+of SQLAlchemy Core, the same code on SQLite and PostgreSQL.
 
+**The `events` table.** Each row has a global `position` (never reused), an `event_id` (a time
+ordered UUID), its stream (`stream_type`, `stream_id`, `stream_version`), `event_type` and
+`schema_version`, then who and why in columns (V3-D5): `actor`, `app`, `module`, `command_id`,
+`correlation_id`, `causation_id`, `access_object`, `traceparent`. Only the payload (`data`) is
+JSON. Every filter (event types, streams, access objects) runs in SQL before `LIMIT`.
 
-def agent(s: SlideContext) -> None:
-    concept(
-        s,
-        "The agent's environment store",
-        subtitle="Built once per lock hash, reused, collected (V3-D20)",
-        used=[
-            "`tgzr run --org URL --context SH010 -- cmd`",
-            "`tgzr python`: a Python in the shot's context",
-            "Offline: the last answer for that context",
-            "`tgzr envs list`, `gc`, `pin`, `unpin`, `ensure`",
-        ],
-        built=[
-            "`<home>/envs/<hash[:2]>/<lock hash>/`",
-            "`venv/` or `site/`, `env.json` written last",
-            "A file lock per hash: concurrent requests build once",
-            "Indexes checked against the managing org (V3-D26)",
-            "GC: kept 30 days, pinned or in use; 20 GB budget",
-        ],
-        dev=[
-            "`from tgzr.orgs.connect.script import current`",
-            "`current.entity`, `current.session`",
-            "`current.lock_hash`, `current.profile`",
-            "`tgzr run --entry pkg.module:function`",
-            "`--lock HASH`: a farm job's environment",
-        ],
-    )
+**Ordering and concurrency.** Appends are serialized (a PostgreSQL advisory lock, SQLite
+`BEGIN IMMEDIATE`), so positions become visible in order and a reader of `after=N` never skips a
+later commit. Each stream is appended at an `expected_version`; a unique constraint on (stream,
+version) turns a concurrent write into a `ConcurrencyError`.
 
-
-# -- 8. launching Blender ---------------------------------------------------------------------
-
-
-def launching(s: SlideContext) -> None:
-    s.title("Opening a shot in Blender")
-    w = 250
-    diagram(
-        s,
-        [
-            Node(
-                "desktop",
-                "Desktop",
-                160,
-                250,
-                w,
-                sub="Context page",
-                icon="window",
-                info="The Context page offers Open in Blender (or the deep link tgzr://<org>/context/<id>?run=blender). "
-                "The client asks the agent: app.context.agent.run(entity, 'dcc:blender', [file], dcc='blender').",
-            ),
-            Node(
-                "find",
-                "Find, probe",
-                610,
-                250,
-                w,
-                sub="installs",
-                icon="eye",
-                info="Standard install folders, Steam, the Windows Store and TGZR_DCC_BLENDER_PATHS. Each install is "
-                "probed once (blender -b --factory-startup --python-expr ...); probes are cached per executable.",
-            ),
-            Node(
-                "context",
-                "Org context",
-                1060,
-                250,
-                w,
-                sub="context query",
-                icon="server",
-                info="With the probed target and bundled packages. The agent picks the highest Blender in the spec's "
-                "interpreter range; none fits: 'SH010 needs Blender ~=5.3.0; installed: 5.2.1, 5.4.0'.",
-            ),
-            Node(
-                "build",
-                "Build",
-                1510,
-                250,
-                w,
-                sub="--target",
-                icon="cube",
-                info="Once per lock hash, with Blender's own Python. Bundled packages are constrained at their "
-                "versions and never installed.",
-            ),
-            Node(
-                "start",
-                "Blender",
-                1510,
-                560,
-                w,
-                sub="bootstrap",
-                icon="brush",
-                step=2,
-                accent=True,
-                info="blender [file] --python <env>/tgzr_bootstrap.py with TGZR_ORG, TGZR_CONTEXT, TGZR_LOCK_HASH, "
-                "TGZR_AGENT_URL, TGZR_AGENT_SECRET, TGZR_DCC_SITE and the spec's env. Nothing on PYTHONPATH.",
-            ),
-            Node(
-                "plugins",
-                "Plugins",
-                1060,
-                560,
-                w,
-                sub="TGZR menu",
-                icon="puzzle",
-                step=2,
-                info="The bootstrap checks that Blender's Python matches the lock, imports tgzr.dcc.blender, builds "
-                "the context and loads the tgzr.dcc.blender.plugins entry points. Refused plugins are listed with "
-                "their reason.",
-            ),
-            Node(
-                "other",
-                "Another file",
-                1510,
-                830,
-                w,
-                sub="other lock",
-                icon="folder",
-                step=3,
-                info="On save the add-on stamps the scene with tgzr_context (org, entity, lock hash). A file of the "
-                "same lock hash opens normally, even for another entity.",
-            ),
-            Node(
-                "relaunch",
-                "Relaunch",
-                1060,
-                830,
-                w,
-                sub="in SH020",
-                icon="arrow",
-                step=3,
-                info="The agent starts a new Blender in the file's context. 'Open anyway' is allowed and shown as a "
-                "warning in the TGZR menu. In background mode the decision is returned, never shown.",
-            ),
-        ],
-        [
-            Edge("desktop", "find", "agent"),
-            Edge("find", "context", "target"),
-            Edge("context", "build", "lock"),
-            Edge("build", "start", "", step=2),
-            Edge("start", "plugins", "loads", step=2),
-            Edge("start", "other", "open", step=3),
-            Edge("other", "relaunch", "offers", step=3),
-        ],
-    )
-
-
-# -- 9. DCCs ----------------------------------------------------------------------------------
-
-
-def dccs(s: SlideContext) -> None:
-    concept(
-        s,
-        "DCCs: launchers, probes and bundled packages",
-        subtitle="A DCC's embedded Python is never changed; one context per process",
-        used=[
-            "The org adds `tgzr.dcc.blender` to `launchers`",
-            "Open in Blender from a shot: its plugins, its versions",
-            "Two Blender versions side by side, each its folder",
-            "A file from another shot offers to relaunch",
-            "Switch context... in the TGZR menu",
-        ],
-        built=[
-            "`DccLauncher`: find installs, probe, launch recipe",
-            "Probed in the `launchers` env: the agent reads JSON",
-            "Probe: versions, platform, **bundled** packages",
-            "Bundled: `==` constraints, removed from the lock",
-            "Placeholder wheels: no index needed (V3-D57)",
-            "Interpreters cannot unload: one lock hash each",
-        ],
-        dev=[
-            "Entry point group `tgzr.launchers`",
-            "`launch_argv(..., background=)`, `probe_argv`",
-            "Package `tgzr.dcc.<name>`: `CONTEXT_CLASS`",
-            "`PLUGIN_BASE`, `install(runtime)`, `refresh`",
-            "Background: `is_background()`, `schedule`, `exit`",
-        ],
-    )
-
-
-# -- 10. a Blender plugin -------------------------------------------------------------------------
-
-PLUGIN = """
-from tgzr.dcc.blender import BlenderContext, BlenderPlugin
-
-class StudioTools(BlenderPlugin):
-    name = "studio_tools"
-    dcc_api = ">=1,<2"
-    def register(self, ctx: BlenderContext) -> None:
-        import bpy  # only inside Blender
-        class STUDIO_OT_publish(bpy.types.Operator):
-            bl_idname = "studio.publish"
-            bl_label = "Publish"
-            def execute(self, context):
-                self.report({"INFO"}, f"Publish {ctx.entity.label}")
-                return {"FINISHED"}
-
-        ctx.register_class(STUDIO_OT_publish)  # undone on unregister
-        ctx.menu("Publish", "studio.publish")  # in the TGZR menu
+**Other tables.** `followers` (checkpoints), `dead_letters`, `idempotency`, `subject_keys` and
+`erased_subjects` (crypto-shredding). They are created by the org's core Alembic history.
 """
 
 
-def plugin(s: SlideContext) -> None:
+def append_code(s: SlideContext) -> None:
     split(
         s,
-        "A Blender plugin",
+        "Appending events",
         [
-            "A `BlenderPlugin` subclass, named by an entry point in `tgzr.dcc.blender.plugins`",
-            "`ctx.session`: the org as the artist; `ctx.entity`, `ctx.lock_hash`",
-            "A failing plugin is **refused** and listed; Blender keeps running",
-            "Reaches a shot through its `dcc:blender` spec",
+            "A handler changes an aggregate: its events are **pending**",
+            "The bus appends them with an `AppendContext`: who, which module",
+            "The expected version is the one loaded: a concurrent write fails",
+            "Personal fields are encrypted before the insert",
+            "The answer: positions and event ids, or a replay",
         ],
-        PLUGIN,
-        caption="studio/blender/tools.py",
-        left_w=560,
+        """
+from tgzr.orgs.eventstore import (
+    AppendContext, EventStore, Idempotency, make_engine, sqlite_url,
+)
+
+store = EventStore(make_engine(sqlite_url("org.db")))
+
+ticket = store.load(Ticket, ticket_id)  # replays its stream
+ticket._close()                         # one pending event
+result = store.append_aggregates(
+    ticket,
+    context=AppendContext(actor=actor, module="tickets"),
+    idempotency=Idempotency(actor, key, request_hash),
+)
+print(result.last_position, result.replayed)
+""",
+        caption="What the command bus does, simplified",
         size=26,
-        code_size=17,
+        left_w=600,
     )
 
 
-# -- 11. DccUI and entries ----------------------------------------------------------------------
+NOTES_APPEND = """
+Module code never calls the store: it returns or changes an aggregate, and the command bus does
+what this slide shows. It is still useful to know what one append does, in **one transaction**:
 
-ASK = """
-from typing import Literal
-from pydantic import BaseModel, Field
-from tgzr.dcc.core.services import DccUI
+1. **Serialize** the append (PostgreSQL `pg_advisory_xact_lock`, SQLite `BEGIN IMMEDIATE`).
+2. **Idempotency**: when the request carries a key already recorded for this principal, return
+   the stored result (`replayed=True`); the same key with another request raises
+   `IdempotencyKeyReused`.
+3. **Tracking**: for a reaction, move its checkpoint with a compare-and-set (next slides).
+4. **Encrypt** the fields an event declares in `PERSONAL_FIELDS`, with a key per person.
+5. **Insert** the events after checking each stream's `expected_version`.
+6. **Record** the idempotency row, then `NOTIFY tgzr_events` on PostgreSQL.
 
-class RenderForm(BaseModel):
-    frames: int = Field(ge=1, le=500, title="Frames")
-    quality: Literal["draft", "final"] = "draft"
+`AppendContext` carries the actor (`<issuer>|<subject>`), the app, the module, and the causal
+chain: a `command_id`, a `correlation_id` (the first command of a chain) and a `causation_id`
+(the event that caused this command). The current OpenTelemetry `traceparent` is stored too.
 
-class Tools(BlenderPlugin):
-    name = "tools"
-    requires = (DccUI,)
-
-    def register(self, ctx):
-        ui = ctx.service(DccUI)
-        ui.ask(RenderForm, title="Render", values={"frames": 24},
-               on_done=self.render)  # None when cancelled
+`AppendResult` gives `first_position`, `last_position`, the `event_ids` and `replayed`. The API
+returns the last position to the client, which can pass it as `min_position` to a query.
+`Ticket` is the example aggregate of the `tgzr-org-module` skill.
 """
 
 
-def dcc_ui(s: SlideContext) -> None:
+# -- followers and projections ---------------------------------------------------------------
+
+
+def followers_concept(s: SlideContext) -> None:
+    concept(
+        s,
+        "Followers and projections",
+        subtitle="One generic log follower for every reader (V3-D6)",
+        used=[
+            "**Projections** keep the query tables up to date",
+            "**Reactions** run module code once per event",
+            "The entity tree and the access index are projections too",
+            "Admins: `tgzr.orgs.org followers list`",
+            "`/health` and metrics show lag and halted followers",
+        ],
+        built=[
+            "One `LogFollower` class, one `FollowerScheduler`",
+            "A checkpoint row per follower in `followers`",
+            "Woken after each append: an idle follower costs nothing",
+            "Projection: table writes and checkpoint, one transaction",
+            "Retries with backoff (1 s to 60 s), then **halt** or **park**",
+        ],
+        dev=[
+            "Subclass `Projection`: `name`, `metadata`, `handle`",
+            "`event_types`: read only these (filtered in SQL)",
+            "`handle` must depend only on the events",
+            "Rebuild: empty the tables, position 0, replay",
+            "`followers resume | skip | rebuild <name>`",
+            "Queries with `min_position`: read your writes",
+        ],
+    )
+
+
+NOTES_FOLLOWERS = """
+**One follower for everything (V3-D6).** V2 had three near-identical runner loops, and one poison
+event blocked a follower forever. V3 has one `LogFollower` with three kinds: `projection` (the
+handler's table writes and the checkpoint in one transaction), `reaction` (one event at a time,
+its commands appended with its checkpoint) and `internal` (a checkpoint only).
+
+**Scheduling.** One `FollowerScheduler` per org process runs every follower on a thread pool of
+at most 8 workers. The store's notifier wakes it: in process after each commit, through
+`LISTEN tgzr_events` on PostgreSQL, and by a 1 s check of the head position for writes from other
+processes on SQLite. A caught-up follower costs nothing.
+
+**Failures.** A failing batch is retried event by event; a failing event is retried with backoff
+(1 s, 2 s, 4 s... at most 60 s) up to `max_attempts` (5). Then the policy applies: projections
+**halt** by default (a skipped event would make the read model silently wrong), reactions **park**
+the event in `dead_letters` and continue. A module may declare a projection `on_failure = "park"`.
+
+**Rebuilds.** `rebuild` calls the projection's `reset` (which deletes the rows of its tables; the
+schema belongs to the module's migrations), sets its position to 0 and replays the log. Queries
+answer `503 projection_rebuilding` meanwhile. Erasing a person rebuilds the projections that
+declare `holds_personal_data`.
+"""
+
+
+def projection_code(s: SlideContext) -> None:
     split(
         s,
-        "Asking the artist: DccUI",
+        "A projection",
         [
-            "`DccUI` and `WorkFiles`: services every integration provides (V3-D53)",
-            "`ask` takes a callback: a Blender dialog cannot block",
-            "Background mode: complete `values`, or `InputRequired`",
-            "`notify`, `progress`: JSON lines without a window",
-            "Batch: `tgzr run --background --entry pkg.mod:fn`",
+            "Tables prefixed with the namespace: `tasks_*`",
+            "Another module's events are the way to use its data",
+            "Tables come from the module's Alembic migrations",
+            "A rebuild deletes the rows, never the tables",
+            "A query names the projections it waits for",
         ],
-        ASK,
-        caption="a form from a pydantic model",
-        left_w=560,
+        """
+class BoardProjection(Projection):
+    name = "tasks.board"
+    metadata = metadata                # tasks_assignments, ...
+    holds_personal_data = True         # copies people's names
+    event_types = frozenset({
+        "tasks.Assignment.Assigned",
+        "directory.Person.Renamed",
+    })
+
+    def handle(self, conn, ev: StoredEvent) -> None:  # no commit
+        match ev.event_type:
+            case "tasks.Assignment.Assigned":
+                conn.execute(update(assignments)
+                    .where(assignments.c.task_id == ev.stream_id)
+                    .values(assignee_id=ev.data["person_id"]))
+
+module.projection(BoardProjection())
+""",
+        caption="tgzr.orgs.modules.tasks, server.py (shortened)",
         size=26,
-        code_size=18,
+        code_size=19,
+        left_w=560,
     )
+
+
+NOTES_PROJECTION = """
+This is the projection of the first-party `tasks` module, shortened: the real one handles four
+`tasks.Assignment` events and four `directory.Person` events, and keeps two tables
+(`tasks_assignments`, `tasks_people`).
+
+- `name` is `<namespace>.<name>`; every table in `metadata` must start with `<namespace>_`. The
+  org refuses to load a module that breaks these rules.
+- `event_types` is turned into an `EventFilter`, so the follower reads only those rows of the
+  log, in SQL. Without it a projection reads the whole log.
+- `handle(conn, ev)` gets one `StoredEvent` and the connection of the follower's transaction.
+  It must not commit: the scheduler commits the batch with the new checkpoint, so a restart
+  resumes exactly where it stopped.
+- `holds_personal_data = True` because it copies people's names: erasing a person rebuilds it.
+
+**Reading other modules.** The `tasks` module builds its own view of people from the `directory`
+module's public events. A module never reads another module's tables, and can only command and
+load its own aggregates.
+
+**Reading it.** A query handler (`@module.query(contract.board, ...)`) reads these tables through
+a read-only connection. `projections=("tasks.board",)` on a query names what `min_position`
+waits for (default: all of the module's projections); after 2 s the org answers
+`503 projection_lagging`.
+"""
+
+
+# -- reactions, idempotency, dead letters ----------------------------------------------------
+
+
+def reactions_concept(s: SlideContext) -> None:
+    concept(
+        s,
+        "Reactions, retries and dead letters",
+        subtitle="Exactly once inside the org, applied once from outside (V3-D7)",
+        used=[
+            "A module reacts to events: `@module.reaction(...)`",
+            "Clients retry safely with an `Idempotency-Key` header",
+            "A retry answers the original result: `replayed`",
+            "Failed events wait in **dead letters** for an admin",
+            "`followers dead-letters`, `retry <id>`, `resolve <id>`",
+        ],
+        built=[
+            "A reaction's commands are appended with a `Tracking`",
+            "Tracking: compare-and-set of its checkpoint, same transaction",
+            "A crash never applies a reaction twice",
+            "`idempotency` table: (principal, key) to hash and result",
+            "Same key, other request: `idempotency_key_reused`",
+            "Keys are kept 7 days",
+        ],
+        dev=[
+            "`ctx.dispatch(...)`: your own module's commands",
+            "`wait_for_projection(name, ev.position)`",
+            "Reactors: `tgzr.orgs.reactors.sdk` sends the keys",
+            "Reactors: delivered at least once, applied once",
+            "No personal values in exception messages",
+        ],
+    )
+
+
+NOTES_REACTIONS = """
+**Module reactions are exactly once.** A reaction's `handle` records its effects on a
+`ReactionTx` (aggregates to save, streams to append). The scheduler appends them with a
+`Tracking(follower, from_position, to_position)`: in the same transaction, the follower's
+checkpoint moves from its last position to the event's, with a compare-and-set. If another
+runner already moved it, or the process crashed after the commit, the second attempt fails the
+compare-and-set and nothing is appended twice. A new reaction processes the whole log once.
+
+**Idempotency keys (V3-D7).** Commands from outside cannot share the org's transaction. A client
+sends an `Idempotency-Key` header; the store records `(principal, key)` with a hash of the whole
+request (canonical JSON) and the result, in the append's transaction. A retry returns the stored
+result with `"replayed": true` and the header `Idempotent-Replayed: true`, even if the aggregate
+changed since. The reactor SDK generates keys from the reactor's name, the rule and the event
+id, so its at-least-once delivery becomes effectively once. Rows are pruned after 7 days.
+
+**Dead letters.** A reaction that fails on an event (after 5 attempts with backoff) parks it in
+`dead_letters` with the error and the traceback, and continues with the next event. An admin
+fixes the cause, then `tgzr.orgs.org followers retry <id>` (or `resolve <id>` to drop it). Error
+texts are shown to admins, so they must name ids and event types only, never personal values.
+"""
+
+
+# -- events are public API -------------------------------------------------------------------
+
+
+def public_api_concept(s: SlideContext) -> None:
+    concept(
+        s,
+        "Events are public API",
+        subtitle="Schemas, upcasters, personal data and migrations (V3-D8)",
+        used=[
+            "Modules, reactors and apps read each other's events",
+            "The org serves `GET /schemas/<type>/v<N>`",
+            "Erase a person: `tgzr.orgs.org subjects erase <id>`",
+            "Installs and upgrades run each module's migrations",
+        ],
+        built=[
+            "One JSON Schema per event type and version",
+            "`class_version` and `upcast_vN_vN+1`, applied on read",
+            "Personal fields encrypted with a key per person",
+            "Erasure deletes the key: the values read as `None`",
+            "One Alembic version table per module",
+            "`alembic_version_<namespace>`, its own history",
+        ],
+        dev=[
+            "Change events additively, or bump `class_version`",
+            "`tgzr.orgs.org schemas export <package>`, commit",
+            "`tgzr.orgs.org schemas check` before a release",
+            "`PERSONAL_FIELDS`, `DATA_SUBJECT` on events",
+            "`tgzr.orgs.org new-migration <dir> <namespace>`",
+        ],
+    )
+
+
+NOTES_PUBLIC_API = """
+**Events never change in the log**, but the code that reads them does. So events are treated as
+public API.
+
+- **JSON Schemas (V3-D8).** Events are pydantic models (`DomainEvent`). `schemas export` writes
+  one schema per event type and version into the module package
+  (`schemas/events/<event_type>/v<N>.json`); `schemas check` fails on a missing or stale file and
+  on an incompatible change without a new `class_version`. The org serves them at
+  `GET /schemas/<event_type>/v<N>`. Personal fields carry `x-tgzr-personal: true`.
+- **Upcasters.** A breaking change sets `class_version = N+1` and adds a static
+  `upcast_vN_vN+1(data) -> dict`. The store applies the chain when it reads an older row, so
+  handlers only see the current shape. Upcasters see personal fields still encrypted.
+- **Crypto-shredding.** Fields in `PERSONAL_FIELDS` are encrypted with a key per person (the
+  `DATA_SUBJECT` field, by default the aggregate id), wrapped by the org's master key in
+  `subject_keys`. `subjects erase` deletes the key and records the subject in `erased_subjects`:
+  the values read as `None` everywhere, and the projections holding personal data are rebuilt.
+- **Migrations.** Each migration set, the core and each module namespace, has its own Alembic
+  history and version table (`alembic_version_tasks`), so modules version their tables
+  independently. Uninstalling a module downgrades it to base: its tables go, its events stay.
+"""
+
+
+# -- the HTTP API ----------------------------------------------------------------------------
+
+
+def http_api(s: SlideContext) -> None:
+    split(
+        s,
+        "The HTTP API",
+        [
+            "`POST /commands`, `POST /queries`: typed envelopes (V3-D9)",
+            "Errors: `application/problem+json`, stable codes",
+            "`GET /events/stream`: Server-Sent Events (V3-D11)",
+            "Resume with `Last-Event-ID`, a log position",
+            "Only the events the caller may read are sent",
+        ],
+        """
+from tgzr.orgs.connect import ClientCredentials, OrgSession
+
+tokens = ClientCredentials.for_org(org_url, client_id, secret)
+with OrgSession(org_url, tokens) as session:
+    stream = session.stream(
+        last_event_id=saved,           # resume after this position
+        event_types=["tasks.Assignment.Assigned"],
+        on_checkpoint=save,            # moved past hidden events
+    )
+    with stream:
+        for ev in stream:
+            print(ev.position, ev.event_type, ev.data)
+            save(stream.position)
+""",
+        caption="Following the log from a script or a reactor",
+        size=26,
+        left_w=600,
+    )
+
+
+NOTES_HTTP_API = """
+The org's API is small and generic (V3-D9): it does not have one route per command.
+
+- **Commands.** `POST /commands` takes `{"command": "tasks.Assignment.assign", "aggregate_id",
+  "expected_version", "payload"}` and answers `{"command_id", "aggregate_id", "position",
+  "events", "replayed"}`. **Queries.** `POST /queries` takes `{"query", "params",
+  "min_position"}` and answers `{"position", "result"}`; `GET /queries/<ns>/<name>` is the same
+  with flat parameters. Typed calls come from each module's contract (`CommandRef`, `QueryRef`,
+  V3-D10), so there is no generated SDK to keep up to date.
+- **Problems.** Every error is RFC 9457 `application/problem+json` with a stable `type` code:
+  `validation`, `permission_denied` (naming the permission and the object), `rejected`,
+  `conflict`, `idempotency_key_reused`, `projection_lagging`... Clients get a `ProblemError`.
+- **Server-Sent Events (V3-D11).** `GET /events/stream` sends `id: <position>`, `event: <type>`
+  and the event as JSON. A client resumes with the standard `Last-Event-ID` header; with neither
+  it nor `after` it gets live events only. `: checkpoint N` comments let it move past events it
+  may not read, and keep the connection alive while idle. The stream ends when the token expires
+  and the principal is re-checked every 30 s.
+
+`EventStream` (from `session.stream`) reconnects on its own with `Last-Event-ID` and backoff,
+refreshes an expired token, and raises `AccessRevoked` when the service is removed.
+"""
+
+
+# -- authentication --------------------------------------------------------------------------
+
+
+def auth_concept(s: SlideContext) -> None:
+    concept(
+        s,
+        "Authentication on the org side",
+        subtitle="People through OIDC, machines through credentials the org issues",
+        used=[
+            "People sign in with their TGZR id (OIDC with PKCE)",
+            "The desktop shares one token with every app",
+            "Services: `tgzr.orgs.org services create <name>`",
+            "Removing a service refuses its tokens at once",
+        ],
+        built=[
+            "The org is an OAuth 2 resource server: one issuer",
+            "PyJWT: signature from the JWKS, `iss`, `aud`, `exp`",
+            "A user is (issuer, subject), never an email",
+            "Service tokens: short JWTs signed by the org (V3-D55)",
+            "Deny by default: one policy check, `Principal.allows`",
+        ],
+        dev=[
+            "`ClientCredentials.for_org(url, client_id, secret)`",
+            "`POST /services/token`: a 15 minute token",
+            "`services rotate <id>`: the old secret stops at once",
+            "`GET /.well-known/jwks.json`: the service tokens' key",
+            "`GET /me`: who the org says you are",
+        ],
+    )
+
+
+NOTES_AUTH = """
+**People.** The org trusts one configured OIDC issuer and validates access tokens with PyJWT:
+the signature against the issuer's JWKS (refetched when an unknown `kid` appears, rate-limited),
+then `iss`, `aud`, `exp` and `nbf`, asymmetric algorithms only. A user is the pair (issuer,
+subject). What a member may do comes from relations, never from the token; the first sign-in
+claims an invitation by verified email and joins the invitation's groups. The desktop signs in
+once and shares the token with every app.
+
+**Services (V3-D55).** Reactors and integrations get no identity provider client. `services create`
+issues a client id (`tgzr-svc-...`) and a secret shown once; the org keeps only its hash. The
+service exchanges it at `POST /services/token` for a short JWT signed with the org's own key
+(15 minutes by default). Removing the service refuses its tokens at once.
+
+Every route, the command bus, the query bus, the log and subscriptions go through the same
+`Principal`: deny by default, one policy check.
+"""
+
+
+# -- telemetry -------------------------------------------------------------------------------
+
+
+def telemetry_concept(s: SlideContext) -> None:
+    concept(
+        s,
+        "Telemetry",
+        subtitle="OpenTelemetry traces and metrics, end to end (V3-D28)",
+        used=[
+            "Off by default: nothing leaves the process",
+            "Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export",
+            "Any OpenTelemetry backend, OTLP over HTTP",
+            "Prometheus `/metrics` when enabled",
+            "JSON logs carry the trace ids",
+        ],
+        built=[
+            "`tgzr.libs.telemetry`: one setup for every process",
+            "Each event row stores its `traceparent`",
+            "Followers link their spans to the command's trace",
+            "`tgzr.orgs.connect` sends `traceparent` on requests",
+            "`tgzr.append.duration`, `tgzr.follower.lag`",
+        ],
+        dev=[
+            '`setup_telemetry("acme.reactor")`',
+            "`get_tracer(__name__)`, `get_meter(__name__)`",
+            "`inject_env` and `extract_env` for child processes",
+            "`testing.capture()` in tests",
+            "Never put emails or names in attributes",
+        ],
+    )
+
+
+NOTES_TELEMETRY = """
+**One trace from the desktop to the reactor (V3-D28).** A request from `tgzr.orgs.connect` carries
+the W3C `traceparent` of the current span (when OpenTelemetry is installed in that process). The
+org's command span wraps the `tgzr.append` span, and the append stores the trace context on every
+event row. Followers start their own spans with a **link** to that context, so a projection or a
+reaction that runs later still points to the command that caused it. The SSE stream sends the
+`traceparent` with each event, and the reactor SDK continues the trace. `inject_env` and `extract_env`
+pass the trace context to a child process (`TRACEPARENT`).
+
+**`tgzr.libs.telemetry`** is the single setup: `setup_telemetry(service_name)` configures traces,
+metrics and logs. Export is OTLP over HTTP and only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set;
+the standard `OTEL_SDK_DISABLED` and `OTEL_*_EXPORTER` variables apply. A Prometheus `/metrics`
+endpoint is served by the org when `TGZR_TELEMETRY_METRICS_ENABLED=true`.
+
+**Metrics** include `tgzr.append.duration`, `tgzr.append.events`, `tgzr.idempotency.replays`,
+`tgzr.command.duration`, `tgzr.follower.lag`, `tgzr.follower.halted`,
+`tgzr.follower.dead_letters` and `tgzr.sse.connections`.
+
+Resources and attributes never hold user emails or names: ids only.
+"""
+
+
+# -- the monorepo and releases ---------------------------------------------------------------
+
+
+def releases(s: SlideContext) -> None:
+    split(
+        s,
+        "The monorepo and its releases",
+        [
+            "One uv workspace: every platform package in `packages/`",
+            "One tag `vX.Y.Z` releases all of them (V3-D3)",
+            "Versions from the tag (hatch-vcs); V3 is `0.3xx`",
+            "Siblings pinned `==X.Y.Z` at build time",
+            "Checks run on your own machine (V3-D46)",
+            "GitHub Actions only build the executables and the image",
+        ],
+        """
+uv sync --all-packages                  # every package, editable
+uv run tgzr.tools.devops ci all         # workspace, lint, types,
+                                        # skills, schemas, contracts,
+                                        # docs, test
+uv run python tools/release.py check    # the workspace is consistent
+git tag v0.330                          # one tag for every package
+uv run python tools/release.py build --version 0.330
+# upload the wheels to the TGZR index, then push the tag
+uv run tgzr.tools.devops image build --version 0.330 --latest
+""",
+        lang="bash",
+        caption="A release of tgzr.core",
+        size=26,
+        left_w=600,
+    )
+
+
+NOTES_RELEASES = """
+**One repository, one version (V3-D1, V3-D3).** `tgzr.core` is a uv workspace with every platform
+package under `packages/`. In the repository, packages name their `tgzr.*` siblings without a
+version. Each takes its version from the repository's git tag with hatch-vcs. V3 releases are
+numbered `0.3xx` (V3-D39), so third-party packages depend on ranges such as
+`tgzr.orgs.contract>=0.302,<0.400`.
+
+**`tools/release.py`.** `check` verifies the workspace: one `{ workspace = true }` source per
+member, siblings named without a version, versions from the tag. `fix` rewrites what can be fixed
+mechanically. `build --version X.Y.Z` pins every sibling to `==X.Y.Z` in a temporary copy of the
+repository, builds every wheel with `uv build --all-packages` and checks each wheel's metadata.
+One version thus names one tested combination of packages.
+
+**Checks (V3-D46).** `tgzr.tools.devops ci all` runs the checks on the developer's machine:
+workspace, lint, types, skills, schemas, contracts (each module contract imports without the
+org), docs and test; `--slow` and `--audit` add more. Releases are made by hand:
+build, upload the wheels, then push the tag.
+
+**The org image.** `tgzr.tools.devops image build --version X` builds the Docker image of a
+released `tgzr.orgs.org` from `deploy/Dockerfile` (`--push` publishes it); `--local` builds one
+from the checkout, and `image smoke` checks an image (init, install a module, migrate, run,
+`/health`). An org is one Python service with one database behind a TLS reverse proxy
+(`docs/deployment.md`).
+"""
 
 
 SLIDES = [
-    Slide(
-        title="Environments and DCCs",
-        render=divider,
-        steps=2,
-        notes="""
-Every tool TGZR runs on a machine (a script, a headless job, a Blender session, the org client's own UI) runs
-in an environment chosen by the **entity** being worked on. Three pieces make this work (V3-D18 to V3-D22):
-
-1. **Specs** on entities, inherited down the tree, owned by the org's built-in `environments` module.
-2. **Locks** the org resolves with uv for each target: immutable, content-addressed, sticky.
-3. **The local agent** (`tgzr.edge.agent`), which builds one environment per lock hash and runs tools in it.
-
-DCCs (Blender first) add a twist: they bring their own embedded Python and bundled packages, which must never
-be touched. The agent probes them, the org resolves around what they bundle, and studio plugins load inside
-them through a small bootstrap. This chapter follows a requirement from a spec on a shot to a plugin running
-in Blender.
-""",
-    ),
-    Slide(
-        title="From a requirement to a running tool",
-        render=chapter_map,
-        steps=3,
-        notes="""
-Hover a box for its role.
-
-- **Step 1, the org's side.** Specs on entities and the modules' contributions are folded into an effective
-  spec. The org resolves it with `compile_lock` for a target and records the lock under its hash.
-- **Step 2, the machine's side.** The local agent knows the machine: its Python, its platform and, for DCCs,
-  what each install bundles (the probe). It asks the org for the entity's context with that target, gets a lock
-  hash, fetches the lock by hash and builds it once.
-- **Step 3, running.** `tgzr run` and `tgzr python` spawn processes in the environment with the context in
-  their environment variables; for a DCC the agent launches it with a bootstrap that loads the studio's
-  plugins.
-
-The same mechanism serves the farm (chapter 6): a job carries a lock hash, and the node builds exactly that
-environment.
-""",
-    ),
-    Slide(
-        title="Environment specs",
-        render=specs,
-        steps=3,
-        notes="""
-**A spec** is one `EnvSpec` per (entity, profile). Every field is optional:
-
-- `interpreter`: a Python version (`3.12`) for `python` and `farm:` profiles, a DCC version range (`~=5.3.0`)
-  for `dcc:` profiles.
-- `ops`: a list of `ReqOp(op, requirement)` with PEP 508 requirements, applied in order. `remove` takes a bare
-  name. URL requirements are refused: packages come from the org's trusted indexes.
-- `env`: environment variables; `None` unsets an inherited one.
-- `indexes`: a subset of the org's trusted indexes, or `None` to inherit.
-
-**Profiles.** `python` for scripts and headless tools (a venv), `dcc:<name>` for DCC sessions (a `--target`
-folder for the DCC's interpreter), `farm:<name>` for farm jobs. The org client's UI environment is built the
-same way but is not a profile.
-
-**Commands.** `environments.Spec.set` and `Spec.clear` with `entity_id` (None for the org root) and `profile`;
-`environments:write` is bound to `manager` on the entity and `admin` on the org, `environments:read` to
-`viewer`.
-
-**Module contributions.** A module passes `environment_requirements=fn` to its `Module(...)`. The function gets
-an `EnvContext` (`profile`, `target`, `dcc_name`, `dcc_version`, `entity_type`, `entity_path`) and returns
-requirement strings. It runs on every resolution: keep it pure and fast.
-""",
-    ),
-    Slide(
-        title="Folding a spec down the tree",
-        render=the_fold,
-        steps=7,
-        notes="""
-The fold goes from the most general level to the most specific: **module contributions, the org root spec,
-each ancestor from the project down, the entity's own spec**. Per package:
-
-| Op | Effect |
-|---|---|
-| `add` | add if absent; if present, intersect the specifiers and unite the extras |
-| `override` | replace the inherited specifier and extras |
-| `constrain` | intersect, never add (a uv constraint while the package is absent) |
-| `remove` | drop it, even a module's contribution |
-
-`interpreter` and `indexes`: the closest level that sets them wins. `env`: keys merge, the closest wins.
-
-The normalized effective spec plus the target is hashed into the **spec hash**. Equal effective specs share
-one lock: a hundred shots that add nothing of their own share their sequence's lock.
-
-The `environments.context` query also answers **explain**: for each package, every step that touched it, with
-its level (`module:<ns>`, `org` or `entity:<id>`), a readable label, the operation, the requirement and the
-effect (`added`, `intersected`, `replaced`, `constrained`, `removed`, `ignored`...). This is the "why is this
-package here?" view, and the first thing to look at when an environment surprises someone.
-""",
-    ),
-    Slide(
-        title="A spec, and a module's contribution",
-        render=spec_code,
-        steps=3,
-        notes="""
-**The spec.** This sets the `dcc:blender` spec of a shot: Blender 5.3.x, the studio's Blender tools added, numpy
-kept below 2 (a constraint: it is not added if nothing needs it), an environment variable set and an inherited
-one unset. `envs.set_spec` is the `environments.Spec.set` command; `session` is any `OrgSession` with
-`environments:write` on the shot (a manager). Children of the shot inherit the spec.
-
-To enable a plugin that is off by default (`default_enabled = False`, like the reference
-`tgzr.dcc.blender.example`), the spec names it in `env`: `TGZR_DCC_PLUGINS=example`, with
-`tgzr.dcc.blender[example]` added to the requirements.
-
-**The module.** A module that needs a package in some environments contributes it instead of asking every
-project to add it. The `dcc` module does this: every `dcc:` environment gets `tgzr.dcc.blender`. A contribution
-is the most general level of the fold, so a project can still `remove` it, and `explain` names the module.
-
-Changing a spec emits `environments.Spec.Changed`; the org resolves the new locks ahead of time for the known
-targets, so the next `tgzr run` on that shot does not wait.
-""",
-    ),
-    Slide(
-        title="Locks resolved by the org",
-        render=locks,
-        steps=3,
-        notes="""
-**Resolving.** The org calls `tgzr.libs.package_management.compile_lock`: `uv pip compile --generate-hashes`
-for the target's Python version and platform, against the spec's trusted indexes. A DCC's **provided**
-packages are pinned as constraints at their bundled versions and removed from the lock: they are never
-installed. Since V3-D57 they are also passed to uv as metadata-only placeholder wheels (`--find-links` in a
-temporary folder), so they resolve even when the index lacks those versions; a requirement the bundled version
-does not meet fails with uv's reason.
-
-**Hashes.** The lock's header records the spec hash, the target, the indexes, the provided packages and uv's
-version. The **lock hash** is the sha256 of the normalized text without the spec-hash and uv-version lines, so
-two specs resolving to the same packages share one environment.
-
-**When.** Ahead of time for the known targets (the `env_targets` setting, plus targets agents asked for in the
-last 30 days) on `Spec.Changed` and entity moves; on demand by the context query. Locks are **sticky**: a spec
-keeps its lock until it changes or someone runs `environments.Lock.refresh` on a subtree, the only way to pick
-up new package versions. Events: `Lock.Resolved` (with the text), `Lock.Failed` (uv's message, retried later),
-`Lock.Refreshed`.
-
-**Reading.** `environments.context` answers `spec_hash`, `lock_hash`, `lock_url`, `interpreter`, `env`, `indexes`
-and `explain`; `GET /locks/{lock_hash}` returns the text to any authenticated caller.
-""",
-    ),
-    Slide(
-        title="The agent's environment store",
-        render=agent,
-        steps=3,
-        notes="""
-**The agent** is one process per OS user (`tgzr agent`, started on demand), listening on 127.0.0.1. Callers
-authenticate with a per-process secret given at spawn, or the per-user secret in the keyring. It is also the
-**token broker**: it owns the refresh tokens, so every tool gets short access tokens from it.
-
-**The store.** `<home>/envs/<hash[:2]>/<lock_hash>/` holds `lock.txt`, `build.log`, `venv/` (python, farm) or
-`site/` (a DCC's `--target` folder), and `env.json`, written last: an environment is usable only once it exists.
-A file lock per hash makes concurrent requests build once. Environments are never modified after they are
-built. Before a build, every index the lock names must be accepted by the machine's managing org, or approved
-by the user on an unmanaged machine (V3-D26).
-
-**Running.** `tgzr run --org <org> --context <entity> [--profile python] -- <argv>` asks the org for the
-context, ensures the environment and spawns the command with `TGZR_ORG`, `TGZR_CONTEXT`, `TGZR_PROFILE`,
-`TGZR_LOCK_HASH`, the agent's URL and secret, `traceparent` and the spec's `env`. Offline it uses the last answer
-for that context, and says so. In the script, `tgzr.orgs.connect.script.current` gives the entity, a session
-acting as the member, the lock hash and the profile (V3-D54). `--entry` calls a function instead of a command
-(V3-D52); each run has a folder under `<home>/agent/runs/` with its output and result.
-
-**GC.** `tgzr envs gc` keeps environments in use, pinned, used in the last 30 days or serving an org client's UI;
-above 20 GB it removes the least recently used.
-""",
-    ),
-    Slide(
-        title="Opening a shot in Blender",
-        render=launching,
-        steps=3,
-        notes="""
-Hover the boxes for the details of each step.
-
-1. The artist picks a context in the desktop and clicks **Open in Blender**. The client asks the local agent to
-   run the `dcc:blender` profile for that entity.
-2. The agent **finds** Blender installs and **probes** each one once (cached per executable and modification
-   time): Blender and Python versions, platform, and the distributions Blender bundles.
-3. It asks the org for `environments.context` with that target and the bundled set, and picks the highest
-   Blender in the spec's version range.
-4. It builds, once per lock hash, a `--target` package folder with Blender's own Python.
-5. It starts Blender with `--python <env>/tgzr_bootstrap.py` and the context variables. The bootstrap (standard
-   library only) puts the folder first on `sys.path`, stops with a message if Blender's Python does not match
-   the lock, imports `tgzr.dcc.blender`, builds the context and loads the plugins.
-
-**One context per process.** An embedded interpreter cannot unload what it imported, so a Blender process runs
-in exactly one lock hash. On save the add-on writes the scene property `tgzr_context`. Opening a file of
-another lock hash offers **Relaunch in SH020**; *Open anyway* is allowed and shown as a warning. *Switch
-context...* in the TGZR menu does the same for another entity. Plugins must not keep state that assumes the
-context can change.
-""",
-    ),
-    Slide(
-        title="DCCs: launchers, probes and bundled packages",
-        render=dccs,
-        steps=3,
-        notes="""
-**A DCC integration** is a launcher, an integration package and a plugin base class; nothing changes in the
-org, the agent or the desktop executable to add one.
-
-- The **launcher** (`DccLauncher` subclass in the `tgzr.launchers` entry point group; Blender's is
-  `tgzr.dcc.blender.launcher:BlenderLauncher`) finds installs, gives the probe command and the launch
-  command (honouring `background=`), turned into a **launch recipe** (data).
-- **The org makes a DCC available (V3-D60)** by adding its package to the `launchers` environment profile,
-  usually at the org root (a show may pin another version). The agent builds that environment like any other,
-  runs `python -m tgzr.dcc.core.probe` in it and reads only the JSON catalog it writes (installs, probes,
-  recipes): it never imports a launcher, and every command it runs comes from code the org resolved.
-- The **integration package** `tgzr.dcc.<name>` defines `CONTEXT_CLASS`, `PLUGIN_BASE`, `install(runtime)`,
-  `refresh(runtime)`, `uninstall(runtime)` (the menu and the save and load hooks), and for entry points
-  `is_background()`, `schedule(fn)` and `exit(runtime, code)`. It also provides the default `WorkFiles` and
-  `DccUI` services (V3-D53).
-
-**Bundled packages.** Blender 5.3 bundles Python 3.13, numpy and a few other distributions. TGZR never installs
-over them: they are `==` constraints during resolution and are removed from the lock. Since V3-D57 the org
-passes them to uv as placeholder wheels (`name-version-py3-none-any.whl`, metadata only), so a `dcc:blender` lock
-resolves even on an index that lacks Blender's exact versions.
-
-**Farm hosts (V3-D57).** Enrolled hosts probe with the org root's `launchers` environment and report the
-result to the org (`tgzr reactors report-dccs`), so the
-org can resolve a `dcc:blender` lock for the farm without any DCC on the asking side (chapter 6). A node whose
-DCC does not match the lock's `# target:` header refuses the job.
-""",
-    ),
-    Slide(
-        title="A Blender plugin",
-        render=plugin,
-        steps=2,
-        notes="""
-A plugin is a `BlenderPlugin` subclass named by an entry point:
-
-```toml
-[project.entry-points."tgzr.dcc.blender.plugins"]
-studio_tools = "studio.blender.tools:StudioTools"
-```
-
-- Import `bpy` **inside** `register`: the agent and your tests import the plugin's package outside Blender.
-- `ctx.register_class(cls)` and `ctx.menu(label, operator)` are undone automatically when the plugin
-  unregisters; `ctx.add_cleanup(fn)` registers any other undo step.
-- The context (`BlenderContext`) gives `ctx.session` (an `OrgSession` on the context's org, tokens from the
-  agent's broker), `ctx.entity` (an `EntityRef`; `ctx.entity.label` is the path "PRJ / SQ01 / SH010"),
-  `ctx.org`, `ctx.lock_hash`, `ctx.profile`, `ctx.warnings` and `ctx.settings(ref)` (a module's settings
-  folded down the tree, V3-D49).
-- Call the org only through **module contracts** (the module's base install, never its `[org]` extra), with
-  idempotency keys for commands a retry could send twice.
-- Use Blender's own UI: operators, panels, menus. No Qt in Blender.
-- A plugin that fails to import, asks for another `dcc_api` or raises in `register` is **refused** and listed
-  with its reason in the TGZR menu; Blender and the other plugins keep running.
-
-The plugin reaches artists through the entity's `dcc:blender` spec: add the package to the project, sequence or
-shot that needs it. The reference is `tgzr.dcc.blender.example` (tasks of the context, mark done, submit a
-render job).
-""",
-    ),
-    Slide(
-        title="Asking the artist: DccUI",
-        render=dcc_ui,
-        steps=2,
-        notes="""
-Every integration provides two services at `DEFAULT` priority (V3-D53), so plugins never write `bpy` (or later
-`maya.cmds`) code for common needs:
-
-- **`WorkFiles`**: open (returns the relaunch decision for a file of another lock hash) and save (stamps the
-  context) the current file. Naming, versions and storage paths are the studio's: it replaces `WorkFiles` at a
-  higher priority to add them.
-- **`DccUI`**: `notify`, `progress` and `ask`. `ask(Form, title=..., values=..., on_done=...)` shows a dialog
-  generated from a pydantic model (bool, int, float with bounds as a range, str, Literal or Enum, Path; another
-  type raises `UnsupportedField`). It takes a **callback** because a Blender dialog cannot block Python code;
-  `on_done` gets the validated model, or `None` when cancelled.
-
-**Background mode** never waits: `notify` and `progress` print one JSON line each (`TGZR_NOTIFY:`,
-`TGZR_PROGRESS:`), `ask` calls `on_done` at once when `values` are complete and otherwise raises
-`InputRequired` naming the missing fields.
-
-**Entry points (V3-D52).** `tgzr run --org ORG --context SH010 --profile dcc:blender --background --entry
-studio_tools.batch:build_scene -- sh010.blend` runs a function in Blender after the plugins load, without the
-window; the function gets a runtime (`session`, `entity`, `lock_hash`, `ctx`, `result_path`) and returns the
-exit code. This is how farm jobs run in a DCC. In the `python` profile, `tgzr run --with-services` gives a
-printing `HeadlessUI` as `DccUI`, so shared code runs there too.
-""",
-    ),
+    Slide(title="Under the hood", render=divider, steps=2, notes=NOTES_DIVIDER),
+    Slide(title="One command through the org", render=command_path, steps=5, notes=NOTES_MAP),
+    Slide(title="The event store", render=store_concept, steps=3, notes=NOTES_STORE),
+    Slide(title="Appending events", render=append_code, steps=2, notes=NOTES_APPEND),
+    Slide(title="Followers and projections", render=followers_concept, steps=3, notes=NOTES_FOLLOWERS),
+    Slide(title="A projection", render=projection_code, steps=2, notes=NOTES_PROJECTION),
+    Slide(title="Reactions, retries and dead letters", render=reactions_concept, steps=3, notes=NOTES_REACTIONS),
+    Slide(title="Events are public API", render=public_api_concept, steps=3, notes=NOTES_PUBLIC_API),
+    Slide(title="The HTTP API", render=http_api, steps=2, notes=NOTES_HTTP_API),
+    Slide(title="Authentication on the org side", render=auth_concept, steps=3, notes=NOTES_AUTH),
+    Slide(title="Telemetry", render=telemetry_concept, steps=3, notes=NOTES_TELEMETRY),
+    Slide(title="The monorepo and its releases", render=releases, steps=2, notes=NOTES_RELEASES),
 ]

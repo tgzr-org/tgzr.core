@@ -16,7 +16,7 @@ from ._version import __version__ as __version__  # written by hatch-vcs from th
 # entities.status_checks extension point (StatusCheck).
 # 3.0 (V3-D84/D85, v0.400 fresh start): no roles (EdgeInfo.groups/relations replace
 # EdgeInfo.roles, Principal.roles is gone), org relations declared by modules
-# (Module(org_relations=[OrgRelationRef(...)])), the DCC hooks removed.
+# (Module(org_relations=[OrgRelationRef(...)])), the environment hooks removed.
 MODULE_API_VERSION = "3.0"
 
 # Version of the contract org clients (NiceApps) are written against: checked

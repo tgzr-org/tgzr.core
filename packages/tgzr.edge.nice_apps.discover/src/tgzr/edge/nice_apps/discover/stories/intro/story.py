@@ -227,7 +227,7 @@ def connected(s: SlideContext) -> None:
         "TGZR",
         ".plug",
         "Your services",
-        [("folder", "Storage"), ("chart", "Tracker"), ("server", "Renderfarm")],
+        [("folder", "Storage"), ("chart", "Tracker"), ("key", "Licenses")],
     )
     tagline(s, "TGZR brings the services to you. Kitsu is one of them.", step=3)
 
