@@ -1,7 +1,7 @@
 [project]
 name = "tgzr.orgs.modules.native_apps"
 dynamic = ["version"]
-description = "tgzr.orgs.org module: the settings of Native Apps (native apps such as DCCs run from the desktop, V3-D61) and the app for every member"
+description = "tgzr.orgs.org module: the settings of Native Apps (native apps such as Blender run from the desktop, V3-D61) and the app for every member"
 readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]

@@ -76,7 +76,7 @@ collection_menu = app.action_context(
     item=EntityCollectionAt,
     title="Entity collection",
     description="A collection's menu, seen from an entity: this app's commands and other apps' batch "
-    "work on its members (submit all to the farm, open all in Blender...)",
+    "work on its members (open all in Blender, assign them a task...)",
 )
 view_menu = app.action_context(
     "view_menu",

@@ -9,7 +9,7 @@ entity-collections.md).
   NiceApps, scripts and native apps.
 - :mod:`tgzr.libs.entity_collections.testing`: a fake org for a collection type's own tests.
 
-Blocking, Python 3.10 and up, no UI toolkit: it runs inside DCCs and native apps.
+Blocking, Python 3.10 and up, no UI toolkit: it runs inside native apps.
 """
 
 from ._version import __version__ as __version__

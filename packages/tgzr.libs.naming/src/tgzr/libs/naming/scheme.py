@@ -2,7 +2,7 @@
 
 A scheme is a pure function of the chain from the top-level entity (an entity directly under
 the org root, whatever its type) to an entity (``EntityRow``s, the top-level entity first): no
-network, no settings beyond its options. It runs in DCCs and scripts, offline, and is tested
+network, no settings beyond its options. It runs in native apps and scripts, offline, and is tested
 without an org (``tgzr.libs.naming.testing``).
 
 - :meth:`NamingScheme.segments`: the entity's folders below its parent's (one or more).
@@ -10,7 +10,7 @@ without an org (``tgzr.libs.naming.testing``).
   entity, in its folder or in one of its sub-folders.
 - :meth:`NamingScheme.sub_folders`: the sub-folders an entity's folder may hold (``work``,
   ``pub``), per entity (V3-D69). Below one, every name is a file or folder of that entity.
-- :meth:`NamingScheme.scene_segments` / :meth:`NamingScheme.parse_scene`: the entity in a DCC
+- :meth:`NamingScheme.scene_segments` / :meth:`NamingScheme.parse_scene`: the entity in a native app's
   scene (Blender: nested collections).
 
 Path -> entity needs no parse of folders: :class:`tgzr.libs.naming.Naming` walks the tree and
@@ -166,7 +166,7 @@ class NamingScheme(ABC):
 
     @abstractmethod
     def scene_segments(self, chain: Sequence[EntityRow], spec: SceneSpec) -> tuple[str, ...]:
-        """The entity's place in a DCC scene, from the scene's root."""
+        """The entity's place in a native app's scene, from the scene's root."""
 
     @abstractmethod
     def parse_scene(self, chain: Sequence[EntityRow], segments: Sequence[str]) -> SceneSpec | None:

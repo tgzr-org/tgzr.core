@@ -293,7 +293,7 @@ base app's implementation works but ties you to its internals):
 
 **Services for every runtime (V3-D48).** The mechanism is `tgzr.libs.services`
 (no dependencies; `tgzr.edge.nice_client.services` re-exports it), shared with
-DCC plugins and `tgzr run --with-services` scripts. A service that must also
+native apps and scripts (`TGZR_SERVICES=1`). A service that must also
 work outside the client goes in a **service package**, in a module that imports
 no UI toolkit:
 
@@ -462,8 +462,8 @@ refuse with `enabled=lambda ctx: "Save first" if ctx.item.has_changes else True`
   action; a failing `execute` shows "<title> failed". Each is logged and counted on Manage's
   **Actions** page, where each user switches actions off (the `manage/actions` user document). A
   refused action package (client API, not an `ActionPackage`, a taken name) is on the Plugins page.
-- **Tests:** `await run_action(manager, "studio_farm.submit_render", context="entity_browser.detail_pane",
-  item=ref, answers={RenderForm: RenderForm()})` runs it with `ask` answered (None: a cancel);
+- **Tests:** `await run_action(manager, "studio_tasks.assign_task", context="entity_browser.detail_pane",
+  item=ref, answers={AssignForm: AssignForm()})` runs it with `ask` answered (None: a cancel);
   `NiceAppManager(report, action_packages=[package])` binds a package without an entry point.
 - Contexts the client offers: `manage.context` (the Context page), `manage.entity_path` (every
   entity path's codes, in every app: list it to act on any entity shown; client API 3.5),
@@ -628,20 +628,17 @@ def here() -> None:
     ui.label(entity.label if entity else "Pick a context in the header")
 ```
 
-`EntityRef` is the same class in NiceApps, DCC plugins and scripts (V3-D51), so a
+`EntityRef` is the same class in NiceApps, native apps and scripts (V3-D51), so a
 studio library can take one from any of them. `path` is readable (codes joined by
 `" / "`, root first); `EntityRef.from_row(row, path)` and `EntityRef.from_path(rows)`
 (an `entities.path` result) build one from the org's rows; `to_json` / `from_json`
 store it.
 
 `app.context.agent` is the local agent (`None` when the client was not
-started by TGZR): `agent.run(entity, "python", argv)` starts a process in the
-entity's environment (`agent.run(entity, "dcc:blender", [file], background=True,
-entry="studio.batch:build")` runs a function in Blender without its window, V3-D52;
-`agent.process(run_id, wait=60)`, blocking, gives its `exit_code`, `output` log and
-`result` file), `agent.environments()` lists this computer's
-environments, `agent.context(entity, profile)` gives the org's answer (lock
-hash, env, requirements, explain).
+started by TGZR): `agent.processes()` lists the runs it started (native apps start
+theirs through the Native Apps service), `agent.process(run_id, wait=60)`, blocking,
+gives a run's `exit_code`, `output` log and `result` file, and `agent.environments()`
+lists this computer's environments (the org clients' UI environments).
 
 **Settings (V3-D49, client API 3.1: declare `client_api=">=4,<5"`):** `app.context.settings(ref)` gives a module's settings key for the current
 context (the org root's without one), typed: `app.context.settings(acme.project).fps`. Values are

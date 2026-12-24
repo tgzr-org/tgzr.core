@@ -1,4 +1,4 @@
-"""The minimal reactor supervisor shared by the org and the agent (headless-and-farm.md
+"""The minimal reactor supervisor shared by the org and the agent (headless.md
 "Running reactors", V3-D55).
 
 It runs the reactors it is given and **never** does more (no multiple instances, placement,

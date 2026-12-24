@@ -115,7 +115,7 @@ module = Module(
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
     org_api=">=3,<4",
-    description="Naming: entity <-> path for folders, files and DCC scenes, one scheme per top-level entity (V3-D64)",
+    description="Naming: entity <-> path for folders, files and native apps' scenes, one scheme per top-level entity (V3-D64)",
     permissions={PERM_READ: {"entity": "viewer", "org": "member"}},  # like entities:read
     settings=[
         SettingsKey(

@@ -1,8 +1,8 @@
 # tgzr.libs.app_ui
 
 The UI of code inside native apps (V3-D70): talking to the artist in the app's own UI, the
-same way in every app, in the background and in scripts. Ported from DCC sessions' `DccUI`
-(V3-D53), without its `DccContext`. Python 3.10 and up, no UI toolkit: it runs on the apps' own
+same way in every app, in the background and in scripts. After V3-D53's
+conventions. Python 3.10 and up, no UI toolkit: it runs on the apps' own
 Python.
 
 - **`AppUI`** (a `tgzr.libs.services` contract):

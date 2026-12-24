@@ -1,4 +1,4 @@
-"""naming: entity <-> path for folders, files and DCC scenes, with schemes contributed by
+"""naming: entity <-> path for folders, files and native apps' scenes, with schemes contributed by
 modules and chosen per top-level entity (V3-D64, naming.md).
 
 Contract-first (V3-D10): ``tgzr.orgs.modules.naming.contract`` is all a client needs and

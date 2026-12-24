@@ -1,7 +1,7 @@
 # tgzr.edge.native_apps.blender_appui
 
 `AppUI` (`tgzr.libs.app_ui`, V3-D70) inside Blender started by Native Apps: talking to the
-artist in Blender's own UI. Ported from DCC sessions' `BlenderUI` (`tgzr.dcc.blender`).
+artist in Blender's own UI.
 
 - **GUI:** `notify` shows a popup (and prints a line), `progress` drives the window manager's
   progress bar, `ask` registers an operator whose properties are the form's fields and shows

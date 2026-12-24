@@ -5,7 +5,7 @@ the same time, then itself. The desktop process stays until the agent's process 
 exited, so a TGZR started next finds nothing left to wait for. Meanwhile this window lists
 the orgs still closing (the agent's ``closing`` events) and prints the same to the
 terminal, if any. **Close now** (or a Ctrl-C in the terminal) kills the org clients
-instead: their apps' shutdown handlers do not run. Runs (DCC sessions...) are left alone.
+instead: their apps' shutdown handlers do not run. Runs (``POST /spawn``) are left alone.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The context of a script started by ``tgzr run`` or ``tgzr python`` (headless-and-farm.md, V3-D54).
+"""The context of a script the agent started in an entity's context (a native app's run, V3-D61).
 
 ::
 
@@ -6,23 +6,15 @@
 
     current.entity           # EntityRef: the context (type, code, path and name once the org answered)
     current.session          # OrgSession acting as the member, tokens from the agent's broker
-    current.lock_hash        # the environment the script runs in
-    current.service(NamingService)  # with `tgzr run --with-services` (V3-D48)
-    current.job_id           # on a farm node: the job (TGZR_JOB_ID); session then uses its token
-
-On a farm node (``TGZR_JOB_TOKEN``, V3-D33) the session acts with the job's token:
-only the farm commands on its own job, for example reporting an output (V3-D56)::
-
-    session.command(jobs.record_output, jobs.RecordOutput(attempt=1, key="SH010/mesh", data={"path": p}),
-                    aggregate_id=current.job_id)
+    current.service(NamingService)  # with TGZR_SERVICES=1 (V3-D48)
 
 The agent gives the context through the environment (``TGZR_ORG``,
-``TGZR_CONTEXT``, ``TGZR_LOCK_HASH``, ``TGZR_PROFILE``, ``TGZR_AGENT_URL``,
+``TGZR_CONTEXT``, ``TGZR_AGENT_URL``,
 ``TGZR_AGENT_SECRET``). A tool using this module depends on
 ``tgzr.orgs.connect`` like on any library: nothing is added to environments
 automatically.
 
-**Services** (``--with-services``, ``TGZR_SERVICES=1``): the service packages
+**Services** (``TGZR_SERVICES=1``): the service packages
 of the ``tgzr.edge.services`` entry point group are resolved on the first
 :meth:`ScriptContext.service` call, with a context giving their
 implementations this script's ``session`` and ``entity``. The packages for the
@@ -70,19 +62,11 @@ class ScriptContext:
         *,
         org: str = "",
         entity_id: str = "",
-        lock_hash: str = "",
-        profile: str = "python",
         agent: AgentLink | None = None,
         services: bool = False,
         session: Any = None,
-        job_id: str = "",
-        job_token: str = "",
     ) -> None:
         self.org = org
-        self.job_id = job_id
-        self._job_token = job_token
-        self.lock_hash = lock_hash
-        self.profile = profile
         self.agent = agent
         self.services_enabled = services
         self.warnings: list[str] = []
@@ -97,20 +81,16 @@ class ScriptContext:
         return cls(
             org=env.get("TGZR_ORG", ""),
             entity_id=env.get("TGZR_CONTEXT", ""),
-            lock_hash=env.get("TGZR_LOCK_HASH", ""),
-            profile=env.get("TGZR_PROFILE", "python"),
             agent=AgentLink.from_env(env),
             services=env.get("TGZR_SERVICES", "") == "1",
-            job_id=env.get("TGZR_JOB_ID", ""),
-            job_token=env.get("TGZR_JOB_TOKEN", ""),
         )
 
     def __repr__(self) -> str:
-        return f"ScriptContext(org={self.org!r}, entity={self._entity!r}, lock_hash={self.lock_hash[:12]!r})"
+        return f"ScriptContext(org={self.org!r}, entity={self._entity!r})"
 
     @property
     def result_path(self) -> str | None:
-        """Where an entry point writes its result (``TGZR_RUN_RESULT``, V3-D52), when the agent gave one."""
+        """Where the run writes its result (``TGZR_RUN_RESULT``), when the agent gave one."""
         return os.environ.get("TGZR_RUN_RESULT") or None
 
     @property
@@ -120,16 +100,10 @@ class ScriptContext:
     @property
     def session(self) -> Any:
         """``tgzr.orgs.connect.OrgSession`` on the context's org, acting as the member
-        who started the script (tokens from the agent's broker), or on a farm node with
-        the job's token (``TGZR_JOB_TOKEN``: its own job's farm commands only)."""
-        if self._session is None and self._job_token and self.org:
-            from .session import OrgSession
-            from .tokens import StaticToken
-
-            self._session = OrgSession(self.org, StaticToken(self._job_token))
+        who started the script (tokens from the agent's broker)."""
         if self._session is None:
             if not self.started_by_agent:
-                raise RuntimeError("not started by the TGZR agent: no org session (use `tgzr run --context ...`)")
+                raise RuntimeError("not started by the TGZR agent in a context: no org session")
             from .session import OrgSession
 
             assert self.agent is not None
@@ -159,10 +133,10 @@ class ScriptContext:
 
     def service(self, contract: type[S]) -> S:
         """The implementation of ``contract`` given by a service package; raises
-        ``ServiceMissing`` (also without ``--with-services``) or ``ServiceConflict``."""
+        ``ServiceMissing`` (also without ``TGZR_SERVICES=1``) or ``ServiceConflict``."""
         if not self.services_enabled:
             raise ServiceMissing(
-                f"{contract_name(contract)}: services are not loaded in this script (run it with --with-services)"
+                f"{contract_name(contract)}: services are not loaded in this script (start it with TGZR_SERVICES=1)"
             )
         if self._services is None:
             self._services = self._bind_services()

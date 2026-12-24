@@ -159,14 +159,14 @@ once and its stream ends with "access revoked"; `run` exits with an error.
 ### Declared, watched and deployed by the org
 
 - **Declare it** (an admin, from an accepted publisher, acting as a registered service):
-  `tgzr.orgs.org reactors declare deadline-bridge --package acme.bridge --version 1.2.0
+  `tgzr.orgs.org reactors declare tracker-bridge --package acme.bridge --version 1.2.0
   --publisher acme --service <service id> [--placement lan|org|external]`.
-- **Heartbeats:** with `TGZR_REACTOR_NAME=deadline-bridge` the SDK posts the reactor's
+- **Heartbeats:** with `TGZR_REACTOR_NAME=tracker-bridge` the SDK posts the reactor's
   position and `TGZR_REACTOR_REACTOR_VERSION` every 30 s (`TGZR_REACTOR_HEARTBEAT_SECONDS`)
   to `/admin/reactors/<name>/heartbeat`; only its own service may. A failed heartbeat is
   logged, never fatal. `tgzr.orgs.org reactors list` (the `org.reactors` query) shows each
   one's version, events behind and "online" or "offline since".
-- **Deploy it:** `tgzr.orgs.org reactors export deadline-bridge --format compose|systemd|winsw
+- **Deploy it:** `tgzr.orgs.org reactors export tracker-bridge --format compose|systemd|winsw
   [--org-url URL] [--index URL]` writes a service definition running `uvx --from
   <package>==<version> <script> run`; the client secret goes in the environment file it names.
 - **Supervised reactors (V3-D55):** no secret ever reaches them. The supervisor writes a short

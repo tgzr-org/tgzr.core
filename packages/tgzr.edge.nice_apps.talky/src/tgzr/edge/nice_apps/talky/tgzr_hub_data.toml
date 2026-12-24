@@ -34,6 +34,7 @@ Installed for every member with the organization's *Talky* module.
 
 
 
+
 [services.requires]
 "tgzr.edge.nice_client.host.Host" = "The desktop: notifications"
 
@@ -67,7 +68,7 @@ contexts = ["talky.conversation"]
 
 [actions."talky.talk_about"]
 title = "Talk about this"
-contexts = ["*"]
+contexts = ["entity_browser.entity_menu", "manage.entity_path", "manage.context", "native_apps.environment_user", "processes.entity", "messages.entity", "entity_collections.member_entity"]
 
 [actions."talky.thread"]
 title = "Open thread"

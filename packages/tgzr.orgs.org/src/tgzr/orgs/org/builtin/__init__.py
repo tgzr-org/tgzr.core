@@ -6,8 +6,6 @@
   :mod:`.edge_requirements`).
 * ``entities``: the org's tree of typed entities (V3-D15, :mod:`.entities`).
 * ``access``: relation tuples and permission bindings (V3-D16, :mod:`.access`).
-* ``environments``: inherited Python requirements on entities and their
-  locks (V3-D18, V3-D19, :mod:`.environments`).
 * ``links``: links between orgs, an org acting as an org (V3-D25, V3-D38, :mod:`.links`);
   the ``org`` module also keeps the publisher policy (V3-D26, :mod:`.publisher_policy`).
 * ``user_documents``: documents a member's edge apps keep, synced across
@@ -33,7 +31,6 @@ from tgzr.orgs.org.builtin.access import module as access_module
 from tgzr.orgs.org.builtin.avatar import module as avatar_module
 from tgzr.orgs.org.builtin.edge_requirements import module as edge_requirements_module
 from tgzr.orgs.org.builtin.entities import module as entities_module
-from tgzr.orgs.org.builtin.environments import module as environments_module
 from tgzr.orgs.org.builtin.links import module as links_module
 from tgzr.orgs.org.builtin.org_module import module as org_module
 from tgzr.orgs.org.builtin.secrets import module as secrets_module
@@ -47,7 +44,6 @@ BUILTIN_MODULES = [
     access_module,
     edge_requirements_module,
     user_documents_module,
-    environments_module,
     links_module,
     settings_module,
     secrets_module,

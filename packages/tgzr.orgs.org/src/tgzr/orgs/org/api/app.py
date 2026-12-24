@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -347,14 +347,6 @@ def _error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_error)
 
 
-def _job_route(request: Request) -> bool:
-    """The routes a job token may use: send a command, read an environment lock."""
-    path = request.url.path
-    return (request.method == "POST" and path == "/commands") or (
-        request.method == "GET" and path.startswith("/locks/")
-    )
-
-
 def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -383,11 +375,7 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         # Sync dependency: runs in the threadpool (JWKS fetch may do I/O).
         if creds is None or creds.scheme.lower() != "bearer":
             raise AuthError("missing bearer token")
-        p = org.authenticator.authenticate(creds.credentials, allow_job=True)
-        if p.job_id is not None and not _job_route(request):
-            # A job token (V3-D33) sends its job's commands and reads locks, nothing else.
-            raise Forbidden("its job's commands only (a job token)", request.url.path)
-        return p
+        return org.authenticator.authenticate(creds.credentials)
 
     Auth = Annotated[Principal, Depends(principal)]
 
@@ -433,17 +421,17 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.post("/admin/reactors/{name}/heartbeat", tags=["org"], status_code=204, operation_id="reactor_heartbeat")
     def reactor_heartbeat(name: str, beat: ReactorHeartbeat, p: Auth) -> Response:
-        """A declared reactor's heartbeat, every 30 s, by its own service (headless-and-farm.md
+        """A declared reactor's heartbeat, every 30 s, by its own service (headless.md
         "Running reactors"): kept in a plain table, shown by ``org.reactors``."""
         from tgzr.orgs.org.builtin.reactors import record_heartbeat
 
         record_heartbeat(org, p, name, beat)
         return Response(status_code=204)
 
-    @app.get("/.well-known/jwks.json", tags=["org"], operation_id="job_token_keys")
-    def job_token_keys() -> dict[str, Any]:
-        """The public keys of this org's job tokens (V3-D33) and service tokens (V3-D55). No authentication."""
-        return {"keys": [*org.job_tokens.jwks()["keys"], org.service_tokens.jwk()]}
+    @app.get("/.well-known/jwks.json", tags=["org"], operation_id="token_keys")
+    def token_keys() -> dict[str, Any]:
+        """The public key of this org's service tokens (V3-D55). No authentication."""
+        return {"keys": [org.service_tokens.jwk()]}
 
     # -- operational ----------------------------------------------------
 
@@ -599,15 +587,6 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
         if doc is None:
             raise ProblemError.of(ProblemCode.NOT_FOUND, f"no schema for {event_type} v{version}")
         return doc
-
-    @app.get("/locks/{lock_hash}", tags=["org"], operation_id="environment_lock", response_class=PlainTextResponse)
-    def environment_lock(lock_hash: str, p: Auth) -> PlainTextResponse:
-        """An environment lock's text (V3-D19): a requirements file with hashes. Any
-        authenticated principal: locks hold package names and hashes, not data."""
-        text = org.environments.lock_text(lock_hash)
-        if text is None:
-            raise ProblemError.of(ProblemCode.NOT_FOUND, f"no lock {lock_hash}")
-        return PlainTextResponse(text, headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     @app.post(
         "/admin/subjects/{subject_id}/erase", tags=["org"], response_model=ErasureResponse, operation_id="erase_subject"

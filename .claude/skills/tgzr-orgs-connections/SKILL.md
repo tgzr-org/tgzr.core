@@ -10,8 +10,8 @@ every org of the home, so this app is for the cases without a rail:
 `tgzr --single` (one org, no rail) and `tgzr --web` (development, clients in
 browser tabs). Its page `/apps/orgs_connections` shows one card per org: a
 click on the org opens it (no Open button), and a ⋮ menu: **Open in new window** (desktop only),
-**Open in browser**, **Sign in** or **Sign out** (whichever applies; both with
-an agent that does not say), **Stop** (a running client, not this one); and a
+**Open in browser**, **Sign in** or **Sign out** (whichever applies; both when
+the agent cannot read its keyring), **Stop** (a running client, not this one); and a
 form to add an org.
 
 Everything goes through the local agent's API (client API 3,

@@ -439,11 +439,11 @@ PATH_SEPARATOR = " / "  # between the codes of a readable path: "Project X / EP0
 
 @dataclass(frozen=True)
 class EntityRef:
-    """An entity of the org, as NiceApps, DCC plugins and scripts hold it (V3-D51).
+    """An entity of the org, as NiceApps, native apps and scripts hold it (V3-D51).
 
     ``path`` is readable: the codes from the root to the entity, joined by
     :data:`PATH_SEPARATOR`. It is not :attr:`EntityRow.path` (ids). Fields the
-    holder does not know yet are empty strings (a DCC started with only the id).
+    holder does not know yet are empty strings (a native app started with only the id).
     """
 
     id: str

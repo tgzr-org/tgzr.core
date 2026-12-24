@@ -14,10 +14,8 @@ environment the agent built (``TGZR_LOCK_HASH``):
   an overlay lock (``POST /clients/overlay``) and builds it; the next restart
   uses it.
 
-The two agent endpoints are this module's assumption of the protocol
-(``tgzr.edge.agent``'s ``CLIENT_PROTOCOL.md`` names neither yet): when the
-agent answers 404, the change is kept in the document and the page says it
-applies once the agent supports overlays.
+Both agent endpoints are in ``tgzr.edge.agent``'s ``CLIENT_PROTOCOL.md``; the
+agent ships with the client, so a refusal is an error.
 """
 
 from __future__ import annotations
@@ -149,7 +147,12 @@ class UiEnvironment:
             errors=list(answer.get("errors") or []),
             indexes=list(answer.get("indexes") or []),
         )
-        state = self._agent_state()
+        try:
+            state = self._agent_state()
+        except Exception as e:
+            self.error = str(e)
+            self._changed()
+            raise
         self.status.pending, self.status.failed = state["pending"], state["failed"]
         self.status.agent_org_lock, self.status.agent_target = state["org_lock"], state["target"]
         self.error = None
@@ -222,10 +225,6 @@ class UiEnvironment:
         except AgentError as e:
             self.phase = Phase.BUILT
             self._changed()
-            if e.status == 404:
-                raise RuntimeError(
-                    "this TGZR cannot restart a client yet: close this org's view and open it again"
-                ) from e
             raise RuntimeError(f"the restart failed: {e}") from e
 
     # -- the user's packages ---------------------------------------------------------------
@@ -287,10 +286,6 @@ class UiEnvironment:
                 )
             except AgentError as e:
                 self.phase = Phase.IDLE
-                if e.status == 404:
-                    self.note = "Saved. This TGZR does not build your own packages yet: they apply once it does."
-                    self._changed()
-                    return self.note
                 self.error = str(e)
                 self._changed()
                 raise RuntimeError(str(e)) from e

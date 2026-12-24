@@ -89,20 +89,15 @@ class FakeBuilder:
         (folder / "build.log").open("a").write("fake uv output\n")
         if self.fail:
             raise BuildFailed(plain_error(self.fail), self.fail)
-        target = folder / ("venv" if req.kind == "venv" else "site")
-        target.mkdir()
-        (target / "marker.txt").write_text("x" * 1000)
+        venv = folder / "venv"
+        venv.mkdir()
+        (venv / "marker.txt").write_text("x" * 1000)
 
 
 class FakeOrg:
-    """An org with ``/info``, OIDC discovery, a token endpoint, ``POST /queries``
-    (``environments.context``) and ``GET /locks/{hash}``."""
+    """An org with ``/info``, OIDC discovery and a token endpoint."""
 
     def __init__(self, refresh_delay: float = 0.0) -> None:
-        self.contexts: dict[str, dict[str, Any]] = {}
-        self.locks: dict[str, str] = {}
-        self.queries: list[dict[str, Any]] = []
-        self.tokens_seen: list[str] = []
         self.refreshes = 0
         self.refresh_delay = refresh_delay
         self.refuse_refresh: tuple[int, dict[str, Any]] | None = None  # (status, body) the IdP answers
@@ -126,23 +121,11 @@ class FakeOrg:
                         200,
                         {"issuer": org.url, "token_endpoint": org.url + "/token", "authorization_endpoint": org.url},
                     )
-                elif self.path.startswith("/locks/"):
-                    org.tokens_seen.append(self.headers.get("Authorization", ""))
-                    text = org.locks.get(self.path.removeprefix("/locks/"))
-                    if text is None:
-                        self._json(404, {"detail": "no such lock"})
-                        return
-                    data = text.encode()
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/plain")
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
                 else:
                     self._json(404, {"detail": "not found"})
 
             def do_POST(self) -> None:  # noqa: N802
-                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))  # drain the request
                 if self.path == "/token" and org.refuse_refresh is not None:
                     self._json(*org.refuse_refresh)
                 elif self.path == "/token":
@@ -153,17 +136,6 @@ class FakeOrg:
                     self._json(
                         200, {"access_token": f"access-{n}", "expires_in": 3600, "refresh_token": f"refresh-{n}"}
                     )
-                elif self.path == "/queries":
-                    org.tokens_seen.append(self.headers.get("Authorization", ""))
-                    envelope = json.loads(body)
-                    org.queries.append(envelope)
-                    params = envelope["params"]
-                    answer = org.contexts.get(f"{params['entity_id']}|{params.get('profile')}")
-                    answer = answer or org.contexts.get(params["entity_id"])
-                    if answer is None:
-                        self._json(404, {"detail": "unknown entity"})
-                    else:
-                        self._json(200, {"result": answer, "position": 1})
                 else:
                     self._json(404, {"detail": "not found"})
 
@@ -174,22 +146,6 @@ class FakeOrg:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self._thread.start()
-
-    def add_context(
-        self, entity_id: str, lock_hash: str, lock_text: str = "", *, profile: str | None = None, **extra: Any
-    ) -> None:
-        """``profile``: only for that profile (else every profile of the entity)."""
-        self.locks[lock_hash] = lock_text or f"# lock {lock_hash}\niniconfig==2.0.0 --hash=sha256:00\n"
-        self.contexts[f"{entity_id}|{profile}" if profile else entity_id] = {
-            "spec_hash": "spec-" + lock_hash,
-            "lock_hash": lock_hash,
-            "lock_url": f"{self.url}/locks/{lock_hash}",
-            "interpreter": "3.12",
-            "env": {},
-            "indexes": [],
-            "explain": {},
-            **extra,
-        }
 
     def stop(self) -> None:
         self.server.shutdown()

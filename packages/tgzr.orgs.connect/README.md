@@ -13,11 +13,11 @@ The client side of a [tgzr.orgs.org](../tgzr.orgs.org) org:
     client id and secret the org issued it (OAuth client credentials grant).
   - `StaticToken`: a token you already have (tests, one-off tools).
   - `agent.AgentTokens`: on desktops, the agent's **token broker** hands out
-    tokens to processes it started (DCC sessions, scripts), through
+    tokens to processes it started (native apps, scripts), through
     `agent.AgentLink` (`TGZR_AGENT_URL`, `TGZR_AGENT_SECRET`).
-- **`script.current`** (V3-D54): the context of a script started by `tgzr run`
-  or `tgzr python`: `entity`, `session` (acting as the member), `lock_hash`, and
-  `service(Contract)` with `--with-services` (service packages, V3-D48).
+- **`script.current`** (V3-D54): the context of a process the agent started in an
+  entity's context (a native app's run): `entity`, `session` (acting as the member),
+  and `service(Contract)` with `TGZR_SERVICES=1` (service packages, V3-D48).
 - **`idempotency_key_for(...)`**: deterministic idempotency keys, so a retried
   reaction is replayed by the org instead of running twice.
 

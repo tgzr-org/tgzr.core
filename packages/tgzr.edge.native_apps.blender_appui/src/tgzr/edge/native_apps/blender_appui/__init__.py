@@ -1,5 +1,4 @@
-"""``AppUI`` inside Blender started by Native Apps (V3-D70), ported from DCC sessions'
-``BlenderUI`` (``tgzr.dcc.blender``, V3-D53).
+"""``AppUI`` inside Blender started by Native Apps (V3-D70, after V3-D53's conventions).
 
 * In background mode (``-b``): :class:`~tgzr.libs.app_ui.HeadlessUI` (JSON lines, ``ask``
   answers at once or raises ``InputRequired``).

@@ -11,7 +11,7 @@ A module is an ordinary Python package, built **contract-first** (module API 2,
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
   pydantic and `tgzr.orgs.contract`, so it imports **without the org**.
-  NiceApps, reactors and DCC plugins depend on your base package and call
+  NiceApps, reactors and native apps depend on your base package and call
   your module typed.
 - **`server.py`** is the org side: the `Module`, aggregates, handlers,
   projections, reactions and pages. It needs the `[org]` extra. **Import only
@@ -519,7 +519,7 @@ module = Module(
   their ancestors); `settings.effective` gives `entry_sources` per `CascadingMap` entry.
 - **Evolution:** additive only (a new field with a default, a wider type). A removed field is
   ignored and reported; an incompatible change needs a new key. No personal data, no secrets.
-- Clients: `session.settings(project, entity_id)`, `ctx.settings(project)` in a DCC or a script,
+- Clients: `session.settings(project, entity_id)`, `script.current.settings(project)` in a script or a native app,
   `app.context.settings(project)` in a NiceApp.
 - Example: `tgzr.orgs.modules.entity_settings_example`, a module with no data of its own (only a
   key, with its own write permission bound to entity viewers and org members), and its app

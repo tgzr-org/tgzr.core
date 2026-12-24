@@ -3,9 +3,8 @@ managing org (V3-D26) and service connections in the token broker.
 
 Goal 1, scenario 3 (the production org): P's SH010 needs packages from studio
 A's publisher. Vendor B's artist's home is managed by B: the build is refused
-while B's policy lacks A's publisher, and works once B accepts it. (Through
-the agent's ``ensure_context``, the path a DCC launch takes; Blender itself is
-not started here.)
+while B's policy lacks A's publisher, and works once B accepts it (through the
+agent's environment store, where every build goes).
 
 Goal 2, scenario 3 (Points): the points client of A's org client gets S's token
 without a second sign-in, only because A declares the connection.
@@ -19,6 +18,7 @@ from tgzr.edge.agent import AgentClient, AgentError
 from tgzr.edge.agent.managed import Connections, ManagedPolicy, Managing, PublisherApprovalNeeded
 from tgzr.edge.agent.policy import PolicyRefused
 from tgzr.edge.agent.server import build_server
+from tgzr.edge.agent.store import BuildRequest
 from tgzr.libs.localserver import Principal
 from tgzr.orgs.connect import Tokens
 
@@ -47,9 +47,9 @@ def test_goal1_build_refused_until_the_managing_org_accepts_the_publisher(agent,
     policies = Policies()
     agent.managing.set("https://vendor-b.example")
     agent.publisher_policy.fetch = policies
-    fake_org.add_context("SH010", H, LOCK)
+    req = BuildRequest(H, LOCK, org=fake_org.url, what="The environment of SH010")
     with pytest.raises(PolicyRefused) as e:
-        agent.ensure_context(fake_org.url, "SH010", "python")
+        agent.store.ensure(req)
     msg = str(e.value)
     # The message names the org whose environment it is, the publisher and its index, and who refuses.
     assert "SH010" in msg and fake_org.url in msg
@@ -57,8 +57,7 @@ def test_goal1_build_refused_until_the_managing_org_accepts_the_publisher(agent,
     assert "Vendor B does not accept" in msg and "Ask your admin" in msg
     policies.accepted["studio-a"] = STUDIO_INDEX
     agent.publisher_policy.invalidate()
-    _answer, info, _note = agent.ensure_context(fake_org.url, "SH010", "python")
-    assert info.ready
+    assert agent.store.ensure(req).ready
 
 
 def test_the_first_org_added_manages_the_home_and_a_later_one_never_replaces_it(tmp_path):
@@ -151,8 +150,8 @@ def test_goal2_service_connection_hands_the_other_org_token_to_the_declared_app(
     for query in ("", "?for_app=other_app"):
         r = http.get(f"/tokens/{points}{query}", headers={"authorization": f"Bearer {proc}"})
         assert r.status_code == 403 and "declares no service connection" in r.json()["error"]
-    # A `tgzr run` or DCC process of the same org never gets it, whatever app it names.
-    run = agent.secrets.add(Principal("process", "run-1", {"org": studio, "lock_hash": "h"}))
+    # Another process of the same org (a run) never gets it, whatever app it names.
+    run = agent.secrets.add(Principal("process", "run-1", {"org": studio}))
     r = http.get(f"/tokens/{points}?for_app=points_client", headers={"authorization": f"Bearer {run}"})
     assert r.status_code == 403 and "only the org client" in r.json()["error"]
     r = http.post(
@@ -198,17 +197,16 @@ def test_a_lock_installing_outside_its_indexes_is_refused(agent, fake_org, build
     agent.publisher_policy.fetch = policies
     for i, text in enumerate((direct, found)):
         h = f"e{i}" + "4" * 62
-        fake_org.add_context(f"SH0{i}", h, text)
         with pytest.raises(PolicyRefused, match="outside any package index"):
-            agent.ensure_context(fake_org.url, f"SH0{i}", "python")
+            agent.store.ensure(BuildRequest(h, text, org=fake_org.url))
 
 
 def test_a_lock_naming_no_index_never_falls_back_to_the_default_index(tmp_path):
-    from tgzr.edge.agent.store import BuildRequest, UvBuilder
+    from tgzr.edge.agent.store import UvBuilder
 
     builder = UvBuilder()
     builder._uv = "uv"
-    req = BuildRequest(lock_hash="h" * 64, lock_text="x==1 --hash=sha256:00\n", kind="venv", interpreter="3.12")
+    req = BuildRequest(lock_hash="h" * 64, lock_text="x==1 --hash=sha256:00\n", interpreter="3.12")
     sync = builder.commands(req, tmp_path, [])[-1]
     assert "--no-index" in sync and "--index" not in sync
 

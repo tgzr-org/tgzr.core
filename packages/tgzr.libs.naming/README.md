@@ -1,7 +1,7 @@
 # tgzr.libs.naming
 
 Naming on clients (V3-D64): where each entity's folders, files and scene items go, and which
-entity a path names. No UI; Python 3.10 and up (DCCs, native apps).
+entity a path names. No UI; Python 3.10 and up (native apps).
 
 ```python
 from tgzr.libs.naming import FileSpec, Naming
@@ -22,7 +22,7 @@ naming.entity_of("PX/EP01/SH010/SH010-comp-v012.exr")  # Located(entity, rest, s
 - **Refused, never rewritten:** `Unnameable` (a character Windows, macOS or Linux refuses, a
   reserved name, too long), `Ambiguous` (two siblings with the same folder, without case),
   `NoEntity`, `UnknownScheme`.
-- **`NamingService`** for NiceApps, scripts and DCC plugins (service package; blocking calls).
+- **`NamingService`** for NiceApps, scripts and native apps (service package; blocking calls).
 - **`tgzr.libs.naming.testing`**: `FakeTree` and `assert_round_trips` for any scheme.
 
 The org side is `tgzr.orgs.modules.naming`. Design: `tgzr.pm.claude/V3/naming.md`.

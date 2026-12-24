@@ -11,7 +11,7 @@ environments of the store). The process interface is in
   previous UI environment when it fails (:meth:`UiEnvironments.start`).
 * **Warm clients:** hidden clients beyond ``warm_clients``, idle longer than
   ``idle_minutes``, or over ``warm_memory_mb`` in total (least recently used
-  first) are stopped. A shown client, or one with an open DCC session, never.
+  first) are stopped. A shown client never.
 * **Badges:** one light SSE subscription per signed-in org; on wake-ups
   (debounced) the optional ``org.attention`` query. A running client can set
   its badge itself (Host ``set_badge``).
@@ -328,7 +328,7 @@ class ManagedClient:
     def alive(self) -> bool:
         return self.popen is not None and self.popen.poll() is None
 
-    def row(self, dcc_sessions: int = 0) -> dict[str, Any]:
+    def row(self) -> dict[str, Any]:
         return {
             "org": self.org,
             "name": self.name or self.org,
@@ -343,7 +343,6 @@ class ManagedClient:
             "shown": self.shown,
             "reload": bool(self.options.get("reload")),
             "memory_mb": None if self.memory_mb is None else round(self.memory_mb, 1),
-            "dcc_sessions": dcc_sessions,
             "last_used_at": self.last_used_at,
         }
 
@@ -508,10 +507,6 @@ class ClientManager:
             orgs += [o for o in self._clients if o not in orgs]
         return orgs
 
-    def dcc_sessions(self, org: str) -> int:
-        org = _norm(org)
-        return sum(1 for p in self.agent.processes() if p.org == org and p.profile.startswith("dcc") and p.alive())
-
     def rows(self) -> list[dict[str, Any]]:
         """Every known org's client; ``pending``: a UI environment built and
         waiting for a restart (an update, the user's packages, a new executable)."""
@@ -522,7 +517,7 @@ class ClientManager:
             failed = {h: why for h, why in chain.build_errors.items() if h not in (chain.current, chain.pending)}
             rows.append(
                 {
-                    **self.client(o).row(self.dcc_sessions(o)),
+                    **self.client(o).row(),
                     "pending": chain.pending,
                     "ui_failed": failed,
                     # The org's UI lock the agent last used, and the environment it means here
@@ -551,7 +546,6 @@ class ClientManager:
         return BuildRequest(
             lock_hash=lock_hash,
             lock_text=lock_text,
-            kind="venv",
             interpreter=target.python_version,
             org=org,
             target={"python_version": target.python_version, "python_platform": target.python_platform},
@@ -685,9 +679,7 @@ class ClientManager:
                 self._changed()
         return c
 
-    def _spawn_and_wait(self, c: ManagedClient, python: Path | None, lock_hash: str) -> None:
-        if python is None:
-            raise ClientStartFailed(f"the UI environment {lock_hash[:12]} has no Python")
+    def _spawn_and_wait(self, c: ManagedClient, python: Path, lock_hash: str) -> None:
         if c.secret:
             self.agent.secrets.revoke(c.secret)
         c.secret = self.agent.secrets.add(
@@ -902,7 +894,7 @@ class ClientManager:
         now = self.clock()
         with self._lock:
             clients = list(self._clients.values())
-        hidden = [c for c in clients if c.state == "running" and not c.shown and self.dcc_sessions(c.org) == 0]
+        hidden = [c for c in clients if c.state == "running" and not c.shown]
         hidden.sort(key=lambda c: c.last_used, reverse=True)  # most recent first
         victims: dict[str, str] = {}
         for c in hidden[s.warm_clients :]:

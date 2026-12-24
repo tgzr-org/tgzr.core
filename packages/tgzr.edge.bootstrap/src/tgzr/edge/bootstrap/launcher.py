@@ -22,9 +22,7 @@ DESKTOP = "tgzr.edge.desktop"
 DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta/+simple/"
 # The desktop's commands (tgzr.edge.desktop.cli.AGENT_COMMANDS, which cannot be imported yet)
 # and PyApp's "self": they print to a console, never behind a splash.
-CONSOLE_COMMANDS = frozenset(
-    {"agent", "signin", "signout", "run", "python", "envs", "approve", "managed-by", "reactors", "launchers", "self"}
-)
+CONSOLE_COMMANDS = frozenset({"agent", "signin", "signout", "envs", "approve", "managed-by", "reactors", "self"})
 CONSOLE_FLAGS = frozenset({"--headless", "--web", "-h", "--help"})
 HEARTBEAT = 2.0  # seconds between touches of the install lock
 STALE_AFTER = 60.0  # a lock not touched for this long belongs to a dead install

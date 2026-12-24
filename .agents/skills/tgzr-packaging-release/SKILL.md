@@ -76,7 +76,7 @@ tickets = "acme_tickets.server:module"
 
 - **The org installs `<name>[org]`** (`tgzr.orgs.org modules install "acme.tickets[org]"`).
   The publisher and `uv.lock` provenance checks apply to the distribution as usual.
-- **Clients depend on the base package** (NiceApps, reactors, DCC plugins:
+- **Clients depend on the base package** (NiceApps, reactors, native app plugins:
   `"acme.tickets>=1.2,<2"`), never on `[org]`. The range a client declares on
   a module package is the **contract version**: a major bump of the module
   is a breaking change of its contract (events, commands, queries, models).
@@ -211,14 +211,13 @@ release artifacts. In the repository:
 
 ```sh
 uv run tgzr.tools.devops ci all                    # workspace, lint, types, skills, schemas, contracts, docs, py310, test
-uv run tgzr.tools.devops ci all --slow --blender --audit --keep-going
+uv run tgzr.tools.devops ci all --slow --audit --keep-going
 uv run tgzr.tools.devops ci test --slow            # one check: workspace, lint, types, skills, schemas,
-                                                   # contracts, docs, py310, test, audit, blender
+                                                   # contracts, docs, py310, test, audit
 ```
 
 `ci test` requires PostgreSQL (a local `pgserver`, or `--pg-url`; `--no-require-pg`
-skips those variants). `ci blender` downloads Blender 5.3 once into `.tools/blender`
-(or `--blender-exe`).
+skips those variants).
 
 **The org image**, the same as the release workflow's, or from the checkout's code:
 

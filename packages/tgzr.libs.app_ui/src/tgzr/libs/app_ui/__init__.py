@@ -1,5 +1,5 @@
-"""The UI of code inside native apps (V3-D70): ``AppUI``, ported from DCC sessions' ``DccUI``
-(V3-D53) without its ``DccContext``. No UI toolkit import here.
+"""The UI of code inside native apps (V3-D70): ``AppUI``, after V3-D53's conventions.
+No UI toolkit import here.
 
 * :class:`AppUI`: ``notify``, ``progress`` and ``ask``. ``ask`` takes a callback: an app's
   dialog may not block Python code (Blender's does not). Each app's UI package implements it

@@ -270,7 +270,7 @@ def test_a_download_asks_where_to_save_it(window, monkeypatch):
 
 def test_deep_link_selects_org_and_path(window):
     w, agent, app = window
-    w.open_link("tgzr://b.example/context/e1?run=blender")
+    w.open_link("tgzr://b.example/context/e1")
     assert w.current == "https://b.example"
 
 

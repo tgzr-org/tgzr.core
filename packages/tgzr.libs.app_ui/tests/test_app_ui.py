@@ -93,7 +93,7 @@ def test_headless_notify_and_progress_print_one_json_line_each(capsys):
 
 
 def test_the_headless_ui_package_is_for_scripts_only():
-    assert HEADLESS_UI.applies_to("script") and not HEADLESS_UI.applies_to("dcc")
+    assert HEADLESS_UI.applies_to("script") and not HEADLESS_UI.applies_to("client")
     assert not HEADLESS_UI.applies_to("client")
     assert not HEADLESS_UI.applies_to("app")  # inside a native app, the app's own UI
     [p] = HEADLESS_UI.provisions()

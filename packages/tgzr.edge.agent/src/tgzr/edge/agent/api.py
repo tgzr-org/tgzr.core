@@ -3,13 +3,10 @@
 | Endpoint | Purpose |
 |---|---|
 | ``GET /tokens/{org}`` | Access token for an org (token broker); ``POST /tokens/invalidate {org, token}``: the org refused it |
-| ``POST /environments/ensure`` | ``{org, lock_hash | context}``: build if missing; JSON, or SSE progress with ``Accept: text/event-stream`` |
-| ``GET /environments`` | hash, kind, size, last used, pinned, in use |
+| ``GET /environments`` | hash, size, last used, pinned, ui (a UI environment GC keeps) |
 | ``POST /environments/gc`` | ``{budget_gb?, dry_run?}``: remove unused environments |
 | ``POST /environments/{hash}/pin`` / ``DELETE`` | pin, unpin |
-| ``POST /launchers`` | ``{org, entity_id | lock_hash (+ lock_text), refresh?}``: the launcher catalog (V3-D60) |
-| ``POST /run`` | ``{org, entity_id, profile, dcc?, argv, cwd?, env?, detach?, background?, entry?, lock_hash?}`` (V3-D52; ``lock_hash``: a farm job's environment) |
-| ``GET /processes`` / ``POST /processes/{id}`` | tracked processes / give the pid (or the exit code) of a ``detach: false`` run |
+| ``GET /processes`` | the runs alive |
 | ``GET /processes/{id}?wait=<s>`` | one run's record (also ended, after an agent restart): ``ended_at``, ``exit_code``, ``output``, ``result``; ``wait`` long-polls for the end |
 | ``POST /spawn`` | ``{org, entity_id, argv, env_ops?, cwd?, label?, background?, entry?}``: a generic run, decided by the caller (Native Apps, V3-D61); ``TGZR_RUN_RESULT`` in its environment |
 | ``GET /processes?org=<url>&history=1`` | one org's runs, alive and ended, newest first (an org client: always its own org) |
@@ -36,9 +33,8 @@ import json
 import logging
 import platform
 import queue
-import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as dist_version
 from typing import Any
@@ -50,13 +46,12 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from tgzr.libs.localserver import Principal
 
-from .agent import Agent, Offline
+from .agent import Agent
 from .broker import NotSignedIn
 from .clients import NoDesktop
-from .dcc import DccNotInstalled, LauncherProbeFailed, UnknownDcc, catalog_for_lock, launcher_catalog
 from .org_api import OrgRefused, OrgUnreachable
 from .policy import PolicyRefused
-from .store import BuildFailed, EnvInfo
+from .store import BuildFailed
 from .ui_envs import ClientStartFailed
 
 __all__ = ["create_app"]
@@ -73,7 +68,7 @@ def _error(e: Exception) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=403)
     if isinstance(e, NotSignedIn):
         return JSONResponse({"error": str(e)}, status_code=401)
-    if isinstance(e, Offline | OrgUnreachable):
+    if isinstance(e, OrgUnreachable):
         return JSONResponse({"error": str(e)}, status_code=503)
     if isinstance(e, OrgRefused):
         return JSONResponse({"error": str(e)}, status_code=502)
@@ -81,10 +76,6 @@ def _error(e: Exception) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
     if isinstance(e, NoDesktop):
         return JSONResponse({"error": str(e)}, status_code=409)
-    if isinstance(e, DccNotInstalled | UnknownDcc):
-        return JSONResponse({"error": str(e)}, status_code=409)
-    if isinstance(e, LauncherProbeFailed):
-        return JSONResponse({"error": str(e)}, status_code=422)
     if isinstance(e, PermissionError):
         return JSONResponse({"error": str(e)}, status_code=403)
     if isinstance(e, TimeoutError):
@@ -139,10 +130,6 @@ def _whole_utf8(data: bytes, nxt: int) -> tuple[bytes, int]:
     return data, nxt  # not UTF-8 at all: decoded with replacements
 
 
-def _env_payload(info: EnvInfo) -> dict[str, Any]:
-    return {"status": info.status, **info.summary(), "python": str(info.python or "")}
-
-
 SHOWN_DISTRIBUTIONS = ("tgzr.edge.desktop", "tgzr.edge.agent", "tgzr.edge.home_manager")
 """What ``GET /health`` reports in ``versions``: the tgzr install the agent runs in (the
 ``tgzr`` command is ``tgzr.edge.desktop``); a distribution not installed is left out."""
@@ -168,8 +155,8 @@ def create_app(agent: Agent) -> Starlette:
 
     async def _connection_refused(principal: Any, org: str, app: str) -> Response | None:
         """A service connection (cross-org.md): another org's token for one app, only for
-        the org client of an org that declares that connection. ``tgzr run`` and DCC
-        processes never get one (the client hands it to the declared app only)."""
+        the org client of an org that declares that connection. Other processes never
+        get one (the client hands it to the declared app only)."""
         home_org = principal.attrs.get("org", "").rstrip("/")
         if principal.attrs.get("client") != "1":
             return JSONResponse(
@@ -276,98 +263,8 @@ def create_app(agent: Agent) -> Starlette:
         await run_in_threadpool(agent.broker.invalidate, org, token or None)
         return JSONResponse({"org": org, "invalidated": True})
 
-    def _ensure_call(data: dict[str, Any]) -> Callable[[Callable[[str], None]], dict[str, Any]]:
-        org = str(data.get("org") or "")
-        if not org:
-            raise ValueError("org is required")
-
-        def call(progress: Callable[[str], None]) -> dict[str, Any]:
-            if data.get("lock_hash"):
-                info = agent.ensure(
-                    org,
-                    str(data["lock_hash"]),
-                    kind=str(data.get("kind") or "venv"),
-                    interpreter=str(data.get("interpreter") or ""),
-                    lock_text=data.get("lock_text"),
-                    progress=progress,
-                    token=str(data["job_token"]) if data.get("job_token") else None,
-                )
-                return _env_payload(info)
-            ctx = data.get("context")
-            if not isinstance(ctx, dict) or not ctx.get("entity_id"):
-                raise ValueError("give lock_hash or context {entity_id, profile}")
-            answer, info, note = agent.ensure_context(
-                org, str(ctx["entity_id"]), str(ctx.get("profile") or "python"), dcc=ctx.get("dcc"), progress=progress
-            )
-            return {**_env_payload(info), "spec_hash": answer.spec_hash, "note": note}
-
-        return call
-
-    async def ensure(request: Request) -> Response:
-        data = await _body(request)
-        try:
-            call = _ensure_call(data)
-        except ValueError as e:
-            return _error(e)
-        if "text/event-stream" not in request.headers.get("accept", ""):
-            try:
-                return JSONResponse(await run_in_threadpool(call, lambda _m: None))
-            except Exception as e:  # noqa: BLE001
-                return _error(e)
-
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
-
-        def work() -> None:
-            def progress(msg: str) -> None:
-                loop.call_soon_threadsafe(queue.put_nowait, ("progress", {"message": msg}))
-
-            try:
-                result = call(progress)
-                loop.call_soon_threadsafe(queue.put_nowait, ("result", result))
-            except Exception as e:  # noqa: BLE001
-                try:
-                    response = _error(e)
-                    payload = json.loads(bytes(response.body))
-                except Exception:  # noqa: BLE001
-                    payload = {"error": f"unexpected error: {e}"}
-                loop.call_soon_threadsafe(queue.put_nowait, ("error", payload))
-
-        threading.Thread(target=work, name="agent-ensure", daemon=True).start()
-
-        async def events() -> AsyncIterator[bytes]:
-            while True:
-                event, payload = await queue.get()
-                yield f"event: {event}\ndata: {json.dumps(payload)}\n\n".encode()
-                if event in ("result", "error"):
-                    return
-
-        return StreamingResponse(events(), media_type="text/event-stream", headers={"cache-control": "no-store"})
-
     async def environments(request: Request) -> Response:
         return JSONResponse({"environments": await run_in_threadpool(agent.environments)})
-
-    async def launchers(request: Request) -> Response:
-        """The launcher catalog of a context's ``launchers`` profile, or of a lock (V3-D60)."""
-        data = await _body(request)
-        org = str(data.get("org") or "")
-        refresh = bool(data.get("refresh"))
-        try:
-            if not org:
-                raise ValueError("org is required")
-            if data.get("lock_hash"):
-                lock_hash, lock_text = str(data["lock_hash"]), data.get("lock_text")
-                catalog = await run_in_threadpool(
-                    lambda: catalog_for_lock(agent, org, lock_hash, lock_text, refresh=refresh)
-                )
-            elif data.get("entity_id"):
-                entity_id = str(data["entity_id"])
-                catalog = await run_in_threadpool(lambda: launcher_catalog(agent, org, entity_id, refresh=refresh))
-            else:
-                raise ValueError("give entity_id or lock_hash")
-        except Exception as e:  # noqa: BLE001
-            return _error(e)
-        return JSONResponse(catalog.model_dump(mode="json"))
 
     async def gc(request: Request) -> Response:
         data = await _body(request)
@@ -386,30 +283,6 @@ def create_app(agent: Agent) -> Starlette:
         except ValueError as e:
             return _error(e)
         return JSONResponse({"hash": lock_hash, "pinned": request.method == "POST"})
-
-    async def run(request: Request) -> Response:
-        data = await _body(request)
-        try:
-            argv = [str(a) for a in data.get("argv") or []]
-            kwargs: dict[str, Any] = {
-                "cwd": data.get("cwd"),
-                "env": {str(k): str(v) for k, v in (data.get("env") or {}).items()},
-                "dcc": data.get("dcc"),
-                "background": bool(data.get("background")),
-                "entry": str(data["entry"]) if data.get("entry") else None,
-                "lock_hash": str(data["lock_hash"]) if data.get("lock_hash") else None,
-                "job_token": str(data["job_token"]) if data.get("job_token") else None,
-            }
-            args = (str(data["org"]), str(data["entity_id"]), str(data.get("profile") or "python"), argv)
-            if data.get("detach", True):
-                record, note = await run_in_threadpool(lambda: agent.run(*args, **kwargs))
-                return JSONResponse({**record.to_json(), "note": note})
-            if denied := _user_only(request):  # the plan carries a secret: the command line spawns it itself
-                return denied
-            plan = await run_in_threadpool(lambda: agent.prepare_run(*args, **kwargs))
-            return JSONResponse(plan.to_json())
-        except Exception as e:  # noqa: BLE001
-            return _error(e)
 
     async def processes(request: Request) -> Response:
         principal = _principal(request)
@@ -475,20 +348,6 @@ def create_app(agent: Agent) -> Starlette:
         return JSONResponse(
             {"text": data.decode("utf-8", errors="replace"), "next": nxt, "size": size, "alive": record.alive()}
         )
-
-    async def attach(request: Request) -> Response:
-        if denied := _user_only(request):
-            return denied
-        data = await _body(request)
-        try:
-            pid = int(data["pid"]) if data.get("pid") is not None else None
-            code = int(data["exit_code"]) if data.get("exit_code") is not None else None
-            if pid is None and code is None:
-                raise ValueError("give pid or exit_code")
-            record = agent.attach(request.path_params["id"], pid, code)
-        except (KeyError, ValueError, TypeError) as e:
-            return JSONResponse({"error": f"no such run or bad pid: {e}"}, status_code=404)
-        return JSONResponse(record.to_json())
 
     async def process(request: Request) -> Response:
         """One run; ``?wait=<seconds>`` (at most 60) answers as soon as it ended."""
@@ -559,7 +418,7 @@ def create_app(agent: Agent) -> Starlette:
                 dev_repo=data.get("dev_repo") or None,
                 desktop=bool(data.get("desktop", True)),
             )
-            return {**c.row(agent.clients.dcc_sessions(org)), "launch_url": agent.clients.launch_url(org)}
+            return {**c.row(), "launch_url": agent.clients.launch_url(org)}
 
         try:
             return JSONResponse(await run_in_threadpool(call))
@@ -608,7 +467,7 @@ def create_app(agent: Agent) -> Starlette:
             return denied
         data, org = await _body(request), _org(request)
         c = await run_in_threadpool(agent.clients.set_shown, org, bool(data.get("shown", True)))
-        return JSONResponse(c.row(agent.clients.dcc_sessions(org)))
+        return JSONResponse(c.row())
 
     async def client_settings(request: Request) -> Response:
         if request.method == "GET":
@@ -709,17 +568,13 @@ def create_app(agent: Agent) -> Starlette:
         Route("/policy/managed-by", set_managed_by, methods=["POST"]),
         Route("/policy/revoke", revoke, methods=["POST"]),
         Route("/tokens/{org:path}", tokens),
-        Route("/environments/ensure", ensure, methods=["POST"]),
         Route("/environments", environments),
         Route("/environments/gc", gc, methods=["POST"]),
         Route("/environments/{lock_hash}/pin", pin, methods=["POST", "DELETE"]),
-        Route("/launchers", launchers, methods=["POST"]),
-        Route("/run", run, methods=["POST"]),
         Route("/processes", processes),
         Route("/spawn", spawn, methods=["POST"]),
         Route("/processes/{id}/terminate", terminate, methods=["POST"]),
         Route("/processes/{id}/output", output, methods=["GET"]),
-        Route("/processes/{id}", attach, methods=["POST"]),
         Route("/processes/{id}", process, methods=["GET"]),
         Route("/signin", signin, methods=["POST"]),
         Route("/signout", signout, methods=["POST"]),

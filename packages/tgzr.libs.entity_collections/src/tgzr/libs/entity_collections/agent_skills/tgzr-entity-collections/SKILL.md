@@ -1,6 +1,6 @@
 ---
 name: tgzr-entity-collections
-description: Use tgzr entity collections and entity views (V3-D66), or write a collection type. Use when an app, a script, a native app, a DCC plugin or a reactor reads or edits an ordered list of entities bound to an entity (a review, a delivery, a playlist; EntityCollections, EntityCollectionsService, cols.get, cols.edit), reads a saved search seen from an entity (EntityViews, EntityViewCriteria, views.get, views.table), declares a collection type in a module contract (EntityCollectionType[Attributes, Member], contributed to entity_collections.types), reacts to collection events (MembersAdded, AttributesSet... with reactor.on and the event class), or tests code using them (tgzr.libs.entity_collections.testing.FakeOrg).
+description: Use tgzr entity collections and entity views (V3-D66), or write a collection type. Use when an app, a script, a native app or a reactor reads or edits an ordered list of entities bound to an entity (a review, a delivery, a playlist; EntityCollections, EntityCollectionsService, cols.get, cols.edit), reads a saved search seen from an entity (EntityViews, EntityViewCriteria, views.get, views.table), declares a collection type in a module contract (EntityCollectionType[Attributes, Member], contributed to entity_collections.types), reacts to collection events (MembersAdded, AttributesSet... with reactor.on and the event class), or tests code using them (tgzr.libs.entity_collections.testing.FakeOrg).
 ---
 
 # Entity collections and views for tgzr

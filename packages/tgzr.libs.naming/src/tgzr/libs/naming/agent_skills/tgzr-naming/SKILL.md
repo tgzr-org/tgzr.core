@@ -1,6 +1,6 @@
 ---
 name: tgzr-naming
-description: Use tgzr naming (V3-D64), which says where each entity's folders, files and DCC scene items go and which entity a path names, or write a naming scheme. Use when an app, a script, a DCC plugin or a reactor needs an entity's folder or a file name (NamingService, tgzr.libs.naming.Naming, FileSpec), finds the entity of a path (entity_of, Located), names files in an entity's sub-folders (FileSpec.folder, NamingScheme.sub_folders, such as work/ and pub/ folders), places entities in a Blender scene as collections (tgzr.dcc.blender.naming), chooses a top-level entity's scheme (the naming.scheme settings key), writes a scheme (a NamingScheme subclass with the tgzr.naming.schemes entry point, a SchemeProvider contributed to naming.schemes), or tests one (tgzr.libs.naming.testing).
+description: Use tgzr naming (V3-D64), which says where each entity's folders, files and scene items go and which entity a path names, or write a naming scheme. Use when an app, a script, a native app or a reactor needs an entity's folder or a file name (NamingService, tgzr.libs.naming.Naming, FileSpec), finds the entity of a path (entity_of, Located), names files in an entity's sub-folders (FileSpec.folder, NamingScheme.sub_folders, such as work/ and pub/ folders), chooses a top-level entity's scheme (the naming.scheme settings key), writes a scheme (a NamingScheme subclass with the tgzr.naming.schemes entry point, a SchemeProvider contributed to naming.schemes), or tests one (tgzr.libs.naming.testing).
 ---
 
 # Naming for tgzr
@@ -15,7 +15,6 @@ bring.
 | `tgzr.orgs.modules.naming` | the org module: the `naming.scheme` settings key (org root and top-level entities only), the `naming.schemes` extension point and query, the `default` scheme's provider |
 | `tgzr.libs.naming` | clients, no UI, Python 3.10+: `NamingScheme`, `DefaultScheme`, `Naming`, `NamingService`, `testing`; ships this skill |
 | `tgzr.orgs.modules.naming_typed` + `tgzr.edge.naming.typed` | the example scheme `typed`: `<type>_<code>` folders |
-| `tgzr.dcc.blender.naming` | entities as nested collections in a Blender scene |
 
 ## Paths
 
@@ -53,7 +52,7 @@ PX/EP01/SH010/anim/pub/anim/v003/<file name>    (a scheme giving tasks work/ and
 ```python
 from tgzr.libs.naming import FileSpec, NamingService, SceneSpec
 
-naming = ctx.service(NamingService)  # a DCC plugin; a script: script.current.service(...)
+naming = ctx.service(NamingService)  # a NiceApp's service context; a script: script.current.service(...)
 naming.folder(shot_id)  # "PX/EP01/SH010"
 naming.file(shot_id, FileSpec(name="comp_main", version=12, ext="exr"))
 located = naming.entity_of("PX/EP01/SH010/renders/beauty.0001.exr", allow_partial_match=True)
@@ -80,21 +79,6 @@ naming.check(top_level_id)  # a top-level entity's id: [Problem(entity, reason)]
   `Unnameable`. `_` is fine.
 - Without a session (`Naming(session)` directly): any object with `query(ref, params)` and
   `settings_explain(ref, entity_id)`, such as `tgzr.orgs.connect.OrgSession`.
-
-## Blender scenes
-
-```python
-from tgzr.dcc.blender.naming import collection_for, entity_of
-
-coll = collection_for(naming, bob_id, SceneSpec(instance="2"))  # chars > bob-2, created if missing
-entity, spec = entity_of(naming, top_level_id, coll)  # back, under the open file's top-level entity
-```
-
-- One collection per scene segment, under the scene's collection. `default` uses the codes
-  below the top-level entity, with `-<instance>` on the last one.
-- Blender names are unique in a file and case-sensitive, at most 255 bytes (Blender 5). A
-  segment over 255 bytes is `Unnameable`. A name used elsewhere in the file raises `NameTaken`
-  instead of becoming `.001`.
 
 ## Choosing a top-level entity's scheme
 

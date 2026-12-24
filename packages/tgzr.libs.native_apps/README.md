@@ -2,7 +2,7 @@
 
 Native Apps without UI (V3-D61): the contract of **native app plugins** and the runtime that
 runs a native app (Blender, Krita...) in an entity's context. The Native Apps app
-([tgzr.edge.nice_apps.native_apps](../tgzr.edge.nice_apps.native_apps)) is its UI; scripts and farm nodes use it
+([tgzr.edge.nice_apps.native_apps](../tgzr.edge.nice_apps.native_apps)) is its UI; scripts use it
 as is (no NiceGUI here).
 
 ## A plugin
@@ -30,7 +30,7 @@ files and the environment variables of the entity's settings. A plugin may also:
 | | |
 |---|---|
 | `versions` | the versions it supports, each with its Python version (`{"5.3": "3.13"}`; `None`: no Python). The settings choose one; the highest is the default |
-| `finds_installs`, `find_installs()` | find installs on the computer, so it runs unconfigured (a farm node) |
+| `finds_installs`, `find_installs()` | find installs on the computer, so it runs unconfigured |
 | `executable_of(path)` | accept an install folder as the configured path |
 | `runtime_requirements(version)` | the packages it needs inside the app |
 | `launch(request)` | the command and environment variable operations starting the app |

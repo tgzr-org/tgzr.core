@@ -1,4 +1,4 @@
-"""The ``org`` builtin's reactor declarations (headless-and-farm.md "Running reactors").
+"""The ``org`` builtin's reactor declarations (headless.md "Running reactors").
 
 tgzr controls, deployment tools execute: the org records which reactors run
 for it (package, version, publisher, placement, the service they act as) and

@@ -57,7 +57,6 @@ RESERVED_NAMESPACES = frozenset(
         "user_documents",
         "entities",
         "access",
-        "environments",
         "links",
         "settings",
         "secrets",

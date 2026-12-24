@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.parse
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 import httpx
@@ -78,38 +78,6 @@ class AgentClient:
 
     def pin(self, lock_hash: str, pinned: bool = True) -> None:
         self._json("POST" if pinned else "DELETE", f"/environments/{lock_hash}/pin")
-
-    def ensure(self, body: Mapping[str, Any], on_progress: Callable[[str], None] | None = None) -> dict[str, Any]:
-        """``POST /environments/ensure``; with ``on_progress``, follows the SSE progress."""
-        if on_progress is None:
-            return self._json("POST", "/environments/ensure", dict(body))
-        headers = {**self._headers(), "Accept": "text/event-stream"}
-        with self.http.stream("POST", self.url + "/environments/ensure", json=dict(body), headers=headers) as r:
-            if r.status_code >= 400:
-                r.read()
-                raise AgentError(r.text, r.status_code)
-            for event, data in _sse(r.iter_lines()):
-                if event == "progress":
-                    on_progress(str(data.get("message", "")))
-                elif event == "result":
-                    return data
-                elif event == "error":
-                    raise AgentError(str(data.get("error")), 0, data)
-        raise AgentError("the agent closed the progress stream without a result")
-
-    def launchers(self, body: Mapping[str, Any]) -> dict[str, Any]:
-        """``POST /launchers``: the launcher catalog of a context or a lock (V3-D60)."""
-        return self._json("POST", "/launchers", dict(body))
-
-    def run(self, body: Mapping[str, Any]) -> dict[str, Any]:
-        return self._json("POST", "/run", dict(body))
-
-    def attach(self, run_id: str, pid: int) -> dict[str, Any]:
-        return self._json("POST", f"/processes/{run_id}", {"pid": pid})
-
-    def ended(self, run_id: str, exit_code: int) -> dict[str, Any]:
-        """A run the caller spawned ended with ``exit_code``."""
-        return self._json("POST", f"/processes/{run_id}", {"exit_code": exit_code})
 
     def process(self, run_id: str, *, wait: float = 0) -> dict[str, Any]:
         """One run's record (V3-D52); ``wait`` (seconds, at most 60) waits for its end."""

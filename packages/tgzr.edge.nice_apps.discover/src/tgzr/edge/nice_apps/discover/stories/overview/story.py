@@ -131,14 +131,14 @@ ORG_PARTS = scene(
             say="**Who** is in the org, **what** it works on, **who may do what**, and what happens automatically.",
         ),
         Step(
-            show=("org_settings", "org_envs", "org_apps", "org_publishers"),
+            show=("org_settings", "org_links", "org_apps", "org_publishers"),
             links=[
                 ("org_settings", "org_entities"),
-                ("org_envs", "org_entities"),
+                ("org_links", "org_entities"),
                 ("org_modules", "org_apps"),
                 ("org_publishers", "org_modules"),
             ],
-            say="What the members **share**: settings, environments, the apps they get, and where code may come from.",
+            say="What the members **share**: settings, the apps they get, where code may come from, and other orgs.",
         ),
     ],
     """
@@ -153,9 +153,10 @@ The org is one Python service per organization, shipped as a Docker image. Insid
    org issues. **Entities** are the typed tree (projects, episodes, shots, tasks). **Access** says who may
    see or change what, granted on entities and inherited down the tree, checked on every call.
    **Reactions** are module code run once per event.
-3. **What members share.** **Settings** and **environments** are set on any level of the tree,
-   cascading down. **App requirements** are the apps the modules ask every member's TGZR to
-   install. **Trusted publishers** say where code may come from.
+3. **What members share.** **Settings** are set on any level of the tree, cascading down. **App
+   requirements** are the apps the modules ask every member's TGZR to install. **Trusted
+   publishers** say where code may come from. **Org links** let another org act in this one, for a
+   shared project.
 """,
 )
 
@@ -237,9 +238,9 @@ TGZR_PARTS = scene(
             say="Underneath, a **local agent**: Alice's tokens, the environments, the org clients.",
         ),
         Step(
-            show=("a_dcc",),
-            links=[("a_agent", "a_dcc")],
-            say="It also launches **Blender** and scripts, in the environment of the shot Alice works on.",
+            show=("a_apps",),
+            links=[("a_agent", "a_apps")],
+            say="It also starts **native apps** such as Blender, in the context of the shot Alice works on.",
         ),
     ],
     """
@@ -251,8 +252,8 @@ TGZR on Alice's workstation: one executable, several parts.
 2. The **local agent**, a small service for Alice alone: it signs her in and keeps her tokens (in the
    system keyring), builds the right Python **environments**, and starts the org clients.
    Her **home folder** keeps the orgs, the apps' files and settings, and the agent's state.
-3. The agent also launches **Blender** and Python scripts in the context of an entity: the right
-   environment, talking to the org as Alice.
+3. The agent also starts **native apps** such as Blender in the context of an entity, with the
+   packages the settings ask for, talking to the org as Alice.
 """,
 )
 
@@ -356,9 +357,9 @@ SHARE_SETTINGS = scene(
             say="Alice's and Bob's apps read **the same effective values**...",
         ),
         Step(
-            links=[("org_settings", "a_dcc"), ("org_settings", "b_dcc")],
-            focus=("org_settings", "a_dcc", "b_dcc"),
-            say="...and so do their DCCs and scripts: same frame rate, same color space.",
+            links=[("org_settings", "a_apps"), ("org_settings", "b_apps")],
+            focus=("org_settings", "a_apps", "b_apps"),
+            say="...and so do their native apps: same frame rate, same color space.",
         ),
     ],
     """
@@ -369,51 +370,10 @@ SHARE_SETTINGS = scene(
    say where each effective value comes from.
 2. Alice's and Bob's apps read the effective values of their current context: the same shot gives
    the same values.
-3. Blender and scripts read them too, through the same API: a shot renders at the same frame rate
-   on every workstation.
+3. Native apps such as Blender read them too, through the same API: a shot renders at the same
+   frame rate on every workstation.
 """,
     outline="Shared: settings",
-)
-
-SHARE_ENVS = scene(
-    "Environments: the same packages everywhere",
-    CH4,
-    [
-        Step(
-            show=SHARED_VIEW,
-            camera=ALL,
-            links=[("org_envs", "org_entities")],
-            focus=("org_envs", "org_entities"),
-            say="A TD adds packages to a shot's **environment**: the org resolves them into a **lock**.",
-        ),
-        Step(
-            links=[("org_envs", "a_agent"), ("org_envs", "b_agent")],
-            focus=("org_envs", "a_agent", "b_agent"),
-            say="Alice's and Bob's agents get **the same lock** for that shot...",
-        ),
-        Step(
-            links=[("a_agent", "a_envs"), ("b_agent", "b_envs"), ("a_envs", "b_envs")],
-            focus=("a_agent", "a_envs", "b_agent", "b_envs"),
-            say="...and build **the same environment**, named by its lock hash.",
-        ),
-        Step(
-            links=[("a_agent", "a_dcc"), ("b_agent", "b_dcc"), ("a_envs", "a_dcc"), ("b_envs", "b_dcc")],
-            focus=("a_agent", "a_envs", "a_dcc", "b_agent", "b_envs", "b_dcc"),
-            say="Blender opens with **the same plugins and versions** for both.",
-        ),
-    ],
-    """
-**Environments** make every workstation run the same code for the same work.
-
-1. A TD sets an environment spec on an entity: packages to add, override, constrain or remove,
-   inherited down the tree. The org resolves the spec into a **lock**: every package, every version.
-2. When Alice or Bob opens a task, their agent asks the org for that context's lock: the same one.
-3. The agent builds the environment once and names it by the **lock hash**: the same lock gives the
-   same environment, on any computer.
-4. Blender (or a script) starts in it: the same plugins, the same versions, for both. A show can pin
-   another version without touching the others.
-""",
-    outline="Shared: environments",
 )
 
 # -- 5. automation -------------------------------------------------------------------------
@@ -509,7 +469,6 @@ STORY = Story(
         TGZR_GETS,
         SHARE_ENTITIES,
         SHARE_SETTINGS,
-        SHARE_ENVS,
         AUTO_REACTIONS,
         AUTO_REACTORS,
         WHOLE,

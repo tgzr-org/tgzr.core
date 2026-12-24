@@ -9,8 +9,7 @@
   ``shell.set_launcher_app(name)``).
 * ``/signed-out``: a state of the shell: **Sign in** (asks the agent, which
   opens the system browser once for every client of the org) or **Retry**.
-* ``/_tgzr/context/<entity id>?run=<dcc>``: the desktop's deep link: sets the
-  context, optionally starts the DCC through the agent, then shows ``/``.
+* ``/_tgzr/context/<entity id>``: the desktop's deep link: sets the context, then shows ``/``.
 * ``POST /_tgzr/shutdown`` (the agent's link-secret bearer): stop cleanly.
 
 The shell: header (org, shown app, back / home / app switcher, every app's
@@ -606,7 +605,7 @@ class ShellView:
         await call(launcher.pages["/"].handler)
 
     async def context_link(self, entity_id: str) -> None:
-        """``tgzr://<org>/context/<id>[?run=<dcc>]``: set the context, start the DCC, show ``/``."""
+        """``tgzr://<org>/context/<id>``: set the context, show ``/``."""
         from tgzr.orgs.contract.builtins import entities
 
         s = self.rt.require_session()
@@ -622,14 +621,6 @@ class ShellView:
         row = chain[-1]
         entity = EntityRef.from_row(row, " / ".join(r.code for r in chain))
         self.rt.context.set(entity)
-        request = getattr(ui.context.client, "request", None)
-        dcc = request.query_params.get("run") if request is not None else None
-        agent = self.rt.agent
-        if dcc and agent is not None:
-            try:
-                await io(lambda: agent.run(entity, f"dcc:{dcc}", [], dcc=dcc))
-            except Exception as e:  # noqa: BLE001 - say why, and still show the context
-                ui.notify(f"{dcc} could not start: {e}", type="negative")
         ui.navigate.to("/")
 
     async def signed_out_page(self) -> None:

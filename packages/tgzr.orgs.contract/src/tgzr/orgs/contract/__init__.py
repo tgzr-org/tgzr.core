@@ -1,7 +1,7 @@
 """The light contract of tgzr orgs (V3-D10).
 
 Importable without the org server or a database: module contracts, NiceApps,
-reactors and DCC plugins depend on it. It imports only pydantic and the
+reactors and native apps depend on it. It imports only pydantic and the
 standard library.
 
 - events: ``DomainEvent``, ``StoredEvent``, ``typed`` (V3-D66), ``upcast``;

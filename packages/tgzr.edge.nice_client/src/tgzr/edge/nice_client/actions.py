@@ -11,16 +11,16 @@ A **host app** declares an action context, part of its public API, and places it
 An **action** comes from a NiceApp (``@app.action``) or from an **action package** (entry point
 group :data:`ACTIONS_GROUP`, no app)::
 
-    @action("submit_render", title="Submit render", icon="movie",
-            contexts=["entity_browser.*"], item=EntityRef, entity_types=("shot",), modules=["jobs"])
-    async def submit_render(ctx: ActionCtx) -> ActionResult | None:
-        values = await ctx.ask(RenderForm, title="Render")
+    @action("assign_task", title="Assign a task", icon="assignment_ind",
+            contexts=["entity_browser.*"], item=EntityRef, entity_types=("shot",), modules=["tasks"])
+    async def assign_task(ctx: ActionCtx) -> ActionResult | None:
+        values = await ctx.ask(AssignForm, title="Assign")
         if values is None:
             return None
         ...
-        return ActionResult.notify("Submitted")
+        return ActionResult.notify("Assigned")
 
-    package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=4,<5")
+    package = ActionPackage("studio_tasks", actions=[assign_task], client_api=">=4,<5")
 
 The host renders actions from their metadata (title, icon, tooltip, group, order); only the
 ``widget`` kind calls an action's ``render``. Matching is declarative (context names or globs,
@@ -295,7 +295,7 @@ class ActionCtx:
         self, model: type[M], *, title: str = "", values: M | None = None, submit_label: str = "OK"
     ) -> M | None:
         """A dialog for ``model`` (prefilled with ``values``): the validated model, or None when
-        cancelled. Same field conventions as ``DccUI.ask`` (V3-D53)."""
+        cancelled. Same field conventions as ``tgzr.libs.app_ui``'s ``ask`` (V3-D53)."""
         if self._answers is not None:
             if model not in self._answers:
                 raise LookupError(f"run_action: no answer for {model.__name__}")

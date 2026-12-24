@@ -1,4 +1,4 @@
-"""Typed services for NiceApps, DCC plugins and scripts (V3-D48; D65).
+"""Typed services for NiceApps, native apps and scripts (V3-D48; D65).
 
 A **contract** is an abstract subclass of :class:`Service`; an **implementation**
 subclasses the contract. A **provider** offers implementations, a **consumer**
@@ -13,14 +13,12 @@ requires contracts, and each process binds every contract to one provider::
         def open_tickets(self) -> list[Ticket]:
             return self.provider.context.session.query(...)
 
-Three kinds of provider exist, one resolution per process:
+Two kinds of provider exist, one resolution per process:
 
 * **NiceApps** (``app.provide`` / ``app.require``), in the client;
-* **DCC plugins** (class attributes ``provides`` / ``requires``) and the DCC
-  integration's ``PROVIDES``, in a DCC;
 * **service packages**: a :class:`ServicePackage` given by an entry point of the
-  ``tgzr.edge.services`` group, importing no UI toolkit. The client,
-  ``tgzr run --with-services``, DCC runtimes and native apps load them.
+  ``tgzr.edge.services`` group, importing no UI toolkit. The client, scripts
+  (``TGZR_SERVICES=1``) and native apps load them.
 
 The rules are the same everywhere:
 
@@ -37,15 +35,15 @@ has a ``name`` and a ``context`` with ``session`` and ``entity``. Read them
 when a method is called, never in ``__init__``: an implementation is built
 once per process, and the client's entity changes when the user picks
 another context. ``session`` is not always there: it is ``None`` in an offline
-client and raises in a DCC that the TGZR agent did not start.
+client and raises in a native app that the TGZR agent did not start.
 
 An implementation that only uses ``self.provider.name``,
 ``self.provider.context.session`` and ``self.provider.context.entity`` works
 in every runtime. A service package's implementations get a provider with
 exactly these, in the client too, so code using a runtime's own features
-fails in the client's tests, not only later in a DCC.
+fails in the client's tests, not only later in a native app.
 
-This package has no dependencies: it runs inside DCCs too.
+This package has no dependencies: it runs inside native apps too.
 """
 
 from __future__ import annotations
@@ -124,7 +122,7 @@ class ServiceContext(Protocol):
     @property
     def session(self) -> Any:
         """The org session (``tgzr.orgs.connect.OrgSession``): ``None`` in an offline
-        client; raises in a DCC the TGZR agent did not start."""
+        client; raises in a native app the TGZR agent did not start."""
         ...
 
     @property
@@ -134,8 +132,7 @@ class ServiceContext(Protocol):
 
 
 class Provider(Protocol):
-    """What an implementation is built with: a NiceApp, a DCC plugin, a DCC
-    integration or a service package."""
+    """What an implementation is built with: a NiceApp or a service package."""
 
     @property
     def name(self) -> str: ...
@@ -167,7 +164,7 @@ def contract_name(contract: type[Service]) -> str:
 @dataclass(frozen=True)
 class Provide:
     """A declaration of an implementation, for providers declared by class
-    attributes or objects (DCC plugins, service packages)::
+    attributes or objects (service packages)::
 
         provides = (Provide(NamingService, StudioNaming),)  # PROD unless told otherwise
     """
@@ -449,7 +446,7 @@ class ServicePackage:
             requires=(),
         )
 
-    ``runtimes``: where the package applies, among ``"client"``, ``"dcc"``,
+    ``runtimes``: where the package applies, among ``"client"``,
     ``"script"`` and ``"app"`` (code inside a native app, V3-D70) (empty:
     everywhere). A package for one runtime is skipped elsewhere, not refused (for
     example a printing UI for scripts only).
@@ -515,7 +512,7 @@ def load_service_packages(
     group: str = SERVICES_GROUP, *, eps: Iterable[EntryPoint] | None = None, runtime: str | None = None
 ) -> LoadedPackages:
     """Import the service packages of ``group`` (sorted by entry point name)
-    that apply to ``runtime`` (``"client"``, ``"dcc"``, ``"script"``; None: all).
+    that apply to ``runtime`` (``"client"``, ``"app"``, ``"script"``; None: all).
     A package that fails to import, is not a :class:`ServicePackage`, declares
     an invalid service or reuses a name is refused with its reason; the others load."""
     loaded = LoadedPackages()

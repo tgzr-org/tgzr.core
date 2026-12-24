@@ -30,7 +30,7 @@ def test_parse_and_format_tuples():
     assert parse_object("tickets:queue:42").type == "tickets:queue"
     assert parse_object("org:link:vendorB").type == "org"
     assert parse_subject("*").kind == "everyone"
-    assert parse_subject("service:farm").kind == "service"
+    assert parse_subject("service:tracker").kind == "service"
     assert t.stream_id == contract.tuple_stream_id("entity:8c0e", "editor", ALICE)
     assert t.data() == {"object": "entity:8c0e", "relation": "editor", "subject": ALICE}
 

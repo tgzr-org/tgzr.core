@@ -1,6 +1,6 @@
 """Stored events as CloudEvents 1.0, structured JSON mode (V3-D11, api.md "CloudEvents").
 
-Events that leave the org (reactors, bridges, the farm, exports) travel as
+Events that leave the org (reactors, bridges, exports) travel as
 CloudEvents. The mapping:
 
 =========================  ==========================================================

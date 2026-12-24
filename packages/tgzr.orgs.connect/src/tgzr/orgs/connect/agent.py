@@ -1,10 +1,10 @@
 """The few calls a process started by the TGZR agent makes to it (V3-D54).
 
-The agent starts DCCs and scripts with ``TGZR_AGENT_URL`` and
+The agent starts native apps and scripts with ``TGZR_AGENT_URL`` and
 ``TGZR_AGENT_SECRET``: :class:`AgentLink` reads them, and :class:`AgentTokens`
 is a :class:`~tgzr.orgs.connect.TokenSource` asking the agent's token broker
 (V3-D14), so the process acts as the member who started it.
-Used by ``tgzr.dcc.core`` (inside DCCs) and :mod:`tgzr.orgs.connect.script`.
+Used by :mod:`tgzr.orgs.connect.script`.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ __all__ = ["AgentLink", "AgentTokens"]
 
 
 class AgentLink:
-    """The few agent calls a DCC makes (``TGZR_AGENT_URL`` / ``TGZR_AGENT_SECRET``):
-    tokens from the broker, and runs (relaunch in another context)."""
+    """The few agent calls a started process makes (``TGZR_AGENT_URL`` / ``TGZR_AGENT_SECRET``):
+    tokens from the broker."""
 
     def __init__(self, url: str, secret: str, http: Any = None) -> None:
         self.url = url.rstrip("/")
@@ -57,9 +57,6 @@ class AgentLink:
 
     def invalidate(self, org: str, token: str | None) -> None:
         self._json("POST", "/tokens/invalidate", {"org": org, "token": token or ""})
-
-    def run(self, body: Mapping[str, Any]) -> dict[str, Any]:
-        return self._json("POST", "/run", dict(body))
 
 
 class AgentTokens:

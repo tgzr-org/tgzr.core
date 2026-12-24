@@ -3,7 +3,7 @@ name = "tgzr.edge.naming.typed"
 dynamic = ["version"]
 description = "The example naming scheme typed on clients (V3-D64): <type>_<code> folders"
 readme = "README.md"
-requires-python = ">=3.10"  # runs inside DCCs and native apps (V3-D61)
+requires-python = ">=3.10"  # runs inside native apps (V3-D61)
 license-files = ["LICENSE"]
 dependencies = ["tgzr.libs.naming"]
 

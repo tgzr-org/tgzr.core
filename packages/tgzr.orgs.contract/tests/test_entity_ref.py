@@ -1,4 +1,4 @@
-"""EntityRef, the one entity reference of clients and DCCs (V3-D51)."""
+"""EntityRef, the one entity reference of clients and native apps (V3-D51)."""
 
 from __future__ import annotations
 

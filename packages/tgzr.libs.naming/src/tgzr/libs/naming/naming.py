@@ -330,7 +330,7 @@ class Naming:
     # -- scenes --------------------------------------------------------------------------
 
     def scene_path(self, entity_id: str, spec: SceneSpec | None = None) -> tuple[str, ...]:
-        """The entity's place in a DCC scene (Blender: nested collections)."""
+        """The entity's place in a native app's scene (Blender: nested collections)."""
         chain = self.chain(entity_id)
         if len(chain) < 2:
             raise Unnameable(f"{describe(chain[0])}: a top-level entity has no place in a scene, only what is under it")

@@ -1,9 +1,9 @@
 [project]
 name = "tgzr.libs.naming"
 dynamic = ["version"]
-description = "Naming on clients, without UI: entity <-> path for folders, files and DCC scenes, the scheme contract, the default scheme and NamingService (V3-D64)"
+description = "Naming on clients, without UI: entity <-> path for folders, files and native apps' scenes, the scheme contract, the default scheme and NamingService (V3-D64)"
 readme = "README.md"
-requires-python = ">=3.10"  # runs inside DCCs and native apps: their embedded Python (V3-D61)
+requires-python = ">=3.10"  # runs inside native apps: their embedded Python (V3-D61)
 license-files = ["LICENSE"]
 dependencies = [
     "pydantic>=2.7",

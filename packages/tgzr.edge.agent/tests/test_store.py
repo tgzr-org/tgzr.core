@@ -1,5 +1,5 @@
-"""The environment store: concurrent builds, failures, --target builds, the
-publisher policy, index credentials."""
+"""The environment store: concurrent builds, failures, the publisher policy,
+index credentials."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def test_two_concurrent_ensure_calls_build_once(tmp_path):
     assert "built by another request" in messages
     folder = tmp_path / "envs" / H1[:2] / H1
     env = json.loads((folder / "env.json").read_text())
-    assert env["status"] == "ready" and env["kind"] == "venv" and env["size"] >= 1000
+    assert env["status"] == "ready" and env["size"] >= 1000
     assert (folder / "lock.txt").read_text() == LOCK
     assert (folder / "build.log").exists()
     assert store.ensure(BuildRequest(H1, LOCK)).ready and builder.builds == [H1]  # reused
@@ -72,27 +72,6 @@ def test_plain_error_mapping():
         "It is not available from your organization's sources."
     )
     assert plain_error("weird") == "Something went wrong while building the environment."
-
-
-def test_target_build_uses_the_given_interpreter(tmp_path):
-    """A --target build with an interpreter other than the agent's."""
-    calls = []
-
-    def runner(cmd, env, log):
-        calls.append(list(cmd))
-        return 0
-
-    store = EnvStore(tmp_path / "envs", builder=UvBuilder(uv="uv", runner=runner))
-    dcc_python = str(tmp_path / "blender" / "python" / "bin" / "python3.11")
-    info = store.ensure(BuildRequest(H1, LOCK, kind="target", interpreter=dcc_python))
-    assert info.ready and info.kind == "target" and info.python is None
-    assert info.env_path == info.path / "site"
-    [cmd] = calls
-    assert cmd[:3] == ["uv", "pip", "install"]
-    assert cmd[cmd.index("--python") + 1] == dcc_python
-    assert cmd[cmd.index("--target") + 1] == str(info.path / "site")
-    assert "--no-deps" in cmd and "--require-hashes" in cmd
-    assert cmd[cmd.index("--default-index") + 1] == "https://pkgs.studio.example/simple"
 
 
 def test_venv_build_commands(tmp_path):

@@ -94,7 +94,7 @@ def test_install_conflict_incompatible_and_uninstall(project, tmp_path):
     (bad / "src" / "tgzr_futuremod").mkdir(parents=True)
     (bad / "pyproject.toml").write_text(BAD_PYPROJECT)
     (bad / "src" / "tgzr_futuremod" / "__init__.py").write_text(BAD_MODULE)
-    with pytest.raises(InstallError, match="supports org module API >=3,<4"):
+    with pytest.raises(InstallError, match="supports org module API >=4,<5"):
         install(settings, str(bad))
     assert ((project / "pyproject.toml").read_text(), (project / "uv.lock").read_text()) == before
     # The project environment is clean again (checked in a fresh process).

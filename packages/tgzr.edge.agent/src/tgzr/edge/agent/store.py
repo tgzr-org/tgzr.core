@@ -6,7 +6,7 @@
       env.json        # written last, atomically
       lock.txt        # the lock it was built from
       build.log
-      venv/ | site/   # the environment
+      venv/           # the environment
     <home>/envs/<hash[:2]>/<lock_hash>.lock   # the build lock (one per hash)
     <home>/envs/pins.json                     # pinned hashes
 
@@ -57,7 +57,6 @@ __all__ = [
     "plain_error",
 ]
 
-Kind = Literal["venv", "target"]
 Progress = Callable[[str], None]
 _HASH = re.compile(r"^[0-9a-zA-Z_-]{8,128}$")
 
@@ -96,7 +95,6 @@ class EnvInfo:
 
     lock_hash: str
     path: Path
-    kind: Kind
     interpreter: str
     status: Literal["ready", "failed"]
     org: str = ""
@@ -113,14 +111,12 @@ class EnvInfo:
 
     @property
     def env_path(self) -> Path:
-        """``venv/`` or ``site/``."""
-        return self.path / ("venv" if self.kind == "venv" else "site")
+        """The venv: ``venv/``."""
+        return self.path / "venv"
 
     @property
-    def python(self) -> Path | None:
-        """The venv's interpreter (``None`` for a ``--target`` folder)."""
-        if self.kind != "venv":
-            return None
+    def python(self) -> Path:
+        """The venv's interpreter."""
         return self.env_path / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
     @property
@@ -144,8 +140,7 @@ class EnvInfo:
 class BuildRequest:
     lock_hash: str
     lock_text: str
-    kind: Kind = "venv"
-    interpreter: str = ""  # venv: a version ("3.12"); target: the DCC's python executable
+    interpreter: str = ""  # a Python version ("3.12")
     org: str = ""
     spec_hash: str = ""
     target: Mapping[str, Any] = field(default_factory=dict[str, Any])
@@ -181,9 +176,7 @@ def run_command(cmd: Sequence[str], env: Mapping[str, str], log: Path) -> int:
 
 
 class UvBuilder:
-    """Builds with uv: ``venv`` (``uv python install``, ``uv venv``,
-    ``uv pip sync --require-hashes``) or ``target`` (``uv pip install --target
-    site/ --python <dcc python> --no-deps --require-hashes``)."""
+    """Builds a venv with uv: ``uv python install``, ``uv venv``, ``uv pip sync --require-hashes``."""
 
     def __init__(self, uv: str | None = None, runner: CommandRunner = run_command) -> None:
         self._uv = uv
@@ -206,32 +199,12 @@ class UvBuilder:
         from tgzr.libs.package_management.resolve import index_args as uv_index_args
 
         index_args = uv_index_args([ix.url for ix in indexes])
-        if req.kind == "venv":
-            venv = str(folder / "venv")
-            cmds = []
-            py = req.interpreter or f"{sys.version_info.major}.{sys.version_info.minor}"
-            cmds.append([self.uv, "python", "install", py])
-            cmds.append([self.uv, "venv", venv, "--python", py, "--no-project"])
-            cmds.append([self.uv, "pip", "sync", "--require-hashes", "--python", venv, *index_args, lock])
-            return cmds
-        if not req.interpreter:
-            raise BuildFailed("A --target build needs the DCC's Python executable.")
-        site = str(folder / "site")
+        venv = str(folder / "venv")
+        py = req.interpreter or f"{sys.version_info.major}.{sys.version_info.minor}"
         return [
-            [
-                self.uv,
-                "pip",
-                "install",
-                "--target",
-                site,
-                "--python",
-                req.interpreter,
-                "--no-deps",
-                "--require-hashes",
-                *index_args,
-                "-r",
-                lock,
-            ]
+            [self.uv, "python", "install", py],
+            [self.uv, "venv", venv, "--python", py, "--no-project"],
+            [self.uv, "pip", "sync", "--require-hashes", "--python", venv, *index_args, lock],
         ]
 
     def build(self, req: BuildRequest, folder: Path, env: Mapping[str, str], progress: Progress) -> None:
@@ -382,12 +355,11 @@ class EnvStore:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "lock.txt").write_text(req.lock_text, encoding="utf-8", newline="\n")
         log = folder / "build.log"
-        log.write_text(f"# build of {req.lock_hash} ({req.kind}) at {_now()}\n", encoding="utf-8")
-        progress(f"building {req.kind} environment {req.lock_hash[:12]}")
+        log.write_text(f"# build of {req.lock_hash} at {_now()}\n", encoding="utf-8")
+        progress(f"building environment {req.lock_hash[:12]}")
         base = EnvInfo(
             lock_hash=req.lock_hash,
             path=folder,
-            kind=req.kind,
             interpreter=req.interpreter,
             status="failed",
             org=req.org,

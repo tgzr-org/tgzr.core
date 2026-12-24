@@ -6,12 +6,11 @@ description: Write a native app plugin for tgzr Native Apps (V3-D61), which runs
 # Native apps for tgzr
 
 **Native Apps** runs native apps (Blender, Krita, any program) in the context of an entity
-(a project, a shot, a task) from the TGZR desktop. It is a prototype (V3-D61) beside the DCC
-system (`tgzr-dcc-plugin`); the two share nothing.
+(a project, a shot, a task) from the TGZR desktop (V3-D61).
 
 | Package | Role |
 |---|---|
-| `tgzr.libs.native_apps` | the plugin contract and the runtime, no UI (scripts and farm nodes use it); ships this skill |
+| `tgzr.libs.native_apps` | the plugin contract and the runtime, no UI (scripts use it); ships this skill |
 | `tgzr.edge.nice_apps.native_apps` | the Native Apps app: pages, `NativeAppsService`, `actions_for` |
 | `tgzr.orgs.modules.native_apps` | the org module: the settings key `native_apps.settings`, and the app for every member |
 | `tgzr.edge.native_apps.blender` | the Blender plugin, its "Open in Blender" action and its startup script |
@@ -50,7 +49,7 @@ native_app_krita = "studio_krita.actions:package"
 ```
 
 ```python
-# studio_krita/__init__.py: no UI import (the farm and scripts load it)
+# studio_krita/__init__.py: no UI import (scripts load it)
 from pathlib import Path
 
 from tgzr.libs.native_apps import Install, LaunchRequest, LaunchSpec, NativeApp
@@ -157,7 +156,6 @@ A change in `pyproject.toml` (dependencies) builds another environment by itself
   `TGZR_NATIVE_APP_EDITABLE` (`name=folder` entries) and a line printed at startup.
 - Paths added by `.pth` files come after the app's own packages: an editable package named like
   one the app bundles loses to it.
-- Farm nodes do not get them yet (the farm runner is not built).
 
 ## Code inside the app
 
@@ -249,7 +247,7 @@ done = await run.io_bound(app.context.agent.process, record["id"], wait=60)  # e
 - Only plugins with `runs_entries` (Blender) run entries; the others refuse. The entry's package
   must be in the app's requirements (or an editable package): an empty environment is refused.
 - The run's record and the Processes app show the entry and what it wrote to its result file.
-- Not V3-D52's `tgzr run --entry` (DCC sessions): no `runtime` argument; read `script.current`.
+- No `runtime` argument: the entry reads `script.current`.
 
 ## The agent runs them
 

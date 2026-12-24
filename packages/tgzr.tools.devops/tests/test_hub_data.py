@@ -103,8 +103,8 @@ def test_action_and_service_packages_come_from_the_code(monkeypatch):
     from tgzr.libs.services import Provide, Service, ServicePackage
     from tgzr.tools.devops.hub_data import code_facts
 
-    @action("submit", title="Submit render", contexts=["entity_browser.*"])
-    def submit(ctx):
+    @action("send", title="Send to review", contexts=["entity_browser.*"])
+    def send(ctx):
         return None
 
     class Naming(Service):
@@ -114,7 +114,7 @@ def test_action_and_service_packages_come_from_the_code(monkeypatch):
         pass
 
     packages = {
-        "acme:actions": ActionPackage("acme_farm", actions=[submit]),
+        "acme:actions": ActionPackage("acme_review", actions=[send]),
         "acme:services": ServicePackage("acme_naming", provides=(Provide(Naming, StudioNaming),)),
     }
 
@@ -130,7 +130,7 @@ def test_action_and_service_packages_come_from_the_code(monkeypatch):
 
     monkeypatch.setattr(metadata, "distribution", lambda name: Dist())
     found = code_facts("acme")
-    assert found["actions"] == {"acme_farm.submit": {"title": "Submit render", "contexts": ["entity_browser.*"]}}
+    assert found["actions"] == {"acme_review.send": {"title": "Send to review", "contexts": ["entity_browser.*"]}}
     assert list(found["provides"].values()) == ["Names files the studio's way"]
 
 

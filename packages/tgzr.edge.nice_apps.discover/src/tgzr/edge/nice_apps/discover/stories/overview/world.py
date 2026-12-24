@@ -42,8 +42,8 @@ def _org() -> list[Part]:
             "API",
             ".api",
             "commands, queries, events",
-            "HTTP: commands (writes), queries (reads) and a live stream of events. The desktops, scripts, "
-            "DCCs and reactors all use it.",
+            "HTTP: commands (writes), queries (reads) and a live stream of events. The desktops, native "
+            "apps and reactors all use it.",
         ),
         box(
             "org_modules",
@@ -53,7 +53,7 @@ def _org() -> list[Part]:
             "puzzle",
             "built-in and installed",
             "Python packages adding features under a namespace: built-in ones (entities, access, settings, "
-            "environments...) and installed ones (tasks, messages, jobs...).",
+            "links...) and installed ones (tasks, messages, directory...).",
         ),
         box(
             "org_log",
@@ -81,8 +81,7 @@ def _org() -> list[Part]:
             "Members",
             "group",
             "people, groups, services",
-            "People with a membership, in groups. Machines (reactors, farm hosts) are services with a "
-            "credential the org issues.",
+            "People with a membership, in groups. Machines (reactors) are services with a credential the org issues.",
         ),
         box(
             "org_entities",
@@ -124,14 +123,13 @@ def _org() -> list[Part]:
             "storage roots... Modules declare them.",
         ),
         box(
-            "org_envs",
+            "org_links",
             2,
             2,
-            "Environments",
-            ".layers",
-            "specs to locks",
-            "Python package specs per entity, inherited down the tree. The org resolves them into a lock: "
-            "the exact packages, the same for everyone.",
+            "Org links",
+            "link",
+            "other orgs",
+            "Organizations working together: another org acts in this one as an org, for a shared project.",
         ),
         box(
             "org_apps",
@@ -322,7 +320,7 @@ def _workstation(p: str, name: str, ox: float) -> list[Part]:
             icon=".agent",
             sub="tokens, environments",
             info=f"A local service for {name}: signs in and keeps the tokens, builds environments, starts the "
-            "org clients, launches DCCs and scripts in an entity's context.",
+            "org clients, starts native apps in an entity's context.",
         ),
         Part(
             f"{p}_envs",
@@ -333,8 +331,8 @@ def _workstation(p: str, name: str, ox: float) -> list[Part]:
             75,
             icon=".layers",
             sub="ready to run",
-            info="Python environments the agent builds from what the org resolves: the right environment for "
-            "each task, the same on every computer.",
+            info="Python environments built on this computer: the org clients' from what the org resolves, the "
+            "same on every computer, and the native apps' from the packages the settings ask for.",
         ),
         Part(
             f"{p}_home",
@@ -348,16 +346,16 @@ def _workstation(p: str, name: str, ox: float) -> list[Part]:
             "the agent's state.",
         ),
         Part(
-            f"{p}_dcc",
-            "Blender, scripts",
+            f"{p}_apps",
+            "Native apps",
             750 + ox,
             715,
             160,
             300,
             icon="brush",
             sub="in a shot's context",
-            info="Blender and Python scripts, started by the agent in the environment of the shot or task "
-            f"{name} works on, talking to the org as {name}.",
+            info="Applications such as Blender, started by the agent in the context of the shot or task "
+            f"{name} works on, with the packages the settings ask for, talking to the org as {name}.",
         ),
     ]
 
@@ -370,8 +368,8 @@ REACTORS = ("reactors", "reactor_kitsu", "reactor_rules")
 
 
 def workstation_ids(p: str) -> tuple[str, ...]:
-    """The inner parts of a workstation's TGZR, and its DCCs."""
-    return tuple(f"{p}_{n}" for n in ("window", "client", "agent", "envs", "home", "dcc"))
+    """The inner parts of a workstation's TGZR, and its native apps."""
+    return tuple(f"{p}_{n}" for n in ("window", "client", "agent", "envs", "home", "apps"))
 
 
 def inner(*names: str) -> tuple[str, ...]:
@@ -403,13 +401,12 @@ def _ws_links(p: str, name: str) -> list[Link]:
         Link(f"{p}_agent", "indexes", "packages", dashed=True),
         Link("org_publishers", f"{p}_agent", "accepted indexes", dashed=True),
         Link(f"{p}_client", "org_api", "commands, queries, events", both=True),
-        Link(f"{p}_agent", f"{p}_dcc", "launches"),
-        Link(f"{p}_dcc", "org_api", f"as {name}", dashed=True),
+        Link(f"{p}_agent", f"{p}_apps", "starts"),
+        Link(f"{p}_apps", "org_api", f"as {name}", dashed=True),
         Link("org_entities", f"{p}_client", "the same tree"),
         Link("org_settings", f"{p}_client", "effective values"),
-        Link("org_settings", f"{p}_dcc", "effective values"),
-        Link("org_envs", f"{p}_agent", "a shot's environment"),
-        Link(f"{p}_envs", f"{p}_dcc", "runs in"),
+        Link("org_settings", f"{p}_apps", "effective values"),
+        Link(f"{p}_envs", f"{p}_apps", "runs in"),
     ]
 
 
@@ -426,13 +423,12 @@ LINKS: list[Link] = [
     Link("org_members", "org_access", "groups"),
     Link("org_entities", "org_access", "relations"),
     Link("org_settings", "org_entities", "cascading"),
-    Link("org_envs", "org_entities", "inherited"),
+    Link("org_links", "org_entities", "shared projects"),
     Link("org_modules", "org_apps", "declare"),
     Link("org_publishers", "org_modules", "trusted code only"),
     Link("org_publishers", "idx_tgzr", "platform", dashed=True),
     Link("org_publishers", "idx_studio", "your publisher", dashed=True),
     Link("org", "indexes", "modules", dashed=True),
-    Link("a_envs", "b_envs", "the same environment", dashed=True, both=True),
     *_ws_links("a", "Alice"),
     *_ws_links("b", "Bob"),
     Link("reactors", "org", "events in, commands out", both=True),

@@ -16,8 +16,8 @@ Options resolve as flag > env > default. Environment variables use the
 
 In a tgzr.core checkout (V3-D46: GitHub Actions only builds the release artifacts)::
 
-    tgzr.tools.devops ci all [--slow] [--blender] [--audit] [--keep-going]
-    tgzr.tools.devops ci <check>       # workspace, lint, types, skills, schemas, contracts, docs, py310, test, audit, blender
+    tgzr.tools.devops ci all [--slow] [--audit] [--keep-going]
+    tgzr.tools.devops ci <check>       # workspace, lint, types, skills, schemas, contracts, docs, py310, test, audit
     tgzr.tools.devops image build --version 0.327 [--latest] [--push]   # a released tgzr.orgs.org
     tgzr.tools.devops image build --local                               # the checkout's code
     tgzr.tools.devops image smoke [--image NAME]
@@ -227,13 +227,11 @@ class ModuleCmd(BaseModel):
 # -- ci (V3-D46) -------------------------------------------------------------------------
 
 
-def _checks_to_run(names: list[str], *, slow: bool, blender: bool, audit: bool) -> list[str]:
+def _checks_to_run(names: list[str], *, slow: bool, audit: bool) -> list[str]:
     wanted = list(names) or list(ci.DEFAULT_CHECKS)
     unknown = [n for n in wanted if n not in ci.CHECKS]
     if unknown:
         raise ci.CiError(f"unknown checks {unknown}: among {', '.join(ci.CHECKS)}")
-    if blender and "blender" not in wanted:
-        wanted.append("blender")
     if audit and "audit" not in wanted:
         wanted.append("audit")
     if slow:  # the slow tests after the fast ones
@@ -247,11 +245,10 @@ class CiOptions(BaseModel):
         True, description="the PostgreSQL test variants fail instead of being skipped without a server"
     )
     pg_url: str = Field("", description="a PostgreSQL server for the tests (default: a local pgserver)")
-    blender_exe: Path | None = Field(None, description="an installed Blender (default: download it to .tools/blender)")
 
     def _run(self, names: list[str], keep_going: bool = False) -> None:
         repo = ci.find_repo(self.repo_dir)
-        common = {"require_pg": self.require_pg, "pg_url": self.pg_url, "blender": self.blender_exe}
+        common = {"require_pg": self.require_pg, "pg_url": self.pg_url}
         checks = ci.build_checks(repo, **common)
         slow = ci.build_checks(repo, slow=True, **common)["test"]
         slow.name, slow.description = "test-slow", "pytest -m slow (real uv environments, subprocesses, wheels)"
@@ -262,16 +259,15 @@ class CiOptions(BaseModel):
 
 
 class CiAll(CiOptions):
-    """Run the checks in order (default: every check but audit and blender), with a summary."""
+    """Run the checks in order (default: every check but audit), with a summary."""
 
     checks: CliPositionalArg[list[str]] = Field(default_factory=list, description="only these checks")
     slow: CliToggleFlag[bool] = Field(False, description="also the slow tests (about 12 min)")
-    blender: CliToggleFlag[bool] = Field(False, description="also the Blender check (downloads Blender once)")
     audit: CliToggleFlag[bool] = Field(False, description="also pip-audit on the locked set")
     keep_going: CliToggleFlag[bool] = Field(False, description="run every check even after a failure")
 
     def cli_cmd(self) -> None:
-        names = _checks_to_run(self.checks, slow=self.slow, blender=self.blender, audit=self.audit)
+        names = _checks_to_run(self.checks, slow=self.slow, audit=self.audit)
         self._run(names, keep_going=self.keep_going)
 
 
@@ -347,13 +343,6 @@ class CiAudit(CiOptions):
         self._run(["audit"])
 
 
-class CiBlender(CiOptions):
-    """Blender: the packages install and import with its Python, then the blender tests."""
-
-    def cli_cmd(self) -> None:
-        self._run(["blender"])
-
-
 class Ci(BaseModel):
     """The repository checks of tgzr.core, run here (V3-D46)."""
 
@@ -368,7 +357,6 @@ class Ci(BaseModel):
     py310: CliSubCommand[CiPy310]
     test: CliSubCommand[CiTest]
     audit: CliSubCommand[CiAudit]
-    blender: CliSubCommand[CiBlender]
 
     def cli_cmd(self) -> None:
         CliApp.run_subcommand(self)

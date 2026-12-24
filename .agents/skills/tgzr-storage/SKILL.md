@@ -81,7 +81,7 @@ from tgzr.libs.storage import StorageService
 asyncio.run(current.service(StorageService).pull("renders", "shots/sh010"))
 ```
 
-Without services (a tool, a farm node, a reactor), use `Storages` with an org session and a
+Without services (a tool, a reactor), use `Storages` with an org session and a
 folder for the configuration:
 
 ```python

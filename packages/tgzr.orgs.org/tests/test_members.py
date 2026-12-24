@@ -445,4 +445,3 @@ def test_a_removed_member_keeps_no_relation_when_invited_again(client, org, issu
     sync_access(org)
     got = me(client, issuer.token(sub="boss", extra={**claims, "jti": "again"}))
     assert "admin" not in got.json()["relations"] and got.json()["groups"] == []
-

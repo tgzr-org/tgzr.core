@@ -11,7 +11,6 @@ from tgzr.orgs.org.live import LiveTopic
 from tgzr.orgs.org.modules.api import (
     CommandRejected,
     EdgeInfo,
-    EnvContext,
     Module,
     ModuleDefinitionError,
     SettingsKey,
@@ -25,7 +24,6 @@ __all__ = [
     "CommandCtx",
     "CommandRejected",
     "EdgeInfo",
-    "EnvContext",
     "EventFilter",
     "LiveTopic",
     "Module",

@@ -1,14 +1,14 @@
-"""``NamingService``: naming for NiceApps, scripts and DCC plugins (V3-D64).
+"""``NamingService``: naming for NiceApps, scripts and native apps (V3-D64).
 
 ::
 
-    naming = ctx.service(NamingService)                       # a DCC plugin
+    naming = ctx.service(NamingService)                       # a native app
     path = naming.file(entity_id, FileSpec(name="comp", version=12, ext="exr"))
 
     naming = app.require(NamingService)                       # a NiceApp: it blocks (org queries)
     folder = await run.io_bound(naming.get().folder, entity_id)
 
-This package's service package provides it everywhere (client, scripts, DCCs) with the
+This package's service package provides it everywhere (client, scripts, native apps) with the
 provider's org session. It has no ``PROD`` override: a top-level entity (or the org root) chooses
 its scheme in settings (``naming.scheme``), the only way to choose.
 """

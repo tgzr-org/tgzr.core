@@ -193,8 +193,8 @@ WAITING_FOR_STOPPING_AGENT = "waiting for the previous TGZR to finish closing it
 
 
 def ensure_running(home: Path, timeout: float = 20, on_wait: Callable[[str], None] | None = None) -> Instance:
-    """The running agent, started (detached) when there is none: ``tgzr run``
-    and DCC launches start it on demand. An agent still stopping (the desktop's
+    """The running agent, started (detached) when there is none: the ``tgzr``
+    commands and the desktop start it on demand. An agent still stopping (the desktop's
     Quit) holds its lock until its clients are stopped: the new one is started
     again once that lock is free, and ``on_wait`` is told once (a sentence for the
     user, e.g. printed in the terminal)."""

@@ -32,11 +32,11 @@ def test_install_asks_the_agent_for_an_overlay_and_keeps_the_list_in_a_document(
     assert installer.status("acme.notes").state is PackageState.AVAILABLE
 
 
-def test_an_agent_without_overlays_keeps_the_change():
+def test_an_agent_refusing_the_overlay_is_an_error():
     installer, rt = installer_for(FakeAgent())  # 404 on /clients/overlay
-    installer.install("acme.notes")
-    assert "does not build your own packages yet" in rt.ui_env.note  # type: ignore[union-attr]
-    assert rt.ui_env.user_packages() == ["acme.notes"]  # type: ignore[union-attr]
+    with pytest.raises(InstallError):
+        installer.install("acme.notes")
+    assert rt.ui_env.user_packages() == []  # type: ignore[union-attr]
 
 
 def test_a_failed_overlay_changes_nothing():
@@ -95,7 +95,17 @@ def test_the_agents_pending_environment_offers_a_restart(monkeypatch):
     agent = FakeAgent()
     agent.extra["/clients"] = lambda body: (
         200,
-        {"clients": [{"org": "https://org.test/", "state": "running", "pending": "L9"}]},
+        {
+            "clients": [
+                {
+                    "org": "https://org.test/",
+                    "state": "running",
+                    "pending": "L9",
+                    "ui_org_lock": "L1",
+                    "ui_target": "L1",
+                }
+            ]
+        },
     )
     installer, rt = installer_for(agent)
     session = rt.require_session()
@@ -114,10 +124,24 @@ def test_restart_ready():
     assert not UiStatus(running="dev", pending="b").restart_ready  # --dev-repo
 
 
-def test_no_pending_environment_from_an_agent_that_cannot_say(monkeypatch):
-    installer, rt = installer_for(FakeAgent())  # its /clients rows have no "pending"
+def test_no_pending_environment_without_a_row_for_this_org(monkeypatch):
+    installer, rt = installer_for(FakeAgent())  # its /clients rows are other orgs'
     monkeypatch.setattr(rt.require_session(), "q", lambda name, params: {"lock_hash": "L1"})
     assert rt.ui_env.check().pending is None and not installer.restart_needed  # type: ignore[union-attr]
+
+
+def test_an_agent_that_does_not_answer_is_an_error(monkeypatch):
+    from tgzr.edge.nice_client.session import OrgUnavailable
+
+    agent = FakeAgent()
+    agent.extra["/clients"] = lambda body: (500, {"error": "boom"})
+    _installer, rt = installer_for(agent)
+    env = rt.ui_env
+    assert env is not None
+    monkeypatch.setattr(rt.require_session(), "q", lambda name, params: {"lock_hash": "L1"})
+    with pytest.raises(OrgUnavailable, match="TGZR agent"):
+        env.check()
+    assert env.error is not None and "TGZR agent" in env.error
 
 
 def test_under_dev_repo_changes_are_saved_without_a_restart():

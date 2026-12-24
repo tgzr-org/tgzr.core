@@ -9,7 +9,7 @@ NiceApps, scripts and native apps (V3-D66).
     views = app.require(EntityViewsService)                  # a NiceApp: it blocks (org queries)
     rows = await run.io_bound(views.get().get, view_ref, at=seq_id)
 
-This package's service package provides both to scripts, DCCs and native apps with the
+This package's service package provides both to scripts and native apps with the
 provider's org session; the Entity Collections app provides them in the client (with caches
 following the org's events).
 """
@@ -182,5 +182,5 @@ SERVICES = ServicePackage(
         Provide(EntityCollectionsService, SessionEntityCollectionsService, ServicePriority.DEFAULT),
         Provide(EntityViewsService, SessionEntityViewsService, ServicePriority.DEFAULT),
     ),
-    runtimes=("script", "dcc", "app"),  # the client's come from the Entity Collections app (cached)
+    runtimes=("script", "app"),  # the client's come from the Entity Collections app (cached)
 )

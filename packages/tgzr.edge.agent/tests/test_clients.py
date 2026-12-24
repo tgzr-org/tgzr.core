@@ -195,14 +195,6 @@ def test_memory_budget_stops_least_recently_used_hidden(manager, agent):
     assert manager.client(ORG_B).state == manager.client(ORG_C).state == "running"
 
 
-def test_dcc_session_protects_a_client(manager, agent, monkeypatch):
-    manager.set_settings({"warm_clients": 0})
-    manager.start(ORG)
-    monkeypatch.setattr(manager, "dcc_sessions", lambda org: 1)
-    manager.set_shown(ORG, False)
-    assert manager.client(ORG).state == "running"
-
-
 def test_settings_validation():
     s = ClientSettings.from_json({"warm_clients": "2"})
     assert s.warm_clients == 2 and s.warm_memory_mb == 1024

@@ -9,28 +9,22 @@
   tokens of the reactors declared ``placement: lan`` and lists them with
   ``GET /hosts/me/reactors``. An admin removes a host to cut it off; removing
   the person who enrolled it does not.
-* Hosts report their DCC installs (V3-D57, ``POST /hosts/me/dccs``):
-  ``org.Host.DccsReported {dccs}`` when the set changed. The ``org.host_dccs``
-  catalog lets the org resolve ``dcc:*`` environments for the farm (no DCC on
-  the submitting side).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import JSON, Column, DateTime, Integer, MetaData, String, Table, delete, insert, select, update
+from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, insert, select, update
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import hosts as contract
-from tgzr.orgs.contract.builtins.hosts import EnrollHost, HostDccRow, HostDccsParams, HostRow, ReportDccs
+from tgzr.orgs.contract.builtins.hosts import EnrollHost, HostRow
 from tgzr.orgs.org.auth import PERM_SERVICES_ADMIN, PERM_SERVICES_READ
 from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAggregate, Projection, QueryCtx, event
 
 PERM_HOSTS_ENROLL = "org:hosts:enroll"
-PERM_HOSTS_REPORT = "org:hosts:report"  # the host itself (its credential, POST /hosts/me/dccs)
 HOSTS_PROJECTION = "org.hosts"
-HOST_DCCS_PROJECTION = "org.host_dccs"
 
 hosts_md = MetaData()
 org_hosts = Table(
@@ -58,22 +52,10 @@ class Host(OrgAggregate):
     class Removed(OrgAggregate.Event):
         TOPIC = "org.Host.Removed"
 
-    class DccsReported(OrgAggregate.Event):
-        """The host's DCC installs (the whole set, V3-D57)."""
-
-        TOPIC = "org.Host.DccsReported"
-        host: str  # its name, for the catalog
-        dccs: list[dict[str, Any]]
-
     @event(Enrolled)
     def __init__(self, name: str, enrolled_by: str, secret_hash: str) -> None:
         self.name = name
         self.removed = False
-        self.dccs: list[dict[str, Any]] = []
-
-    @event(DccsReported)
-    def _dccs(self, host: str, dccs: list[dict[str, Any]]) -> None:
-        self.dccs = dccs
 
     @event(Removed)
     def _remove(self) -> None:
@@ -98,16 +80,6 @@ def enroll(ctx: CommandCtx, payload: EnrollHost) -> Host:
 def remove(ctx: CommandCtx, host: Host, payload: NoPayload) -> None:
     if not host.removed:
         host._remove()
-
-
-@module.command(contract.report_host_dccs, aggregate=Host, permission=PERM_HOSTS_REPORT)
-def report_dccs(ctx: CommandCtx, host: Host, payload: ReportDccs) -> None:
-    """The host's DCC installs replace the last report; nothing is recorded when unchanged."""
-    if host.removed:
-        raise CommandRejected(f"host {host.name!r} is removed")
-    dccs = [d.model_dump() for d in sorted(payload.dccs, key=lambda d: (d.name, d.version, d.python_platform))]
-    if dccs != host.dccs:
-        host._dccs(host=host.name, dccs=dccs)
 
 
 class HostsProjection(Projection):

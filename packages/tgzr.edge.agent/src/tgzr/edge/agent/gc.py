@@ -1,7 +1,6 @@
 """Garbage collection of the environment store.
 
-An environment is **kept** if any of these holds: in use by a tracked
-process; pinned; used in the last ``ENV_KEEP_DAYS`` (default 30); the current
+An environment is **kept** if any of these holds: pinned; used in the last ``ENV_KEEP_DAYS`` (default 30); the current
 or previous UI environment of an org client. Others are removed least
 recently used first while the store exceeds ``ENV_BUDGET_GB`` (default 20).
 Failed builds hold no environment and are always removed.
@@ -61,7 +60,6 @@ class GcResult:
 def keep_reasons(
     env: EnvInfo,
     *,
-    in_use: Iterable[str] = (),
     pinned: Iterable[str] = (),
     ui: Iterable[str] = (),
     keep_days: float = ENV_KEEP_DAYS,
@@ -69,8 +67,6 @@ def keep_reasons(
 ) -> list[str]:
     now = time.time() if now is None else now
     reasons: list[str] = []
-    if env.lock_hash in set(in_use):
-        reasons.append("in use")
     if env.lock_hash in set(pinned):
         reasons.append("pinned")
     if env.lock_hash in set(ui):
@@ -83,21 +79,20 @@ def keep_reasons(
 def collect(
     store: EnvStore,
     *,
-    in_use: Iterable[str] = (),
     ui: Iterable[str] = (),
     keep_days: float = ENV_KEEP_DAYS,
     budget_gb: float = ENV_BUDGET_GB,
     now: float | None = None,
     dry_run: bool = False,
 ) -> GcResult:
-    in_use, ui, pinned = set(in_use), set(ui), store.pins()
+    ui, pinned = set(ui), store.pins()
     envs = store.all()
     result = GcResult()
     total = sum(e.size for e in envs)
     budget = budget_gb * 1024**3
     removable: list[EnvInfo] = []
     for env in envs:
-        reasons = keep_reasons(env, in_use=in_use, pinned=pinned, ui=ui, keep_days=keep_days, now=now)
+        reasons = keep_reasons(env, pinned=pinned, ui=ui, keep_days=keep_days, now=now)
         if reasons:
             result.kept[env.lock_hash] = reasons
         elif not env.ready:

@@ -5,7 +5,7 @@
 - :class:`ConfigFile` (``config``): the executables on this computer;
 - :class:`Environments` (``environments``): Python environments built from requirements.
 
-The Native Apps app (``tgzr.edge.nice_apps.native_apps``) is its UI; the farm and scripts use it as is.
+The Native Apps app (``tgzr.edge.nice_apps.native_apps``) is its UI; scripts use it as is.
 """
 
 from ._version import __version__ as __version__

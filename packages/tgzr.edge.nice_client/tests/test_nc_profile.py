@@ -1,3 +1,4 @@
+import pytest
 from tgzr.edge.nice_client.session import Profile
 
 

@@ -140,8 +140,8 @@ class ManageView(QWidget):
     def _environments(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        self.envs = QTableWidget(0, 6)
-        self.envs.setHorizontalHeaderLabels(["Hash", "Kind", "Status", "Size", "Last used", "Flags"])
+        self.envs = QTableWidget(0, 5)
+        self.envs.setHorizontalHeaderLabels(["Hash", "Status", "Size", "Last used", "Flags"])
         lay.addWidget(self.envs)
         row = QHBoxLayout()
         for text, slot in (
@@ -174,10 +174,9 @@ class ManageView(QWidget):
     def _fill_envs(self, rows: list[dict[str, Any]]) -> None:
         self.envs.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            flags = ", ".join(f for f in ("pinned", "in_use", "ui") if r.get(f))
+            flags = ", ".join(f for f in ("pinned", "ui") if r.get(f))
             values = [
                 r["hash"][:16],
-                r.get("kind"),
                 r.get("status"),
                 size_text(int(r.get("size") or 0)),
                 r.get("last_used_at"),

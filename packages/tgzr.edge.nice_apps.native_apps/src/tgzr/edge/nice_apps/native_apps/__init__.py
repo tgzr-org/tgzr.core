@@ -1,4 +1,4 @@
-"""Native Apps for tgzr.edge.nice_client (V3-D61): run native apps such as DCCs in an entity's
+"""Native Apps for tgzr.edge.nice_client (V3-D61): run native apps such as Blender in an entity's
 context, through native app plugins (``tgzr.libs.native_apps``) members install.
 
 The entry point (``pyproject.toml``)::

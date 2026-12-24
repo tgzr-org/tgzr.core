@@ -84,21 +84,6 @@ class OrgSettings(BaseSettings):
     # Per-module configuration, keyed by namespace.
     module_config: dict[str, dict] = Field(default_factory=dict)
 
-    # -- environments (V3-D19) -------------------------------------------------
-    # Targets the org resolves locks for ahead of time (with the targets agents
-    # asked for in the last env_recent_target_days), as {python_version, python_platform}.
-    env_targets: list[dict[str, str]] = Field(
-        default_factory=lambda: [
-            {"python_version": "3.12", "python_platform": "x86_64-pc-windows-msvc"},
-            {"python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"},
-        ]
-    )
-    env_recent_target_days: int = Field(default=30, ge=0)
-    # The longest an on-demand resolution may take (uv pip compile).
-    env_resolve_timeout: float = Field(default=120.0, gt=0)
-    # A failed resolution is tried again after this long (a network error is not final).
-    env_failed_retry_seconds: float = Field(default=300.0, ge=0)
-
     # -- data protection --------------------------------------------------
     # 32 random bytes, base64. Wraps the per-person keys. Required once any
     # module declares personal fields.
@@ -150,12 +135,8 @@ class OrgSettings(BaseSettings):
     org_client_id: str | None = None
     org_client_subject: str | None = None  # the tokens' 'sub' (default: org_client_id)
     org_client_secret: SecretStr | None = None  # secrets/org_client_secret
-    # Farm job tokens (V3-D33): the Ed25519 signing key (PEM, secrets/job_signing_key;
-    # generated there when unset) and how long a token lives.
-    job_signing_key: SecretStr | None = None
-    job_token_hours: float = 72.0
     # Service tokens (V3-D55): the Ed25519 key (secrets/service_signing_key; generated there
-    # when unset), separate from the job tokens' key, and how long a token lives.
+    # when unset) and how long a token lives.
     service_signing_key: SecretStr | None = None
     service_token_minutes: float = 15.0
 

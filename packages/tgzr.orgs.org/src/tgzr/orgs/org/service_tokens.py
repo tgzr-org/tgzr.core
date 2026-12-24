@@ -7,7 +7,7 @@ Services and supervised reactors never get IdP clients. The org:
   (the secret is 256 random bits, so a fast hash is enough);
 * exchanges it at ``POST /services/token`` (client credentials, Basic or form)
   for a **service token**: a short JWT signed with the org's own key
-  (``service_signing_key``, separate from the job tokens' key), header
+  (``service_signing_key``), header
   ``typ: tgzr-service+jwt``, ``kid: tgzr-svc-<fingerprint>``, ``sub`` = the
   service id, valid ``service_token_minutes`` (default 15);
 * refuses a service token at once when its service is removed (checked on
@@ -19,16 +19,16 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import secrets
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-from .job_tokens import JobTokenError
 
 __all__ = [
     "CLIENT_ID_PREFIX",
@@ -38,6 +38,7 @@ __all__ = [
     "ServiceTokens",
     "hash_secret",
     "is_service_token",
+    "load_or_create_key",
     "new_client_id",
     "new_secret",
     "secret_matches",
@@ -49,8 +50,35 @@ CLIENT_ID_PREFIX = "tgzr-svc-"
 ORG_ISSUER = "tgzr-org"  # the issuer recorded on services whose credential the org issued
 
 
-class ServiceTokenError(JobTokenError):
+log = logging.getLogger("tgzr.orgs.org.service_tokens")
+
+
+class ServiceTokenError(Exception):
     """A service token or credential that is not valid here."""
+
+
+def load_or_create_key(pem: str | None, path: Path) -> Ed25519PrivateKey:
+    """The signing key from ``pem`` (the setting), else from ``path``, else a new
+    one written to ``path`` (mode 0600). A key that cannot be written is kept in
+    memory only: tokens then end with the process (logged)."""
+    raw = pem or (path.read_text(encoding="utf-8") if path.is_file() else None)
+    if raw:
+        key = serialization.load_pem_private_key(raw.encode(), password=None)
+        if not isinstance(key, Ed25519PrivateKey):
+            raise ServiceTokenError("service_signing_key must be an Ed25519 private key (PEM)")
+        return key
+    key = Ed25519PrivateKey.generate()
+    data = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        path.chmod(0o600)
+        log.info("generated the service token signing key %s", path)
+    except OSError as e:
+        log.warning("could not save the service token signing key to %s (%s): tokens end with this process", path, e)
+    return key
 
 
 def new_client_id() -> str:

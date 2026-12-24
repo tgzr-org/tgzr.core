@@ -382,7 +382,7 @@ STORY = Story(
             title="Connected",
             render=connected,
             steps=3,
-            notes="And the other way around: your storage, your tracker, your renderfarm come into TGZR. "
+            notes="And the other way around: your storage, your tracker, your license server come into TGZR. "
             "Kitsu is one of them.",
         ),
         Slide(

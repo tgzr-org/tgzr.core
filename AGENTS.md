@@ -37,9 +37,10 @@ uv run tgzr.tools.devops skills sync --project-dir . # re-sync .claude/skills an
   on `sys.path`, so helper modules next to tests need a package prefix
   (`pm_wheels.py`, `hm_wheels.py`); `tools/tests/test_repo.py` enforces it.
   Mark tests `slow` (real uv, subprocesses), `postgres` or `blender` as needed.
-- **Python:** 3.12 minimum. Packages that run inside a DCC (`tgzr.dcc.*`,
-  `tgzr.orgs.contract`, `tgzr.orgs.connect`, module contracts) also support the
-  DCC's interpreter (V3-D34).
+- **Python:** 3.12 minimum. Packages that run inside native apps
+  (`tgzr.orgs.contract`, `tgzr.orgs.connect`, module contracts, the libraries
+  listed under `[tool.ruff.per-file-target-version]`) also support Python 3.10
+  (V3-D61).
 - **Principles (V1/V2, still binding):** explicit errors that name what to do next;
   typed APIs (pydantic, explicit methods, no `__getattr__` magic); small packages
   discovered through entry points; events are public API (versioned, JSON Schemas);

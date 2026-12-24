@@ -116,18 +116,17 @@ GitHub Actions only builds the release artifacts (the executables, the org image
 other check runs on your machine (V3-D46), from the repository:
 
 ```sh
-uv run tgzr.tools.devops ci all                      # every check but audit and blender, with a summary
-uv run tgzr.tools.devops ci all --slow --blender --audit --keep-going
+uv run tgzr.tools.devops ci all                      # every check but audit, with a summary
+uv run tgzr.tools.devops ci all --slow --audit --keep-going
 uv run tgzr.tools.devops ci <check>                  # workspace, lint, types, skills, schemas,
-                                                     # contracts, docs, py310, test (--slow), audit, blender
+                                                     # contracts, docs, py310, test (--slow), audit
 uv run tgzr.tools.devops image build --version X.Y.Z [--latest] [--push]
 uv run tgzr.tools.devops image build --local         # the checkout's code: tgzr.orgs.org:dev
 uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]
 ```
 
 `ci test` requires PostgreSQL (a local `pgserver`, or `--pg-url`; `--no-require-pg`
-skips those variants). `ci blender` downloads Blender 5.3 once into `.tools/blender`, or
-uses `--blender-exe`. `image build --version` checks that the version is on the index,
+skips those variants). `image build --version` checks that the version is on the index,
 then builds `deploy/Dockerfile` with the release workflow's tags and labels; `--push`
 needs `docker login ghcr.io`. `image build --local` builds wheels of `tgzr.orgs.org` and
 the workspace packages it needs, then `deploy/docker/Dockerfile.wheels`.

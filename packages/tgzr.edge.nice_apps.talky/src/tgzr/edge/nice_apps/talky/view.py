@@ -356,9 +356,8 @@ def conversation_view(
             return
         upload.run_method("pickFiles")
 
-    def too_large(limit: int | None) -> None:
-        size = human_size(limit) if limit else "the org's limit"
-        ui.notify(f"Talky: images larger than {size} cannot be attached", type="warning")
+    def too_large(limit: int) -> None:
+        ui.notify(f"Talky: images larger than {human_size(limit)} cannot be attached", type="warning")
 
     async def uploaded(e: Any) -> None:
         target = conv.target

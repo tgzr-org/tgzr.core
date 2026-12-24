@@ -833,7 +833,7 @@ def services_create(name: str, description: str) -> None:
 
 @main.group()
 def reactors() -> None:
-    """Reactors that run for this org (headless-and-farm.md "Running reactors"): their
+    """Reactors that run for this org (headless.md "Running reactors"): their
     declarations, health and service definitions. Acts as the org itself."""
 
 

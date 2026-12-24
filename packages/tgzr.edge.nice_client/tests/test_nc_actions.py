@@ -62,8 +62,8 @@ def build_package(calls: list) -> ActionPackage:
     def publish(ctx: ActionCtx) -> None:
         calls.append("publish")
 
-    @action("jobs_only", title="Farm", contexts="host.bar", modules=["jobs>=1"])
-    def farm(ctx: ActionCtx) -> None:
+    @action("tasks_only", title="Tasks", contexts="host.bar", modules=["tasks>=1"])
+    def tasks_only(ctx: ActionCtx) -> None:
         pass
 
     @action("selected", title="Selected", contexts="host.bar", selection="many")
@@ -75,7 +75,7 @@ def build_package(calls: list) -> ActionPackage:
     def badge(ctx: ActionCtx) -> None:
         ui.label(f"badge for {ctx.item.code}").mark("badge-label")
 
-    return ActionPackage("studio", actions=[render, publish, farm, selected, badge])
+    return ActionPackage("studio", actions=[render, publish, tasks_only, selected, badge])
 
 
 @pytest.fixture
@@ -136,11 +136,11 @@ async def test_dynamic_rules_item_types_selection_and_modules(setup):
 
     assert "studio.render" in shown(SHOT) and "studio.render" not in shown(ASSET)  # entity_types
     assert "studio.selected" not in shown(SHOT) and "studio.selected" in shown(SHOT, [SHOT, ASSET])
-    assert "studio.jobs_only" not in shown(SHOT)  # the org's modules are not known yet
-    rt._org_modules = (time.monotonic(), {"jobs": "1.2"})
-    assert "studio.jobs_only" in shown(SHOT)
-    rt._org_modules = (time.monotonic(), {"jobs": "0.9"})
-    assert "studio.jobs_only" not in shown(SHOT)
+    assert "studio.tasks_only" not in shown(SHOT)  # the org's modules are not known yet
+    rt._org_modules = (time.monotonic(), {"tasks": "1.2"})
+    assert "studio.tasks_only" in shown(SHOT)
+    rt._org_modules = (time.monotonic(), {"tasks": "0.9"})
+    assert "studio.tasks_only" not in shown(SHOT)
     assert (
         "contrib.boom" not in shown(SHOT) and manager.actions.stats["contrib.boom"].errors >= 1
     )  # when raised (counted at each evaluation)
@@ -304,8 +304,8 @@ async def test_many_menus_read_the_org_s_modules_once(user: User, setup):
 
     def read_org_modules() -> dict[str, str]:
         reads.append(1)
-        rt._org_modules = (time.monotonic(), {"jobs": "1.2"})
-        return {"jobs": "1.2"}
+        rt._org_modules = (time.monotonic(), {"tasks": "1.2"})
+        return {"tasks": "1.2"}
 
     rt.read_org_modules = read_org_modules  # type: ignore[method-assign]
 
@@ -316,6 +316,6 @@ async def test_many_menus_read_the_org_s_modules_once(user: User, setup):
                 ActionMenu("host.menu", item=ASSET, also=[("host.bar", SHOT)])
 
     await user.open("/")
-    await user.should_see(marker="action-menu-studio.jobs_only", retries=60)
-    assert len(user.find(marker="action-menu-studio.jobs_only").elements) == 5
+    await user.should_see(marker="action-menu-studio.tasks_only", retries=60)
+    assert len(user.find(marker="action-menu-studio.tasks_only").elements) == 5
     assert len(reads) == 1

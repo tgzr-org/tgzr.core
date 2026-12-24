@@ -15,9 +15,11 @@ import pytest
 from starlette.testclient import TestClient
 from tgzr.edge.agent import AgentClient, AgentError, BrokerTokenSource, cli
 from tgzr.edge.agent.server import build_server, instance, serve
+from tgzr.edge.agent.store import BuildRequest
 from tgzr.libs.localserver import Principal, user_secret
 
 H = "d4" + "2" * 62
+LOCK = "iniconfig==2.0.0 --hash=sha256:00\n"
 USER = "user-secret-for-tests"
 
 
@@ -41,36 +43,27 @@ def test_the_api_needs_a_secret(api):
     assert http.get("/environments", headers={"host": "evil:1", "authorization": f"Bearer {USER}"}).status_code == 403
 
 
-def test_ensure_streams_progress_then_lists(api, fake_org, builder):
+def test_environments_list_pin_and_gc(api, agent, builder):
     client, _ = api
-    fake_org.add_context("e", H)
-    messages: list[str] = []
-    result = client.ensure({"org": fake_org.url, "context": {"entity_id": "e"}}, messages.append)
-    assert result["status"] == "ready" and result["hash"] == H and result["spec_hash"] == "spec-" + H
-    assert any("fake build" in m for m in messages) and any(m.startswith("ready in") for m in messages)
-    by_hash = client.ensure({"org": fake_org.url, "lock_hash": H})  # plain JSON
-    assert by_hash["status"] == "ready" and builder.builds == [H]
+    agent.store.ensure(BuildRequest(H, LOCK))
     [row] = client.environments()
-    assert row["hash"] == H and row["kind"] == "venv" and row["pinned"] is False and row["in_use"] is False
+    assert row["hash"] == H and row["status"] == "ready" and row["pinned"] is False and row["ui"] is False
     client.pin(H)
     assert client.environments()[0]["pinned"] is True
     client.pin(H, False)
     assert client.gc(budget_gb=0, dry_run=True)["removed"] == []  # recent
 
 
-def test_ensure_errors_are_sentences(api, fake_org, builder):
+def test_cli_envs(api, agent, tmp_path, monkeypatch, capsys):
     client, _ = api
-    fake_org.add_context("e", H)
-    builder.fail = "No solution found when resolving"
-    with pytest.raises(AgentError, match="It does not work with what is already installed.") as e:
-        client.ensure({"org": fake_org.url, "context": {"entity_id": "e"}}, lambda _m: None)
-    assert e.value.payload["log"].endswith("build.log")
-    with pytest.raises(AgentError) as e:
-        client.ensure({"org": fake_org.url, "lock_hash": H})
-    assert e.value.status == 422
-    with pytest.raises(AgentError) as e:
-        client.ensure({"org": fake_org.url})
-    assert e.value.status == 400
+    monkeypatch.setattr(cli, "_client", lambda home: client)
+    agent.store.ensure(BuildRequest(H, LOCK))
+    home = ["--home-dir", str(tmp_path / "home")]
+    assert cli.main([*home, "envs", "list"]) == 0
+    assert H[:16] in capsys.readouterr().out
+    assert cli.main([*home, "envs", "pin", H]) == 0
+    assert cli.main([*home, "envs", "gc", "--budget-gb", "0"]) == 0
+    assert "removed 0 environment(s)" in capsys.readouterr().out
 
 
 def test_tokens_for_the_command_line_and_for_spawned_processes(api, agent, fake_org):
@@ -81,27 +74,13 @@ def test_tokens_for_the_command_line_and_for_spawned_processes(api, agent, fake_
     with pytest.raises(AgentError) as e:
         AgentClient(client.url, child, http=http).token("https://other-org.example")
     assert e.value.status == 403
-    with pytest.raises(AgentError) as e:  # a spawned process cannot pin, sign in, or get a run plan
+    with pytest.raises(AgentError) as e:  # a spawned process cannot pin or sign in
         AgentClient(client.url, child, http=http).pin(H)
     assert e.value.status == 403
     source = BrokerTokenSource(AgentClient(client.url, child, http=http), fake_org.url)
     source.access_token()
     source.invalidate()
     assert source.access_token() == "access-1" and fake_org.refreshes == 1
-
-
-def test_run_and_processes(api, fake_org, tmp_path):
-    client, _ = api
-    fake_org.add_context("e", H)
-    out = tmp_path / "out.txt"
-    code = f"import os; open({str(out)!r}, 'w').write(os.environ['TGZR_CONTEXT'])"
-    record = client.run({"org": fake_org.url, "entity_id": "e", "argv": [sys.executable, "-c", code]})
-    assert record["lock_hash"] == H and record["pid"]
-    deadline = time.monotonic() + 30
-    while not out.exists() and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert out.read_text() == "e"
-    assert isinstance(client.processes(), list)
 
 
 def test_managed_clients_list_and_settings(api):
@@ -116,25 +95,6 @@ def test_managed_clients_list_and_settings(api):
     # a client that cannot start (no UI environment, org unreachable) answers with the reason
     r = http.post("/clients/org/start", params={"org": "http://127.0.0.1:9"}, headers=auth)
     assert r.status_code == 500 and r.json()["error"]
-
-
-def test_cli_run_and_envs(api, fake_org, tmp_path, monkeypatch, capsys):
-    client, _ = api
-    monkeypatch.setattr(cli, "_client", lambda home: client)
-    fake_org.add_context("e", H)
-    out = tmp_path / "cli.txt"
-    code = f"import os; open({str(out)!r}, 'w').write(os.environ['TGZR_LOCK_HASH'])"
-    home = ["--home-dir", str(tmp_path / "home")]
-    assert cli.main([*home, "run", "--org", fake_org.url, "--context", "e", "--", sys.executable, "-c", code]) == 0
-    assert out.read_text() == H
-    assert "tgzr: fake build" in capsys.readouterr().err
-    assert cli.main([*home, "envs", "list"]) == 0
-    assert H[:16] in capsys.readouterr().out
-    assert cli.main([*home, "envs", "pin", H]) == 0
-    assert cli.main([*home, "envs", "gc", "--budget-gb", "0"]) == 0
-    assert "removed 0 environment(s)" in capsys.readouterr().out
-    assert cli.main([*home, "run", "--org", fake_org.url, "--context", "nope", "--", "x"]) == 1
-    assert "refused" in capsys.readouterr().err
 
 
 def test_shutdown_is_for_the_command_line_and_needs_a_server(api, agent, fake_org):
@@ -270,32 +230,6 @@ def test_the_agent_writes_only_port_and_pid(tmp_path, memory_keyring):
     assert not (home / "agent" / "instance.json").exists()
 
 
-def test_cli_run_starts_a_dcc_without_a_command(api, agent, fake_org, tmp_path, monkeypatch):
-    """``tgzr run --profile dcc:<name> [-- files]``: the agent probes, builds and
-    launches; argv are the files to open."""
-    from dcc_fakes import FakeLauncher, use_launchers
-
-    out = tmp_path / "dcc.txt"
-
-    class Launching(FakeLauncher):
-        def launch_argv(self, install, bootstrap, files, *, background=False):
-            code = f"import os, sys; open({str(out)!r}, 'w').write(os.environ['TGZR_DCC_SITE'] + '|' + sys.argv[1])"
-            return [sys.executable, "-c", code, *[str(f) for f in files]]
-
-    exe = tmp_path / "fakedcc-5.3" / "fakedcc.exe"
-    exe.parent.mkdir()
-    exe.write_text("")
-    use_launchers(agent, {"fakedcc": Launching({exe: "5.3.0"})})
-    client, _ = api
-    monkeypatch.setattr(cli, "_client", lambda home: client)
-    fake_org.add_context("sh010", H, interpreter="~=5.3.0")
-    home = ["--home-dir", str(tmp_path / "home")]
-    args = [*home, "run", "--org", fake_org.url, "--context", "sh010", "--profile", "dcc:fakedcc", "--", "a.blend"]
-    assert cli.main(args) == 0
-    site, opened = out.read_text().split("|")
-    assert site == str(agent.store.get(H).env_path) and opened == "a.blend"
-
-
 def test_on_windows_the_agent_gets_a_hidden_console_its_children_share(tmp_path, monkeypatch):
     """Not DETACHED_PROCESS: then each console child (a client's python.exe, uv) opens a window."""
     from tgzr.edge.agent import server
@@ -319,7 +253,6 @@ def test_on_windows_the_agent_gets_a_hidden_console_its_children_share(tmp_path,
 
 
 def test_console_python_keeps_any_other_interpreter(tmp_path):
-    from pathlib import Path
 
     from tgzr.edge.agent.server import console_python
 

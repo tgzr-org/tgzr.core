@@ -1,7 +1,7 @@
 # tgzr.libs.telemetry
 
 The one OpenTelemetry setup shared by every tgzr process: the org, the agent,
-the desktop, org clients, reactors and DCC integrations (V3-D28, the V3
+the desktop, org clients, reactors and native apps (V3-D28, the V3
 `observability.md` design).
 
 - Traces, metrics and logs through the OpenTelemetry SDK.
@@ -34,7 +34,7 @@ with tracer.start_as_current_span("tgzr.append"):
 ```
 
 Service names: `tgzr.org`, `tgzr.agent`, `tgzr.client`, `tgzr.reactor.<name>`,
-`tgzr.dcc.blender`. The resource carries `service.name`, `service.version` (the
+`tgzr.edge.native_apps.blender`. The resource carries `service.name`, `service.version` (the
 lockstep version by default) and `tgzr.org.url` when given. **Never** put user
 emails or names in a resource, span, metric or log.
 
@@ -96,7 +96,7 @@ with tracer.start_as_current_span("rule", context=context_from_traceparent(tp)):
 
 subprocess.run(cmd, env=inject_env())  # agent: sets TRACEPARENT
 with tracer.start_as_current_span("bootstrap", context=extract_env()):
-    ...  # DCC bootstrap
+    ...  # a native app's startup
 ```
 
 These always use the W3C format, whatever `OTEL_PROPAGATORS` says. A missing or

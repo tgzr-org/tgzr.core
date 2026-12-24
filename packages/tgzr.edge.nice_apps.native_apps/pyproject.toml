@@ -1,7 +1,7 @@
 [project]
 name = "tgzr.edge.nice_apps.native_apps"
 dynamic = ["version"]
-description = "Native Apps for tgzr.edge.nice_client: run native apps such as DCCs in an entity's context, through plugins members install (V3-D61)"
+description = "Native Apps for tgzr.edge.nice_client: run native apps such as Blender in an entity's context, through plugins members install (V3-D61)"
 readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]

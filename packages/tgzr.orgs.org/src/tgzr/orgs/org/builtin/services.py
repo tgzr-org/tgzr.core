@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Column, Engine, Index, Integer, MetaData, String, Table, delete, insert, select, update
+from sqlalchemy import Column, Engine, Index, Integer, MetaData, String, Table, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.contract.builtins import services as contract

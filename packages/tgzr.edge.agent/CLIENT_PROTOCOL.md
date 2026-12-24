@@ -70,9 +70,8 @@ swaps it for its cookie.
 Paths the desktop navigates to inside the client (deep links):
 
 - `tgzr://<org>/<app>/<page>` -> `/<app>/<page>`
-- `tgzr://<org>/context/<entity id>?run=<dcc>` -> `/_tgzr/context/<entity id>?run=<dcc>`:
-  the client sets the context (`manage/context` user document), starts the DCC
-  via `agent.run` when `run` is given, then redirects to `/`.
+- `tgzr://<org>/context/<entity id>` -> `/_tgzr/context/<entity id>`: the client
+  sets the context (`manage/context` user document), then redirects to `/`.
 
 Any of them with `window=new` in the query opens in a window of its own (the
 rail's Pop out) instead of the main window; the client still gets the same path.
@@ -127,7 +126,7 @@ Besides `/clients/ready|failed|host` and `/tokens/...`, an org client may call
 
 | Endpoint | |
 |---|---|
-| `GET /clients` | `{"clients": [{org, name, state, port, pid, origin, lock_hash, fell_back, message, badge, shown, memory_mb, dcc_sessions, last_used_at}]}`; state: `stopped|starting|running|crashed|failed` |
+| `GET /clients` | `{"clients": [{org, name, state, port, pid, origin, lock_hash, fell_back, message, badge, shown, memory_mb, last_used_at}]}`; state: `stopped|starting|running|crashed|failed` |
 | `POST /clients/{org}/start` | body `{window?: "none"|"browser", reload?: bool, dev_repo?: path, wait?: bool}` -> the client row + `launch_url` |
 | `POST /clients/{org}/stop` | |
 | `POST /clients/{org}/link` | a new `launch_url` |

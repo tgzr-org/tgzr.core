@@ -487,9 +487,9 @@ the requirement for an admin (`<package>[org]==<version>` when the package has a
 A reactor's page gives `uvx --from <package>==<version> <script>`.
 
 **Listed on purpose:** apps and looks are listed by their entry point. Modules, reactors and
-extensions only when the publisher shipped hub data (`CatalogEntry.is_product`): `tgzr.dcc.core`
-holds a module and a service package as side parts. V3-D59 adds one rule: a package holding a module
-or a reactor is never also an extension; its service package is for DCC sessions or scripts.
+extensions only when the publisher shipped hub data (`CatalogEntry.is_product`): a package may hold
+a module or a service package as side parts, left unlisted. V3-D59 adds one rule: a package holding a
+module or a reactor is never also an extension; its service package is for native apps.
 
 tgzr.core's repository tests require hub data, with a title and a tagline, for every package the
 hub lists.

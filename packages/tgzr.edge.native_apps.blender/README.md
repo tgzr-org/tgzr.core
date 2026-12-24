@@ -2,7 +2,7 @@
 
 **Blender for Native Apps** (V3-D61): the native app plugin
 ([tgzr.libs.native_apps](../tgzr.libs.native_apps)) that runs Blender in an entity's context,
-and its **Open in Blender** action. Separate from `tgzr.dcc.blender` (the DCC system).
+and its **Open in Blender** action.
 
 - **Versions:** 4.2 and 4.5 (Python 3.11), 5.3 (Python 3.13). The entity's settings choose one
   (`native_apps.settings`, `apps.blender.version`); the highest is the default.

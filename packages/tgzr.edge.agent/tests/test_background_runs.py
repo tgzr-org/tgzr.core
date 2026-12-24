@@ -1,69 +1,20 @@
-"""Background runs with an entry point (V3-D52): records, logs, results, waiting, restarts."""
+"""Run records (V3-D52): their folders survive an agent restart, unknown runs are refused,
+and the GC trims them."""
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
-from pathlib import Path
 
 import pytest
 from agent_fakes import FakeBuilder
 from tgzr.edge.agent import Agent, TokenBroker
 from tgzr.orgs.connect import MemoryTokenStore, Tokens
 
-H = "b" * 64
-HERE = Path(__file__).parent
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake venv's interpreter is a shell script")
-
-
-def _python(agent: Agent, fake_org, entity: str = "e") -> None:
-    """The fake build has no interpreter: one that runs this Python."""
-    fake_org.add_context(entity, H)
-    agent.ensure_context(fake_org.url, entity, "python")
-    python = agent.store.get(H).python  # type: ignore[union-attr]
-    assert python is not None
-    python.parent.mkdir(parents=True, exist_ok=True)
-    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
-    python.chmod(0o755)
-
-
-ENV = {"PYTHONPATH": os.pathsep.join([str(HERE), os.environ.get("PYTHONPATH", "")])}
-
-
-def _wait(agent: Agent, run_id: str, timeout: float = 30) -> dict:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        record = agent.process(run_id)
-        if record.ended_at is not None:
-            return record.to_json()
-        time.sleep(0.1)
-    raise AssertionError(f"run {run_id} did not end")
-
-
-def test_an_entry_run_records_its_output_result_and_exit_code(agent, fake_org):
-    _python(agent, fake_org)
-    record, _ = agent.run(fake_org.url, "e", "python", ["x", "y"], entry="agent_entries:report", env=ENV)
-    assert record.argv[1:5] == ["-m", "tgzr.orgs.connect.entry", "--entry", "agent_entries:report"]
-    done = _wait(agent, record.id)
-    assert done["exit_code"] == 0 and done["entry"] == "agent_entries:report"
-    assert json.loads(Path(done["result"]).read_text()) == {"lock_hash": H, "argv": ["x", "y"], "entity": "e"}
-    assert f"working on {H}" in Path(done["output"]).read_text()
-
-
-def test_a_failing_entry_ends_with_code_1_and_its_traceback_in_the_output(agent, fake_org):
-    _python(agent, fake_org)
-    record, _ = agent.run(fake_org.url, "e", "python", [], entry="agent_entries:boom", env=ENV)
-    done = _wait(agent, record.id)
-    assert done["exit_code"] == 1
-    assert "RuntimeError: the render failed" in Path(done["output"]).read_text()
-
-
-def test_the_exit_code_survives_an_agent_restart_during_the_run(agent, fake_org, tmp_path):
-    _python(agent, fake_org)
-    record, _ = agent.run(fake_org.url, "e", "python", [], entry="agent_entries:slow", env=ENV)
+def test_a_run_record_survives_an_agent_restart(agent, fake_org, tmp_path):
+    record = agent.spawn_command(fake_org.url, "e", [sys.executable, "-c", "import time; time.sleep(1)"])
     # another agent on the same home (the first one restarted): it never spawned the run
     store = MemoryTokenStore()
     store.save(fake_org.url, Tokens(access_token="tok", expires_at=9e12, refresh_token="r"))
@@ -73,9 +24,13 @@ def test_the_exit_code_survives_an_agent_restart_during_the_run(agent, fake_org,
         builder=FakeBuilder(),
         url="http://127.0.0.1:2",
     )
-    assert other.process(record.id).ended_at is None
-    done = _wait(other, record.id)
-    assert done["exit_code"] == 7 and done["ended_at"]  # written by the entry runner, not by an agent
+    seen = other.process(record.id)
+    assert seen.ended_at is None and seen.entity_id == "e" and seen.argv[0] == sys.executable
+    deadline = time.monotonic() + 30
+    while other.process(record.id).ended_at is None:
+        assert time.monotonic() < deadline, "the run did not end"
+        time.sleep(0.1)
+    agent.wait_all()
 
 
 def test_unknown_runs_and_bad_entries_are_refused(agent, fake_org):

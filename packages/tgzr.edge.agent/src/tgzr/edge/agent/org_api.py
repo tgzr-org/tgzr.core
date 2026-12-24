@@ -1,23 +1,19 @@
-"""The two org calls the agent makes, over HTTP with the broker's token:
+"""The org calls the agent makes, over HTTP with the broker's token:
+``edge_requirements`` (the org clients' UI environments and service connections),
+``org.publisher_policy`` and the optional ``org.attention``.
 
-* ``POST /queries {"query": "environments.context", "params": {...}}``:
-  ``spec_hash``, ``lock_hash``, ``lock_url``, ``interpreter``, ``env``,
-  ``indexes``, ``explain`` (the result of the api.md query envelope);
-* ``GET /locks/{lock_hash}``: the lock's text.
-
-A network failure raises :class:`OrgUnreachable` (the caller may go offline);
-an answer the org refuses raises :class:`OrgRefused` with its detail.
+A network failure raises :class:`OrgUnreachable`; an answer the org refuses raises
+:class:`OrgRefused` with its detail.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
-__all__ = ["ContextAnswer", "OrgApi", "OrgRefused", "OrgUnreachable"]
+__all__ = ["OrgApi", "OrgRefused", "OrgUnreachable"]
 
 
 class OrgUnreachable(Exception):
@@ -28,40 +24,6 @@ class OrgRefused(Exception):
     def __init__(self, message: str, status: int = 0) -> None:
         super().__init__(message)
         self.status = status
-
-
-@dataclass(frozen=True)
-class ContextAnswer:
-    spec_hash: str
-    lock_hash: str
-    lock_url: str = ""
-    interpreter: str = ""
-    env: dict[str, str | None] = field(default_factory=dict[str, "str | None"])
-    indexes: list[str] = field(default_factory=list[str])
-    explain: Any = None
-
-    @classmethod
-    def from_json(cls, data: Mapping[str, Any]) -> ContextAnswer:
-        return cls(
-            spec_hash=str(data["spec_hash"]),
-            lock_hash=str(data["lock_hash"]),
-            lock_url=str(data.get("lock_url") or ""),
-            interpreter=str(data.get("interpreter") or ""),
-            env=dict(data.get("env") or {}),
-            indexes=list(data.get("indexes") or []),
-            explain=data.get("explain"),
-        )
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "spec_hash": self.spec_hash,
-            "lock_hash": self.lock_hash,
-            "lock_url": self.lock_url,
-            "interpreter": self.interpreter,
-            "env": self.env,
-            "indexes": self.indexes,
-            "explain": self.explain,
-        }
 
 
 def _detail(r: httpx.Response) -> str:
@@ -89,48 +51,21 @@ class OrgApi:
         self.invalidate = invalidate
         self.http = http or httpx.Client(timeout=130)  # the org may resolve for up to 120 s
 
-    def _call(
-        self, org: str, method: str, path: str, json_body: Any = None, *, token: str | None = None
-    ) -> httpx.Response:
-        """``token``: use this bearer (a farm job's token, V3-D33) instead of the broker's."""
+    def _call(self, org: str, method: str, path: str, json_body: Any = None) -> httpx.Response:
         url = org.rstrip("/") + path
-        given = token
         for attempt in (1, 2):
-            token = given or self.token(org)
+            token = self.token(org)
             try:
                 r = self.http.request(method, url, json=json_body, headers={"Authorization": f"Bearer {token}"})
             except httpx.TransportError as e:
                 raise OrgUnreachable(f"{org} cannot be reached: {e}") from e
-            if r.status_code == 401 and attempt == 1 and given is None:
+            if r.status_code == 401 and attempt == 1:
                 self.invalidate(org, token)
                 continue
             if r.status_code >= 400:
                 raise OrgRefused(f"{org} refused: {_detail(r)}", r.status_code)
             return r
         raise AssertionError("unreachable")
-
-    def context(self, org: str, params: Mapping[str, Any]) -> ContextAnswer:
-        r = self._call(org, "POST", "/queries", {"query": "environments.context", "params": dict(params)})
-        body = r.json()
-        result = body.get("result", body) if isinstance(body, dict) else body
-        if not isinstance(result, dict) or "lock_hash" not in result:
-            raise OrgRefused(f"{org} gave no lock for this context: {str(result)[:200]}")
-        if not result.get("lock_hash"):
-            # The org could not resolve the spec (uv's message in "error"), or not in time.
-            why = str(result.get("error") or "").strip()
-            profile = result.get("profile") or params.get("profile") or ""
-            raise OrgRefused(
-                f"{org} has no environment for this context ({profile}): "
-                + (
-                    f"its requirements do not resolve:\n{why[:3000]}"
-                    if why
-                    else "it was not resolved in time, try again"
-                )
-            )
-        return ContextAnswer.from_json(result)
-
-    def lock(self, org: str, lock_hash: str, *, token: str | None = None) -> str:
-        return self._call(org, "GET", f"/locks/{lock_hash}", token=token).text
 
     def edge_requirements(self, org: str, params: Mapping[str, Any]) -> dict[str, Any]:
         """The ``edge_requirements`` answer (V3-D22): ``lock_hash``, ``lock_text``, ``conflicts``..."""

@@ -1,4 +1,4 @@
-"""Running reactors (headless-and-farm.md): declarations, heartbeats and health, exports."""
+"""Running reactors (headless.md): declarations, heartbeats and health, exports."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ A = system_principal("test")
 
 def _declare(org, service_id: str, **kw) -> str:
     payload = {
-        "name": "deadline-bridge",
+        "name": "tracker-bridge",
         "package": "acme.bridge",
         "version": "1.2.0",
         "publisher": "platform",
@@ -42,7 +42,7 @@ def test_declarations_need_an_accepted_publisher_and_an_active_service(org):
     org.catch_up()
     with pytest.raises(CommandRejected, match="already declared"):
         _declare(org, sid)
-    row = _rows(org)["deadline-bridge"]
+    row = _rows(org)["tracker-bridge"]
     assert (row.package, row.version, row.placement, row.online, row.seen_at) == (
         "acme.bridge",
         "1.2.0",
@@ -62,29 +62,29 @@ def test_heartbeats_show_the_health_and_only_the_reactors_service_may_send_them(
         other = {"Authorization": f"Bearer {service_token(org, other_sid)}"}
         assert (
             http.post(
-                "/admin/reactors/deadline-bridge/heartbeat", json={"position": 1, "version": "1.2.0"}, headers=own
+                "/admin/reactors/tracker-bridge/heartbeat", json={"position": 1, "version": "1.2.0"}, headers=own
             ).status_code
             == 204
         )
         assert (
-            http.post("/admin/reactors/deadline-bridge/heartbeat", json={"position": 1}, headers=other).status_code
+            http.post("/admin/reactors/tracker-bridge/heartbeat", json={"position": 1}, headers=other).status_code
             == 403
         )
         assert http.post("/admin/reactors/nobody/heartbeat", json={"position": 1}, headers=own).status_code == 403
-        row = _rows(org)["deadline-bridge"]
+        row = _rows(org)["tracker-bridge"]
         assert row.online and row.running_version == "1.2.0" and row.position == 1
         assert row.behind == org.store.max_position() - 1
         org.commands.execute(A, "org.Reactor", "remove", {}, rid)
         org.catch_up()
         assert (
-            http.post("/admin/reactors/deadline-bridge/heartbeat", json={"position": 2}, headers=own).status_code == 403
+            http.post("/admin/reactors/tracker-bridge/heartbeat", json={"position": 2}, headers=own).status_code == 403
         )
-    assert "deadline-bridge" not in _rows(org)
+    assert "tracker-bridge" not in _rows(org)
 
 
 def test_exports_run_the_declared_version_with_the_reactors_settings():
     run = ReactorRun(
-        name="deadline-bridge",
+        name="tracker-bridge",
         package="acme.bridge",
         version="1.2.0",
         org_url="https://org.example",
@@ -101,17 +101,17 @@ def test_exports_run_the_declared_version_with_the_reactors_settings():
         "run",
     ]
     compose = export(run, "compose")
-    assert "tgzr-reactor-deadline-bridge:" in compose and 'TGZR_REACTOR_CLIENT_ID: "bridge-client"' in compose
+    assert "tgzr-reactor-tracker-bridge:" in compose and 'TGZR_REACTOR_CLIENT_ID: "bridge-client"' in compose
     assert "env_file:" in compose and "SECRET=" not in compose.replace("TGZR_REACTOR_CLIENT_SECRET=<", "")
     systemd = export(run, "systemd")
     assert (
         "ExecStart=/usr/bin/env uvx --index https://pkgs.example/simple --from acme.bridge==1.2.0 acme.bridge run"
         in systemd
     )
-    assert "EnvironmentFile=/etc/tgzr-reactor-deadline-bridge.env" in systemd and "Restart=on-failure" in systemd
+    assert "EnvironmentFile=/etc/tgzr-reactor-tracker-bridge.env" in systemd and "Restart=on-failure" in systemd
     winsw = export(run, "winsw")
     assert (
-        "<id>tgzr-reactor-deadline-bridge</id>" in winsw
+        "<id>tgzr-reactor-tracker-bridge</id>" in winsw
         and '<env name="TGZR_REACTOR_ORG_URL" value="https://org.example"/>' in winsw
     )
     with pytest.raises(ValueError, match="unknown format"):

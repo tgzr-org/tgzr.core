@@ -41,7 +41,7 @@ def chapter_map(s: SlideContext) -> None:
             h,
             icon="laptop",
             sub="OrgSession",
-            info="NiceApps, DCC plugins, scripts, reactors and other orgs: every one talks to the org over "
+            info="NiceApps, native apps, scripts, reactors and other orgs: every one talks to the org over "
             "HTTP only, through tgzr.orgs.connect.OrgSession, typed by the modules' contracts.",
         ),
         Node(
@@ -67,7 +67,7 @@ def chapter_map(s: SlideContext) -> None:
             sub="contract + server",
             accent=True,
             info="Built-in modules (org, entities, access, settings, links...) and installed ones (tasks, "
-            "messages, jobs...): aggregates, command handlers, queries, projections, reactions, pages.",
+            "messages, directory...): aggregates, command handlers, queries, projections, reactions, pages.",
         ),
         Node(
             "store",
@@ -179,8 +179,7 @@ def what_org(s: SlideContext) -> None:
             "`tgzr.orgs.org`: one Python service (FastAPI, NiceGUI admin UI)",
             "One append-only event log, in SQLite or PostgreSQL",
             "Projections: tables built from the log, rebuildable",
-            "Built-in modules: `org`, `entities`, `access`, `settings`, "
-            "`environments`, `links`, `edge_requirements`, `user_documents`",
+            "Built-in modules: `org`, `entities`, `access`, `settings`, `links`, `edge_requirements`, `user_documents`",
             "Other modules load only from trusted publishers",
         ],
         dev=[
@@ -201,7 +200,7 @@ def modules(s: SlideContext) -> None:
         "Modules",
         subtitle="Contract-first packages that add a domain under one namespace",
         used=[
-            "Each feature is a module: `tasks`, `messages`, `jobs`, `directory`",
+            "Each feature is a module: `tasks`, `messages`, `directory`",
             'The operator installs it: `modules install "pkg[org]"`',
             "The hub advertises modules; it does not install them (V3-D42)",
             "Apps name the modules they need: `tasks>=1,<2` (V3-D40)",
@@ -520,7 +519,7 @@ def session_slide(s: SlideContext) -> None:
             "`tgzr.orgs.connect`: one client for every kind of caller",
             "People: `OrgConnection` (PKCE, tokens in the OS keyring)",
             "Services: `ClientCredentials.for_org(...)`",
-            "Scripts run by the agent: `script.current.session`",
+            "Code in a native app: `script.current.session`",
             "Typed: the payload is validated before it is sent",
             "Retries only what is safe: queries, keyed commands",
         ],
@@ -902,7 +901,7 @@ SLIDES = [
         title="The org, from the outside in",
         render=chapter_map,
         steps=3,
-        notes="The map of the chapter. **Clients** (NiceApps, DCC plugins, scripts, reactors, other orgs) only "
+        notes="The map of the chapter. **Clients** (NiceApps, native apps, scripts, reactors, other orgs) only "
         "ever talk HTTP to the **API**: command and query envelopes, an SSE stream of events, problem documents "
         "for errors. The API hands commands to the **modules**' handlers, and every change becomes an **event** "
         "appended to the org's one log, in SQLite or PostgreSQL.\n\n"
@@ -926,8 +925,8 @@ SLIDES = [
         "`pyproject.toml`, lockfile, `.env`, secrets and data) lives in a volume, so installed modules persist "
         "and stay pinned. Production servers run on Linux (V3-D31).\n\n"
         "**Built-in modules** are always loaded and their namespaces are reserved: `org` (members, services, module "
-        "changes, the publisher policy, reactor declarations), `entities`, `access`, `settings`, `environments` "
-        "(inherited Python requirements and locks), `links`, `edge_requirements` (the apps desktops need) and "
+        "changes, the publisher policy, reactor declarations), `entities`, `access`, `settings`, "
+        "`links`, `edge_requirements` (the apps desktops need) and "
         "`user_documents` (per-member app documents synced across machines).\n\n"
         "Other modules are installed by the operator (`tgzr.orgs.org modules install`), and loaded only if their "
         "`publisher` is one of the org's **trusted publishers** and the package came from that publisher's "
@@ -945,7 +944,7 @@ SLIDES = [
         "built **contract first** (V3-D10, module API 2, V3-D30):\n\n"
         "- `contract.py` holds what clients need: the event models, the payload, params and result models, and "
         "typed `CommandRef` / `QueryRef` handles. It imports only pydantic and `tgzr.orgs.contract`, so NiceApps, "
-        "reactors and DCC plugins depend on the base package and call the module typed, without the org.\n"
+        "reactors and code inside native apps depend on the base package and call the module typed, without the org.\n"
         "- `server.py` defines `module = Module(...)` with the aggregates, handlers, projections, reactions and "
         "pages. Its dependencies go in the `[org]` extra; the org installs `pkg[org]`. It imports only from "
         "`tgzr.orgs.org.modules`.\n\n"
@@ -1062,8 +1061,8 @@ SLIDES = [
         notes="`tgzr.orgs.connect.OrgSession` is the one client of the org API. It takes the org's URL and a "
         "**token source**: `OrgConnection` for a person (PKCE sign-in and refresh, tokens in the OS keyring), "
         "`ClientCredentials.for_org(url, client_id, secret)` for a service (an org-issued credential `tgzr-svc-...` "
-        "is exchanged at `POST /services/token`, V3-D55), `StaticToken` for tests. A script started by the agent "
-        "(`tgzr run`) uses `tgzr.orgs.connect.script.current.session`, acting as the member through the agent's "
+        "is exchanged at `POST /services/token`, V3-D55), `StaticToken` for tests. Code started by the agent "
+        "(inside a native app) uses `tgzr.orgs.connect.script.current.session`, acting as the member through the agent's "
         "token broker; a NiceApp gets its session from the client.\n\n"
         "With a `CommandRef` the payload is validated before anything is sent; with a `QueryRef` the result is "
         "parsed into the contract's result type. Every error answer is raised as `ProblemError` (`code`, "
@@ -1095,7 +1094,7 @@ SLIDES = [
         "(`TGZR_ORG_ACCESS_SEED`, each tuple written once) is `org:self#member@*` and "
         "`org:self#admin@group:admins#member`. Admins review every relation and permission on the admin UI's "
         "Access page; `/me` lists the caller's groups and relations.\n\n"
-        "**Services** (reactors, integrations, farm hosts) are principals holding credentials the org issues "
+        "**Services** (reactors, integrations) are principals holding credentials the org issues "
         "(V3-D55), granted relations like a member (`org:self#reactor@service:<client id>`); chapter 6 covers "
         "them. In module code, `ctx.member_id` names the calling member, "
         "and `ctx.module.member_names`, `active_members` and `group_members` answer questions about people.",

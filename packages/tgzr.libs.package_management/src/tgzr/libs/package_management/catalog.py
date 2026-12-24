@@ -588,7 +588,7 @@ class CatalogEntry(BaseModel):
     def is_product(self) -> bool:
         """Listed by the hub: an app or a look always; an org module or a reactor only when its
         publisher wrote hub data to advertise it (V3-D42): a library can hold a module as a side
-        part (``tgzr.dcc.core``) without being one."""
+        part (an org module with a service package) without being one."""
         if self.installable:
             return True
         return self.has_hub_data and any(k in PRODUCT_KINDS for k in self.kinds)
@@ -681,7 +681,7 @@ def build_entry(
     distribution = info.name
     readme = info.first("description")
     kinds = list(dict.fromkeys(kind for group, kind in KIND_GROUPS.items() if info.entry_points.get(group)))
-    if Kind.ORG_MODULE in kinds or Kind.REACTOR in kinds:  # its services are for DCCs or scripts (V3-D59)
+    if Kind.ORG_MODULE in kinds or Kind.REACTOR in kinds:  # its services are for native apps or scripts (V3-D59)
         kinds = [k for k in kinds if k is not Kind.EXTENSION]
 
     def prefixed(rel):
@@ -703,7 +703,7 @@ def build_entry(
         services_required=dict(hub.services.requires),
         actions=dict(hub.actions),
         action_contexts=dict(hub.action_contexts),
-        # No title given: the package name as published ("tgzr.dcc.core"), not its last word
+        # No title given: the package name as published ("tgzr.libs.naming"), not its last word
         # ("Core", "Utils" tell users nothing).
         title=hub.title or _readme_title(readme, distribution) or distribution,
         tagline=hub.tagline or info.first("summary"),

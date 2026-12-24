@@ -4,7 +4,7 @@ An org admin creates a secret (``secrets.Secret.create``), rotates its value
 (``set_value``) and deletes it; who may read the value is granted on the secret itself
 (``access.grant`` on ``secret:<id>``, relation ``user``)::
 
-    value = session.query(reveal_secret, {"name": "render-farm-s3"}).value
+    value = session.query(reveal_secret, {"name": "render-storage-s3"}).value
 
 A module's model names a secret with :data:`SecretRef`; module code on the org reads its value
 with ``ctx.module.secret(name)``::

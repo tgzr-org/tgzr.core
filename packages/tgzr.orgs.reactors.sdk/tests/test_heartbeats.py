@@ -1,4 +1,4 @@
-"""A declared reactor's heartbeats (headless-and-farm.md "Running reactors")."""
+"""A declared reactor's heartbeats (headless.md "Running reactors")."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class Beats:
 
 def test_heartbeats_report_the_position_and_survive_failures():
     reactor = Reactor("bridge")
-    settings = SimpleNamespace(name="deadline-bridge", reactor_version="1.2.0", heartbeat_seconds=0.01)
+    settings = SimpleNamespace(name="tracker-bridge", reactor_version="1.2.0", heartbeat_seconds=0.01)
     checkpoint = SimpleNamespace(position=41)
     session, done = Beats(fail_first=True), threading.Event()
     t = threading.Thread(target=_heartbeat_loop, args=(reactor, settings, session, checkpoint, done), daemon=True)
@@ -31,4 +31,4 @@ def test_heartbeats_report_the_position_and_survive_failures():
     done.set()
     t.join(2)
     assert not t.is_alive()
-    assert session.calls[0] == ("deadline-bridge", 41, "1.2.0") and len(session.calls) >= 3
+    assert session.calls[0] == ("tracker-bridge", 41, "1.2.0") and len(session.calls) >= 3

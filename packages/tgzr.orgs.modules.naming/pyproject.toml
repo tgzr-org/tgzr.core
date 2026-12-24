@@ -1,7 +1,7 @@
 [project]
 name = "tgzr.orgs.modules.naming"
 dynamic = ["version"]
-description = "tgzr.orgs.org module: naming, entity <-> path for folders, files and DCC scenes, with schemes contributed by modules and chosen per top-level entity (V3-D64)"
+description = "tgzr.orgs.org module: naming, entity <-> path for folders, files and native apps' scenes, with schemes contributed by modules and chosen per top-level entity (V3-D64)"
 readme = "README.md"
 requires-python = ">=3.10"  # the contract runs inside native apps too (V3-D61); [org] needs 3.12
 license-files = ["LICENSE"]

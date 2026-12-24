@@ -1,13 +1,12 @@
-"""``app.context.agent`` (client API 3): what an app asks of the local agent.
+"""``app.context.agent``: what an app asks of the local agent.
 
 Wraps :class:`tgzr.edge.agent.client.AgentClient` (the per-process secret the
 agent gave this client at spawn, ``TGZR_AGENT_URL`` / ``TGZR_AGENT_SECRET``)
 for this client's org::
 
     agent = app.context.agent
-    agent.run(app.context.entity, "python", ["-c", "print('hello')"])
-    agent.environments()                       # the environment store
-    agent.context(app.context.entity, "python")  # the org's answer: lock hash, env, explain
+    agent.environments()   # the environment store (the org clients' UI environments)
+    agent.processes()      # the runs the agent started
 
 The protocol with the agent is ``tgzr.edge.agent``'s ``CLIENT_PROTOCOL.md``.
 """
@@ -16,7 +15,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from tgzr.edge.agent.client import AgentClient, AgentError
@@ -33,7 +32,7 @@ class AgentUnavailable(AgentError):
 
 
 def host_target() -> dict[str, str]:
-    """This computer's target, as the ``environments.context`` query takes it."""
+    """This computer's Python target (version and platform), as the org's edge requirements take it."""
     from tgzr.edge.agent.agent import host_target as agent_target
 
     return {**agent_target(), "python_version": f"{sys.version_info.major}.{sys.version_info.minor}"}
@@ -51,7 +50,7 @@ class ClientAgent:
     def __init__(self, client: AgentClient, org_url: str, session: ClientSession | None = None) -> None:
         self.client = client
         self.org_url = org_url
-        self.session = session  # for context(): the org answers it
+        self.session = session
 
     @classmethod
     def from_env(cls, org_url: str, environ: Mapping[str, str] | None = None) -> ClientAgent | None:
@@ -61,57 +60,9 @@ class ClientAgent:
         except AgentError:
             return None
 
-    # -- client API 3 ----------------------------------------------------------------
-
-    def run(
-        self,
-        entity: EntityRef | str | None,
-        profile: str = "python",
-        argv: Sequence[str] = (),
-        *,
-        cwd: str | None = None,
-        env: Mapping[str, str] | None = None,
-        dcc: str | None = None,
-        background: bool = False,
-        entry: str | None = None,
-    ) -> dict[str, Any]:
-        """Start ``argv`` in ``entity``'s environment for ``profile`` (detached).
-        Returns the agent's process record (``id``, ``pid``, ``note``...).
-
-        For a ``dcc:`` profile ``argv`` are files to open; ``background`` starts
-        the DCC without its window. ``entry`` (``package.module:function``,
-        V3-D52) is called inside the DCC after its plugins load, or instead of a
-        command in the ``python`` profile. Follow the run with :meth:`process`."""
-        entity_id = _entity_id(entity)
-        if entity_id is None:
-            raise ValueError("pick a context first: run needs an entity")
-        body = {
-            "org": self.org_url,
-            "entity_id": entity_id,
-            "profile": profile,
-            "argv": list(argv),
-            "cwd": cwd,
-            "env": dict(env or {}),
-            "dcc": dcc,
-            "background": background,
-            "entry": entry,
-            "detach": True,
-        }
-        return self.client.run(body)
-
     def environments(self) -> list[dict[str, Any]]:
         """The agent's environment store (hash, kind, size, pinned, last used...)."""
         return self.client.environments()
-
-    def context(self, entity: EntityRef | str | None, profile: str = "python") -> Any:
-        """The org's ``environments.context`` answer for this computer
-        (``EnvContextResult``: lock hash, env, requirements, explain)."""
-        from tgzr.orgs.contract.builtins import environments
-
-        if self.session is None:
-            raise AgentUnavailable("no org session to ask the context")
-        params = {"entity_id": _entity_id(entity), "profile": profile, "target": host_target()}
-        return self.session.query(environments.context, params)
 
     def processes(self) -> list[dict[str, Any]]:
         return self.client.processes()

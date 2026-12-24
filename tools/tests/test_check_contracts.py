@@ -41,7 +41,7 @@ def _package(root: Path, dist: str, contract: str | None = None) -> None:
 def test_discovery_selects_contract_and_module_packages(tmp_path: Path):
     _package(tmp_path, "tgzr.orgs.contract")
     _package(tmp_path, "tgzr.orgs.modules.tasks", contract="file")
-    _package(tmp_path, "tgzr.orgs.modules.jobs", contract="package")
+    _package(tmp_path, "tgzr.orgs.modules.messages", contract="package")
     _package(tmp_path, "tgzr.orgs.modules.directory")
     _package(tmp_path, "tgzr.orgs.org", contract="file")
     _package(tmp_path, "tgzr.libs.nice")
@@ -52,7 +52,7 @@ def test_discovery_selects_contract_and_module_packages(tmp_path: Path):
     assert found == {
         "tgzr.orgs.contract": "tgzr.orgs.contract",
         "tgzr.orgs.modules.directory": None,
-        "tgzr.orgs.modules.jobs": "tgzr.orgs.modules.jobs.contract",
+        "tgzr.orgs.modules.messages": "tgzr.orgs.modules.messages.contract",
         "tgzr.orgs.modules.tasks": "tgzr.orgs.modules.tasks.contract",
     }
     assert [t.distribution for t in cc.discover(tmp_path)] == sorted(found)

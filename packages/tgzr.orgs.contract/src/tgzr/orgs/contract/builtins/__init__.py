@@ -5,7 +5,7 @@
 - :mod:`.links`: links between orgs (V3-D25, cross-org.md);
 - :mod:`.secrets`: named secret values, granted per secret (V3-D62).
 
-Later milestones add entities, access, environments and links. The org
+Later milestones added entities, access and links. The org
 binds its builtin handlers to these handles, so clients and the org cannot
 drift.
 """

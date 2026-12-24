@@ -1,4 +1,4 @@
-"""Built-in ``org`` module: reactor declarations and health (headless-and-farm.md
+"""Built-in ``org`` module: reactor declarations and health (headless.md
 "Running reactors").
 
 * ``org.Reactor``: ``Declared {name, package, version, publisher, placement,

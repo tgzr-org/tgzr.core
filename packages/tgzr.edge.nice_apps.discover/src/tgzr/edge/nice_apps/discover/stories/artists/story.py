@@ -12,7 +12,7 @@ from pathlib import Path
 from nicegui import ui
 
 from ...deck import Slide, SlideContext, Story
-from ..kit import TAG_CSS, card, cover, journey, listing, tagline, try_it, versus, window_with_panel
+from ..kit import TAG_CSS, card, cover, journey, listing, tagline, try_it, versus
 
 
 def welcome(s: SlideContext) -> None:
@@ -31,18 +31,6 @@ def morning(s: SlideContext) -> None:
         ],
     )
     tagline(s, "No paths to remember, no versions to check: pick the task, the rest follows.", step=5)
-
-
-def in_blender(s: SlideContext) -> None:
-    s.title("Your task, inside Blender")
-    window_with_panel(
-        s,
-        "Blender",
-        "cube",
-        "TGZR",
-        [("check", "Your task"), ("link", "Open in TGZR"), ("tree", "Switch task")],
-    )
-    tagline(s, "The right Blender, with your task's tools. Your file remembers its task.", step=3)
 
 
 def messages(s: SlideContext) -> None:
@@ -125,14 +113,6 @@ STORY = Story(
             steps=5,
             notes="Open TGZR: badges tell you what is new (messages, tasks). Pick your task in the context picker "
             "or the Entity Browser. Open Blender from there: it starts in that task's context.",
-        ),
-        Slide(
-            title="Your task, inside Blender",
-            render=in_blender,
-            steps=3,
-            notes="TGZR picks the Blender version the task asks for and installs the task's tools in it, without "
-            "touching what Blender ships. A TGZR menu shows your task, opens TGZR, switches task. Saved files "
-            "remember their task; if a file needs other tools, TGZR offers to restart Blender with them.",
         ),
         Slide(
             title="Talk about the work, right on the work",

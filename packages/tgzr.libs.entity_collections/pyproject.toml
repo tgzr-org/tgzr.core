@@ -3,7 +3,7 @@ name = "tgzr.libs.entity_collections"
 dynamic = ["version"]
 description = "Entity collections and views on clients, without UI: typed contents, the level editor, views, their services and a fake org for tests (V3-D66)"
 readme = "README.md"
-requires-python = ">=3.10"  # runs inside DCCs and native apps: their embedded Python (V3-D61)
+requires-python = ">=3.10"  # runs inside native apps: their embedded Python (V3-D61)
 license-files = ["LICENSE"]
 dependencies = [
     "pydantic>=2.7",

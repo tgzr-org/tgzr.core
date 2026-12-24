@@ -1,14 +1,14 @@
-"""tgzr.libs.naming: entity <-> path for folders, files and DCC scenes (V3-D64, naming.md).
+"""tgzr.libs.naming: entity <-> path for folders, files and native apps' scenes (V3-D64, naming.md).
 
 - :class:`NamingScheme` (entry point group ``tgzr.naming.schemes``) and the ``default``
   scheme (:class:`DefaultScheme`): pure functions of an entity's chain.
 - :class:`Naming`: over an org session, a top-level entity's scheme from settings
   (``naming.scheme``); ``folder``, ``file``, ``entity_of``, ``scene_path``,
   ``entity_of_scene``, ``check``.
-- :class:`NamingService`: the same for NiceApps, scripts and DCCs (service package).
+- :class:`NamingService`: the same for NiceApps, scripts and native apps (service package).
 - :mod:`tgzr.libs.naming.testing`: a fake org tree and round trips for any scheme.
 
-Python 3.10 and up, no UI toolkit: it runs inside DCCs and native apps.
+Python 3.10 and up, no UI toolkit: it runs inside native apps.
 """
 
 from ._version import __version__ as __version__

@@ -1,7 +1,7 @@
 # tgzr.libs.entity_collections
 
 Entity collections and entity views on clients (V3-D66), over an org session: scripts, native
-apps, DCCs, reactors and NiceApps. The org side is
+apps, reactors and NiceApps. The org side is
 [tgzr.orgs.modules.entity_collections](../tgzr.orgs.modules.entity_collections).
 
 Blocking, Python 3.10 and up, no UI toolkit. In a NiceApp, call it from a thread

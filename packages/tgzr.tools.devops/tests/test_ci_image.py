@@ -22,7 +22,7 @@ def test_find_repo_from_inside_and_outside(tmp_path):
 def test_every_check_is_defined_and_the_defaults_leave_out_the_long_ones():
     checks = ci.build_checks(REPO)
     assert set(checks) == set(ci.CHECKS)
-    assert "audit" not in ci.DEFAULT_CHECKS and "blender" not in ci.DEFAULT_CHECKS
+    assert "audit" not in ci.DEFAULT_CHECKS
     assert checks["test"].env == {"TGZR_REQUIRE_PG": "1"}
     assert checks["test"].commands == [["uv", "run", "pytest", "-m", "not slow", "-q"]]
     slow = ci.build_checks(REPO, slow=True, require_pg=False, pg_url="postgresql://x")["test"]
@@ -30,10 +30,10 @@ def test_every_check_is_defined_and_the_defaults_leave_out_the_long_ones():
 
 
 def test_checks_to_run():
-    assert _checks_to_run([], slow=False, blender=False, audit=False) == list(ci.DEFAULT_CHECKS)
-    assert _checks_to_run(["lint"], slow=True, blender=True, audit=True) == ["lint", "blender", "audit", "test-slow"]
+    assert _checks_to_run([], slow=False, audit=False) == list(ci.DEFAULT_CHECKS)
+    assert _checks_to_run(["lint"], slow=True, audit=True) == ["lint", "audit", "test-slow"]
     with pytest.raises(ci.CiError, match="unknown checks"):
-        _checks_to_run(["nope"], slow=False, blender=False, audit=False)
+        _checks_to_run(["nope"], slow=False, audit=False)
 
 
 def test_run_checks_stops_at_the_first_failure_unless_keep_going():
@@ -61,21 +61,10 @@ def test_the_ci_command_fails_with_exit_code_1(monkeypatch):
     assert exc.value.code == 1 and ran == ["lint"]
 
 
-def test_blender_archive_and_checksums():
-    assert ci.blender_archive("5.3.0", "Linux") == "blender-5.3.0-linux-x64.tar.xz"
-    assert ci.blender_archive("5.3.0", "Windows") == "blender-5.3.0-windows-x64.zip"
-    with pytest.raises(ci.CiError, match="--blender"):
-        ci.blender_archive("5.3.0", "Darwin")
-    sums = "abc  blender-5.3.0-linux-x64.tar.xz\nDEF *blender-5.3.0-windows-x64.zip\n"
-    assert ci.expected_sha256(sums, "blender-5.3.0-windows-x64.zip") == "def"
-    with pytest.raises(ci.CiError, match="not listed"):
-        ci.expected_sha256(sums, "other.zip")
-
-
 def test_the_local_image_needs_the_org_and_its_workspace_dependencies():
     names = [p.name for p in image.local_closure(REPO)]
     assert "tgzr.orgs.org" in names and "tgzr.orgs.eventstore" in names and "tgzr.orgs.contract" in names
-    assert not any(n.startswith(("tgzr.edge.", "tgzr.dcc.")) for n in names)  # no desktop, no DCC
+    assert not any(n.startswith("tgzr.edge.") for n in names)  # no desktop
 
 
 def test_a_released_image_plan_matches_the_release_workflow():

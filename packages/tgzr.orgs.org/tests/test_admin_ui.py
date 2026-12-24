@@ -153,7 +153,6 @@ async def test_callback_signs_in_and_shows_overview(env):
         "directory",
         "edge_requirements",
         "entities",
-        "environments",
         "links",
         "org",
         "secrets",
@@ -519,7 +518,7 @@ async def test_entities_page_sets_and_resets_settings(tmp_path, issuer, first_pa
 
 
 async def test_services_page_shows_the_reactors_health(env):
-    """headless-and-farm.md: heartbeats shown in the admin UI."""
+    """headless.md: heartbeats shown in the admin UI."""
     from org_conftest import add_service, service_client_id
     from tgzr.orgs.contract.builtins.reactors import ReactorHeartbeat
     from tgzr.orgs.org.auth import Principal

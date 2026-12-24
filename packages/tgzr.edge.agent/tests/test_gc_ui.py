@@ -25,19 +25,18 @@ def _age(store: EnvStore, lock_hash: str, days: float) -> None:
     (info.path / "env.json").write_text(json.dumps(data))
 
 
-def test_gc_keeps_in_use_pinned_recent_and_ui(tmp_path):
+def test_gc_keeps_pinned_recent_and_ui(tmp_path):
     store = EnvStore(tmp_path / "envs", builder=FakeBuilder())
     for n in range(1, 7):
         store.ensure(BuildRequest(h(n), LOCK))
     for n in (1, 2, 3, 4, 5):
         _age(store, h(n), 40 + n)  # older than ENV_KEEP_DAYS; 5 is the oldest
     store.pin(h(2))
-    result = collect(store, in_use={h(1)}, ui={h(3)}, budget_gb=0)
-    assert result.kept[h(1)] == ["in use"]
+    result = collect(store, ui={h(3)}, budget_gb=0)
     assert result.kept[h(2)] == ["pinned"]
     assert result.kept[h(3)] == ["UI environment"]
     assert result.kept[h(6)] == ["recent"]
-    assert result.removed == [h(5), h(4)]  # least recently used first
+    assert result.removed == [h(5), h(4), h(1)]  # least recently used first
     assert store.get(h(4)) is None and not store.folder(h(4)).exists()
 
 

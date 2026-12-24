@@ -1,7 +1,7 @@
 # tgzr.libs.plugins
 
 Plugins discovered through one entry-point group (V3-D50). It depends on `packaging` only, so it
-also runs inside a DCC's embedded Python without bringing uv, httpx, pydantic or tomlkit.
+also runs inside a native app's embedded Python without bringing uv, httpx, pydantic or tomlkit.
 
 - `Plugin`, `PluginManager`: a host declares a plugin type and a manager for one entry-point group.
   An entry point may give a plugin instance, a plugin class, a list of these, or a callable

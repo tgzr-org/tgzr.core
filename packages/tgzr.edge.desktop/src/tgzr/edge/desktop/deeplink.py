@@ -1,8 +1,7 @@
 """``tgzr://`` deep links (desktop.md "Deep links").
 
 * ``tgzr://<org>/<app>/<page>``: open a page of an org's client;
-* ``tgzr://<org>/context/<entity id>[?run=<dcc>]``: select a context and
-  optionally start a DCC in it;
+* ``tgzr://<org>/context/<entity id>``: select a context;
 * ``tgzr://<org>``: just show the org.
 
 Any of them takes ``?window=new``: the org opens in its own window (a pop-out)
@@ -49,7 +48,6 @@ class DeepLink:
     app: str = ""
     page: str = ""
     entity_id: str = ""
-    run: str = ""
     new_window: bool = False  # ?window=new: open in its own window
 
     def org_url(self, known: Iterable[str] = ()) -> str:
@@ -66,8 +64,7 @@ class DeepLink:
             path = "/" + urllib.parse.quote(self.app, safe="")
             return path + ("/" + urllib.parse.quote(self.page, safe="/") if self.page else "")
         if self.kind == "context":
-            path = "/_tgzr/context/" + urllib.parse.quote(self.entity_id, safe="")
-            return path + ("?" + urllib.parse.urlencode({"run": self.run}) if self.run else "")
+            return "/_tgzr/context/" + urllib.parse.quote(self.entity_id, safe="")
         return "/"
 
 
@@ -85,8 +82,7 @@ def parse_link(link: str) -> DeepLink:
     if segments[0] == "context":
         if len(segments) != 2:
             raise DeepLinkError(f"expected tgzr://<org>/context/<entity id>, got {link!r}")
-        run = (query.get("run") or [""])[0]
-        return DeepLink(parts.netloc, "context", entity_id=segments[1], run=run, new_window=new_window)
+        return DeepLink(parts.netloc, "context", entity_id=segments[1], new_window=new_window)
     return DeepLink(parts.netloc, "page", app=segments[0], page="/".join(segments[1:]), new_window=new_window)
 
 

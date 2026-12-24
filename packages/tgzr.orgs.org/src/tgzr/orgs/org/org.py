@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -162,10 +163,6 @@ class Org:
         for builtin in BUILTIN_MODULES:
             self.commands.module_context(builtin.namespace).org = self
         self.edge_requirements = EdgeRequirementsService(settings, self.registry)
-        # Environment specs and locks (V3-D18/D19); resolver injectable for tests.
-        from tgzr.orgs.org.builtin.environments import EnvironmentsService
-
-        self.environments = EnvironmentsService(self, settings, self.registry)
         # Org membership (D52), reloaded as soon as the members projection moves.
         self.member_book = MemberBook(self.read_engine)
         self.projections.get(MEMBERS_PROJECTION).on_advance.append(self.member_book.refresh)
@@ -190,16 +187,7 @@ class Org:
         from tgzr.orgs.org.live import LiveHub
 
         self.live = LiveHub(f"{settings.name}:{settings.pg_schema}", self.engine)
-        # Farm job tokens (V3-D33), signed with the org's own key.
-        from tgzr.orgs.org.job_tokens import JobTokens, load_or_create_key
-
-        signing = settings.job_signing_key.get_secret_value() if settings.job_signing_key else None
-        self.job_tokens = JobTokens(
-            load_or_create_key(signing, Path(settings.project_dir) / "secrets" / "job_signing_key"),
-            issuer=(settings.public_url or f"tgzr-org:{settings.name}").rstrip("/"),
-            ttl_hours=settings.job_token_hours,
-        )
-        from tgzr.orgs.org.service_tokens import ServiceTokens
+        from tgzr.orgs.org.service_tokens import ServiceTokens, load_or_create_key
 
         signing = settings.service_signing_key.get_secret_value() if settings.service_signing_key else None
         self.service_tokens = ServiceTokens(
@@ -215,7 +203,6 @@ class Org:
             members=self.members,
             links=self.link_book,
         )
-        self.authenticator.job_tokens = self.job_tokens
         self.authenticator.service_tokens = self.service_tokens
         self.authenticator.service_claim_check = self._check_supervised
         # Relation-based access (V3-D16/17): the closure index is kept by the
@@ -233,6 +220,7 @@ class Org:
         self._bindings: tuple[int, Bindings] | None = None
         self.commands.access_check = self._access_check
         self.pages.access_check = self._access_check
+        self.queries.access = self
         self.blobs = None
         if settings.blob_store == "local":
             self.blobs = LocalBlobStore(settings.blob_dir, settings.max_blob_bytes)

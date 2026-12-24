@@ -7,9 +7,8 @@
 ``/modules/{ns}``               one module: commands, queries, pages (allowed or not)
 ``/modules/{ns}/pages/{name}``  a module page: a remote_ui document, ``RemoteRenderer``
 ``/modules/{ns}/run/{kind}/{name}``  run a query or a command with a pydantic_ui form
-``/environments``               the context's environment specs per profile, the
-                                effective spec, its lock and ``explain``; edit or
-                                clear a spec, refresh the locks; the agent's store
+``/environments``               this computer's environments (the agent's store: the
+                                org clients' UI environments)
 ``/access``                     who has access to the current entity; grant, revoke
 ``/blobs``                      the org's blob store and its links (``org:blobs:read``)
 ``/org_relations``              the relations on ``org:self`` and the permissions they
@@ -50,7 +49,7 @@ from tgzr.edge.nice_client.ui_env import Phase, UserPackages
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 from tgzr.libs.nice.tools.themes import ThemeEditor, ThemeSwitcher
-from tgzr.orgs.contract.builtins import access, blobs, entities, environments
+from tgzr.orgs.contract.builtins import access, blobs, entities
 from tgzr.orgs.contract.builtins import org as org_contract
 
 __all__ = ["ManagePreferences", "ThemeDocument", "build_app", "entity_object"]
@@ -60,9 +59,6 @@ class ActionsDocument(BaseModel):
     """The ``manage/actions`` user document: the actions this user switched off (V3-D58)."""
 
     disabled: list[str] = Field(default_factory=list[str])
-
-
-PROFILES = ("python", "launchers")  # always listed on the Environments page; others come from the specs
 
 
 class ThemeDocument(BaseModel):
@@ -477,12 +473,12 @@ def build_app() -> NiceApp:
             return "allowed" if flag else "denied"
 
         ui.label("Pages").classes("text-lg mt-4")
-        for p in m.get("pages", []):
+        for p in m["pages"]:
             if p["allowed"]:
                 ui.link(p["name"], app.url(f"/modules/{namespace}/pages/{p['name']}")).mark(f"page-{p['name']}")
             else:
                 ui.label(f"{p['name']} (denied)").classes("opacity-60")
-        if not m.get("pages"):
+        if not m["pages"]:
             ui.label("none").classes("opacity-60")
 
         ui.label("Commands").classes("text-lg mt-4")
@@ -566,115 +562,17 @@ def build_app() -> NiceApp:
 
     @app.page("/environments", title="Environments")
     async def environments_page() -> None:
-        s = rt().require_session()
-        entity = rt().context.entity
-        entity_id = entity.id if entity else None
-        ui.label("Environments").classes("text-2xl")
-        ui.label(f"Context: {entity.label if entity else 'the org (no context picked)'}").mark("env-context")
-        ok, specs = await rt().fetch(s.q, environments.specs, {"entity_id": entity_id})
-        if not ok:
-            return
-        profiles = list(dict.fromkeys([*PROFILES, *(r.profile for r in specs)]))
-        selected = {"profile": profiles[0]}
-        body = ui.column().classes("w-full gap-2").mark("env-body")
-
-        async def show() -> None:
-            profile = selected["profile"]
-            own = next((r.spec for r in specs if r.profile == profile), None)
-            body.clear()
-            with body:
-                ui.label("This level's spec").classes("text-lg")
-                if own is None:
-                    ui.label("None: everything is inherited.").classes("opacity-60").mark("env-no-spec")
-
-                async def save(value: environments.EnvSpec) -> None:
-                    if not value.indexes:
-                        # The form gives an empty list for "not set", but [] means "no index at
-                        # all" and every resolution would fail; None inherits the org's indexes.
-                        value = value.model_copy(update={"indexes": None})
-                    try:
-                        await io(
-                            s.c,
-                            environments.set_spec,
-                            {"entity_id": entity_id, "profile": profile, "spec": value.model_dump(mode="json")},
-                        )
-                    except QueryFailed as e:
-                        ui.notify(f"Not saved: {e}", type="negative")
-                        return
-                    ui.notify("Spec saved: the locks are resolved again.", type="positive")
-                    ui.navigate.reload()
-
-                async def clear() -> None:
-                    try:
-                        await io(s.c, environments.clear_spec, {"entity_id": entity_id, "profile": profile})
-                    except QueryFailed as e:
-                        ui.notify(f"Not cleared: {e}", type="negative")
-                        return
-                    ui.navigate.reload()
-
-                with ui.expansion("Edit the spec", value=own is None).classes("w-full").mark("env-edit"):
-                    PydanticForm(own or environments.EnvSpec, on_submit=save).mark("env-spec-form")
-                    if own is not None:
-                        ui.button("Clear this level's spec", on_click=clear).props("flat color=negative").mark(
-                            "env-clear"
-                        )
-
-                async def refresh() -> None:
-                    try:
-                        await io(s.c, environments.refresh, {"entity_id": entity_id, "profile": profile})
-                    except QueryFailed as e:
-                        ui.notify(f"Not refreshed: {e}", type="negative")
-                        return
-                    ui.notify("Refresh asked: new locks are resolved.", type="positive")
-
-                ui.button("Refresh the locks", icon="refresh", on_click=refresh).props("outline").mark("env-refresh")
-
-                ui.label("Effective environment on this computer").classes("text-lg mt-2")
-                try:
-                    answer = await io(_context, profile)
-                except (QueryFailed, OrgUnavailable) as e:
-                    ui.label(f"Cannot resolve: {e}").classes("text-negative").mark("env-context-error")
-                    return
-                except NotSignedIn:
-                    rt().signed_out()
-                    return
-                ui.label(f"Lock: {answer.lock_hash or 'none'}").mark("env-lock")
-                if answer.error:
-                    ui.label(answer.error).classes("text-negative").mark("env-error")
-                ui.label(f"Interpreter: {answer.interpreter or 'the default'}")
-                ui.label(f"Requirements: {', '.join(answer.requirements) or 'none'}").mark("env-requirements")
-                ui.label("Explain").classes("text-lg mt-2")
-                rows = [
-                    {
-                        "package": e.package,
-                        "requirement": e.requirement or "",
-                        "steps": "; ".join(f"{st.label}: {st.op} {st.requirement} ({st.effect})" for st in e.steps),
-                    }
-                    for e in answer.explain
-                ]
-                _table(rows, ["package", "requirement", "steps"], "env-explain")
-
-        def _context(profile: str) -> Any:
-            from tgzr.edge.nice_client.agent import host_target
-
-            return s.q(environments.context, {"entity_id": entity_id, "profile": profile, "target": host_target()})
-
-        async def pick_profile(e: Any) -> None:
-            selected["profile"] = e.value
-            await show()
-
-        ui.toggle(profiles, value=profiles[0], on_change=pick_profile).mark("env-profiles")
-        await show()
-
+        ui.label("This computer's environments").classes("text-2xl")
         agent = rt().agent
-        if agent is not None:
-            ui.label("This computer's environments").classes("text-lg mt-4")
-            try:
-                envs = await io(agent.environments)
-            except Exception as e:  # noqa: BLE001 - the agent is optional here
-                ui.label(f"The agent cannot list them: {e}").classes("opacity-60")
-            else:
-                _table(envs, ["hash", "kind", "size_mb", "pinned", "last_used"], "env-store")
+        if agent is None:
+            ui.label("This client was not started by the agent: no environment store.").classes("opacity-60")
+            return
+        try:
+            envs = await io(agent.environments)
+        except Exception as e:  # noqa: BLE001 - the agent is optional here
+            ui.label(f"The agent cannot list them: {e}").classes("opacity-60")
+        else:
+            _table(envs, ["hash", "size_mb", "pinned", "last_used"], "env-store")
 
     # -- access -------------------------------------------------------------------------
 
@@ -984,7 +882,10 @@ def build_app() -> NiceApp:
         next_row.set_visibility(False)
 
         async def follow() -> None:
-            state, why = await io(env.next_state)
+            try:
+                state, why = await io(env.next_state)
+            except OrgUnavailable as e:
+                state, why = "unavailable", str(e)
             next_row.set_visibility(state != "none")
             spinner.set_visibility(state == "building")
             restart_button.set_visibility(state == "ready")
@@ -996,7 +897,10 @@ def build_app() -> NiceApp:
             elif state == "failed":
                 next_label.set_text(f"They could not be installed: {why}")
                 next_label.classes("text-negative")
-            timer.active = state == "building"
+            elif state == "unavailable":
+                next_label.set_text(f"Cannot follow the installation: {why}")
+                next_label.classes("text-negative")
+            timer.active = state in ("building", "unavailable")
 
         timer = ui.timer(2.0, follow, active=False)
         await follow()  # back on the page after a change

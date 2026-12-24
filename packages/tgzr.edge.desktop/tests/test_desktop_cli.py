@@ -14,8 +14,8 @@ def test_agent_subcommands_are_dispatched(monkeypatch):
 
     monkeypatch.setattr(agent_cli, "main", lambda argv: seen.append(argv) or 7)
     assert cli.main(["--home-dir", "H", "envs", "list"]) == 7
-    assert cli.main(["run", "--org", "u", "--context", "e", "--", "x"]) == 7
-    assert seen == [["--home-dir", "H", "envs", "list"], ["run", "--org", "u", "--context", "e", "--", "x"]]
+    assert cli.main(["signin", "--org", "u"]) == 7
+    assert seen == [["--home-dir", "H", "envs", "list"], ["signin", "--org", "u"]]
     # The policy commands too (V3-D26): an unmanaged home approves publishers, or names its org.
     seen.clear()
     assert cli.main(["approve", "https://pkgs.example/simple"]) == 7
@@ -84,9 +84,9 @@ def test_deep_links():
     page = parse_link("tgzr://acme.tgzr.net/tasks/mine")
     assert (page.host, page.kind, page.app, page.page) == ("acme.tgzr.net", "page", "tasks", "mine")
     assert page.client_path() == "/tasks/mine"
-    ctx = parse_link("tgzr://localhost:8000/context/ent-42?run=blender")
-    assert (ctx.kind, ctx.entity_id, ctx.run) == ("context", "ent-42", "blender")
-    assert ctx.client_path() == "/_tgzr/context/ent-42?run=blender"
+    ctx = parse_link("tgzr://localhost:8000/context/ent-42")
+    assert (ctx.kind, ctx.entity_id) == ("context", "ent-42")
+    assert ctx.client_path() == "/_tgzr/context/ent-42"
     assert ctx.org_url(["http://localhost:8000", "https://b.example"]) == "http://localhost:8000"
     assert page.org_url([]) == "https://acme.tgzr.net"
     # An unknown loopback host: a development org on this machine, plain http.
@@ -99,8 +99,8 @@ def test_deep_links():
     assert not page.new_window and not ctx.new_window
     assert parse_link("tgzr://acme.tgzr.net?window=new").new_window
     assert parse_link("tgzr://acme.tgzr.net/tasks/mine?window=new").new_window
-    newctx = parse_link("tgzr://a/context/e1?run=blender&window=new")
-    assert newctx.new_window and newctx.client_path() == "/_tgzr/context/e1?run=blender"
+    newctx = parse_link("tgzr://a/context/e1?window=new")
+    assert newctx.new_window and newctx.client_path() == "/_tgzr/context/e1"
     for bad in ("https://acme/x", "tgzr:///x", "tgzr://a/context", "tgzr://a/context/1/2"):
         with pytest.raises(DeepLinkError):
             parse_link(bad)
@@ -109,8 +109,8 @@ def test_deep_links():
 def test_with_path_keeps_the_launch_token():
     assert with_path("http://127.0.0.1:5/?launch=T", "/tasks/mine") == "http://127.0.0.1:5/tasks/mine?launch=T"
     assert (
-        with_path("http://127.0.0.1:5/?launch=T", "/_tgzr/context/e?run=blender")
-        == "http://127.0.0.1:5/_tgzr/context/e?run=blender&launch=T"
+        with_path("http://127.0.0.1:5/?launch=T", "/tasks/mine?tab=open")
+        == "http://127.0.0.1:5/tasks/mine?tab=open&launch=T"
     )
 
 

@@ -1,5 +1,5 @@
-"""Chapter 6 of the Tech Deep Dive: Automation (reactors, farm jobs, orchestrators, the
-Deadline adapter)."""
+"""Chapter 6 of the Tech Deep Dive: Automation (reactors, service credentials, supervision,
+dead letters)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from nicegui import ui
 
 from ...deck import Slide, SlideContext
 from ..kit import line
-from .dkit import Edge, Node, chapter, code, concept, diagram, points, split
+from .dkit import Edge, Node, chapter, concept, diagram, split
 
 
 def _table(
@@ -46,8 +46,8 @@ def divider(s: SlideContext) -> None:
         s,
         6,
         "Automation",
-        "Processes that react to the org's events, and jobs that run on a render farm.",
-        ["reactors", "service credentials", "dead letters", "farm jobs", "job tokens", "orchestrators", "Deadline"],
+        "Processes that react to the org's events and call its commands, exactly once in effect.",
+        ["reactors", "rules", "idempotency keys", "service credentials", "supervisors", "dead letters"],
     )
 
 
@@ -379,325 +379,12 @@ def running(s: SlideContext) -> None:
         ],
         dev=[
             "`TGZR_REACTOR_ORG_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`",
-            "`tgzr reactors enroll --org URL --name render-01`",
+            "`tgzr reactors enroll --org URL --name server-01`",
             "`tgzr reactors supervise --org URL`",
             "`tgzr.orgs.org reactors export --format systemd`",
             "Supervised: `TGZR_REACTOR_TOKEN_FILE`, no secret",
         ],
     )
-
-
-# -- 8. farm jobs -----------------------------------------------------------------------------
-
-
-def farm_jobs(s: SlideContext) -> None:
-    concept(
-        s,
-        "Farm jobs",
-        subtitle="A job is an entry point in a lock hash (V3-D52), recorded as events by the org",
-        used=[
-            "Submit a render from Blender, an app or a script",
-            "Follow it anywhere: `jobs.list`, `jobs.get`, events",
-            "A re-run uses the same environment",
-            "Cancel from the org, whatever the farm",
-        ],
-        built=[
-            "`tgzr.orgs.modules.jobs`: farm-neutral",
-            "Attempt fencing: an older attempt is refused",
-            "Throttled: one `Progressed` per 30 s, one `Alive` a minute",
-            "**Job token** (V3-D33): signed by the org, one job",
-            "Watchdog: no sign for 600 s means failed, 'lost'",
-        ],
-        dev=[
-            "`jobs.submit_job` with `jobs.SubmitJob(...)`",
-            "`jobs.job_token` for the farm node",
-            "Node: `start_job`, `progress_job`, `heartbeat`",
-            "`record_output`, `complete_job`, `fail_job`",
-            "Keys `<job id>:<attempt>:<seq>`: retries apply once",
-        ],
-    )
-
-
-# -- 9. a job's life ---------------------------------------------------------------------------
-
-
-def job_life(s: SlideContext) -> None:
-    s.title("A job's life")
-    w, h = 250, 110
-    diagram(
-        s,
-        [
-            Node(
-                "submitted",
-                "Submitted",
-                160,
-                260,
-                w,
-                h,
-                sub="submit_job",
-                icon="download",
-                info="jobs.Job.Submitted: entity, farm, job_type, profile, lock_hash, entry, params, submitted_by "
-                "and caused_by. Checked with jobs:submit on the job's entity.",
-            ),
-            Node(
-                "queued",
-                "Queued",
-                610,
-                260,
-                w,
-                h,
-                sub="farm id",
-                icon="cloud",
-                info="The farm adapter records the farm's own id (Deadline's job id) with record_external_id.",
-            ),
-            Node(
-                "started",
-                "Started",
-                1060,
-                260,
-                w,
-                h,
-                sub="attempt, node",
-                icon="spark",
-                accent=True,
-                info="jobs.Job.Started for each attempt, with its node. Commands carrying an older attempt are "
-                "refused from now on: 'stale attempt 2 (current 3)'.",
-            ),
-            Node(
-                "running",
-                "Running",
-                1510,
-                260,
-                w,
-                h,
-                sub="progress",
-                icon="chart",
-                info="progress {attempt, percent, message} and heartbeat {attempt}: accepted every time, kept at "
-                "most once per 30 s (Progressed) and once a minute (Alive). record_output emits OutputProduced.",
-            ),
-            Node(
-                "cancelled",
-                "Cancelled",
-                610,
-                560,
-                w,
-                h,
-                sub="cancel_job",
-                icon="lock",
-                step=2,
-                info="jobs:cancel on the job's entity. A cancelled job never starts again.",
-            ),
-            Node(
-                "failed",
-                "Failed",
-                1060,
-                560,
-                w,
-                h,
-                sub="reason",
-                icon="bell",
-                step=2,
-                info="fail {attempt, reason, logs_ref}. A failed job may start again with a higher attempt: "
-                "the farm's retry.",
-            ),
-            Node(
-                "completed",
-                "Completed",
-                1510,
-                560,
-                w,
-                h,
-                sub="outputs",
-                icon="check",
-                step=2,
-                info="complete {attempt, exit_code, outputs_ref, outputs}. Final: later commands are refused "
-                "('job ... is completed').",
-            ),
-            Node(
-                "watchdog",
-                "Watchdog",
-                1060,
-                830,
-                w,
-                h,
-                sub="600 s silent",
-                icon="eye",
-                step=3,
-                info="python -m tgzr.orgs.modules.jobs.watchdog, a service with org:self#reactor. jobs.lost lists "
-                "the jobs it would fail; a node coming back later is fenced out.",
-            ),
-        ],
-        [
-            Edge("submitted", "queued", "farm id"),
-            Edge("queued", "started", "start"),
-            Edge("started", "running", "progress"),
-            Edge("queued", "cancelled", "cancel", step=2),
-            Edge("running", "failed", "fail", step=2),
-            Edge("running", "completed", "complete", step=2),
-            Edge("failed", "started", "attempt + 1", step=2, dashed=True),
-            Edge("watchdog", "failed", "lost", step=3),
-        ],
-    )
-
-
-# -- 10. submitting ---------------------------------------------------------------------------
-
-SUBMIT = """
-from tgzr.orgs.connect import idempotency_key_for
-from tgzr.orgs.modules.jobs import contract as jobs
-result = ctx.session.command(  # in a BlenderPlugin
-    jobs.submit_job,
-    jobs.SubmitJob(
-        entity_id=ctx.entity.id,
-        farm="deadline",
-        job_type="blender.render",
-        profile="dcc:blender",
-        lock_hash=ctx.lock_hash,  # the artist's exact environment
-        entry="tgzr.dcc.blender.example:render",
-        params={"file": blend_file, "frames": "1-100"},
-    ),
-    idempotency_key=idempotency_key_for("render", ctx.entity.id,
-                                        blend_file),
-)
-"""
-
-
-def submitting(s: SlideContext) -> None:
-    split(
-        s,
-        "Submitting a job",
-        [
-            "From a Blender plugin: `ctx.lock_hash` is the session's environment",
-            "`entry` runs on the node, in that lock: the node has the artist's plugins",
-            "`params` is small JSON, **no personal data**: events cannot be erased",
-            "Then `jobs.job_token` gives the submitter a token for the node",
-        ],
-        SUBMIT,
-        caption="after tgzr.dcc.blender.example.submit_render",
-        left_w=560,
-        size=26,
-        code_size=18,
-    )
-
-
-# -- 11. pipelines ----------------------------------------------------------------------------
-
-
-def pipelines(s: SlideContext) -> None:
-    s.title("Pipelines: jobs chained by orchestrators")
-    s.text("V3-D56 and V3-D57", 160, 185, 1600, size=30, align="center", classes="opacity-70")
-    diagram(
-        s,
-        [
-            Node(
-                "export",
-                "Export job",
-                160,
-                270,
-                sub="record_output",
-                icon="cube",
-                info="Each output as it is produced: record_output {attempt, key, data} emits jobs.Job.OutputProduced. "
-                "data is a reference (16 KiB at most), not the data. 100 meshes: 100 next jobs, as it goes.",
-            ),
-            Node(
-                "orch",
-                "Orchestrator",
-                820,
-                270,
-                sub="a reactor",
-                icon="tree",
-                accent=True,
-                info="Follows jobs.Job events and decides the next steps from the results. Studios write their own; "
-                "the export job knows nothing of the steps after it.",
-            ),
-            Node(
-                "lock",
-                "Farm lock",
-                1480,
-                270,
-                sub="farm: true",
-                icon="lock",
-                step=2,
-                info="An orchestrator has no DCC: it asks the org with farm=True, a dcc: profile and dcc_version. The "
-                "org resolves with the probe an enrolled host reported and answers a lock_hash.",
-            ),
-            Node(
-                "hosts",
-                "Farm hosts",
-                1480,
-                640,
-                sub="report-dccs",
-                icon="laptop",
-                step=2,
-                info="Enrolled hosts report their DCC installs (version, Python target, bundled packages) at enroll, "
-                "when their supervisor starts and with 'tgzr reactors report-dccs'. org.host_dccs lists them.",
-            ),
-            Node(
-                "next",
-                "Next job",
-                820,
-                640,
-                sub="caused_by",
-                icon="spark",
-                step=3,
-                info="submit_job with caused_by=<job id> and the idempotency key after:<job id>:<output key>: a "
-                "redelivered event or a retried attempt submits nothing twice.",
-            ),
-            Node(
-                "farm",
-                "Farm",
-                160,
-                640,
-                sub="Deadline pools",
-                icon="cloud",
-                step=3,
-                info="A job targets one DCC version; the farm's pools route it to nodes that have it. A node whose DCC "
-                "does not match the lock's header refuses it.",
-            ),
-        ],
-        [
-            Edge("export", "orch", "OutputProduced"),
-            Edge("orch", "lock", "query", step=2, both=True),
-            Edge("hosts", "lock", "DCC probes", step=2),
-            Edge("orch", "next", "submit_job", step=3),
-            Edge("next", "farm", "submitted", step=3),
-        ],
-    )
-
-
-# -- 12. Deadline ----------------------------------------------------------------------------
-
-DEADLINE = """
-from tgzr.farm.deadline.submit import DeadlineWebService, submit
-
-web = DeadlineWebService("http://deadline:8081")
-deadline_id = submit(session, job_id, web, pool="gpu")
-
-# Deadline runs, on the worker:
-#   tgzr run --org ORG --context ENTITY --profile dcc:blender
-#       --lock HASH --background --entry ENTRY
-#       --env TGZR_JOB_FRAMES=<STARTFRAME>-<ENDFRAME> -- FILE
-# with TGZR_JOB_TOKEN, TGZR_JOB_ID, TGZR_ORG in its environment
-"""
-
-
-def deadline(s: SlideContext) -> None:
-    s.title("The Deadline adapter")
-    points(
-        s,
-        [
-            "`tgzr.farm.deadline`: a **CommandLine** job per tgzr job",
-            "`tgzr-deadline install-plugin <repository>`: the event plugin",
-            "It reports starts, heartbeats, completion, failure",
-            "Workers: `tgzr --headless`, an unmanaged home",
-            "`tgzr envs ensure --lock`: the environment, ahead",
-        ],
-        x=160,
-        y=230,
-        w=620,
-        size=26,
-    )
-    code(s, DEADLINE, 820, 230, 940, step=2, size=19, caption="tgzr.farm.deadline.submit")
 
 
 SLIDES = [
@@ -706,39 +393,30 @@ SLIDES = [
         render=divider,
         steps=2,
         notes="""
-This chapter covers the two ways work happens **without a person clicking**: reactors, which react to what
-happens on an org, and farm jobs, which run batch work on render nodes.
+This chapter covers how work happens **without a person clicking**: reactors, which react to what happens
+on an org.
 
 A **reactor** is an external process. It is installed nowhere: it authenticates to the org as a *service*,
 follows the event log over Server-Sent Events and calls module commands through the public API, exactly like
 the desktop does. The SDK (`tgzr.orgs.reactors.sdk`) gives the loop, the checkpoint, automatic idempotency keys,
 retries and dead letters; you write rules.
-
-A **farm job** is "an entry point in a lock hash" (V3-D52): what to run, in which exact environment, for which
-entity. The farm-neutral `jobs` module records its life as events; a farm manager such as Deadline schedules
-it; a farm node runs it with a token that acts for the submitter on that job only.
-
-The two meet in **orchestrators** (V3-D56): reactors that follow job events and submit the next jobs of a
-pipeline, with environments the org resolves for the farm from what the farm hosts reported (V3-D57).
 """,
     ),
     Slide(
         title="Automation at a glance",
         render=chapter_map,
-        steps=4,
+        steps=3,
         notes="""
 Hover a box for its role.
 
 - **Step 1, the org.** It owns the event log and runs module commands. Nothing in this chapter is a special
-  channel: reactors, farm adapters and nodes all use the org's public HTTP API.
+  channel: reactors use the org's public HTTP API, like the desktop.
 - **Step 2, reactors.** A reactor reads `GET /events/stream` and calls `POST /commands`. It runs on a server of
   the studio, next to the org (`placement: org`) or on an enrolled machine (`placement: lan`), where
   `tgzr reactors supervise` starts it with a short service token and restarts it when it stops.
-- **Step 3, jobs.** The `jobs` module is a record, not a scheduler: the farm manager schedules. The Deadline
-  adapter turns a tgzr job into a Deadline CommandLine job; on the node, `tgzr run --lock <hash> --entry ...`
-  runs the job's function in the environment it was submitted with.
-- **Step 4, the helpers.** An orchestrator is a reactor that follows `jobs.Job` events and submits the next
-  jobs. The watchdog is a small service that fails jobs that stopped giving signs of life.
+- **Step 3, around it.** The reactor's identity is a **service** of the org, with its own relations. A
+  supervisor next to the org (`placement: org`) starts the reactors and mints their tokens. Events a rule keeps
+  failing on are parked as **dead letters**, for a person to retry or drop.
 """,
     ),
     Slide(
@@ -857,132 +535,6 @@ to the org and mints the tokens. For `lan`, a person with `org:self#reactor_host
 the reactors with a token file (`TGZR_REACTOR_TOKEN_FILE`), refreshes it, restarts them with a backoff and
 follows new versions. No secret reaches a supervised reactor. With `TGZR_REACTOR_NAME` set, the SDK posts
 heartbeats; `tgzr.orgs.org reactors list` shows each reactor's version, events behind, online or offline.
-""",
-    ),
-    Slide(
-        title="Farm jobs",
-        render=farm_jobs,
-        steps=3,
-        notes="""
-**A job** says what to run (`job_type`, `entry`, `params`), in which environment (`profile`, `lock_hash`) and
-for which entity. Because the lock hash names an exact, immutable environment (chapter 7), a re-run of a job
-runs with the same packages, and a node runs the artist's own plugins.
-
-**The module is farm-neutral.** `tgzr.orgs.modules.jobs` records the life of a job as events and enforces its
-rules; it does not schedule anything. Permissions are checked on the job's entity: `jobs:submit` and
-`jobs:cancel` for contributors, `jobs:read` for viewers, `jobs:run` (the farm commands) for contributors, org
-admins and services with `org:self#reactor`.
-
-**Attempts and fencing.** Each farm command carries an `attempt`. A command of an older attempt is refused
-(`stale attempt 2 (current 3)`). A failed job may start again with a higher attempt (the farm's retry); a
-completed or cancelled one may not.
-
-**Throttling.** Progress and heartbeats are always accepted, but only one `Progressed` per job per 30 s and one
-`Alive` per minute become events: the log is not flooded by chatty nodes.
-
-**Job tokens (V3-D33).** `jobs.token` gives the submitter, and only the submitter, a JWT signed by the org. It
-acts as the submitter, for that one job's farm commands and for `GET /locks/{hash}`, until the job is finished;
-it runs no queries. Events from the node carry the submitter as actor and `app = job:<id>`. Hand it to the farm
-as an environment variable, never a refresh token.
-""",
-    ),
-    Slide(
-        title="A job's life",
-        render=job_life,
-        steps=3,
-        notes="""
-The job's event stream is its lifecycle; apps follow it with `@app.on_org_events("jobs.Job")`, reactors with a
-rule on these event types.
-
-1. **Submitted** (`submitted_by`, `caused_by`), then **ExternalIdRecorded** when the farm adapter has queued it.
-2. **Started** for each attempt, with its node: the hook for "tell the owner's team it is running".
-3. While it runs: **Progressed** and **Alive** (throttled), and **OutputProduced** for each output.
-4. It ends **Completed** (`exit_code`, `outputs_ref`, `outputs`), **Failed** (`reason`, `logs_ref`) or
-   **Cancelled**.
-
-The dashed arrow is the farm's retry: a failed job can start again with attempt + 1, and everything the old
-attempt sends afterwards is refused. The **watchdog** (`python -m tgzr.orgs.modules.jobs.watchdog --org URL
---client-id ID --client-secret-file F`) runs as a service and fails running jobs that gave no sign for
-`--silent-for` seconds (default 600) with `reason="lost: ..."`; `jobs.lost` lists them. A node that comes back
-later is fenced out (`job ... is failed`).
-
-Node-side commands should carry idempotency keys like `<job id>:<attempt>:<seq>`, so a retried HTTP call is
-applied once. Logs and large outputs are references (a storage path), never event data, and messages hold no
-personal data: events cannot be erased.
-""",
-    ),
-    Slide(
-        title="Submitting a job",
-        render=submitting,
-        steps=2,
-        notes="""
-This is the reference Blender plugin's `submit_render` (`tgzr.dcc.blender.example`), with the farm set to
-Deadline.
-
-- `ctx.session` is an `OrgSession` acting as the artist (tokens from the local agent's broker).
-- `ctx.lock_hash` is the environment Blender runs in. The node will build exactly that environment (`tgzr envs
-  ensure --lock`) and run the same plugins: what renders on the farm is what the artist had.
-- `entry` names a function (V3-D52). On the node, `tgzr run --entry tgzr.dcc.blender.example:render
-  --background` starts Blender without its window, loads the plugins, calls `render(runtime)` and exits with
-  its return code.
-- `idempotency_key_for(...)` turns the parts into a stable key: clicking twice, or a retried HTTP call, submits
-  one job.
-- `params` is small JSON and lands in events, which are never erased: no personal data there.
-
-After submitting, `session.query(jobs.job_token, {"id": job_id})` returns the job token to hand to the farm.
-Inside a job, `tgzr.orgs.connect.script.current.session` acts with that token (`TGZR_JOB_TOKEN`) and
-`current.job_id` names the job, so the job's own code can call `record_output`.
-""",
-    ),
-    Slide(
-        title="Pipelines: jobs chained by orchestrators",
-        render=pipelines,
-        steps=3,
-        notes="""
-**V3-D56.** A pipeline (export meshes from Blender, build a USD stage, render it) is **one job per step**, each
-in its own environment. No helper runs other environments from inside a job. An **orchestrator** is a reactor
-that follows the jobs' events and submits the next jobs: choreography, not a central workflow engine. The export
-job knows nothing about what comes after it; each studio composes its pipeline in one place.
-
-- Outputs arrive **as they are produced**: `record_output {attempt, key, data}` emits `OutputProduced`, so a job
-  exporting 100 meshes triggers 100 next jobs as it goes, not after the last. The same key with the same data
-  is a no-op; other data under a recorded key is refused. Data is small JSON: 16 KiB per output, 64 KiB for a
-  job's `outputs`.
-- The orchestrator submits with `caused_by=<job id>` (the chain shows) and the key `after:<job id>:<output key>`:
-  a retried attempt re-emits the same keys and submits nothing twice.
-- Outputs of an attempt that later fails stay facts; the orchestrator sees the attempt and decides per job type.
-
-**V3-D57.** The orchestrator has no DCC, yet the next job needs a `dcc:blender` lock. It asks
-`environments.context` with `farm: true`, the profile and a `dcc_version`; the org resolves with the newest
-report of that version from an **enrolled host** (its Python target and bundled packages). Hosts report at
-`tgzr reactors enroll`, when `tgzr reactors supervise` starts and with `tgzr reactors report-dccs`;
-`org.host_dccs` lists the catalog. An unknown version is refused with the versions the farm has.
-""",
-    ),
-    Slide(
-        title="The Deadline adapter",
-        render=deadline,
-        steps=2,
-        notes="""
-`tgzr.farm.deadline` is the first farm adapter. It has two halves.
-
-**Submit.** `submit(session, job_id, DeadlineWebService(url), pool=...)` reads the job from the org and posts a
-Deadline **CommandLine** job running `tgzr run` with the job's org, entity, profile and lock hash, plus
-`--background`, `--entry` and the frames when the job has them. `file` and `frames` default to the job's
-`params`. The job's token, id and org go in the Deadline job's environment (`TGZR_JOB_TOKEN`, `TGZR_JOB_ID`,
-`TGZR_ORG`). Deadline's id is recorded on the tgzr job (`record_external_id`).
-
-**Report.** The TGZR event plugin (`tgzr-deadline install-plugin <repository>`, then enabled in Deadline Monitor)
-reports each start (a new attempt), heartbeats during Deadline's house cleaning, completion and failure, with
-the job's token. Its logic, `tgzr.farm.deadline.events`, uses the standard library only, because it runs in
-Deadline's own Python.
-
-**Workers.** A worker runs `tgzr --headless` on an unmanaged home with approved indexes (`tgzr managed-by none`,
-`tgzr approve <index>`). With `TGZR_JOB_TOKEN` set and no member signed in, the agent fetches the job's lock with
-the job token and picks the DCC install matching the lock's `# target:` header; `tgzr envs ensure --org <org>
---lock <hash>` can build it as a pre-task step.
-
-Another farm needs the same two halves: a submit helper and something that reports the job's life.
 """,
     ),
 ]

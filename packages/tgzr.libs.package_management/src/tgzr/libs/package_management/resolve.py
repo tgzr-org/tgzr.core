@@ -23,16 +23,13 @@ import re
 import subprocess
 import sys
 import tempfile
-import zipfile
-from base64 import urlsafe_b64encode
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
-from packaging.version import InvalidVersion, Version
 from tgzr.libs.package_management.uv import run, uv_executable
 
 _PY_VERSION = re.compile(r"^3\.\d{1,2}(\.\d{1,3})?$")
@@ -292,7 +289,7 @@ class LockFile:
     """A pip-compatible requirements file with hashes, for one target.
 
     ``text`` starts with a comment header (format, spec hash, target, indexes,
-    provided set, uv version), then one entry per package (``name==version``
+    uv version), then one entry per package (``name==version``
     and its ``--hash`` lines). ``lock_hash`` is the sha256 of
     :func:`normalize_lock` of the text, which leaves out the header lines that
     do not change what gets installed (spec hash, uv version): two specs
@@ -302,9 +299,8 @@ class LockFile:
     text: str
     lock_hash: str
     target: Target
-    pins: dict[str, str]  # canonical name -> version (provided packages excluded)
+    pins: dict[str, str]  # canonical name -> version
     indexes: tuple[str, ...] = ()
-    provided: dict[str, str] = field(default_factory=dict)
     spec_hash: str = ""
     uv_version: str = ""
 
@@ -356,35 +352,12 @@ def _uv_version() -> str:
     return res.stdout.strip().removeprefix("uv ").split(" ", 1)[0] if res.returncode == 0 else ""
 
 
-def placeholder_wheel(folder: Path, name: str, version: str) -> Path:
-    """A metadata-only ``name-version-py3-none-any.whl`` (V3-D57): it lets uv resolve a
-    DCC's bundled package at its version without the index carrying it. No dependencies:
-    what the DCC bundles works inside it. Never installed (provided names leave the lock)."""
-    dist = re.sub(r"[-_.]+", "_", canonicalize_name(name))
-    info = f"{dist}-{version}.dist-info"
-    files = {
-        f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
-        f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: tgzr-placeholder\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
-    }
-    record = []
-    for path, content in files.items():
-        digest = urlsafe_b64encode(hashlib.sha256(content.encode()).digest()).rstrip(b"=").decode()
-        record.append(f"{path},sha256={digest},{len(content.encode())}")
-    files[f"{info}/RECORD"] = "\n".join([*record, f"{info}/RECORD,,"]) + "\n"
-    wheel = folder / f"{dist}-{version}-py3-none-any.whl"
-    with zipfile.ZipFile(wheel, "w") as z:
-        for path, content in files.items():
-            z.writestr(path, content)
-    return wheel
-
-
 def compile_lock(
     requirements: Sequence[Requirement | str],
     target: Target,
     *,
     indexes: Sequence[str] = (),
     constraints: Sequence[Requirement | str] = (),
-    provided: Mapping[str, str] | None = None,
     spec_hash: str = "",
     find_links: Sequence[str] = (),
     timeout: float | None = 120.0,
@@ -396,16 +369,10 @@ def compile_lock(
       ``find_links`` alone is for local wheel folders.
     * ``constraints`` go to ``--constraint``: they narrow versions but never
       add a package.
-    * ``provided`` (name -> version) are distributions the interpreter already
-      has (a DCC's bundled packages): pinned with ``--constraint`` at their
-      version, then removed from the lock, since they must never be installed.
-      The index need not carry those versions: each one is offered to uv as a
-      placeholder wheel (:func:`placeholder_wheel`, ``--find-links``, V3-D57).
 
     Raises :class:`ResolutionError` with uv's message when the set does not
     resolve (or uv fails or times out), :class:`UvNotFound` without uv.
     """
-    provided = {canonicalize_name(k): v for k, v in (provided or {}).items()}
     reqs = [r if isinstance(r, Requirement) else Requirement(r) for r in requirements]
     for r in reqs:
         if r.url:
@@ -419,7 +386,6 @@ def compile_lock(
         f"# spec-hash: {spec_hash}",
         f"# target: {target.python_version} {target.python_platform}",
         f"# indexes: {' '.join(indexes)}",
-        "# provided: " + " ".join(f"{k}=={v}" for k, v in sorted(provided.items())),
         f"# uv-version: {uv_version}",
     ]
     body: list[str] = []
@@ -444,23 +410,13 @@ def compile_lock(
         cmd += index_args(indexes)
         for fl in find_links:
             cmd += ["--find-links", fl]
-        cons = [str(c) for c in constraints] + [f"{k}=={v}" for k, v in sorted(provided.items())]
+        cons = [str(c) for c in constraints]
         with tempfile.TemporaryDirectory(prefix="tgzr-lock-") as tmp:
             cwd = Path(tmp)
             (cwd / "requirements.in").write_text("\n".join(str(r) for r in reqs) + "\n", encoding="utf-8")
             if cons:
                 (cwd / "constraints.txt").write_text("\n".join(cons) + "\n", encoding="utf-8")
                 cmd += ["--constraint", "constraints.txt"]
-            if provided:
-                folder = cwd / "provided"
-                folder.mkdir()
-                for name, version in sorted(provided.items()):
-                    try:
-                        Version(version)
-                    except InvalidVersion:
-                        continue  # no wheel can carry it: the pin alone (uv says why if it matters)
-                    placeholder_wheel(folder, name, version)
-                cmd += ["--find-links", str(folder)]
             try:
                 res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
             except subprocess.TimeoutExpired:
@@ -473,8 +429,6 @@ def compile_lock(
             parts = entry.split(" --hash=")
             req = Requirement(parts[0])
             name = canonicalize_name(req.name)
-            if name in provided:
-                continue  # already in the interpreter
             specs = list(req.specifier)
             if len(specs) == 1 and specs[0].operator == "==":
                 pins[name] = specs[0].version
@@ -486,7 +440,6 @@ def compile_lock(
         target=target,
         pins=pins,
         indexes=tuple(indexes),
-        provided=provided,
         spec_hash=spec_hash,
         uv_version=uv_version,
     )

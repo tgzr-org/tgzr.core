@@ -44,7 +44,7 @@ def test_a_credential_is_exchanged_for_a_service_token(org):
         assert _token(http, cid, "wrong").status_code == 401
         assert _token(http, "tgzr-svc-unknown", secret).status_code == 401
         kids = [k["kid"] for k in http.get("/.well-known/jwks.json").json()["keys"]]
-        assert org.service_tokens.kid in kids and org.job_tokens.kid in kids
+        assert org.service_tokens.kid in kids
 
 
 def test_rotation_replaces_the_secret_and_removal_refuses_tokens_at_once(org):

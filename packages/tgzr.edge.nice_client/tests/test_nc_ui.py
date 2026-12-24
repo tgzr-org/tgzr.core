@@ -81,26 +81,17 @@ async def test_context_search(user: User, started):
     await user.should_see("Current: PX / T2", marker="context-current")
 
 
-async def test_deep_link_selects_the_context_and_runs_the_dcc(user: User, started):
-    rt, ids, _app, _seen, agent = started
-    await user.open(f"/_tgzr/context/{ids['T2']}?run=blender")
+async def test_deep_link_selects_the_context(user: User, started):
+    rt, ids, *_ = started
+    await user.open(f"/_tgzr/context/{ids['T2']}")
     await user.should_see(marker="apps-hello")
     assert rt.context.entity is not None and rt.context.entity.code == "T2"
-    [run] = agent.ops("/run")
-    assert run["entity_id"] == ids["T2"] and run["profile"] == "dcc:blender" and run["dcc"] == "blender"
 
 
 async def test_environments_page(user: User, started):
     rt, ids, *_ = started
-    rt.context.set(EntityRef(ids["PX"], "project", "PX", "PX"))
     await user.open("/apps/manage/environments")
-    await user.should_see("Context: PX", marker="env-context")
-    await user.should_see(marker="env-no-spec")
-    await user.should_see(marker="env-lock")
-    await user.should_see(marker="env-explain")
     await user.should_see(marker="env-store")  # the agent's environments
-    user.find(marker="env-refresh").click()
-    await user.should_see("Refresh asked")
 
 
 async def test_access_page_lists_grants_and_revokes(user: User, started):

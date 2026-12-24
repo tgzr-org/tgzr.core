@@ -28,7 +28,7 @@ module = Module(
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
     org_api=">=3,<4",
-    description="Native Apps: the settings of the native apps members run (DCCs...), and the app",
+    description="Native Apps: the settings of the native apps members run (Blender...), and the app",
     settings=[
         SettingsKey(
             contract.settings,

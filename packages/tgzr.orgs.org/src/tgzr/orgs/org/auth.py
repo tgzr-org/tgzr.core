@@ -17,7 +17,6 @@ The org is an OAuth 2 resource server trusting ONE configured OIDC issuer.
 
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import threading
 import time
@@ -99,8 +98,6 @@ class Principal:
     kind: str = "user"
     # kind "link": the link (cross-org.md); its access subject is org:link:<id>.
     link_id: str | None = None
-    # A job token (V3-D33): the submitter, limited to this job's commands (claims["cmds"]).
-    job_id: str | None = None
 
     @property
     def actor(self) -> str:
@@ -174,7 +171,6 @@ class Authenticator:
         self.services = services  # ServiceBook: active service principals (V3-D12)
         self.members = members  # None: no org database, nobody is a member
         self.links = links  # LinkBook: linked orgs' principals (cross-org.md)
-        self.job_tokens: Any = None  # JobTokens: this org's job tokens (V3-D33), set by the Org
         self.service_tokens: Any = None  # ServiceTokens (V3-D55), set by the Org
         # Checks a service token's reactor/host claims (V3-D55), set by the Org: raises AuthError.
         self.service_claim_check: Callable[[dict[str, Any]], None] | None = None
@@ -245,36 +241,8 @@ class Authenticator:
 
     # -- validation ------------------------------------------------------
 
-    def authenticate(self, token: str, *, allow_job: bool = False) -> Principal:
-        """The principal of ``token``. A job token (V3-D33) is refused unless
-        ``allow_job``: only the API's command and lock routes take one."""
-        from tgzr.orgs.org.job_tokens import JobTokenError, is_job_token
-
-        if isinstance(token, str) and is_job_token(token):
-            if not allow_job or self.job_tokens is None:
-                raise AuthError("a job token is accepted only for its job's commands (POST /commands)")
-            try:
-                claims = self.job_tokens.verify(token)
-            except JobTokenError as e:
-                raise AuthError(str(e)) from e
-            issuer, subject = str(claims["sub"]).split("|", 1)
-            # A job token never signs anyone in: its submitter must still be a service or an
-            # active member (no invitation claimed, no open membership, no profile refresh).
-            service = self.services.by_identity(issuer, subject) if self.services is not None else None
-            if service is None:
-                book = getattr(self.members, "book", None)
-                rec = book.by_identity(issuer, subject) if book is not None else None
-                if rec is None or rec.state == "removed":
-                    raise NotAMember("the job's submitter is not a member of this org any more")
-                base = self.principal_from_claims({"iss": issuer, "sub": subject}, lambda: {})
-            else:
-                base = Principal(issuer=issuer, subject=subject, app=service.client_id, kind="service")
-            return dataclasses.replace(
-                base,
-                app=f"job:{claims['job']}",
-                job_id=str(claims["job"]),
-                claims={"job": claims["job"], "cmds": list(claims["cmds"]), "lock": claims.get("lock", "")},
-            )
+    def authenticate(self, token: str) -> Principal:
+        """The principal of ``token``: an org-signed service token, or an identity provider's."""
         from tgzr.orgs.org.service_tokens import ServiceTokenError, is_service_token
 
         if isinstance(token, str) and self.service_tokens is not None and is_service_token(token):

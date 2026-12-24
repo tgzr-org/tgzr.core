@@ -219,7 +219,7 @@ def executable(s: SlideContext) -> None:
             "Download `tgzr-<version>-<system>-<machine>` and run it",
             "First run: a splash while the desktop installs",
             "Next runs: the desktop opens at once",
-            "Commands print to the console: `tgzr signin`, `tgzr run`...",
+            "Commands print to the console: `tgzr signin`, `tgzr envs`...",
             "`tgzr --help` lists every option and command",
         ],
         built=[
@@ -243,7 +243,7 @@ EXECUTABLE_NOTES = """
 **How it is used.** A member downloads one file, named `tgzr-<version>-<system>-<machine>`
 (`.exe` on Windows), and runs it. The first run shows a splash (the TGZR logo, a spinner and the
 installer's current step) while the desktop installs; later runs open the desktop at once.
-Commands (`tgzr signin`, `tgzr run`, `tgzr envs`...) and `--headless` show the progress on the
+Commands (`tgzr signin`, `tgzr signout`, `tgzr envs`...) and `--headless` show the progress on the
 console instead.
 
 **How it is built.** The executable is built with **PyApp** (`packaging/pyapp/build.py`) with
@@ -330,7 +330,7 @@ HOME_TREE = """
   agent/                  instance.json, logs/, runs/, ui/
   envs/<ab>/<lock hash>/  environments, built once
   desktop/                window state, web profiles
-  dcc/  cache/            DCC data, the hub's cache
+  cache/                  the hub's cache
 """
 
 
@@ -402,8 +402,8 @@ def desktop_window(s: SlideContext) -> None:
         dev=[
             "`tgzr --org <url or name>`: open that org",
             "`tgzr --single --org <url>`: one org, no rail",
-            "`tgzr --headless`: the agent only (farm nodes, servers)",
-            "`tgzr://<host>/context/<entity id>?run=blender`",
+            "`tgzr --headless`: the agent only (servers)",
+            "`tgzr://<host>/context/<entity id>`: sets the context",
             "`?window=new`: the link opens in a window of its own",
         ],
     )
@@ -425,7 +425,7 @@ other link opens in the system browser. One desktop runs per home: a second `tgz
 `tgzr://` link, hands over to the running one through the agent (`POST /desktop/open`) and exits.
 
 **For developers.** `tgzr://<host>` shows an org, `tgzr://<host>/<app>/<page>` a page,
-`tgzr://<host>/context/<entity id>?run=blender` sets the context and starts Blender in it;
+`tgzr://<host>/context/<entity id>` sets the context;
 `?window=new` opens any of them in its own window. `python -m tgzr.edge.desktop.scheme
 --register` registers the scheme for the current user.
 """
@@ -450,7 +450,7 @@ def clients(s: SlideContext) -> None:
             "It waits for the client's ready call, then gives a launch link",
             "A failed start falls back once to the previous environment",
             "Warm: 3 hidden clients, 20 idle minutes, 1024 MB (V3-D35)",
-            "Never stopped while shown or with a DCC session open",
+            "Never stopped while shown",
         ],
         dev=[
             "`GET /clients`: each org's state, badge, pending update",
@@ -477,7 +477,7 @@ then gets a one-time launch link for its web view. A start that fails falls back
 
 **Warm clients** (V3-D35): at most `warm_clients` hidden clients (3), each stopped after
 `idle_minutes` (20) without a view, and over `warm_memory_mb` (1024) in total the least recently
-used hidden client is stopped. A shown client, or one with an open DCC session, is never stopped.
+used hidden client is stopped. A shown client is never stopped.
 
 **Badges without a client:** the agent keeps one light event subscription per signed-in org and,
 on wake-ups, asks the optional `org.attention` query, which sums each module's `attention`
@@ -613,7 +613,7 @@ def signing_in(s: SlideContext) -> None:
         ),
         Node(
             "tools",
-            "DCCs and scripts",
+            "Native apps",
             180,
             560,
             w,
@@ -635,7 +635,7 @@ def signing_in(s: SlideContext) -> None:
     ]
     diagram(s, nodes, edges)
     s.text(
-        "One sign-in serves the client, the DCCs and the scripts of that org. A refused refresh ends the "
+        "One sign-in serves the client and the native apps of that org. A refused refresh ends the "
         "session: the client shows **Sign in** again.",
         200,
         800,
@@ -661,11 +661,11 @@ provider, **once for every TGZR client and tool of that org** on the computer. F
    redirect** on `127.0.0.1` and a random port (RFC 8252), in the system browser.
 3. The code comes back to the agent, which exchanges it and stores the tokens in the **OS
    keyring**, one entry per org URL.
-4. Every process gets short-lived access tokens from `GET /tokens/{org}`: the client, and the DCCs
-   and scripts the agent spawns (`BrokerTokenSource` in `tgzr.edge.agent.client`).
+4. Every process gets short-lived access tokens from `GET /tokens/{org}`: the client, and the
+   native apps the agent spawns (`BrokerTokenSource` in `tgzr.edge.agent.client`).
 
 **What an identity provider must offer** (V3-D33): authorization code with PKCE for people.
-TGZR requires no particular product. Machines (reactors, farm hosts) never sign in this
+TGZR requires no particular product. Machines (reactors, reactor hosts) never sign in this
 way: they use credentials issued by the org (V3-D55, later chapters).
 """
 
@@ -678,7 +678,7 @@ def broker(s: SlideContext) -> None:
         "The token broker",
         subtitle="One owner of the refresh tokens per computer (V3-D14)",
         used=[
-            "One sign-in per org serves the client, DCCs and scripts",
+            "One sign-in per org serves the client and native apps",
             "`tgzr signin --org <url>`, `tgzr signout --org <url>`",
             "Session expired: the client shows **Sign in** and **Retry**",
             "The org out of reach is not a sign-out: tokens are kept",
@@ -693,8 +693,8 @@ def broker(s: SlideContext) -> None:
         dev=[
             "`app.context.session` gets its tokens from the broker",
             "Spawned processes: `BrokerTokenSource`",
-            "Scripts: `current.session` (`tgzr.orgs.connect.script`)",
-            "Reactors and farm hosts: credentials issued by the org",
+            "Native apps: `current.session` (`tgzr.orgs.connect.script`)",
+            "Reactors and reactor hosts: credentials issued by the org",
         ],
     )
 
@@ -717,8 +717,8 @@ expired: sign in again", and the client shows its **Sign in** page instead of fa
 The provider out of reach (a network error or a 5xx) leaves the tokens alone: it is not a sign-out.
 
 **For developers.** In a NiceApp, `app.context.session` is an `OrgSession` fed by the broker:
-never refresh tokens yourself. A process the agent spawns uses `BrokerTokenSource`; a script run
-with `tgzr run` reads `current.session` from `tgzr.orgs.connect.script` (V3-D54).
+never refresh tokens yourself. A process the agent spawns uses `BrokerTokenSource`; code inside a
+native app reads `current.session` from `tgzr.orgs.connect.script` (V3-D54).
 """
 
 # -- 11. the local agent ----------------------------------------------------------------------
@@ -729,7 +729,7 @@ GET  /tokens/{org}          a short-lived access token
 POST /signin  POST /signout
 POST /environments/ensure   build a lock hash, once
 GET  /environments          the store, sizes, use
-POST /run  GET /processes/{id}
+POST /spawn  GET /processes/{id}
 GET  /clients               orgs, states, badges
 POST /clients/{org}/start   and /stop
 GET  /clients/events        to the desktop
@@ -759,8 +759,8 @@ def agent(s: SlideContext) -> None:
 
 AGENT_NOTES = """
 **How it is used.** Members never start the agent: the desktop starts it on demand, and every
-command (`tgzr run`, `tgzr envs`, `tgzr signin`...) talks to it. `tgzr --headless` runs the agent
-alone, for farm nodes and servers running scripts. The desktop's Manage view, Agent tab, shows
+command (`tgzr envs`, `tgzr signin`...) talks to it. `tgzr --headless` runs the agent alone, for
+servers. The desktop's Manage view, Agent tab, shows
 its version and status.
 
 **How it is built.** `tgzr.edge.agent` is one process per user and computer, an HTTP service on
@@ -772,13 +772,12 @@ act for its own org. It does four jobs:
 - the **token broker** (previous slide);
 - the **environment store**: environments by lock hash (V3-D20), built once under a file lock,
   never modified, garbage-collected (`tgzr envs list|gc|pin|unpin`);
-- **runs in context**: `tgzr run --org <url> --context <entity id> -- <argv>` asks the org for the
-  context's lock, ensures the environment and spawns the process with `TGZR_*` variables; every run
-  has a folder `<home>/agent/runs/<id>` (V3-D52);
+- **runs in context**: `POST /spawn` starts a process (a native app) in an entity's context, as its
+  caller decided, with `TGZR_*` variables; every run has a folder `<home>/agent/runs/<id>`;
 - the **org clients**: start, warm, stop, badges, and the Host requests clients send to the window.
 
-Environments and runs are the subject of a later chapter; the `tgzr-environments` skill has the
-details.
+Native apps (V3-D61) build their own environments and start through `/spawn`; the
+`tgzr-native-apps` skill has the details.
 """
 
 # -- 12. developer mode -----------------------------------------------------------------------

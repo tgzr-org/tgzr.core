@@ -151,7 +151,7 @@ def test_fallbacks_without_hub_data():
 
 def test_the_readme_title_is_skipped_when_it_is_the_package_name():
     e = build_entry(read_wheel(wheel(name="acme.team_notes", readme="# acme.team_notes\n\nHi")), key="k")
-    # No title anywhere: the package name, not its last word ("tgzr.dcc.core" showed as "Core").
+    # No title anywhere: the package name, not its last word ("tgzr.libs.naming" showed as "Naming").
     assert e.title == "acme.team_notes"
     assert humanize("tgzr.edge.nice-apps.example-motd") == "Example Motd"  # still hub-data init's suggestion
 
@@ -424,18 +424,18 @@ def test_org_modules_and_reactors_are_products_not_installable():
 
 def test_extensions_are_listed_and_installable_only_with_hub_data():
     """V3-D59: an action or service package; a library holding one as a side part is not listed."""
-    eps = '[tgzr.edge.actions]\nfarm = "acme.actions:package"\n[tgzr.edge.services]\nnaming = "acme.s:package"\n'
+    eps = '[tgzr.edge.actions]\nreview = "acme.actions:package"\n[tgzr.edge.services]\nnaming = "acme.s:package"\n'
     side_part = build_entry(read_wheel(wheel(entry_points=eps)), key="s", assets_prefix="s")
     assert side_part.kinds == [Kind.EXTENSION] and not side_part.is_product and not side_part.installable
     hub = (
-        'title = "Farm"\n[actions."farm.submit"]\ntitle = "Submit render"\ncontexts = ["entity_browser.*"]\n'
-        '[action_contexts."farm.queue"]\nkind = "menu"\nitem = "EntityRef"\n'
+        'title = "Review"\n[actions."review.submit"]\ntitle = "Submit for review"\ncontexts = ["entity_browser.*"]\n'
+        '[action_contexts."review.queue"]\nkind = "menu"\nitem = "EntityRef"\n'
     )
     listed = build_entry(read_wheel(wheel(entry_points=eps, hub=hub)), key="l", assets_prefix="l")
     assert listed.is_product and listed.installable
-    assert listed.actions["farm.submit"].contexts == ["entity_browser.*"]
-    assert listed.action_contexts["farm.queue"].kind == "menu"
-    module = build_entry(  # tgzr.dcc.core: an org module with a service package for DCC sessions
+    assert listed.actions["review.submit"].contexts == ["entity_browser.*"]
+    assert listed.action_contexts["review.queue"].kind == "menu"
+    module = build_entry(  # an org module with a service package for native apps
         read_wheel(wheel(entry_points=eps + '[tgzr.orgs.modules]\ndcc = "acme.m:module"\n', hub=hub)),
         key="m",
         assets_prefix="m",

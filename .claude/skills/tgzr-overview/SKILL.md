@@ -75,7 +75,6 @@ credentials for services); typed calls come from each module's contract.
 |---|---|
 | `tgzr.orgs.org` | the org server, CLI, admin UI, and the module API (`tgzr.orgs.org.modules`) |
 | `tgzr.orgs.modules.directory`, `tgzr.orgs.modules.tasks` | first-party modules (contract-first: `contract.py` + `server.py`), and reference code |
-| `tgzr.orgs.modules.jobs` | farm-neutral jobs: attempt fencing, job tokens (V3-D33), the watchdog; the `tgzr-farm-jobs` skill |
 | `tgzr.orgs.modules.status` | entity statuses typed by schemes (V3-D75): the `status.schemes` extension point (`basic`, `production`), the `status.scheme` key (entity type -> scheme, cascading), the org refusing statuses outside the scheme, `status.choices` for GUIs |
 | `tgzr.orgs.contract` | the light contract (pydantic only): `DomainEvent`, `CommandRef` / `QueryRef`, envelopes, problem documents; what module contracts import |
 | `tgzr.orgs.eventstore` | the event store and aggregates under the org |
@@ -90,15 +89,15 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.edge.nice_apps.hub` | the Hub NiceApp (D70): an app store over the org's package indexes; install, update and remove apps through the client's `PackageInstaller` service (overlay locks built by the agent); store pages from each package's `tgzr_hub_data.toml` |
 | `tgzr.edge.nice_apps.home_screen` | the Home Screen NiceApp: the client's launcher when installed; a dock and screens of any app's widgets (a Context widget among them), laid out by the user (user document `home_screens`) |
 | `tgzr.edge.nice_apps.entity_browser` | the Entity Browser NiceApp (optional, from the hub): the org's entities in columns (`entities.children`, `search`, `path`), the selected one's details, Make current; display options in user document `settings` |
-| `tgzr.edge.nice_apps.native_apps`, `tgzr.libs.native_apps`, `tgzr.orgs.modules.native_apps` | Native Apps (V3-D61, a prototype beside the DCC system): native apps such as Blender run in an entity's context through installable plugins (`tgzr.native_apps` entry points), configured by the `native_apps.settings` key; the `tgzr-native-apps` skill |
+| `tgzr.edge.nice_apps.native_apps`, `tgzr.libs.native_apps`, `tgzr.orgs.modules.native_apps` | Native Apps (V3-D61): native apps such as Blender run in an entity's context through installable plugins (`tgzr.native_apps` entry points), configured by the `native_apps.settings` key; the `tgzr-native-apps` skill |
 | `tgzr.edge.native_apps.blender` | the Blender native app plugin, its Open in Blender action and its startup script |
 | `tgzr.edge.native_apps.blender_example` | an example of tools inside Blender: a startup hook adding a Hello TGZR menu and side panel tab, to copy |
 | `tgzr.edge.nice_apps.processes` | the Processes NiceApp: the runs the agent started for the org, their output, Kill |
 | `tgzr.edge.nice_apps.settings_editor` | the Settings NiceApp (V3-D74): a tab per settings key, the entity tree marking where the open key is set, the key at a level as a Form (each field's origin and cascade), a Cascade (fields against levels) or a Compare (the children); staged edits saved with a message; forms from the keys' JSON Schemas and hints |
 | `tgzr.libs.nice` | NiceGUI elements and tools: pydantic forms, remote_ui, themes, sortable |
 | `tgzr.libs.package_management` | uv driven from Python, index reading, the hub's `Catalog` (D70) |
-| `tgzr.libs.plugins` | `PluginManager`: plugins discovered through entry points; `packaging` only, runs inside DCCs (V3-D50) |
-| `tgzr.libs.services` | typed services for NiceApps, DCC plugins and scripts, service packages (`tgzr.edge.services`); no dependencies (V3-D48) |
+| `tgzr.libs.plugins` | `PluginManager`: plugins discovered through entry points; `packaging` only, runs inside native apps (V3-D50) |
+| `tgzr.libs.services` | typed services for NiceApps, native apps and scripts, service packages (`tgzr.edge.services`); no dependencies (V3-D48) |
 | `tgzr.tools.devops` | developer tools: these skills (`tgzr.tools.devops skills sync`) |
 
 The source of each package is at `https://github.com/tgzr-org/<package name>`.

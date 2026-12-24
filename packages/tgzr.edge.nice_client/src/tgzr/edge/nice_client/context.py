@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel
-from tgzr.orgs.contract.builtins.entities import EntityRef  # one class for clients and DCCs (V3-D51)
+from tgzr.orgs.contract.builtins.entities import EntityRef  # one class for clients, native apps and scripts (V3-D51)
 
 __all__ = ["ContextDocument", "ContextState", "EntityRef"]
 

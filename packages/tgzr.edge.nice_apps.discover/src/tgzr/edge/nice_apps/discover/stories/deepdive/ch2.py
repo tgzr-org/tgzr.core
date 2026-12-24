@@ -97,7 +97,7 @@ def client_map(s: SlideContext) -> None:
             icon="gift",
             sub="apps, manage",
             info="The client's own: `apps` (the default launcher, a card per app) and `manage` (its "
-            "pages: updates, plugins, context, environments, access...). Their names are reserved.",
+            "pages: updates, plugins, context, access...). Their names are reserved.",
         ),
         Node(
             "apps",
@@ -171,7 +171,7 @@ def client_map(s: SlideContext) -> None:
             h,
             icon="laptop",
             sub="runs, window",
-            info="app.context.agent runs processes in an entity's environment; the Host service talks "
+            info="app.context.agent reaches the local agent; the Host service talks "
             "to the window: notifications, rail badge, file pickers, links.",
             step=3,
         ),
@@ -203,8 +203,7 @@ The client in three rings, one per step.
 3. **What it talks to.** `tgzr.libs.nice` gives the elements (themes, branding, pydantic forms,
    remote UI); `app.context.session` is the `OrgSession` calling the org as the member (commands,
    queries, one event stream for every app, V3-D45); `app.context.agent` and the **Host** service
-   reach the computer: runs in an entity's environment, notifications, the rail's badge, file
-   pickers.
+   reach the computer: the agent, notifications, the rail's badge, file pickers.
 
 All of this is **client API 3** (V3-D23), version 3.2 today: what an app may use, and what the
 client checks before loading it.
@@ -607,11 +606,11 @@ def context(s: SlideContext) -> None:
             "Manage > Context, or the Entity Browser's **Make current**",
             "A context chip in the header opens the Entity Browser",
             "Kept for the member: the `manage/context` user document",
-            "A link: `tgzr://<host>/context/<id>?run=blender`",
+            "A link: `tgzr://<host>/context/<id>`",
         ],
         built=[
             "`EntityRef(id, type, code, path, name)`: one class (V3-D51)",
-            "The same in NiceApps, DCC plugins and scripts",
+            "The same in NiceApps and native apps",
             '`path`: the codes joined by " / ", root first',
             "Entity Browser: `entities.children`, `search`, `path`",
             "Its action contexts: `detail_pane`, `entity_menu`",
@@ -620,7 +619,7 @@ def context(s: SlideContext) -> None:
             "`app.context.entity`: an `EntityRef`, or None",
             "`@app.on_context_change`: outside any page",
             "`EntityRef.from_row(row, path)`, `to_json`, `from_json`",
-            '`app.context.agent.run(entity, "python", argv)`',
+            "Entity actions get it as `ctx.item` (V3-D58)",
             "The chip in any app: `widget:entity_browser:context`",
         ],
     )
@@ -632,12 +631,12 @@ episode, a shot, a task), among those they may view. They pick it on Manage's Co
 the levels, or search), or in the **Entity Browser** (`tgzr.edge.nice_apps.entity_browser`, from
 the hub: the org's entities in columns, the selected one's details, **Make current**). The
 Entity Browser can show the context as a chip in the header. A `tgzr://<host>/context/<entity
-id>` link sets it from outside, `?run=blender` also starts Blender in it.
+id>` link sets it from outside.
 
 **How it is built.** The context is an `EntityRef`, a frozen dataclass in
 `tgzr.orgs.contract.builtins.entities` (V3-D51), re-exported by `tgzr.edge.nice_client.context`
-and the DCC runtime: **the same class** in NiceApps, DCC plugins and scripts, so a studio library
-takes one from any of them. It is kept in the `manage/context` user document, so it follows the
+and given by `current.entity` in `tgzr.orgs.connect.script`: **the same class** in NiceApps and in
+code running inside native apps, so a studio library takes one from any of them. It is kept in the `manage/context` user document, so it follows the
 member. The Entity Browser reads the org with `entities.children`, `entities.search` and
 `entities.path`, which only answer with what the member may see, and offers two action contexts
 (`entity_browser.detail_pane`, `entity_browser.entity_menu`) where other packages add actions
@@ -645,8 +644,7 @@ member. The Entity Browser reads the org with `entities.children`, `entities.sea
 
 **For developers.** `app.context.entity` is the current `EntityRef` or `None`;
 `@app.on_context_change` handlers run in the event loop, outside any page: note the change and let
-pages follow. `app.context.agent.run(entity, "python", argv)` starts a process in the entity's
-environment; `agent.context(entity, profile)` gives the org's answer (lock hash, explain).
+pages follow. An action on entities (V3-D58) receives the entity as an `EntityRef` in `ctx.item`.
 """
 
 # -- 10. context and settings in code ---------------------------------------------------------
@@ -791,7 +789,7 @@ def manage(s: SlideContext) -> None:
             "Packages: the member's own; Plugins: loaded and refused",
             "Attention: what the org's badge counts, per module",
             "Actions: switch off other packages' actions (V3-D58)",
-            "Context, Environments, Access: the current entity",
+            "Context, Access: the current entity",
             "Modules: the org's modules, their pages, a form per call",
         ],
         built=[
@@ -813,11 +811,10 @@ def manage(s: SlideContext) -> None:
 
 MANAGE_NOTES = """
 **How it is used.** Manage holds the client's own pages: **Overview** (the org, who the member is
-there, its modules), **Context** (pick the current entity; DCC actions such as "Open in Blender"),
+there, its modules), **Context** (pick the current entity; the actions other packages add there),
 **Attention** (what each module counts on the org's badge), **Modules** (each module's commands,
-queries and pages, allowed or not, and a form to run any of them), **Environments** (the
-context's environment specs, locks and `explain`), **Access** (who has access to the current
-entity), **Plugins** (loaded apps, refused plugins with their reason, services), **Actions**
+queries and pages, allowed or not, and a form to run any of them), **Access** (who has access to the
+current entity), **Plugins** (loaded apps, refused plugins with their reason, services), **Actions**
 (switch actions off, see their errors), **Packages** (the member's own), **Updates** (the org's UI
 environment against the running one, and Restart), **Settings** and **Themes**.
 

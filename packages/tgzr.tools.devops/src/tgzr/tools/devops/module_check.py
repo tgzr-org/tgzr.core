@@ -1,7 +1,7 @@
 """``tgzr.tools.devops module check``: a module's contract imports without the org.
 
 api.md "Module contracts" (V3-D10): the base install of an org module package
-is its **contract** (``<package>/contract.py``), which NiceApps, reactors and DCC
+is its **contract** (``<package>/contract.py``), which NiceApps, reactors and native
 plugins import; the org installs ``<name>[org]``. This command installs the
 project **without** its extras in a throwaway environment (``uv run
 --isolated --no-project --with <project>``) and imports the contract there,

@@ -35,10 +35,10 @@ DIVIDER_NOTES = """
 Apps rarely live alone. This chapter covers the two ways TGZR lets code extend other code on the
 desktop, and how the hub shows both.
 
-- **Services** (D65, amended by V3-D48): an app, a DCC plugin or a service package implements a
-  typed contract; others require it. One resolution per process picks the implementation, with
+- **Services** (D65, amended by V3-D48): an app or a service package implements a typed contract;
+  others require it. One resolution per process picks the implementation, with
   priorities, so a studio can replace a vendor's behaviour without forking it. The mechanism lives in
-  `tgzr.libs.services`, a package without dependencies, shared by the client, DCCs and scripts.
+  `tgzr.libs.services`, a package without dependencies, shared by the client, native apps and scripts.
 - **Actions** (V3-D58, client API 3.2): host apps declare **action contexts** (a toolbar, a menu, a
   widget slot) as part of their API; actions come from apps or from **action packages** without an
   app. Matching is declarative, dialogs come from pydantic models, errors never break a page.
@@ -102,7 +102,7 @@ def extend_map(s: SlideContext) -> None:
             icon="cube",
             sub="tgzr.edge.services",
             info="Implementations without an app and without a UI toolkit: loaded by the client, by "
-            "`tgzr run --with-services` scripts and by DCC runtimes (V3-D48).",
+            "scripts and inside native apps (V3-D48).",
         ),
         Node(
             "manage",
@@ -171,8 +171,8 @@ def extend_map(s: SlideContext) -> None:
 
 MAP_NOTES = """
 The top half is **services**: a base package defines a contract and usually a default
-implementation; consumers require the contract; any provider (another app, a DCC plugin, a service
-package) may implement it, and each process binds one implementation per contract. The bottom half
+implementation; consumers require the contract; any provider (another app, a service package) may
+implement it, and each process binds one implementation per contract. The bottom half
 is **actions**: a host app offers places in its pages (action contexts) and renders whatever actions
 match there, whether they come from another app or from an action package.
 
@@ -308,7 +308,7 @@ def runtimes(s: SlideContext) -> None:
             "apps",
             "NiceApps",
             170,
-            230,
+            290,
             w,
             h,
             icon="app",
@@ -316,30 +316,17 @@ def runtimes(s: SlideContext) -> None:
             info="In the client: unchanged since D65.",
         ),
         Node(
-            "plugins",
-            "DCC plugins",
-            170,
-            400,
-            w,
-            h,
-            icon="brush",
-            sub="provides = (...)",
-            step=2,
-            info="Class attributes `provides = (Provide(...),)` and `requires = (...)`, read before any "
-            "registration, plus the DCC integration's `PROVIDES` defaults.",
-        ),
-        Node(
             "packages",
             "Service packages",
             170,
-            570,
+            510,
             w,
             h,
             icon="cube",
             sub="tgzr.edge.services",
             step=2,
             info="A `ServicePackage` from an entry point, importing no UI toolkit; `runtimes` limits it to "
-            "client, dcc or script.",
+            "client, app (inside a native app) or script.",
         ),
         Node(
             "resolve",
@@ -370,7 +357,6 @@ def runtimes(s: SlideContext) -> None:
     ]
     edges = [
         Edge("apps", "resolve", step=3),
-        Edge("plugins", "resolve", step=3),
         Edge("packages", "resolve", step=3),
         Edge("resolve", "registry", "binds", step=3),
     ]
@@ -378,9 +364,9 @@ def runtimes(s: SlideContext) -> None:
     points(
         s,
         [
-            "`tgzr.libs.services`: **no dependencies**, so it runs inside DCCs; the client re-exports it.",
+            "`tgzr.libs.services`: **no dependencies**, so it runs inside native apps; the client re-exports it.",
             "Portable code uses only `self.provider.name` and its context's `session` and `entity`.",
-            "Runtimes: the **client**, a **DCC** (Blender), a **script** (`tgzr run --with-services`).",
+            "Runtimes: the **client**, a **native app** (`app`, Blender), a **script** (`script`).",
         ],
         x=170,
         y=740,
@@ -396,21 +382,16 @@ the client into `tgzr.libs.services`, a package without dependencies that holds 
 `ServicePriority`, `Provide`, `Provision`, `ServiceRef`, the errors, `resolve` and `ServiceRegistry`.
 `tgzr.edge.nice_client.services` re-exports it, so D65 code keeps working.
 
-**Three kinds of provider, one resolution per process:** NiceApps in the client; DCC plugins
-(`provides` and `requires` class attributes, plus the integration's `PROVIDES` defaults) in a DCC;
-**service packages** from the `tgzr.edge.services` entry point group, loaded by the client, by
-`tgzr run --with-services` scripts (`current.service(Contract)`) and by DCC runtimes. The same rules
-apply everywhere, and the messages name the runtime's providers ("no app provides it" in the
-client, "no plugin provides it" in a DCC).
+**Two kinds of provider, one resolution per process:** NiceApps in the client, and **service
+packages** from the `tgzr.edge.services` entry point group, loaded by the client and, through
+`tgzr.orgs.connect.script` (`current.service(Contract)`), by code inside a native app (runtime
+`app`, V3-D70) or a plain script (runtime `script`). The same rules apply everywhere.
 
 **The provider protocol:** `Service.provider` has a `name` and a `context` with `session` and
 `entity`. Code that only uses those works in every runtime. `session` can be `None` in an offline
-client and raises in a DCC the agent did not start. A service package's implementations get a
+client and raises in a process the agent did not start. A service package's implementations get a
 `PackageProvider` whose context has **only** `session` and `entity`, in the client too, so code that
 reaches for the client's `host` or `agent` fails in the client's tests, not later in Blender.
-
-The DCC loading order follows: import every plugin class, resolve, register providers before
-consumers. A studio can thus replace a vendor DCC plugin's service at a higher priority.
 """
 
 # -- 6. service package --------------------------------------------------------------------
@@ -442,7 +423,7 @@ def service_package(s: SlideContext) -> None:
         [
             "Set up **before** the apps, in the same resolution",
             "A package named like an app is refused",
-            'Real one: `tgzr.dcc.core`\'s headless `DccUI`, `runtimes=("script",)`',
+            'Real one: `tgzr.libs.app_ui`\'s `HEADLESS_UI`, `runtimes=("script",)`',
             "Tests: `NiceAppManager(report, packages=[package])`",
         ],
         x=1300,
@@ -455,24 +436,24 @@ def service_package(s: SlideContext) -> None:
 
 SERVICE_PACKAGE_NOTES = """
 A **service package** provides services without being an app: the module that defines it must not
-import a UI toolkit (no NiceGUI, no Qt), because DCCs and scripts load it too.
+import a UI toolkit (no NiceGUI, no Qt), because native apps and scripts load it too.
 
 `ServicePackage(name, provides=(...), requires=(...), runtimes=(...))`: `provides` is a sequence of
 `Provide(contract, implementation, priority)` (`PROD` unless told otherwise); `requires` lists the
-contracts it uses; `runtimes` limits it to some of `"client"`, `"dcc"` and `"script"` (empty means
+contracts it uses; `runtimes` limits it to some of `"client"`, `"app"` and `"script"` (empty means
 everywhere). A package for another runtime is skipped there, not refused. The entry point in the
 `tgzr.edge.services` group names the `ServicePackage` object.
 
 In the client, service packages are bound with the apps in one resolution and set up first; a
-package named like an app is refused, and Manage's Plugins page shows the refusals. In a DCC,
-refused packages are listed with the plugins in the TGZR menu. A real example in tgzr.core is
-`tgzr.dcc.core`'s `HEADLESS_UI`: a printing `DccUI` (V3-D53) at `DEFAULT` priority for scripts only.
+package named like an app is refused, and Manage's Plugins page shows the refusals. A real example
+in tgzr.core is `tgzr.libs.app_ui`'s `HEADLESS_UI`: a printing `AppUI` (V3-D70) at `DEFAULT` priority
+for scripts only; inside a native app, that app's own UI package provides `AppUI`.
 
 In tests, `NiceAppManager(report, packages=[package])` binds a package without installing an entry
 point. With hub data, a service package that has no app is an **extension** the hub lists and
 installs (V3-D59); `hub-data sync` writes its services into `[services]`. A package that also holds
-an org module or a reactor (like `tgzr.dcc.core`) stays a module in the hub: its service package is
-for DCC sessions or scripts. `studio_naming` is an example name.
+an org module or a reactor stays a module in the hub: its service package is for native apps or
+scripts. `studio_naming` is an example name.
 """
 
 # -- 7. actions concept --------------------------------------------------------------------
@@ -484,7 +465,7 @@ def actions(s: SlideContext) -> None:
         "Actions and action contexts",
         subtitle="V3-D58: commands added to other apps' pages, where they offer",
         used=[
-            "A **Submit render** button in the entity details pane",
+            "A **Request a review** button in the entity details pane",
             "A right-click menu on entities, filled by other packages",
             "Greyed out with a reason when it cannot run now",
             "Manage's **Actions** page: switch any action off for you",
@@ -527,7 +508,7 @@ actions are listable (Manage, the hub).
 the org lacks them), then `when(ctx)`. They run on every render, so `when` and `enabled` must be
 quick and never call the org. `enabled` returning a string greys the action out with that reason.
 
-Not in this version: item decorations, an org-wide switch, a command palette, actions in DCC menus.
+Not in this version: item decorations, an org-wide switch, a command palette, actions inside native apps.
 """
 
 # -- 8. host app code ----------------------------------------------------------------------
@@ -572,7 +553,7 @@ def host_code(s: SlideContext) -> None:
 HOST_NOTES = """
 This is the Entity Browser, shortened from `app.py` and `browse_page.py`. It declares two contexts
 at module level (`detail_pane`, a toolbar, and `entity_menu`, a menu), both with `item=EntityRef`,
-the one entity reference class shared by clients and DCCs (V3-D51).
+the one entity reference class shared by clients and native apps (V3-D51).
 
 In its pages it places them: an `ActionBar` under the selected entity's details, and an
 `ActionContextMenu` on each row of the columns. `has_candidates(context)` tells whether any action may
@@ -598,18 +579,18 @@ ACTION_PKG = """
 from nicegui import run
 from tgzr.edge.nice_client.actions import (
     ActionCtx, ActionPackage, ActionResult, action)
-@action("submit_render", title="Submit render", icon="movie",
+@action("request_review", title="Request a review", icon="rate_review",
         contexts=["entity_browser.*"], item=EntityRef,
-        entity_types=("shot",), modules=["jobs"], group="farm")
-async def submit_render(ctx: ActionCtx) -> ActionResult | None:
-    values = await ctx.ask(RenderForm, title="Render")
+        entity_types=("shot",), modules=["tasks"], group="review")
+async def request_review(ctx: ActionCtx) -> ActionResult | None:
+    values = await ctx.ask(ReviewForm, title="Review")
     if values is None:  # cancelled
         return None
     session = ctx.app.session
-    job = await run.io_bound(submit, session, ctx.item, values)
-    return ActionResult.notify(f"Render job {job} submitted")
+    task = await run.io_bound(request, session, ctx.item, values)
+    return ActionResult.notify(f"Review task {task} created")
 
-package = ActionPackage("studio_farm", actions=[submit_render])
+package = ActionPackage("studio_review", actions=[request_review])
 """
 
 
@@ -619,13 +600,13 @@ def action_package(s: SlideContext) -> None:
         "An action package",
         [
             "No app: an `ActionPackage` in the `tgzr.edge.actions` group",
-            "Shown on shots, only when the org has the `jobs` module",
+            "Shown on shots, only when the org has the `tasks` module",
             "`ctx.ask(Model)`: a dialog; `None` when cancelled",
             "`ActionResult`: `navigate`, `refresh_page`, `refresh_actions`, `notify`",
-            'pyproject: `studio_farm = "studio_farm.actions:package"`',
+            'pyproject: `studio_review = "studio_review.actions:package"`',
         ],
         ACTION_PKG,
-        caption="studio_farm/actions.py",
+        caption="studio_review/actions.py",
         size=25,
         left_w=560,
     )
@@ -634,7 +615,7 @@ def action_package(s: SlideContext) -> None:
 ACTION_PACKAGE_NOTES = """
 An **action package** adds actions without being an app: an `ActionPackage(name, actions=[...],
 client_api=">=4,<5")` named by an entry point in the `tgzr.edge.actions` group
-(`[project.entry-points."tgzr.edge.actions"] studio_farm = "studio_farm.actions:package"`). It goes
+(`[project.entry-points."tgzr.edge.actions"] studio_review = "studio_review.actions:package"`). It goes
 through the plugin report like apps: a wrong client API, an object that is not an `ActionPackage` or
 a taken name refuses it, shown on Manage's Plugins page. An app contributes the same way with
 `@app.action(id, title=..., ...)`; an action's full id is `<provider>.<id>`.
@@ -642,7 +623,7 @@ a taken name refuses it, shown on Manage's Plugins page. An app contributes the 
 The `@action` decorator takes the metadata (title, icon, tooltip, group, order), the matching
 (`contexts`, `item`, `entity_types`, `selection`, `modules`, `when`, `enabled`) and `widget=True` for
 a self-rendering action. Here the action shows in every Entity Browser context, for shots only, and
-is hidden when the org lacks the `jobs` module.
+is hidden when the org lacks the `tasks` module.
 
 **`ActionCtx`** carries `app` (the app context: `session`, `entity`, `agent`, `host`...), `context`,
 `item` and `selection`; `await ctx.ask(Model, title=..., values=...)` opens a dialog and returns the
@@ -650,8 +631,8 @@ validated model or `None`; `with ctx.progress(title, total) as p: p.update(done)
 notification. Blocking org calls go through `run.io_bound`.
 
 **`ActionResult`** tells the client what to do next: `navigate(url)`, `refresh_page()`,
-`refresh_actions()` (the first three also take `notify=`) or `notify(text, type)`. `RenderForm`,
-`submit` and the names are an example, close to the one in the `tgzr-nice-app` skill.
+`refresh_actions()` (the first three also take `notify=`) or `notify(text, type)`. `ReviewForm`,
+`request` and the names are an example.
 """
 
 # -- 10. dialogs and tests -----------------------------------------------------------------
@@ -661,17 +642,17 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 from tgzr.libs.nice.controls.pydantic_ui import UI, SliderField
 
-class RenderForm(BaseModel):
-    camera: Annotated[str, UI(label="Camera")] = "main"
-    frames: Annotated[int, SliderField.Options(step=10),
-                      Field(ge=1, le=500)] = 100
-    draft: bool = True
+class ReviewForm(BaseModel):
+    reviewer: Annotated[str, UI(label="Reviewer")] = "lead"
+    priority: Annotated[int, SliderField.Options(step=1),
+                        Field(ge=1, le=5)] = 3
+    urgent: bool = False
 
 # in a test: ask() is answered, no dialog opens
 result = await run_action(
-    manager, "studio_farm.submit_render",
+    manager, "studio_review.request_review",
     context="entity_browser.detail_pane", item=ref,
-    answers={RenderForm: RenderForm(frames=50)})
+    answers={ReviewForm: ReviewForm(priority=5)})
 """
 
 
@@ -684,7 +665,7 @@ def dialogs(s: SlideContext) -> None:
             "Fields from types: text, numbers, bool, enums, dates, lists",
             "Options in `Annotated`: `UI(...)` or `<Field>.Options(...)`",
             "Validation stays in the model; errors show on each field",
-            "Same conventions as `DccUI.ask` in a DCC (V3-D53)",
+            "Same conventions as `AppUI.ask` in a native app (V3-D70)",
             "`run_action(...)` runs an action, `answers` fill the dialogs",
         ],
         DIALOG,
@@ -704,7 +685,7 @@ A `FieldFactory` picks a field UI per type: str, numbers, bool, Enum and Literal
 models, lists of models (a table with dialogs), JSON as a fallback. Options go in `Annotated`:
 `UI(label=...)` for any field, or a typed `<FieldUI>.Options(...)` such as `SliderField.Options`,
 which also selects that field UI. Pydantic's `title`, `description`, bounds and `examples` are used
-too, and errors show on their field. The same field conventions are used by `DccUI.ask` (V3-D53), so
+too, and errors show on their field. The same field conventions are used by `AppUI.ask` (V3-D70), so
 a form written for an action reads the same in Blender.
 
 **Tests:** `run_action(manager, full_id, context=..., item=..., selection=..., answers=...)` from
@@ -723,7 +704,7 @@ def isolation(s: SlideContext) -> None:
         "Errors, switches and extensions",
         subtitle="A broken action never breaks a page; the hub lists and installs them",
         used=[
-            'A failing action shows **"Submit render failed"**; the page stays',
+            'A failing action shows **"Request a review failed"**; the page stays',
             "Manage > **Actions**: every action, its places, its errors",
             "Switch an action **off** for you, on every machine",
             "The hub lists action and service packages as **Extensions**",

@@ -1,4 +1,4 @@
-"""Service definitions for a declared reactor (headless-and-farm.md "Running reactors").
+"""Service definitions for a declared reactor (headless.md "Running reactors").
 
 tgzr controls (declarations, identity, health); deployment tools execute. For
 studio infrastructure, ``tgzr.orgs.org reactors export --format

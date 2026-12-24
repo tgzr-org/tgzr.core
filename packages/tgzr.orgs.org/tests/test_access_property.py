@@ -33,7 +33,7 @@ from tgzr.orgs.org.access.reference import (
 
 CASES_OVERRIDE = os.environ.get("AC_CASES")
 USERS = [f"user:https://id.example.net|u{i}" for i in range(4)]
-SERVICE = "service:farm"
+SERVICE = "service:tracker"
 GROUPS = ["g0", "g1", "g2"]
 # Cross-org subject (M7): a link principal, a linked org acting as an org (V3-D38).
 LINK = "org:link:L1"

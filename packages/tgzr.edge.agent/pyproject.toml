@@ -1,7 +1,7 @@
 [project]
 name = "tgzr.edge.agent"
 dynamic = ["version"]
-description = "The local agent: environments by lock hash, run in an entity's context, the desktop token broker, the org client manager and its local API"
+description = "The local agent: environments by lock hash, generic runs in an entity's context, the desktop token broker, the org client manager and its local API"
 readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]
@@ -11,7 +11,6 @@ dependencies = [
     "keyring>=25",
     "starlette>=0.40",
     "uvicorn>=0.30",
-    "tgzr.dcc.core",  # the launcher catalog, choosing an install, the bootstrap (dcc.md, V3-D60)
     "tgzr.edge.home_manager",
     "tgzr.libs.localserver",
     "tgzr.libs.package_management",  # uv_executable

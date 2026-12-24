@@ -8,8 +8,6 @@
   puts the environment first on ``sys.path`` and calls the startup hooks the environment's
   packages declare (entry point group ``tgzr.native_apps.blender.startup``). Without one,
   Blender starts as is. Code inside Blender gets the org with ``tgzr.orgs.connect.script.current``.
-
-Nothing here comes from ``tgzr.dcc.core`` or ``tgzr.dcc.blender``: the two systems are separate.
 """
 
 from __future__ import annotations

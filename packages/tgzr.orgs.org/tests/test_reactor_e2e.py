@@ -26,7 +26,7 @@ import pytest
 
 pytest.importorskip("tgzr.orgs.reactors.example")
 
-from org_conftest import add_service, new_project, service_client_id, service_token  # noqa: E402
+from org_conftest import add_service, grant, new_project, service_client_id, service_token, sync_access  # noqa: E402
 from tgzr.orgs.connect import OrgSession, StaticToken  # noqa: E402
 from tgzr.orgs.org.auth import system_principal  # noqa: E402
 from tgzr.orgs.reactors.example.config import Settings  # noqa: E402

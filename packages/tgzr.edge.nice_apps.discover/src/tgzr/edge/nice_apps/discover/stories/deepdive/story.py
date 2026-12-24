@@ -1,8 +1,8 @@
 """TGZR Tech Deep Dive: every concept, from installing TGZR down to the event store.
 
-Nine chapters, from what users see to what runs underneath. Each concept says how it is used,
+Eight chapters, from what users see to what runs underneath. Each concept says how it is used,
 how it is built, and how developers use it; the speaker notes (N) carry the details. The
-chapters are modules (``ch1`` ... ``ch9``), each a ``SLIDES`` list; the parts they share are in
+chapters are modules (``ch1`` ... ``ch8``), each a ``SLIDES`` list; the parts they share are in
 :mod:`.dkit`.
 """
 
@@ -12,10 +12,10 @@ from pathlib import Path
 
 from ...deck import Slide, SlideContext, Story
 from ..kit import line, try_it
-from . import ch1, ch2, ch3, ch4, ch5, ch6, ch7, ch8, ch9
+from . import ch1, ch2, ch3, ch4, ch5, ch6, ch7, ch8
 from .dkit import Edge, Node, diagram, points
 
-CHAPTERS = (ch1, ch2, ch3, ch4, ch5, ch6, ch7, ch8, ch9)
+CHAPTERS = (ch1, ch2, ch3, ch4, ch5, ch6, ch7, ch8)
 
 
 def welcome(s: SlideContext) -> None:
@@ -58,21 +58,21 @@ def system_map(s: SlideContext) -> None:
             110,
             icon="laptop",
             sub="per user, per machine",
-            info="A small local service: signs in and keeps tokens (token broker), builds Python environments "
-            "by lock hash, launches DCCs and scripts in an entity's context.",
+            info="A small local service: signs in and keeps tokens (token broker), builds the clients' Python "
+            "environments by lock hash, starts native apps in an entity's context.",
             step=2,
         ),
         Node(
-            "dcc",
-            "DCCs and scripts",
+            "apps",
+            "Native apps",
             200,
             800,
             360,
             100,
             icon="brush",
-            sub="Blender, tgzr run",
-            info="Blender (first DCC) and plain Python scripts, started by the agent in the environment of "
-            "the entity being worked on, talking to the org as the user.",
+            sub="Blender...",
+            info="Applications such as Blender, started by the agent in the context of the entity being worked "
+            "on, with the packages the settings ask for, talking to the org as the user.",
             step=2,
         ),
         Node(
@@ -84,8 +84,8 @@ def system_map(s: SlideContext) -> None:
             90,
             icon="key",
             sub="OIDC",
-            info="Any OIDC provider: people sign in with PKCE; machines (reactors, "
-            "farm hosts) use credentials the org issues.",
+            info="Any OIDC provider: people sign in with PKCE; machines (reactors, reactor hosts) use "
+            "credentials the org issues.",
             step=3,
         ),
         Node(
@@ -119,26 +119,13 @@ def system_map(s: SlideContext) -> None:
             "reactors",
             "Reactors",
             1360,
-            320,
+            440,
             360,
             110,
             icon="spark",
             sub="beside the org",
             info="External processes following the org's events (SSE) and calling its commands, exactly once "
             "per event, signed in as services.",
-            step=5,
-        ),
-        Node(
-            "farm",
-            "Farm hosts",
-            1360,
-            560,
-            360,
-            110,
-            icon="building",
-            sub="jobs, Deadline",
-            info="Render or batch nodes running jobs: each job carries an org-signed token acting for its "
-            "submitter on that job only.",
             step=5,
         ),
         Node(
@@ -157,13 +144,12 @@ def system_map(s: SlideContext) -> None:
     edges = [
         Edge("desktop", "org", "commands, queries, SSE"),
         Edge("desktop", "agent", "local API", step=2, both=True),
-        Edge("agent", "dcc", "launches", step=2),
+        Edge("agent", "apps", "starts", step=2),
         Edge("desktop", "idp", "sign in", step=3, dashed=True),
         Edge("org", "idp", "verifies tokens", step=3, dashed=True),
         Edge("desktop", "index", "apps", step=4, dashed=True),
         Edge("org", "index", "modules", step=4, dashed=True),
         Edge("reactors", "org", "events / commands", step=5, both=True),
-        Edge("farm", "org", "job progress", step=5),
         Edge("other", "org", "org link", step=6, both=True),
     ]
     diagram(s, nodes, edges)
@@ -175,7 +161,7 @@ def reading(s: SlideContext) -> None:
     points(
         s,
         [
-            "**Nine chapters**, from what users see to what runs underneath: each one starts with its map.",
+            "**Eight chapters**, from what users see to what runs underneath: each one starts with its map.",
             "Each concept has a slide in three columns: **how it is used**, **how it is built**, "
             "**for developers**. Code slides show the real APIs.",
             "**Hover** the boxes of a diagram: each one explains itself.",
@@ -217,8 +203,8 @@ STORY = Story(
             render=system_map,
             steps=6,
             notes="The org is the center: one Python service per organization, with its event log. The desktop "
-            "talks to it as the signed-in user; the local agent builds environments and launches DCCs and "
-            "scripts; reactors and farm hosts are machines acting through credentials the org issues; package "
+            "talks to it as the signed-in user; the local agent builds the clients' environments and starts native "
+            "apps; reactors are machines acting through credentials the org issues; package "
             "indexes hold the apps and the modules; org links connect organizations.",
         ),
         Slide(

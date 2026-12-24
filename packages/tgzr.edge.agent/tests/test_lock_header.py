@@ -7,7 +7,6 @@ HEADER = """# tgzr-lock 1
 # spec-hash: abc
 # target: 3.12 x86_64-pc-windows-msvc
 # indexes: https://pypi.org/simple https://pkgs.studio.test/simple
-# provided: numpy==1.26.4
 # uv-version: 0.13.9
 six==1.16.0 \
     --hash=sha256:00

@@ -50,7 +50,6 @@ SAMPLE_PAYLOADS = {
     ("org.Service", "issue_credential"): {"secret_hash": "0" * 64},
     ("org.Host", "enroll"): {"name": "h1", "secret_hash": "0" * 64},
     ("org.Host", "remove"): {},
-    ("org.Host", "report_dccs"): {"dccs": []},
     ("org.Member", "invite"): {"email": "new@test.example", "groups": ["staff"]},
     ("org.Member", "suspend"): {},
     ("org.Member", "reactivate"): {},
@@ -66,11 +65,6 @@ SAMPLE_PAYLOADS = {
     ("access.Tuple", "revoke"): {"object": "org:self", "relation": "member", "subject": "group:x#member"},
     ("access.Binding", "set"): {"permission": "tasks:read", "bindings": {"entity": ["viewer"]}},
     ("access.Binding", "reset"): {"permission": "tasks:read"},
-    ("environments.Spec", "set"): {"profile": "python", "spec": {}},
-    ("environments.Spec", "clear"): {"profile": "python"},
-    ("environments.Lock", "refresh"): {"profile": "python"},
-    ("environments.Lock", "record_resolved"): {"spec_hash": "s", "target": "t", "lock_hash": "h", "text": ""},
-    ("environments.Lock", "record_failed"): {"spec_hash": "s", "target": "t", "error": "e"},
     ("links.Link", "record_outgoing"): {
         "target_url": "https://b.test",
         "link_id": "link-0001",
@@ -123,7 +117,6 @@ SAMPLE_PARAMS = {
     ("terms", "get"): {"name": "uploaded_images"},
     ("avatar", "avatars"): {"members": []},
     ("terms", "status"): {"name": "uploaded_images"},
-    ("environments", "context"): {"python_version": "3.12", "python_platform": "x86_64-unknown-linux-gnu"},
 }
 
 
@@ -159,7 +152,7 @@ def all_routes(org):
     counts = {
         kind: sum(label.startswith(kind + " ") for label, _, _ in routes) for kind in ("command", "query", "page")
     }
-    assert counts == {"command": 71, "query": 40, "page": 1}  # update when modules change
+    assert counts == {"command": 65, "query": 37, "page": 1}  # update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command avatar.Avatar.set_picture",  # each member sets their own picture (V3-D81)
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)

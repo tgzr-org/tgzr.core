@@ -1,5 +1,5 @@
 """The client against a live org: user documents over the envelope API with
-the SSE push, the environments and access builtins, edge_requirements."""
+the SSE push, the access builtin, edge_requirements."""
 
 from __future__ import annotations
 
@@ -9,9 +9,8 @@ from nc_live import *  # noqa: F403
 from org_conftest import ISSUER
 from pydantic import BaseModel
 from tgzr.edge.nice_client.apps import NiceApp
-from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.ui import prepare
-from tgzr.orgs.contract.builtins import access, entities, environments
+from tgzr.orgs.contract.builtins import access, entities
 
 
 class Prefs(BaseModel):
@@ -71,30 +70,6 @@ def test_context_entities_are_filtered_by_access(nc_live, issuer):
     assert bob.q(entities.children, {"parent_id": None}) == []  # bob views nothing yet
     alice.c(access.grant, {"object": f"entity:{ids['PX']}", "relation": "viewer", "subject": f"user:{ISSUER}|bob"})
     wait_until(lambda: [r.code for r in bob.q(entities.children, {"parent_id": None})] == ["PX"])
-
-
-def test_environments_through_the_agent_api(nc_live, issuer):
-    url, ids = nc_live
-    rt = client_runtime(url, issuer.token(sub="alice"))
-    s = rt.require_session()
-    s.c(
-        environments.set_spec,
-        {
-            "entity_id": ids["PX"],
-            "profile": "python",
-            "spec": {"ops": [{"op": "add", "requirement": "studio-core>=1"}]},
-        },
-    )
-    from tgzr.edge.nice_client.agent import ClientAgent
-
-    class NoAgent:
-        pass
-
-    agent = ClientAgent(NoAgent(), url, s)  # type: ignore[arg-type]
-    wait_until(lambda: "studio-core>=1" in agent.context(EntityRef(ids["T1"], "task", "T1"), "python").requirements)
-    answer = agent.context(EntityRef(ids["T1"], "task", "T1"), "python")
-    assert answer.lock_hash
-    assert any(e.package == "studio-core" for e in answer.explain)
 
 
 def test_ui_environment_check(nc_live, issuer):

@@ -1,7 +1,7 @@
 """W3C trace context for outgoing requests, when OpenTelemetry is installed.
 
 ``opentelemetry-api`` is an optional import, not a dependency: connect runs
-inside DCC interpreters (V3-D34) where every extra package costs. When the
+inside native apps' interpreters (V3-D61) where every extra package costs. When the
 host process has it (the org, reactors with tgzr.libs.telemetry), the
 current span's ``traceparent`` (and ``tracestate``, baggage) goes on every
 request through the globally configured propagator; otherwise nothing is added.

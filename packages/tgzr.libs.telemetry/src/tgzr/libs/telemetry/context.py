@@ -2,14 +2,14 @@
 
 These helpers always speak W3C ``traceparent`` (whatever ``OTEL_PROPAGATORS``
 says), because the value is stored in the event log (``events.traceparent``)
-and must stay readable by every follower, reactor and DCC bootstrap.
+and must stay readable by every follower, reactor and native app startup.
 
 * The org stores :func:`current_traceparent` on each appended event.
 * A follower links its batch span to the events it handled with
   :func:`link_from_traceparent`; a reactor continues an event's trace with
   :func:`context_from_traceparent`.
 * The agent passes the context to a spawned process with :func:`inject_env`;
-  the process (DCC bootstrap) reads it back with :func:`extract_env`.
+  the process (a native app's startup) reads it back with :func:`extract_env`.
 """
 
 from __future__ import annotations

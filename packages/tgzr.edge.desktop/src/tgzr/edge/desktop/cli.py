@@ -31,9 +31,7 @@ from .deeplink import DeepLink, DeepLinkError, parse_link
 
 __all__ = ["AGENT_COMMANDS", "DesktopOptions", "UsageError", "main", "parse_options", "split_home", "with_path"]
 
-AGENT_COMMANDS = frozenset(
-    {"agent", "signin", "signout", "run", "python", "envs", "approve", "managed-by", "reactors", "launchers"}
-)
+AGENT_COMMANDS = frozenset({"agent", "signin", "signout", "envs", "approve", "managed-by", "reactors"})
 
 
 class UsageError(Exception):
@@ -105,7 +103,7 @@ def _parser() -> argparse.ArgumentParser:
         help="open this org: a URL (added to the home if new) or the name of one of its orgs",
     )
     p.add_argument("--single", action="store_true", help="one org, no rail")
-    p.add_argument("--headless", action="store_true", help="the agent only, no window (farm nodes, servers)")
+    p.add_argument("--headless", action="store_true", help="the agent only, no window (servers)")
     p.add_argument("--web", action="store_true", help="development: org clients in browser tabs")
     p.add_argument(
         "--reload",

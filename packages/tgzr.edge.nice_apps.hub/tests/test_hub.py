@@ -664,15 +664,15 @@ BROWSER = entry(
     "Browser",
     action_contexts={"browser.detail": HubActionContext(title="Details", item="EntityRef")},
 )
-FARM = entry(
-    "acme-farm",
-    "Farm actions",
+SUBMIT = entry(
+    "acme-submit",
+    "Submit actions",
     kinds=(Kind.EXTENSION,),
     has_hub_data=True,
     actions={
-        "farm.submit": HubAction(title="Submit render", contexts=["browser.*"]),
-        "farm.elsewhere": HubAction(title="Elsewhere", contexts=["nowhere.*"]),
-        "farm.blender": HubAction(title="Open in Blender", contexts=["manage.context"]),
+        "submit.submit": HubAction(title="Submit for review", contexts=["browser.*"]),
+        "submit.elsewhere": HubAction(title="Elsewhere", contexts=["nowhere.*"]),
+        "submit.blender": HubAction(title="Open in Blender", contexts=["manage.context"]),
     },
 )
 
@@ -680,28 +680,28 @@ FARM = entry(
 async def test_extensions_are_listed_installed_and_show_their_actions(user: User, env):
     """V3-D59: an action package is an extension; its actions and the apps on the other side."""
     src, inst = env
-    src._entries += [BROWSER, FARM]
+    src._entries += [BROWSER, SUBMIT]
     await user.open("/apps/hub")
-    await user.should_see("Extension", marker="badge-acme-farm-extension")
+    await user.should_see("Extension", marker="badge-acme-submit-extension")
     user.find(marker="hub-type-extension").click()
-    await user.should_see(marker="card-acme-farm")
+    await user.should_see(marker="card-acme-submit")
     await user.should_not_see(marker="card-acme-browser")
 
-    await user.open("/apps/hub/app/acme-farm")
+    await user.open("/apps/hub/app/acme-submit")
     await user.should_see("3 actions in other apps")
-    await user.should_see("Adds: Submit render", marker="hub-action-farm.submit")
-    await user.should_see(marker="hub-action-hosts-farm.submit")
-    await user.should_see(marker="hub-action-nohost-farm.elsewhere")
-    await user.should_see(marker="hub-action-builtin-farm.blender")
+    await user.should_see("Adds: Submit for review", marker="hub-action-submit.submit")
+    await user.should_see(marker="hub-action-hosts-submit.submit")
+    await user.should_see(marker="hub-action-nohost-submit.elsewhere")
+    await user.should_see(marker="hub-action-builtin-submit.blender")
     await user.should_see(marker="hub-get")  # installed like an app
     user.find(marker="hub-get").click()
     await user.should_see(marker="hub-pending")
-    assert inst.calls == ["install acme-farm"]
+    assert inst.calls == ["install acme-submit"]
 
     await user.open("/apps/hub/app/acme-browser")
     await user.should_see("Offers a place for actions: Details", marker="hub-action-context-browser.detail")
-    user.find(marker="hub-action-link-acme-farm").click()
-    await user.should_see("Farm actions", marker="hub-app-title")
+    user.find(marker="hub-action-link-acme-submit").click()
+    await user.should_see("Submit actions", marker="hub-app-title")
 
 
 async def test_a_deprecated_package_is_marked_and_never_featured(user: User, env):

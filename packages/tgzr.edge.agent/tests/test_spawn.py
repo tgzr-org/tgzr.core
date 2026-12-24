@@ -137,9 +137,9 @@ def test_runs_are_listed_per_org_and_clients_act_on_their_own_org_only(api, agen
     with pytest.raises(AgentError) as e:
         as_client.spawn({"org": "https://other.example", "entity_id": "e", "argv": ["true"]})
     assert e.value.status == 403
-    dcc = agent.secrets.add(Principal("process", "d", {"org": fake_org.url}))  # a run, not a client
+    run = agent.secrets.add(Principal("process", "d", {"org": fake_org.url}))  # a run, not a client
     with pytest.raises(AgentError) as e:
-        AgentClient("http://127.0.0.1:45998", dcc, http=http).spawn(
+        AgentClient("http://127.0.0.1:45998", run, http=http).spawn(
             {"org": fake_org.url, "entity_id": "e", "argv": ["true"]}
         )
     assert e.value.status == 403

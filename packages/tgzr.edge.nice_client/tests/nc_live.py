@@ -12,7 +12,7 @@ from org_conftest import add_member
 class FakeEnvResolver:
     """The org's lock resolver without uv: pins every requirement at 1.0."""
 
-    def __call__(self, requirements, target, *, indexes=(), constraints=(), provided=None, spec_hash="", timeout=None):
+    def __call__(self, requirements, target, *, indexes=(), constraints=(), spec_hash="", timeout=None):
         from tgzr.libs.package_management import LockFile, lock_hash
 
         lines = [f"# target: {target.python_version} {target.python_platform}"]
@@ -23,9 +23,8 @@ class FakeEnvResolver:
 
 @pytest.fixture
 def nc_seeded(org):
-    org.environments.resolver = FakeEnvResolver()
     org.edge_requirements.resolver = FakeEnvResolver()
-    add_member(org, "bob")  # no role: what bob sees comes from relations only
+    add_member(org, "bob")  # in no group: what bob sees comes from relations only
     return seed_entities(org)
 
 

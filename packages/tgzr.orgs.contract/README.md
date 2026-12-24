@@ -1,7 +1,7 @@
 # tgzr.orgs.contract
 
 The light contract of tgzr orgs (V3-D10): importable without the org server. It imports
-only pydantic and the standard library, so it runs inside DCCs (Blender, Maya...), NiceApps,
+only pydantic and the standard library, so it runs inside native apps (Blender, Krita...), NiceApps,
 reactors and module contracts.
 
 ## Events (`events.py`)

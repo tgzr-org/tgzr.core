@@ -33,7 +33,6 @@ def test_health_and_info_are_public(client):
         "org": "1.1.0",  # built in (D46; members D52)
         "edge_requirements": "1.0.0",  # built in (D48)
         "user_documents": "1.0.0",  # built in (D62)
-        "environments": "1.0.0",  # built in (V3-D18)
         "entities": "1.0.0",  # built in (V3-D15)
         "access": "1.0.0",  # built in (V3-D16)
         "links": "1.0.0",  # built in (V3-D25)
@@ -203,7 +202,6 @@ def test_modules_describe_declarations_and_caller_permissions(client, issuer, or
         "directory",
         "edge_requirements",
         "entities",
-        "environments",
         "links",
         "org",
         "secrets",

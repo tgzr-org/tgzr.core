@@ -1,9 +1,8 @@
 """TGZR for Devs & TDs: write Python, publish a package, every member gets it.
 
 What it says: apps, org modules and Blender plugins are ordinary Python packages;
-environments are declared along the production tree and built once, the same
-everywhere; scripts run in a task's context; events are a public API, and
-reactors act on them exactly once.
+a native app's packages are declared along the production tree and its environment
+built once, then reused; events are a public API, and reactors act on them exactly once.
 """
 
 from __future__ import annotations
@@ -67,38 +66,10 @@ def environments(s: SlideContext) -> None:
         .classes("rounded-borders flex flex-col justify-center gap-[0.6cqw]")
         .style(f"padding: {s.size(28)}; border: 3px solid var(--q-accent)")
     ):
-        line(s, "Locked environment", 30, "font-bold")
+        line(s, "Blender's environment", 30, "font-bold")
         line(s, "studio-tools 2.3, fx-lib", 24, "font-mono opacity-80")
-        line(s, "built once, reused everywhere", 24, "opacity-80")
+        line(s, "built once, then reused", 24, "opacity-80")
     tagline(s, "Requirements follow the production tree: add, pin or remove where it matters.", step=4)
-
-
-def in_context(s: SlideContext) -> None:
-    s.title("Your code, in context")
-    with (
-        s.box(260, 240, 1400, 330, interactive=False)
-        .classes("tgzr-drawer relative rounded-borders flex flex-col gap-[0.8cqw] font-mono")
-        .style(f"padding: {s.size(32)}")
-    ):
-        for text, step in (
-            ("$ tgzr run --context <lighting task> -- python fix_cameras.py", 1),
-            ("  runs in Forest › Shot 010 › Lighting, as you", 2),
-            ("$ tgzr python --context <lighting task>", 3),
-            ("  a Python prompt in the same context", 3),
-        ):
-            s.reveal(line(s, text, 26, "opacity-60" if text.startswith("  ") else ""), step)
-    listing(
-        s,
-        [
-            ("tree", "The task's environment, its requirements, its context"),
-            ("key", "Signed in as you, with your access"),
-        ],
-        x=260,
-        y=620,
-        w=1400,
-        size=30,
-        first_step=4,
-    )
 
 
 # -- events and reactors -----------------------------------------------------------------
@@ -136,7 +107,7 @@ def compare(s: SlideContext) -> None:
         s,
         [
             ("Install guides on a wiki", "A package, listed on the hub"),
-            ("It works on my machine", "Locked environments, the same everywhere"),
+            ("It works on my machine", "Packages set once, on the production tree"),
             ("Cron jobs and polling", "React to events, exactly once"),
             ("Patch every workstation", "Publish once: every member gets it"),
         ],
@@ -175,14 +146,8 @@ STORY = Story(
             title="Environments that just work",
             render=environments,
             steps=4,
-            notes="Each entity of the tree can add, pin or remove requirements, per profile (Python, Blender...). "
-            "The result is locked, built once per lock and reused on every machine.",
-        ),
-        Slide(
-            title="Your code, in context",
-            render=in_context,
-            steps=5,
-            notes="tgzr run runs a script in an entity's context, as the member; tgzr python opens a prompt there.",
+            notes="Each entity of the tree can add, pin or remove the packages of a native app (Blender...), in "
+            "its settings. The environment is built once and reused by every task asking for the same packages.",
         ),
         Slide(
             title="React to anything",

@@ -687,7 +687,8 @@ class AccessIndex:
         self.model = model
         self.ancestors = ancestors
         self.tree_type = (model.tree_types() or ["entity"])[0]
-        self._cache: OrderedDict[frozenset[str], tuple[int, frozenset[str]]] = OrderedDict()
+        # own subjects -> (position, subject sets, org admin or None until asked)
+        self._cache: OrderedDict[frozenset[str], tuple[int, frozenset[str], bool | None]] = OrderedDict()
         self._cache_size = cache_size
         self._lock = threading.Lock()
         # Hot paths: statements built once (SQLAlchemy then only binds values).

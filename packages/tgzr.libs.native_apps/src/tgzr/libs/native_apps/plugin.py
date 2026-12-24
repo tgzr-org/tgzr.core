@@ -16,13 +16,13 @@ with the files and the environment variables of the entity's settings. A plugin 
 
 - list the **versions** it supports, each with its Python version (``versions``; None for an
   app without Python): the settings then choose one, and Python packages can be installed;
-- **find installs** on the computer (``find_installs``), so it runs unconfigured (a farm node);
+- **find installs** on the computer (``find_installs``), so it runs unconfigured;
 - add the packages it needs inside the app (``runtime_requirements``);
 - say how to start the app (``launch``): its argv and environment variables;
 - run an **entry** (``runs_entries``): a function of the environment, called once the app
   started (``TGZR_NATIVE_APP_ENTRY``); in the background the app then exits with its code.
 
-Plugins never import a UI toolkit: the farm and scripts load them too.
+Plugins never import a UI toolkit: scripts load them too.
 """
 
 from __future__ import annotations
