@@ -13,6 +13,11 @@ selected level, as one of three views:
 The URL holds the state (``?entity=&key=&view=``, replaced as it changes). Write access is
 asked (``access.check``), never guessed. With staged edits, the org's changes only refresh the
 tree's marks: the Save dialog says which staged field changed meanwhile.
+
+Read your writes: the settings reads after a save, a bulk reset or the org's events wait for
+the projections to reach that log position (``min_position``). A projection still lagging after
+the org's wait answers 503 ``projection_lagging``, which the client raises as ``OrgUnavailable``:
+shown like the other failures.
 """
 
 from __future__ import annotations
@@ -43,6 +48,8 @@ from .app import Prefs, View, app, compare_toolbar, key_toolbar, page_url, prefs
 
 ROOT = "org:self"
 ORG_LABEL = "Organization"
+# A query lagging behind its min_position: the org's 503 projection_lagging, retried by the
+# session, then raised as OrgUnavailable.
 FAILURES = (QueryFailed, OrgUnavailable, NotSignedIn)
 TAB_FILTER_FROM = 8  # more keys than this: a filter above the tabs
 COMPARE_LIMIT = 1000
@@ -170,6 +177,10 @@ class SettingsPage:
     def url(self) -> str:
         return page_url(self.level, self.key, self.view)
 
+    async def _q(self, ref: Any, params: Any = None, at: int | None = None) -> Any:
+        """A query; ``at``: an org log position its projections reach first (read your writes)."""
+        return await io(partial(self.s.q, min_position=at or None), ref, params)
+
     # -- building ---------------------------------------------------------------------------
 
     async def build(self) -> None:
@@ -223,9 +234,9 @@ class SettingsPage:
         node.update(label=row.code, top=row.parent_id is None, type=row.type)
         return node
 
-    async def _load_children(self, parent: str) -> None:
+    async def _load_children(self, parent: str, at: int | None = None) -> None:
         rows: list[EntityRow] = (
-            await io(self.s.q, entities.children, {"parent_id": None if parent == ROOT else parent}) or []
+            await self._q(entities.children, {"parent_id": None if parent == ROOT else parent}, at) or []
         )
         self.nodes[parent]["children"] = [self._node(r) for r in rows]
         self.loaded.add(parent)
@@ -258,12 +269,12 @@ class SettingsPage:
                 await self._load_children(row.id)
             self.expanded.add(row.id)
 
-    async def _reload_tree(self) -> None:
+    async def _reload_tree(self, at: int | None = None) -> None:
         """Entities changed: read the loaded levels' children again (their subtrees kept)."""
         for parent in [ROOT, *sorted(self.loaded - {ROOT})]:
             if parent in self.nodes:
                 try:
-                    await self._load_children(parent)
+                    await self._load_children(parent, at)
                 except FAILURES:
                     continue
         self._apply_marks()
@@ -282,9 +293,9 @@ class SettingsPage:
             node["dim"] = top_only and node_id != ROOT and not node.get("top")
         self._push_tree()
 
-    async def _refresh_marks(self) -> None:
+    async def _refresh_marks(self, at: int | None = None) -> None:
         try:
-            self.overrides = await io(self.s.q, settings.settings_overrides, {"key": self.key}) or []
+            self.overrides = await self._q(settings.settings_overrides, {"key": self.key}, at) or []
         except FAILURES:
             self.overrides = []
         self._apply_marks()
@@ -374,11 +385,12 @@ class SettingsPage:
             return
         entities_changed = state.entities != self.seen[1]
         self.seen = (state.changes, state.entities)
+        at = state.position  # the last event received: the reads see it
         if entities_changed:
-            await self._reload_tree()
-        await self._refresh_marks()
+            await self._reload_tree(at)
+        await self._refresh_marks(at)
         if not self.staged:  # staged edits are kept as typed: Save says what changed meanwhile
-            await self.render()
+            await self.render(at)
 
     # -- staging ----------------------------------------------------------------------------
 
@@ -497,23 +509,26 @@ class SettingsPage:
             ui.label("The message is kept forever: write no personal data.").classes("text-xs opacity-60")
             error = ui.label().classes("text-negative").mark("se-save-error")
             error.set_visibility(False)
+            saved_at: list[int] = []  # the commands' log positions: the reads after wait for them
 
             async def send() -> None:
                 text = message.value or ""
                 try:
                     if self.sets:
                         values = dict(self.sets)
-                        await io(
+                        done = await io(
                             self.s.c,
                             settings.set_settings,
                             {"entity_id": self.level, "key": self.key, "values": values, "message": text},
                         )
+                        saved_at.append(done.position)
                     if self.unsets:
-                        await io(
+                        done = await io(
                             self.s.c,
                             settings.unset_settings,
                             {"entity_id": self.level, "key": self.key, "fields": sorted(self.unsets), "message": text},
                         )
+                        saved_at.append(done.position)
                 except FAILURES as e:
                     error.text = str(e)
                     error.set_visibility(True)
@@ -528,15 +543,18 @@ class SettingsPage:
         if saved:
             self._clear_staged()
             ui.notify(f"{self.key_row.title} saved", type="positive")
-            await self._refresh_marks()
-            await self.render()
+            at = max(saved_at, default=None)
+            await self._refresh_marks(at)
+            await self.render(at)
 
     # -- the pane ---------------------------------------------------------------------------
 
-    async def _read(self) -> None:
-        self.effective = await io(self.s.q, settings.effective_settings, {"entity_id": self.level, "key": self.key})
-        self.levels = await io(self.s.q, settings.settings_levels, {"entity_id": self.level, "key": self.key}) or []
-        self.chain = (await io(self.s.q, entities.path, {"id": self.level}) or []) if self.level else []
+    async def _read(self, at: int | None = None) -> None:
+        """What the pane shows; ``at``: a log position the settings reads see (read your writes)."""
+        where = {"entity_id": self.level, "key": self.key}
+        self.effective = await self._q(settings.effective_settings, where, at)
+        self.levels = await self._q(settings.settings_levels, where, at) or []
+        self.chain = (await self._q(entities.path, {"id": self.level}, at) or []) if self.level else []
         obj = f"entity:{self.level}" if self.level else ROOT
         check = await io(self.s.q, access.check, {"permission": self.key_row.write, "object": obj})
         self.writable = (bool(check.allowed), str(check.reason))
@@ -549,19 +567,20 @@ class SettingsPage:
             except FAILURES:
                 pass  # the module is gone: the field is edited as JSON, the entry name typed
 
-    async def render(self) -> None:
+    async def render(self, at: int | None = None) -> None:
+        """Read and draw the pane; ``at``: a log position the reads wait for (read your writes)."""
         if self.busy:
             return
         self.busy = True
         try:
-            await self._render()
+            await self._render(at)
         finally:
             self.busy = False
 
-    async def _render(self) -> None:
+    async def _render(self, at: int | None = None) -> None:
         self.editors = {}
         try:
-            await self._read()
+            await self._read(at)
         except FAILURES as e:
             self.pane.clear()
             with self.pane:
@@ -575,7 +594,7 @@ class SettingsPage:
             elif self.view == "cascade":
                 self._cascade()
             else:
-                await self._compare()
+                await self._compare(at)
 
     def _header(self) -> None:
         with ui.row().classes("w-full items-center gap-2 no-wrap"):
@@ -776,9 +795,9 @@ class SettingsPage:
 
     # Compare ------------------------------------------------------------------------------
 
-    async def _compare(self) -> None:
+    async def _compare(self, at: int | None = None) -> None:
         try:
-            children: list[EntityRow] = await io(self.s.q, entities.children, {"parent_id": self.level}) or []
+            children: list[EntityRow] = await self._q(entities.children, {"parent_id": self.level}, at) or []
         except FAILURES as e:
             ui.label(str(e)).classes("text-negative").mark("se-error")
             return
@@ -788,8 +807,7 @@ class SettingsPage:
         shown = children[:COMPARE_LIMIT]
         try:
             many: list[EffectiveSettings] = (
-                await io(self.s.q, settings.effective_many, {"entity_ids": [c.id for c in shown], "key": self.key})
-                or []
+                await self._q(settings.effective_many, {"entity_ids": [c.id for c in shown], "key": self.key}, at) or []
             )
         except FAILURES as e:
             ui.label(str(e)).classes("text-negative").mark("se-error")
@@ -858,21 +876,24 @@ class SettingsPage:
         if not go:
             return
         failed = []
+        positions: list[int] = []  # the commands' log positions: the reads after wait for them
         for r in picked:
             try:
-                await io(
+                done = await io(
                     self.s.c,
                     settings.unset_settings,
                     {"entity_id": r["id"], "key": self.key, "fields": list(r["_set"])},
                 )
+                positions.append(done.position)
             except FAILURES as e:
                 failed.append(f"{r['code']}: {e}")
         if failed:
             ui.notify("Not reset: " + "; ".join(failed), type="negative", multi_line=True)
         else:
             ui.notify(f"Reset on {len(picked)} entities", type="positive")
-        await self._refresh_marks()
-        await self.render()
+        at = max(positions, default=None)
+        await self._refresh_marks(at)
+        await self.render(at)
 
 
 @app.page("/", title="Settings")

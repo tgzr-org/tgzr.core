@@ -65,22 +65,31 @@ prefs = app.document("prefs", Prefs)
 
 @dataclass
 class State:
-    """Counts the org's changes (settings, entities): the open page follows it."""
+    """Counts the org's changes (settings, entities): the open page follows it. ``position``:
+    the org log position of the last event received, the page's reads wait for it (read your
+    writes)."""
 
     changes: int = 0
     entities: int = 0
+    position: int = 0
 
 
 state = State()
 
 
+def _received(events: list[Any]) -> None:
+    state.position = max([state.position, *(e.position for e in events)])
+
+
 @app.on_org_events("settings.Value")
-def settings_changed(_events: list[Any]) -> None:
+def settings_changed(events: list[Any]) -> None:
+    _received(events)
     state.changes += 1
 
 
 @app.on_org_events("entities.Entity")
-def entities_changed(_events: list[Any]) -> None:
+def entities_changed(events: list[Any]) -> None:
+    _received(events)
     state.entities += 1
     state.changes += 1
 

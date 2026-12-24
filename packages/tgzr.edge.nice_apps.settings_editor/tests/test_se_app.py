@@ -163,7 +163,7 @@ async def test_a_value_set_here_with_its_origin_and_the_tree_marks(user: User, s
     user.find(marker="se-save-send").click()
     await until(lambda: effective(org, ids["T1"]).values["fps"] == 30, timeout=10)
     await user.should_see(marker="se-reset-fps", retries=60)
-    await until(lambda: tree_nodes(user)[ids["T1"]]["here"] == 1, timeout=10)  # the marks' query may lag the save
+    assert tree_nodes(user)[ids["T1"]]["here"] == 1  # the marks' query waited for the save (read your writes)
 
     # Reset to inherited
     user.find(marker="se-reset-fps").click()

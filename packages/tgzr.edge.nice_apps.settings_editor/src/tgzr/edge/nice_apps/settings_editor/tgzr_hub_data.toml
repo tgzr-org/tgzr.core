@@ -15,9 +15,10 @@ organization and overridden lower in the entity tree. Pick an entity to see what
 from where; change a value where you may, then save your changes at once.
 """
 
+
 [actions."settings_editor.edit"]
 title = "Edit settings"
-contexts = ["entity_browser.*", "manage.entity_path", "manage.context"]
+contexts = ["entity_browser.detail_pane", "manage.entity_path", "manage.context"]
 
 [action_contexts."settings_editor.compare_toolbar"]
 title = "Settings comparison"
