@@ -176,6 +176,11 @@ class ClientSession(OrgSession):
         self.call(self.agent.sign_in)
         self._set_signed_in(True)
 
+    def cancel_sign_in(self) -> None:
+        """Stop the agent waiting for this org's browser sign-in (its :meth:`sign_in` then fails)."""
+        if self.agent is not None:
+            self.call(self.agent.cancel_sign_in)
+
     def sign_out(self) -> None:
         if self.agent is not None:
             self.call(self.agent.sign_out)

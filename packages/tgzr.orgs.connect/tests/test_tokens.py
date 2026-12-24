@@ -216,3 +216,25 @@ def test_a_sign_in_reads_the_org_info_and_discovery_again(monkeypatch):
     issuer["now"] = "https://new-id.test"  # the org moved to another identity provider
     conn.login()
     assert seen == ["https://old-id.test", "https://new-id.test"]
+
+
+def test_a_browser_sign_in_can_be_cancelled():
+    """A provider that refuses the redirect URI never comes back: the wait can be cancelled."""
+    from tgzr.orgs.connect import SignInCancelled, native_login
+
+    cancel = threading.Event()
+    meta = {"authorization_endpoint": "https://id.test/authorize", "token_endpoint": "https://id.test/token"}
+    threading.Timer(0.2, cancel.set).start()
+    started = time.monotonic()
+    with pytest.raises(SignInCancelled, match="cancelled"):
+        native_login(
+            meta=meta,
+            client_id="c",
+            scopes=[],
+            audience=None,
+            http=httpx.Client(),
+            open_browser=lambda _url: None,
+            timeout=30,
+            cancel=cancel,
+        )
+    assert time.monotonic() - started < 5

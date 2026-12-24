@@ -30,6 +30,21 @@ def api(agent):
     return AgentClient("http://127.0.0.1:45999", USER, http=http), http
 
 
+def test_a_cancelled_sign_in_answers_409(api, agent, monkeypatch):
+    from tgzr.orgs.connect import SignInCancelled
+
+    client, http = api
+
+    def cancelled(org):
+        raise SignInCancelled("sign-in cancelled")
+
+    monkeypatch.setattr(agent.broker, "sign_in", cancelled)
+    with pytest.raises(AgentError) as e:
+        client.sign_in("https://org.test")
+    assert e.value.status == 409 and e.value.payload["cancelled"] is True
+    assert client.cancel_sign_in("https://org.test") is False  # nothing waits
+
+
 def test_the_api_needs_a_secret(api):
     client, http = api
     assert http.get("/environments").status_code == 403

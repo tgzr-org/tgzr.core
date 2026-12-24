@@ -102,6 +102,7 @@ def build_server(home: Path, agent: Agent | None = None, port: int = 0, secret: 
             # The clients start stopping now (a Ctrl-C kills them). The server's graceful
             # stop waits for the desktop's events stream, which their last `closing` ends.
             clients.close(force=sig == signal.SIGINT)
+            agent.broker.cancel_sign_ins()  # a pending sign-in request would hold the stop
             super().handle_exit(sig, frame)
 
     config = uvicorn.Config(

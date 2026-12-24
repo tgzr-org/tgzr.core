@@ -104,6 +104,9 @@ class ClientAgent:
     def sign_in(self) -> None:
         self.client.sign_in(self.org_url)
 
+    def cancel_sign_in(self) -> None:
+        self.client.cancel_sign_in(self.org_url)
+
     def sign_out(self) -> None:
         self.client.sign_out(self.org_url)
 

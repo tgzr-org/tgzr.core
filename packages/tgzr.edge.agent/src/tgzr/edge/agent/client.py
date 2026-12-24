@@ -104,7 +104,12 @@ class AgentClient:
         return self._json("GET", f"/processes/{run_id}/output?from={int(start)}")
 
     def sign_in(self, org: str) -> None:
+        """Blocks until the browser sign-in ends; a cancelled one raises ``AgentError`` 409."""
         self._json("POST", "/signin", {"org": org})
+
+    def cancel_sign_in(self, org: str) -> bool:
+        """Stop waiting for ``org``'s browser sign-in; whether one was waiting."""
+        return bool(self._json("POST", "/signin/cancel", {"org": org}).get("cancelled"))
 
     def sign_out(self, org: str) -> None:
         self._json("POST", "/signout", {"org": org})

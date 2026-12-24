@@ -638,19 +638,38 @@ class ShellView:
                     "opacity-70 self-center"
                 )
                 error = ui.label("").classes("text-negative").mark("retry-error")
+                # Each click starts a new browser sign-in, which cancels the one still waiting
+                # (the provider may never come back, e.g. when it refuses the redirect URI):
+                # only the latest attempt's answer is shown.
+                attempt = {"n": 0}
 
                 async def sign_in() -> None:
                     if s is None:
                         error.set_text("This client has no org session.")
                         return
+                    attempt["n"] += 1
+                    mine = attempt["n"]
                     error.set_text("Waiting for the sign-in in your browser...")
+                    cancel.set_visibility(True)
                     try:
                         await io(s.sign_in)
                     except (OrgUnavailable, NotSignedIn) as e:
-                        error.set_text(f"Sign-in failed: {e}")
+                        if attempt["n"] == mine:  # not replaced by a newer sign-in or Cancel
+                            cancel.set_visibility(False)
+                            error.set_text(f"Sign-in failed: {e}")
                         return
                     await self.refresh()
                     ui.navigate.to("/")
+
+                async def cancel_sign_in() -> None:
+                    attempt["n"] += 1
+                    cancel.set_visibility(False)
+                    error.set_text("Sign-in cancelled.")
+                    if s is not None:
+                        try:
+                            await io(s.cancel_sign_in)
+                        except (OrgUnavailable, NotSignedIn) as e:
+                            error.set_text(f"Could not cancel the sign-in: {e}")
 
                 async def retry() -> None:
                     if s is not None and await io(s.signed_in):
@@ -660,6 +679,8 @@ class ShellView:
                     error.set_text("Still not signed in.")
 
                 ui.button("Sign in", on_click=sign_in).props("color=primary").mark("sign-in")
+                cancel = ui.button("Cancel", on_click=cancel_sign_in).props("flat").mark("sign-in-cancel")
+                cancel.set_visibility(False)
                 ui.button("Retry", on_click=retry).mark("retry")
 
     # -- session ------------------------------------------------------------

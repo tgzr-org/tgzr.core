@@ -55,6 +55,11 @@ class LoginError(Exception):
         self.error = error
 
 
+class SignInCancelled(LoginError):
+    """A browser sign-in was cancelled before the browser came back (a newer sign-in
+    replaced it, the user cancelled it, or the agent is stopping)."""
+
+
 @dataclass
 class Tokens:
     access_token: str
@@ -164,9 +169,13 @@ class _LoopbackReceiver:
         while not self._done.is_set():
             self.server.handle_request()
 
-    def wait(self, timeout: float) -> dict[str, str]:
-        if not self._done.wait(timeout):
-            raise LoginError("timed out waiting for the browser sign-in")
+    def wait(self, timeout: float, cancel: threading.Event | None = None) -> dict[str, str]:
+        deadline = time.monotonic() + timeout
+        while not self._done.wait(0.1 if cancel is not None else timeout):
+            if cancel is not None and cancel.is_set():
+                raise SignInCancelled("sign-in cancelled")
+            if time.monotonic() >= deadline:
+                raise LoginError("timed out waiting for the browser sign-in")
         return self.result
 
     def close(self) -> None:
@@ -213,10 +222,13 @@ def native_login(
     timeout: float = 300,
     redirect_port: int = 0,
     on_url: Callable[[str], Any] | None = None,
+    cancel: threading.Event | None = None,
 ) -> Tokens:
     """Authorization code + PKCE (S256) with a loopback redirect
     ``http://127.0.0.1:<port>/callback`` (RFC 8252). ``redirect_port=0`` picks
-    a free port; set it for providers that only accept exact redirect URIs."""
+    a free port; set it for providers that only accept exact redirect URIs.
+    ``cancel``: set it to stop waiting for the browser (:class:`SignInCancelled`); a
+    provider that refuses the redirect URI never comes back."""
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(24)
     receiver = _LoopbackReceiver(redirect_port)
@@ -238,7 +250,7 @@ def native_login(
         if on_url:
             on_url(url)
         open_browser(url)
-        result = receiver.wait(timeout)
+        result = receiver.wait(timeout, cancel)
     finally:
         receiver.close()
     if "error" in result:
@@ -316,8 +328,9 @@ class OrgConnection:
         open_browser: Callable[[str], Any] = webbrowser.open,
         timeout: float = 300,
         redirect_port: int = 0,
+        cancel: threading.Event | None = None,
     ) -> Tokens:
-        """Sign in. The org's /info and its issuer's discovery document are read again first:
+        """Sign in (``cancel``: see :func:`native_login`). The org's /info and its issuer's discovery document are read again first:
         a long-lived connection (the agent's) must follow an org that changed its identity
         provider, which a sign-in is the way to recover from."""
         self._info = None
@@ -331,6 +344,7 @@ class OrgConnection:
             open_browser=open_browser,
             timeout=timeout,
             redirect_port=redirect_port,
+            cancel=cancel,
         )
         self.store.save(self.org_url, tokens)
         return tokens

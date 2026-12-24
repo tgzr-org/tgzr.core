@@ -4,6 +4,8 @@ Access, Modules, Plugins, Preferences), the signed-out page."""
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 
 import pytest
@@ -156,6 +158,43 @@ async def test_signed_out_page_signs_in_through_the_agent(user: User, nc_live):
     await user.should_see(marker="signed-out")
     user.find(marker="sign-in").click()
     await until(lambda: agent.ops("/signin") == [{"org": url}])
+
+
+async def test_the_signed_out_page_cancels_a_sign_in_that_never_comes_back(user: User, nc_live):
+    """A provider that refuses the redirect URI never sends the browser back: Cancel stops
+    the wait, and a cancelled attempt's answer is not shown as a failure."""
+    url, _ids = nc_live
+    agent = FakeAgent(token=None)
+    released = threading.Event()
+
+    def waiting(_body):
+        released.wait(10)
+        return 409, {"error": "sign-in cancelled", "cancelled": True}
+
+    def cancel(_body):
+        released.set()
+        return 200, {"org": url, "cancelled": True}
+
+    agent.extra["/signin"] = waiting
+    agent.extra["/signin/cancel"] = cancel
+    from tgzr.edge.agent.client import BrokerTokenSource
+    from tgzr.edge.nice_client.session import ClientSession
+
+    rt = client_runtime(url, None, agent=agent)
+    rt.session = ClientSession(url, BrokerTokenSource(agent.client(), url), agent=rt.agent, timeout=10)
+    prepare(rt)
+    build_ui(rt)
+    await user.open("/")
+    await user.should_see(marker="signed-out")
+    await user.should_not_see(marker="sign-in-cancel")
+    user.find(marker="sign-in").click()
+    await user.should_see("Waiting for the sign-in in your browser...", marker="retry-error")
+    user.find(marker="sign-in-cancel").click()
+    await user.should_see("Sign-in cancelled.", marker="retry-error")
+    await until(lambda: agent.ops("/signin/cancel") == [{"org": url}])
+    await asyncio.sleep(0.3)  # the cancelled /signin answered meanwhile: its failure is not shown
+    await user.should_see("Sign-in cancelled.", marker="retry-error")
+    await user.should_not_see(marker="sign-in-cancel")
 
 
 def test_a_route_added_after_the_catch_all_page_is_reached(tmp_path):

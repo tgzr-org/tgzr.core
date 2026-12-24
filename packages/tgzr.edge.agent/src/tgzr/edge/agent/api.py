@@ -13,6 +13,7 @@
 | ``POST /processes/{id}/terminate`` | end a run and its process group (killed after a grace delay) |
 | ``GET /processes/{id}/output?from=<offset>`` | a run's output from a byte offset: ``text``, ``next``, ``size``, ``alive`` |
 | ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out (also org clients) |
+| ``POST /signin/cancel`` | ``{org}``: stop waiting for its browser sign-in (that ``/signin`` answers 409 ``cancelled``; so does one replaced by a newer sign-in, or pending when the agent stops) |
 | ``POST /clients/overlay``, ``POST /clients/restart`` | ``{org, packages}`` / ``{org}``: the user's packages overlay; restart (an org client: its own org only) |
 | ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``); ``GET`` rows add ``signed_in`` |
 | ``GET|POST /clients/settings`` | the warm clients budget (V3-D35) |
@@ -45,6 +46,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from tgzr.libs.localserver import Principal
+from tgzr.orgs.connect import SignInCancelled
 
 from .agent import Agent
 from .broker import NotSignedIn
@@ -372,9 +374,18 @@ def create_app(agent: Agent) -> Starlette:
         org = str((await _body(request)).get("org") or "")
         try:
             await run_in_threadpool(agent.broker.sign_in, org)
+        except SignInCancelled as e:  # a newer sign-in, POST /signin/cancel, or the agent stops
+            return JSONResponse({"error": str(e), "cancelled": True}, status_code=409)
         except Exception as e:  # noqa: BLE001
             return JSONResponse({"error": str(e)}, status_code=400)
         return JSONResponse({"org": org, "signed_in": True})
+
+    async def signin_cancel(request: Request) -> Response:
+        """Stop waiting for the org's browser sign-in (its ``POST /signin`` answers 409)."""
+        if denied := _user_or_client(request):
+            return denied
+        org = str((await _body(request)).get("org") or "")
+        return JSONResponse({"org": org, "cancelled": agent.broker.cancel_sign_in(org)})
 
     async def signout(request: Request) -> Response:
         if denied := _user_or_client(request):
@@ -548,6 +559,7 @@ def create_app(agent: Agent) -> Starlette:
         if agent.stop_server is None:
             return JSONResponse({"error": "this agent was not started by `tgzr agent`"}, status_code=409)
         force = bool((await _body(request)).get("force"))
+        agent.broker.cancel_sign_ins()  # a pending sign-in request would hold the server's stop
         await run_in_threadpool(lambda: agent.clients.close(force=force, then=agent.stop_server))
         return JSONResponse({"ok": True})
 
@@ -577,6 +589,7 @@ def create_app(agent: Agent) -> Starlette:
         Route("/processes/{id}/output", output, methods=["GET"]),
         Route("/processes/{id}", process, methods=["GET"]),
         Route("/signin", signin, methods=["POST"]),
+        Route("/signin/cancel", signin_cancel, methods=["POST"]),
         Route("/signout", signout, methods=["POST"]),
         Route("/clients", clients),
         Route("/clients/settings", client_settings, methods=["GET", "POST"]),

@@ -164,3 +164,75 @@ def test_the_sign_in_service_failing_keeps_the_session(tmp_path, fake_org):
     assert store.load(fake_org.url) is not None
     fake_org.refuse_refresh = None
     assert broker.access_token(fake_org.url) == "access-1"
+
+
+class _WaitingConnection:
+    """A browser sign-in that never comes back (the provider refused the redirect URI),
+    except the ``answer_from``-th one and later, which sign in at once."""
+
+    def __init__(self, answer_from: int = 2) -> None:
+        self.answer_from = answer_from
+        self.calls = 0
+        self.waiting = threading.Event()
+
+    def login(self, open_browser, timeout, cancel):
+        from tgzr.orgs.connect import SignInCancelled
+
+        self.calls += 1
+        if self.calls >= self.answer_from:
+            return Tokens(access_token="signed-in", expires_at=9e12, refresh_token="r")
+        self.waiting.set()
+        if cancel.wait(10):
+            raise SignInCancelled("sign-in cancelled")
+        raise AssertionError("never cancelled")
+
+
+def _sign_in_in_thread(broker, org):
+    errors: list[Exception] = []
+
+    def run():
+        try:
+            broker.sign_in(org)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    t = threading.Thread(target=run)
+    t.start()
+    return t, errors
+
+
+def test_a_newer_sign_in_replaces_a_waiting_one_and_token_reads_do_not_wait(tmp_path):
+    from tgzr.orgs.connect import SignInCancelled
+
+    org = "https://org.test"
+    conn = _WaitingConnection()
+    broker = TokenBroker(tmp_path / "locks", store=MemoryTokenStore(), connection_factory=lambda _o: conn)
+    first, errors = _sign_in_in_thread(broker, org)
+    assert conn.waiting.wait(5)
+    started = time.monotonic()
+    with pytest.raises(NotSignedIn):  # the waiting sign-in holds no lock
+        broker.access_token(org)
+    assert time.monotonic() - started < 1
+    broker.sign_in(org)  # the second click
+    first.join(5)
+    assert not first.is_alive() and len(errors) == 1 and isinstance(errors[0], SignInCancelled)
+    assert broker.access_token(org) == "signed-in"
+
+
+def test_cancel_sign_in_and_cancel_sign_ins_stop_the_wait(tmp_path):
+    from tgzr.orgs.connect import SignInCancelled
+
+    conn = _WaitingConnection(answer_from=99)
+    broker = TokenBroker(tmp_path / "locks", store=MemoryTokenStore(), connection_factory=lambda _o: conn)
+    assert broker.cancel_sign_in("https://a.test") is False  # nothing waits
+    t, errors = _sign_in_in_thread(broker, "https://a.test")
+    assert conn.waiting.wait(5)
+    assert broker.cancel_sign_in("https://a.test/") is True
+    t.join(5)
+    assert isinstance(errors[0], SignInCancelled)
+    conn.waiting.clear()
+    t, errors = _sign_in_in_thread(broker, "https://b.test")
+    assert conn.waiting.wait(5)
+    broker.cancel_sign_ins()  # the agent stops
+    t.join(5)
+    assert isinstance(errors[0], SignInCancelled)

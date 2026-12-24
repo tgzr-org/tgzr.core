@@ -117,6 +117,7 @@ Besides `/clients/ready|failed|host` and `/tokens/...`, an org client may call
 | Endpoint | |
 |---|---|
 | `POST /signin`, `POST /signout` | `{"org": url}` (any org: the Sign in button, Orgs Connections) |
+| `POST /signin/cancel` | `{"org": url}`: stop waiting for the browser; the pending `POST /signin` answers 409 `{"cancelled": true}`, as does one replaced by a newer `POST /signin` for the same org |
 | `GET /clients` | the rows below (every org of the home) |
 | `POST /clients/{org}/start`, `/stop` | any org (Orgs Connections in `--single` / `--web`) |
 | `POST /clients/overlay` | `{"org": <its own org>, "packages": ["my-tool>=1", ...]}`: saves the user's packages, resolves `org lock + packages` constrained by the org's pins, builds it in the background and offers it (`pending`). `200 {"org", "lock_hash"}`; `[]` goes back to the org lock. 400 when the org gives no lock or the packages do not resolve |

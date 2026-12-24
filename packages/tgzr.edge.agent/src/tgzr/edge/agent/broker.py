@@ -69,6 +69,7 @@ class TokenBroker:
         # and token reads update it; changes made elsewhere (another program, an expired
         # session) show within signed_in_ttl seconds.
         self._signed_in: dict[str, tuple[bool, float]] = {}
+        self._pending: dict[str, threading.Event] = {}  # org -> the cancel of its waiting browser sign-in
         self.signed_in_ttl = signed_in_ttl
         self.clock = clock
         self.refreshes = 0  # how many refreshes this broker made (diagnostics, tests)
@@ -161,11 +162,41 @@ class TokenBroker:
                 self.store.save(org, tokens)
 
     def sign_in(self, org: str, open_browser: Callable[[str], Any] = webbrowser.open, timeout: float = 300) -> None:
+        """Sign in through the browser. A newer sign-in to the same org cancels this one
+        (:class:`SignInCancelled`), and so do :meth:`cancel_sign_in` and
+        :meth:`cancel_sign_ins`: a provider that refuses the redirect never comes back.
+        The browser wait holds no lock: token reads for the org go on meanwhile."""
         org = _key(org)
+        cancel = threading.Event()
+        with self._guard:
+            previous = self._pending.get(org)
+            if previous is not None:
+                previous.set()
+            self._pending[org] = cancel
+        try:
+            tokens = self.connection(org).login(open_browser=open_browser, timeout=timeout, cancel=cancel)
+        finally:
+            with self._guard:
+                if self._pending.get(org) is cancel:
+                    del self._pending[org]
         with self._thread_lock(org), self._file_lock(org):
-            tokens = self.connection(org).login(open_browser=open_browser, timeout=timeout)
             self._memory[org] = tokens
             self._remember(org, True)
+
+    def cancel_sign_in(self, org: str) -> bool:
+        """Stop waiting for ``org``'s browser sign-in; whether one was waiting."""
+        with self._guard:
+            pending = self._pending.pop(_key(org), None)
+        if pending is not None:
+            pending.set()
+        return pending is not None
+
+    def cancel_sign_ins(self) -> None:
+        """Stop every browser sign-in (the agent stops: none may hold its server)."""
+        with self._guard:
+            pending, self._pending = list(self._pending.values()), {}
+        for event in pending:
+            event.set()
 
     def sign_out(self, org: str) -> None:
         org = _key(org)
