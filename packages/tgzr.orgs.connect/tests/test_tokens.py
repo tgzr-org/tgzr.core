@@ -238,3 +238,24 @@ def test_a_browser_sign_in_can_be_cancelled():
             cancel=cancel,
         )
     assert time.monotonic() - started < 5
+
+
+def test_the_callback_page_is_dark_with_the_logo_and_favicon():
+    from tgzr.orgs.connect.signin import callback_page
+
+    ok = callback_page().decode()
+    assert "Signed in" in ok and "<svg" in ok and "data:image/png;base64," in ok and "#121212" in ok
+    failed = callback_page("access_denied: <the user said no>").decode()
+    assert "Sign-in failed" in failed and "&lt;the user said no&gt;" in failed and "<the user" not in failed
+
+
+def test_the_browser_gets_the_page_and_the_login_its_code():
+    from tgzr.orgs.connect.signin import _LoopbackReceiver
+
+    receiver = _LoopbackReceiver()
+    try:
+        r = httpx.get(receiver.redirect_uri + "?code=c1&state=s1")
+        assert r.status_code == 200 and "Signed in" in r.text and r.headers["content-type"].startswith("text/html")
+        assert receiver.wait(5) == {"code": "c1", "state": "s1"}
+    finally:
+        receiver.close()

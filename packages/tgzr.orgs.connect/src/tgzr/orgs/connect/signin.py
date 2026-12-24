@@ -133,6 +133,39 @@ def pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
+_PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TGZR sign-in</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,{favicon}">
+<style>
+html, body {{ height: 100%; margin: 0; }}
+body {{ display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem;
+  background: #121212; color: #e0e0e0; font-family: system-ui, sans-serif; text-align: center; }}
+svg {{ width: 160px; height: 160px; }}
+h1 {{ font-size: 1.4rem; font-weight: 500; margin: 0; }}
+p {{ margin: 0; opacity: 0.7; }}
+</style></head>
+<body>{logo}<h1>{title}</h1><p>{text}</p></body></html>
+"""
+
+
+def callback_page(error: str = "") -> bytes:
+    """The page the browser shows when the provider sends it back: dark, the TGZR logo
+    and favicon (inline: the loopback server answers one request only)."""
+    import html
+    from importlib.resources import files
+
+    assets = files("tgzr.orgs.connect") / "signin_page"
+    logo = (assets / "tgzr_logo.svg").read_text(encoding="utf-8")
+    favicon = base64.b64encode((assets / "favicon-32x32.png").read_bytes()).decode("ascii")
+    if error:
+        title, text = "Sign-in failed", f"{html.escape(error)}. You can close this window and try again."
+    else:
+        title, text = "Signed in", "You can close this window."
+    return _PAGE.format(favicon=favicon, logo=logo, title=title, text=text).encode("utf-8")
+
+
 class _LoopbackReceiver:
     """One-shot HTTP server on 127.0.0.1:<random port> receiving the redirect."""
 
@@ -148,10 +181,14 @@ class _LoopbackReceiver:
                     self.send_response(404)
                     self.end_headers()
                     return
-                receiver.result = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
-                body = b"<html><body>Signed in. You can close this window.</body></html>"
+                result = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+                receiver.result = result
+                error = result.get("error", "")
+                if error and result.get("error_description"):
+                    error = f"{error}: {result['error_description']}"
+                body = callback_page(error)
                 self.send_response(200)
-                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
