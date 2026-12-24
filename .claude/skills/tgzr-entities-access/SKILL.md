@@ -175,6 +175,18 @@ relations granting it, per object type (above). An org admin overrides a
 binding with `access.Binding.set {permission, bindings}` and goes back with
 `access.Binding.reset`. `org:self#admin` grants everything regardless.
 
+A module's object types (`access_types=`) decide who manages their objects:
+
+- A binding of a type other than `org` may name **org relations**, written
+  `org:self#<relation>`: their holders have the permission on every object of
+  that type (`{"storage:storage": ["org:self#storage:manager"]}`).
+- A module may bind **another module's permission** only on its own object
+  types. The storage module binds `access:read` and `access:admin` on
+  `storage:storage` to `org:self#storage:manager`, so storage managers list
+  and grant who uses each storage; the built-in `access` module does the same
+  on `secret` for `secrets:manager`. Without such a binding, only org admins
+  read or grant the tuples on a module's objects.
+
 ### No roles (V3-D84)
 
 - The **relations on the object** decide, always (`Org.decide`). Org-level

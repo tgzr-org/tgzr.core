@@ -227,9 +227,12 @@ class Org:
         # The closure follower (kept by the entities tree projection) reads the same model.
         self.registry.projections[TREE_PROJECTION].access.model = self.access_model
         self.access_index = AccessIndex(self.access_model, ancestors=entities_ancestors)
+        # Per permission and object type: a module may bind another module's permission on its
+        # own object types (access:admin on storage:storage), so the maps merge.
         self.declared_bindings: dict[str, dict[str, Any]] = {}
         for lm in self.registry.modules.values():
-            self.declared_bindings.update(lm.module.permissions)
+            for perm, by_type in lm.module.permissions.items():
+                self.declared_bindings.setdefault(perm, {}).update(by_type)
         Bindings(self.declared_bindings).validate(self.access_model)
         self._bindings: tuple[int, Bindings] | None = None
         self.commands.access_check = self._access_check

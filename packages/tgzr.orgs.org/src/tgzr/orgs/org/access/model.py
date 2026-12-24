@@ -14,7 +14,10 @@ object types (named ``<ns>:<type>``) or add relations named ``<ns>:<name>`` to
 the built-in types, with :meth:`AuthorizationModel.extend`.
 
 :class:`Bindings` maps a module permission (``ns:action``) to the relations
-granting it per object type, with admin overrides (``access.Binding.Set``).
+granting it per object type, with admin overrides (``access.Binding.Set``). A
+binding of a type other than ``org`` may also name org relations
+(``org:self#storage:manager``): their holders have the permission on every
+object of that type.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from .tuples import EVERY_MEMBER, ORG_SELF, RelationTuple
 
 __all__ = [
     "BUILTIN_MODEL",
+    "ORG_RELATION_PREFIX",
     "PARENT",
     "SUBJECT_KINDS",
     "AccessModelError",
@@ -43,6 +47,8 @@ SUBJECT_KINDS = frozenset({"user", "service", "link", "userset", EVERY_MEMBER})
 _RELATION = re.compile(r"^(?:[a-z][a-z0-9_]*:)?[a-z][a-z0-9_]*$")
 _BUILTIN_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _MODULE_TYPE = re.compile(r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
+
+ORG_RELATION_PREFIX = f"{ORG_SELF}#"  # a binding naming an org relation: org:self#<relation>
 
 # A max depth of None: the relation reaches through any number of ancestors.
 Reach = dict[str, int | None]
@@ -388,8 +394,19 @@ class Bindings:
         return dict(self._declared.get(permission, {}))
 
     def relations_for(self, permission: str, object_type: str) -> tuple[str, ...]:
-        """The relations granting ``permission`` on objects of ``object_type`` (may be empty)."""
-        return self.effective(permission).get(object_type, ())
+        """The relations of ``object_type`` granting ``permission`` on its objects (may be empty)."""
+        return tuple(
+            r for r in self.effective(permission).get(object_type, ()) if not r.startswith(ORG_RELATION_PREFIX)
+        )
+
+    def org_relations_for(self, permission: str, object_type: str) -> tuple[str, ...]:
+        """The org relations (``org:self#<relation>`` in the binding) granting ``permission``
+        on every object of ``object_type``, without the ``org:self#`` prefix."""
+        return tuple(
+            r.removeprefix(ORG_RELATION_PREFIX)
+            for r in self.effective(permission).get(object_type, ())
+            if r.startswith(ORG_RELATION_PREFIX)
+        )
 
     def permissions(self) -> list[str]:
         return sorted(set(self._declared) | set(self._overrides))
@@ -409,7 +426,15 @@ class Bindings:
                     problems.append(f"{perm}: unknown object type {type_name!r}")
                     continue
                 for rel in rels:
-                    if rel not in model.types[type_name].relations or rel == PARENT:
+                    if rel.startswith(ORG_RELATION_PREFIX):
+                        org_rel = rel.removeprefix(ORG_RELATION_PREFIX)
+                        if type_name == "org":
+                            problems.append(
+                                f"{perm}: an org binding names org relations without {ORG_RELATION_PREFIX!r}"
+                            )
+                        elif org_rel not in model.types["org"].relations:
+                            problems.append(f"{perm}: org has no relation {org_rel!r}")
+                    elif rel not in model.types[type_name].relations or rel == PARENT:
                         problems.append(f"{perm}: {type_name} has no relation {rel!r}")
         if problems:
             raise AccessModelError("invalid permission bindings:\n- " + "\n- ".join(problems))

@@ -50,8 +50,10 @@ module = Module(
     description="Relation tuples and permission bindings (built in)",
     permissions={
         # Managers grant on their subtree; org admins everywhere (org:self#admin grants all).
-        PERM_ADMIN: {"entity": "manager", "org": "admin"},
-        PERM_READ: {"entity": "viewer", "org": "member"},
+        # Secret managers see and grant who reveals each secret. A module binds these on its
+        # own object types (the storage module: storage managers on storages).
+        PERM_ADMIN: {"entity": "manager", "org": "admin", "secret": "org:self#secrets:manager"},
+        PERM_READ: {"entity": "viewer", "org": "member", "secret": "org:self#secrets:manager"},
     },
 )
 
@@ -142,11 +144,13 @@ def revoke(ctx: CommandCtx, payload: Revoke) -> Tuple:
 @module.command(contract.set_binding, aggregate=Binding, permission=PERM_ADMIN)
 def set_binding(ctx: CommandCtx, payload: SetBinding) -> Binding:
     """Override which relations grant a permission, per object type."""
+    from tgzr.orgs.org.access import Bindings
+
     org = ctx.module.org
-    for type_name, relations in payload.bindings.items():
-        for rel in relations:
-            if rel not in org.access_model.relations_of(type_name):
-                raise CommandRejected(f"{type_name} has no relation {rel!r}")
+    try:  # the type's relations, or org relations as org:self#<relation> (not on org itself)
+        Bindings({payload.permission: payload.bindings}).validate(org.access_model)
+    except AccessModelError as e:
+        raise CommandRejected(str(e).replace("invalid permission bindings:\n- ", "")) from None
     b = _load_or_blank(ctx, Binding, binding_stream_id(payload.permission))
     b._set(permission=payload.permission, bindings=payload.bindings)
     return b
@@ -209,9 +213,16 @@ def org_relations_query(ctx: QueryCtx, params: NoParams) -> list[OrgRelationRow]
                 relation=ref.relation, title=ref.title, description=ref.description, module=ns
             )
     for perm in bindings.permissions():
+        overridden = bindings.is_overridden(perm)
         for rel in bindings.relations_for(perm, "org"):
             if rel in rows:
-                rows[rel].permissions.append(PermissionGrant(permission=perm, overridden=bindings.is_overridden(perm)))
+                rows[rel].permissions.append(PermissionGrant(permission=perm, overridden=overridden))
+        # Bindings naming an org relation for every object of a type (access:admin on storages).
+        for object_type in bindings.effective(perm):
+            for rel in bindings.org_relations_for(perm, object_type):
+                if rel in rows:
+                    grant = PermissionGrant(permission=f"{perm} on every {object_type}", overridden=overridden)
+                    rows[rel].permissions.append(grant)
     held = ctx.conn.execute(
         select(t.c.relation, t.c.subject).where(t.c.object_type == "org", t.c.object_id == "self")
     ).all()

@@ -5,8 +5,8 @@
   "skills": {
     "tgzr-entities-access": {
       "distribution": "tgzr.orgs.org",
-      "version": "0.343.dev2+gce474929e.d20261224",
-      "digest": "3b0f47f87850d60f00ab2fc43fc450955507ee64a8cc63fbca9bd3353b2f51e6"
+      "version": "0.343.dev8+g45d645d6f",
+      "digest": "af771b92e23d3bdee1154ab296717246d571168fc724c605b4efaa657465915b"
     },
     "tgzr-entity-collections": {
       "distribution": "tgzr.libs.entity_collections",
@@ -40,8 +40,8 @@
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
-      "version": "0.343.dev2+gce474929e.d20261224",
-      "digest": "a3983bfc05eebed8039e2eef98008e86e54a45b30d59ac00d6962c272958d575"
+      "version": "0.343.dev8+g45d645d6f",
+      "digest": "457d1ee21ea2a18a1241ed4ade474db8c01d5c0aea75f90e9177748a47f60872"
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",

@@ -586,7 +586,11 @@ an item that is not an instance of the declared class. The error names the modul
 **Object types** let you grant per object of your own: `access_types={"storage": {"user":
 ["user", "group#member", "org#member", "service"]}}` declares `storage:storage:<id>`, and a
 permission bound to it (`{"storage:storage": "user"}`) is checked in your handler with
-`ctx.module.allows(ctx.principal, permission, object)`. Admins grant through `access.grant`.
+`ctx.module.allows(ctx.principal, permission, object)`. Org admins grant through
+`access.grant`. To let one of your org relations manage your objects, bind `access:read`
+and `access:admin` on your type to it: `permissions={"access:admin": {"storage:storage":
+["org:self#storage:manager"]}, ...}`. An `org:self#<relation>` entry gives the permission on
+every object of the type, and another module's permission may be bound only on your own types.
 
 **Org secrets** (the built-in `secrets`, V3-D62) hold passwords and keys. Admins create them,
 and they are never in a projection or a log. A contract field names one with `SecretRef`

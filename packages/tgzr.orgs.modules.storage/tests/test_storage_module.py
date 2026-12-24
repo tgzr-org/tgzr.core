@@ -155,6 +155,58 @@ def test_credentials_need_a_grant_on_the_storage(studio):
         studio.q(studio.ben, "credentials", {"name": "nope"})
 
 
+def test_storage_managers_see_and_grant_who_uses_each_storage(studio):
+    """access:read and access:admin on storage:storage are bound to org:self#storage:manager:
+    a storage manager who is no org admin lists and grants each storage's users."""
+    sid = studio.create("projects", "nas", NAS_CONFIG)
+    obj = storage_object(sid)
+    who = {"object": obj}
+    grant = {"object": obj, "relation": "user", "subject": "org:self#member"}
+    with pytest.raises(Forbidden) as refused:
+        studio.org.queries.run(studio.ben, "access", "who", who)
+    assert "storage:manager on org:self" in refused.value.reason
+    studio.org.commands.execute(
+        A,
+        "access.Tuple",
+        "grant",
+        {"object": "org:self", "relation": "storage:manager", "subject": f"user:{ISSUER}|ben"},
+    )
+    studio.org.catch_up()
+    assert studio.org.queries.run(studio.ben, "access", "who", who) == []
+    studio.org.commands.execute(studio.ben, "access.Tuple", "grant", grant)
+    studio.org.catch_up()
+    assert [h.subject for h in studio.org.queries.run(studio.ben, "access", "who", who)] == ["org:self#member"]
+    decision = studio.org.decide(studio.ben, "access:admin", obj)
+    assert decision.allowed and decision.reason.endswith("holds storage:manager on org:self")
+    # Only on storages: not on entities, secrets or org:self.
+    assert not studio.org.allows(studio.ben, "access:admin", "org:self")
+    assert not studio.org.allows(studio.ben, "access:admin", "secret:anything")
+    studio.org.commands.execute(studio.ben, "access.Tuple", "revoke", grant)
+    studio.org.catch_up()
+    assert studio.org.queries.run(studio.ben, "access", "who", who) == []
+
+
+def test_a_module_binds_another_module_s_permission_only_on_its_own_types():
+    with pytest.raises(Exception, match="another module's permission"):
+        Module(
+            namespace="storage_bad",
+            version="1.0.0",
+            publisher="platform",
+            org_api=">=3,<4",
+            access_types={"thing": {"user": ["user"]}},
+            permissions={"access:admin": {"entity": ["manager"]}},
+        )
+    ok = Module(
+        namespace="storage_ok",
+        version="1.0.0",
+        publisher="platform",
+        org_api=">=3,<4",
+        access_types={"thing": {"user": ["user"]}},
+        permissions={"access:admin": {"storage_ok:thing": ["org:self#admin"]}},
+    )
+    assert "access:admin" in ok.permissions
+
+
 def test_storage_events_never_hold_a_secret(studio):
     studio.org.commands.execute(studio.admin, "secrets.Secret", "create", {"name": "ftp-pass", "value": "hunter2"})
     studio.org.catch_up()

@@ -182,6 +182,59 @@ def test_visible_is_a_subquery(world):
     assert len(ids) == 6
 
 
+def test_a_binding_may_name_an_org_relation_for_every_object_of_a_type(world):
+    """``{"secret": ["user", "org:self#reactor_host"]}``: a holder of org:self#reactor_host has
+    the permission on every secret, in the check, both visible forms and the reference."""
+    from tgzr.orgs.org.access.reference import reference_visible
+
+    bindings = Bindings({"secrets:reveal": {"secret": ["user", "org:self#reactor_host"]}})
+    assert bindings.relations_for("secrets:reveal", "secret") == ("user",)
+    assert bindings.org_relations_for("secrets:reveal", "secret") == ("reactor_host",)
+    bindings.validate(world.model)
+    world.grant("secret:s1", "user", BOB)
+    world.grant("secret:s2", "user", CAROL)
+    world.grant("org:self", "reactor_host", "group:hosts#member")
+    world.grant("group:hosts", "member", ALICE)
+
+    def check(subject: str, obj: str) -> bool:
+        got = world.index.check(world.conn, [subject], "secrets:reveal", obj, bindings)
+        ref = reference_check(world.conn, world.model, [subject], "secrets:reveal", obj, bindings, entities_ancestors)
+        assert got.allowed == ref, (subject, obj, got)
+        return got.allowed
+
+    assert check(ALICE, "secret:s1") and check(ALICE, "secret:s2")
+    assert check(BOB, "secret:s1") and not check(BOB, "secret:s2")
+    assert world.index.check(world.conn, [ALICE], "secrets:reveal", "secret:s1", bindings).reason.endswith(
+        "holds reactor_host on org:self"
+    )
+    refused = world.index.check(world.conn, [CAROL], "secrets:reveal", "secret:s1", bindings).reason
+    assert refused.endswith("granted by user on secret or reactor_host on org:self")
+    secret = world.conn.execute(select(access_closure.c.object_id).where(access_closure.c.object_type == "secret"))
+    assert sorted(set(secret.scalars())) == ["s1", "s2"]
+    for who, expected in ((ALICE, {"s1", "s2"}), (BOB, {"s1"})):
+        sets = world.index.subject_sets(world.conn, [who])
+        ref = reference_visible(
+            world.conn, world.model, "secret", "secrets:reveal", [who], bindings, entities_ancestors
+        )
+        assert ref == expected
+        for admin in (None, False):
+            vis = world.index.visible("secret", "secrets:reveal", sets, bindings, admin=admin)
+            assert set(world.conn.execute(select(vis.subquery().c[0])).scalars()) == expected, (who, admin)
+            col = access_closure.c.object_id
+            flt = world.index.visible_filter(col, "secret", "secrets:reveal", sets, bindings, admin=admin)
+            rows = world.conn.execute(select(col).where(access_closure.c.object_type == "secret", flt)).scalars()
+            assert set(rows) == expected, (who, admin)
+
+
+def test_a_binding_names_org_relations_only_on_other_types_and_only_existing_ones(world):
+    from tgzr.orgs.org.access import AccessModelError
+
+    with pytest.raises(AccessModelError, match="without 'org:self#'"):
+        Bindings({"x:y": {"org": ["org:self#admin"]}}).validate(world.model)
+    with pytest.raises(AccessModelError, match="org has no relation 'nope'"):
+        Bindings({"x:y": {"secret": ["org:self#nope"]}}).validate(world.model)
+
+
 def test_binding_override(world):
     studio(world)
     world.grant("entity:proj", "viewer", ALICE)

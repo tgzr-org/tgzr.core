@@ -111,13 +111,14 @@ def reference_check(
 ) -> bool:
     ref = parse_object(object)
     rels = list(bindings.relations_for(permission, ref.type)) or [""]
-    params: dict[str, Any] = {"ot": ref.type, "oi": ref.id, "rels": rels}
+    org_rels = ["admin", *bindings.org_relations_for(permission, ref.type)]
+    params: dict[str, Any] = {"ot": ref.type, "oi": ref.id, "rels": rels, "orgrels": org_rels}
     subs = sorted(set(subjects))
     sql = f"""WITH RECURSIVE {_ctes(model, ancestors, params)}, {_sets_cte(subs, params)}
 SELECT 1 FROM holds h JOIN sets s ON h.subj = s.x
-WHERE (h.ot = :ot AND h.oi = :oi AND h.rel IN :rels) OR (h.ot = 'org' AND h.oi = 'self' AND h.rel = 'admin')
+WHERE (h.ot = :ot AND h.oi = :oi AND h.rel IN :rels) OR (h.ot = 'org' AND h.oi = 'self' AND h.rel IN :orgrels)
 LIMIT 1"""
-    stmt = text(sql).bindparams(bindparam("rels", expanding=True))
+    stmt = text(sql).bindparams(bindparam("rels", expanding=True), bindparam("orgrels", expanding=True))
     return conn.execute(stmt, params).first() is not None
 
 
@@ -139,7 +140,8 @@ def reference_visible(
         sets = reference_subject_sets(conn, model, subjects, ancestors)
     if holds is None:
         holds = reference_holds(conn, model, ancestors)
-    if any(ot == "org" and oi == "self" and rel == "admin" and s in sets for ot, oi, rel, s in holds):
+    org_rels = {"admin", *bindings.org_relations_for(permission, object_type)}
+    if any(ot == "org" and oi == "self" and rel in org_rels and s in sets for ot, oi, rel, s in holds):
         if object_type == (model.tree_types() or ["entity"])[0]:
             rows = conn.execute(text(f"SELECT descendant_id FROM {ancestors.name} WHERE depth = 0"))
             return {r[0] for r in rows}

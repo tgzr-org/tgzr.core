@@ -105,6 +105,9 @@ module = Module(
         PERM_READ: {"org": "member"},
         PERM_USE: {contract.OBJECT_TYPE: "user"},  # granted per storage
         PERM_ADMIN: {"org": ["admin", contract.MANAGER.relation]},
+        # Storage managers see and grant who uses each storage (org admins hold every permission).
+        "access:read": {contract.OBJECT_TYPE: [f"org:self#{contract.MANAGER.relation}"]},
+        "access:admin": {contract.OBJECT_TYPE: [f"org:self#{contract.MANAGER.relation}"]},
     },
     access_types={"storage": {"user": ["user", "service", "link", "userset"]}},
     extension_points={"types": StorageTypeProvider},

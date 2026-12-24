@@ -704,8 +704,17 @@ class AccessIndex:
             c.c.object_id == bindparam("oid"),
             c.c.relation.in_(bindparam("rels", expanding=True, type_=String())),
         )
+        # Org relations a binding names for the object's type (org:self#storage:manager).
+        org_granted = and_(
+            c.c.object_type == "org",
+            c.c.object_id == "self",
+            c.c.relation.in_(bindparam("orgrels", expanding=True, type_=String())),
+        )
         sets_in = c.c.subject_set.in_(bindparam("sets", expanding=True, type_=String()))
         self._q_check = select(c.c.relation, c.c.subject_set).where(sets_in, or_(granted, admin)).limit(1)
+        self._q_check_org = (
+            select(c.c.relation, c.c.subject_set).where(sets_in, or_(granted, org_granted, admin)).limit(1)
+        )
         self._q_admin = select(c.c.relation, c.c.subject_set).where(sets_in, admin).limit(1)
 
     def clear_cache(self) -> None:
@@ -793,21 +802,29 @@ class AccessIndex:
         ref = parse_object(object)
         sets = sorted(subject_sets)
         rels = bindings.relations_for(permission, ref.type)
+        org_rels = bindings.org_relations_for(permission, ref.type)
         row = None
-        if sets and rels:
+        if sets and (rels or org_rels):
             params = {"sets": sets, "otype": ref.type, "oid": ref.id, "rels": list(rels)}
-            row = conn.execute(self._q_check, params).first()
+            if org_rels:
+                row = conn.execute(self._q_check_org, {**params, "orgrels": list(org_rels)}).first()
+            else:
+                row = conn.execute(self._q_check, params).first()
         elif sets:
             row = conn.execute(self._q_admin, {"sets": sets}).first()
         if row is not None:
             relation, subject_set = str(row[0]), str(row[1])
             if relation == "admin" and not (str(ref) == ORG_SELF and "admin" in rels):
                 reason = f"{permission} on {object}: {subject_set} is an org admin"
+            elif relation in org_rels and relation not in rels:
+                reason = f"{permission} on {object}: {subject_set} holds {relation} on {ORG_SELF}"
             else:
                 reason = f"{permission} on {object}: {subject_set} holds {relation}"
             return Decision(True, reason, relation, subject_set)
-        if rels:
-            reason = f"{permission} is needed on {object}: it is granted by {', '.join(rels)} on {ref.type}"
+        granting = [f"{', '.join(rels)} on {ref.type}"] if rels else []
+        granting += [f"{', '.join(org_rels)} on {ORG_SELF}"] if org_rels else []
+        if granting:
+            reason = f"{permission} is needed on {object}: it is granted by {' or '.join(granting)}"
         else:
             reason = f"{permission} is needed on {object}: no relation grants it on {ref.type} objects"
         return Decision(False, reason)
@@ -836,26 +853,31 @@ class AccessIndex:
         :meth:`is_admin` when the caller has a connection (the fast path):
         ``False`` gives only the granted ids, ``True`` every id (better: do not
         filter at all). ``None`` embeds the admin test in the SQL (a UNION,
-        self-contained but slower on large sets).
+        self-contained but slower on large sets). A holder of an org relation the
+        binding names for the type (``org:self#storage:manager``) sees every object.
         """
         mode = "any" if admin is None else ("all" if admin else "granted")
-        key = (object_type, mode)
+        org_rels = list(bindings.org_relations_for(permission, object_type)) if mode != "all" else []
+        key = (object_type, mode, bool(org_rels))
         stmt = self._visible.get(key)
         if stmt is None:
-            stmt = self._visible[key] = self._build_visible(object_type, mode)
-        return stmt.params(
-            access_visible_sets=sorted(subject_sets),
-            access_visible_rels=list(bindings.relations_for(permission, object_type)),
-        )
+            stmt = self._visible[key] = self._build_visible(object_type, mode, bool(org_rels))
+        params: dict[str, Any] = {
+            "access_visible_sets": sorted(subject_sets),
+            "access_visible_rels": list(bindings.relations_for(permission, object_type)),
+        }
+        if org_rels:
+            params["access_visible_org_rels"] = org_rels
+        return stmt.params(**params)
 
-    def _build_visible(self, object_type: str, mode: str) -> AnySelect | AnyCompound:
+    def _build_visible(self, object_type: str, mode: str, org: bool = False) -> AnySelect | AnyCompound:
         c, a = access_closure, self.ancestors
         sets = bindparam("access_visible_sets", expanding=True, type_=String())
         rels = bindparam("access_visible_rels", expanding=True, type_=String())
         granted = select(c.c.object_id).where(
             c.c.object_type == object_type, c.c.relation.in_(rels), c.c.subject_set.in_(sets)
         )
-        if mode == "granted":
+        if mode == "granted" and not org:
             return granted
         if object_type == self.tree_type:
             everything = select(a.c.descendant_id).where(a.c.depth == 0)
@@ -864,10 +886,13 @@ class AccessIndex:
             everything = select(c2.c.object_id).where(c2.c.object_type == object_type).distinct()
         if mode == "all":
             return everything
-        is_admin = exists().where(
-            c.c.object_type == "org", c.c.object_id == "self", c.c.relation == "admin", c.c.subject_set.in_(sets)
+        on_org = [c.c.relation == "admin"] if mode == "any" else []
+        if org:
+            on_org.append(c.c.relation.in_(bindparam("access_visible_org_rels", expanding=True, type_=String())))
+        everyone = exists().where(
+            c.c.object_type == "org", c.c.object_id == "self", or_(*on_org), c.c.subject_set.in_(sets)
         )
-        return union(granted, everything.where(is_admin))
+        return union(granted, everything.where(everyone))
 
     def visible_filter(
         self,
@@ -893,19 +918,24 @@ class AccessIndex:
         c = access_closure.alias("access_visible")
         sets = sorted(subject_sets)
         rels = list(bindings.relations_for(permission, object_type))
+        org_rels = list(bindings.org_relations_for(permission, object_type))
         granted = exists().where(
             c.c.object_type == object_type,
             c.c.object_id == col,
             c.c.relation.in_(rels),
             c.c.subject_set.in_(sets),
         )
-        if admin is False:
+        # On org:self: admin (unless the caller already knows it is not one), and the org
+        # relations the binding names for the type (every object).
+        on_org = [] if admin is False else ["admin"]
+        on_org += org_rels
+        if not on_org:
             return granted
         a = access_closure.alias("access_visible_admin")
-        is_admin = exists().where(
-            a.c.object_type == "org", a.c.object_id == "self", a.c.relation == "admin", a.c.subject_set.in_(sets)
+        everyone = exists().where(
+            a.c.object_type == "org", a.c.object_id == "self", a.c.relation.in_(on_org), a.c.subject_set.in_(sets)
         )
-        return or_(is_admin, granted)
+        return or_(everyone, granted)
 
     def who(self, conn: Connection, object: str) -> list[Holder]:
         """The tuples giving access to ``object``: direct ones and those on its

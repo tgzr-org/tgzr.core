@@ -304,6 +304,11 @@ class Module:
     # module's permissions, per object type, e.g. ``{"tasks:read": {"entity":
     # "viewer", "org": "member"}}``. An org admin can override them
     # (``access.Binding.Set``); ``org:self#admin`` grants everything regardless.
+    # A binding of the module's own object types may name org relations
+    # (``"org:self#storage:manager"``: its holders have the permission on every object of
+    # the type), and may bind another module's permission, only on those types: e.g.
+    # ``{"access:admin": {"storage:storage": ["org:self#storage:manager"]}}`` lets storage
+    # managers grant who uses each storage.
     permissions: Mapping[str, Mapping[str, str | Sequence[str]]] = field(default_factory=dict)
     # Settings keys this module declares (V3-D49): SettingsKey(ref, title=...), named
     # "<namespace>.<name>"; the settings builtin folds their values down the entity tree.
@@ -377,8 +382,19 @@ class Module:
         if len({r.relation for r in self.org_relations}) != len(self.org_relations):
             raise ModuleDefinitionError(f"{self.namespace}: an org relation is declared twice")
         self.permissions = {p: dict(b) for p, b in self.permissions.items()}
+        own_types = {f"{self.namespace}:{t}" for t in self.access_types}
         for perm, bindings in self.permissions.items():
-            self._check_permission(perm)
+            if perm != AUTHENTICATED and not perm.startswith(self.namespace + ":"):
+                # Another module's permission: only on this module's own object types.
+                foreign = sorted(set(bindings) - own_types)
+                if foreign or not bindings:
+                    raise ModuleDefinitionError(
+                        f"{self.namespace}: {perm!r} is another module's permission: bind it only on this "
+                        f"module's own object types ({', '.join(sorted(own_types)) or 'none declared'}), "
+                        f"not on {', '.join(foreign) or 'nothing'}"
+                    )
+            else:
+                self._check_permission(perm)
             for type_name, rels in bindings.items():
                 if not isinstance(type_name, str) or not (
                     isinstance(rels, str) or all(isinstance(r, str) for r in rels)

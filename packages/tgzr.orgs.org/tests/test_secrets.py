@@ -102,6 +102,28 @@ def test_reveal_needs_a_grant_on_the_secret(secrets):
     assert secrets.reveal(secrets.cy, "s3-key") == "s3cr3t-value-2"
 
 
+def test_secret_managers_grant_who_reveals_each_secret(secrets):
+    """access:read and access:admin on secret objects are bound to org:self#secrets:manager."""
+    sid = secrets.create("ftp-password", "s3cr3t-value-1")
+    grant = {"object": secret_object(sid), "relation": "user", "subject": f"user:{ISSUER}|cy"}
+    with pytest.raises(Forbidden):
+        secrets.org.commands.execute(secrets.ben, "access.Tuple", "grant", grant)
+    secrets.org.commands.execute(
+        A,
+        "access.Tuple",
+        "grant",
+        {"object": "org:self", "relation": "secrets:manager", "subject": f"user:{ISSUER}|ben"},
+    )
+    secrets.org.catch_up()
+    secrets.org.commands.execute(secrets.ben, "access.Tuple", "grant", grant)
+    secrets.org.catch_up()
+    holders = secrets.org.queries.run(secrets.ben, "access", "who", {"object": secret_object(sid)})
+    assert [h.subject for h in holders] == [f"user:{ISSUER}|cy"]
+    assert secrets.reveal(secrets.cy, "ftp-password") == "s3cr3t-value-1"
+    with pytest.raises(Forbidden):  # managing who reveals is not revealing
+        secrets.reveal(secrets.ben, "ftp-password")
+
+
 def test_only_admins_manage_secrets(secrets):
     with pytest.raises(Forbidden):
         secrets.create("mine", "value", who=secrets.ben)
