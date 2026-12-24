@@ -80,9 +80,10 @@ class Result:
 class AppOrg(FakeOrg):
     """FakeOrg, plus what the Storages page reads and the admin's commands."""
 
-    def __init__(self, *args: Any, admin: bool = False, **kw: Any) -> None:
+    def __init__(self, *args: Any, admin: bool = False, denied: frozenset[str] = frozenset(), **kw: Any) -> None:
         super().__init__(*args, **kw)
         self.admin = admin
+        self.denied = denied  # permissions refused even to the admin (a storage manager's)
         self.tuples: dict[str, list[str]] = {}
         self.commands: list[tuple[str, Any, str | None]] = []
 
@@ -93,7 +94,7 @@ class AppOrg(FakeOrg):
                 TypeRow(name="s3", title="S3", config_schema={}, client_schema={}),
             ]
         if ref.name == access.check.name:
-            return access.CheckResult(allowed=self.admin, reason="")
+            return access.CheckResult(allowed=self.admin and params.permission not in self.denied, reason="")
         if ref.name == access.who.name:
             return [
                 access.Holder(subject=s, relation="user", object=params.object)
@@ -367,6 +368,24 @@ async def test_the_service_moves_files_by_name(member, tmp_path):
     assert [r.name for r in await impl.storages()] == ["projects"]
     assert await impl.pull("projects", "shots") == ["shots/sh010/comp.exr"]
     assert (tmp_path / "local" / "shots" / "sh010" / "comp.exr").exists()
+
+
+async def test_a_storage_manager_without_secrets_read_is_told_why_the_picker_is_empty(user: User, tmp_path, nas):
+    org = AppOrg(
+        [row("projects", "nas", {current_platform(): str(nas)})], admin=True, denied=frozenset({"secrets:read"})
+    )
+    await _start(tmp_path, org)
+    try:
+        await user.open("/apps/storage")
+        user.find(marker="st-new").click()
+        user.find(marker="st-new-type").click()
+        user.find("S3").click()
+        await user.should_see("Secret access key")
+        (picker,) = [e for e in user.find("Secret access key").elements if hasattr(e, "options")]
+        assert picker.options == []  # no names: s3-key exists, but may not be read
+        assert "You may not see the org's secrets" in picker.props["hint"]
+    finally:
+        core.reset()
 
 
 async def test_an_admin_defines_an_s3_storage_with_a_secret(user: User, admin):

@@ -159,7 +159,7 @@ class View:
     rows: list[StorageRow]
     types: dict[str, TypeRow]
     admin: bool
-    secrets: list[str] = field(default_factory=list)
+    secrets: list[str] | None = None  # the org's secret names; None: the caller may not see them
     holders: dict[str, list[str]] = field(default_factory=dict)  # storage id -> direct "user" subjects
 
 

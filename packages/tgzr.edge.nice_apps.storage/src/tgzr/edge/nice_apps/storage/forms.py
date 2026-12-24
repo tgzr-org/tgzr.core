@@ -14,9 +14,11 @@ from tgzr.orgs.contract import secret_refs
 __all__ = ["form_factory"]
 
 
-def form_factory(secret_names: Sequence[str] = ()) -> FieldFactory:
-    """The fields of a type's forms; ``secret_names``: the org's secrets, for the picker."""
-    names = sorted(secret_names)
+def form_factory(secret_names: Sequence[str] | None = ()) -> FieldFactory:
+    """The fields of a type's forms; ``secret_names``: the org's secrets, for the picker,
+    ``None`` when the caller may not see them (no ``secrets:read``)."""
+    hidden = secret_names is None
+    names = sorted(secret_names or ())
 
     class SecretRefField(FieldUI):
         """The name of an org secret, picked among the org's."""
@@ -34,9 +36,14 @@ def form_factory(secret_names: Sequence[str] = ()) -> FieldFactory:
                 clearable=self.spec.nullable,
                 on_change=self.changed,
             ).classes("w-full")
-            if not options:
-                element.props('hint="No secret yet: create one in the org\'s Admin > Secrets"')
             self.apply_ui(element)
+            # After apply_ui: why the picker is empty matters more than the field's description.
+            if hidden:
+                element.props["hint"] = (
+                    "You may not see the org's secrets: an org admin or a secrets manager picks this one"
+                )
+            elif not options:
+                element.props["hint"] = "No secret yet: create one in the org's Admin > Secrets"
 
     class SecretStrField(FieldUI):
         """A secret typed on this computer, never shown again (retype it to save the form)."""
