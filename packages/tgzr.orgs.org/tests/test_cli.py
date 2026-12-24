@@ -267,7 +267,12 @@ def test_init_default_project_depends_on_org_and_connect(tmp_path):
     assert r.exit_code == 0, r.output
     pyproject = (proj / "pyproject.toml").read_text()
     assert '"tgzr.orgs.org",' in pyproject and '"tgzr.orgs.connect",' in pyproject
-    assert "tool.uv.sources" not in pyproject
+    # The platform index, never PyPI, with the org's own packages pinned to it.
+    from tgzr.orgs.org.settings import PLATFORM_INDEX
+
+    data = tomllib.loads(pyproject)
+    assert data["tool"]["uv"]["index"] == [{"name": "org-packages", "url": PLATFORM_INDEX, "default": True}]
+    assert data["tool"]["uv"]["sources"] == {p: {"index": "org-packages"} for p in ORG_PACKAGES}
     assert "ALLOW_LOCAL_MODULES" not in (proj / ".env").read_text()
 
 

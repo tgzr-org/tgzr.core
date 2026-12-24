@@ -170,8 +170,9 @@ TGZR_ORG_OIDC_CLIENT_ID={client_id}
 )
 @click.option(
     "--org-index",
-    help="Install everything from this package index instead of PyPI (its default index), with the org's own "
-    "packages pinned to it, e.g. https://pi.public.tgzr.net/tgzr/beta.",
+    help="Install everything from this package index (the project's default index), with the org's own "
+    "packages pinned to it. Default: the platform index, https://pi.public.tgzr.net/tgzr/beta "
+    "(none with --wheels-dir or --editable-packages-dir).",
 )
 @click.option("--org-version", help="Pin tgzr.orgs.org to this version (tgzr.orgs.org==VERSION).")
 @click.option("--index", "indexes", multiple=True, help="Extra package index URL (repeatable).")
@@ -205,12 +206,14 @@ def init(
     The project depends on tgzr.orgs.org (with the extras asked for: admin-ui, s3) and
     tgzr.orgs.connect; add modules afterwards with 'tgzr.orgs.org modules install'.
     """
-    from tgzr.orgs.org.settings import PLATFORM_ISSUER
+    from tgzr.orgs.org.settings import PLATFORM_INDEX, PLATFORM_ISSUER
 
     if editable_packages_dir and wheels_dir:
         raise click.ClickException("use either --editable-packages-dir or --wheels-dir, not both")
     if org_index and (editable_packages_dir or wheels_dir):
         raise click.ClickException("--org-index can't be combined with --wheels-dir or --editable-packages-dir")
+    if not (org_index or wheels_dir or editable_packages_dir):
+        org_index = PLATFORM_INDEX  # never PyPI: the platform's packages are on its own index
     sources = ""
     wheels_index = ""
     extra: list[str] = []  # more of the org's own packages, listed directly so their source applies
@@ -232,7 +235,7 @@ def init(
             f'"{p}" = {{ index = "org-wheels" }}\n' for p in (*ORG_PACKAGES, *extra)
         )
     if org_index:
-        # The default index (replaces PyPI), and the org's own packages are
+        # The project's default index (uv's PyPI default is never used), and the org's own packages are
         # pinned to it, so an extra --index can never provide them.
         wheels_index = f'\n[[tool.uv.index]]\nname = "org-packages"\nurl = "{org_index}"\ndefault = true\n'
         sources = "\n[tool.uv.sources]\n" + "".join(f'"{p}" = {{ index = "org-packages" }}\n' for p in ORG_PACKAGES)
