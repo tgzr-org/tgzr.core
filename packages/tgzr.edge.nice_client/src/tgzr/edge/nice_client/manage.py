@@ -641,9 +641,7 @@ def build_app() -> NiceApp:
                 answer = await io(s.q, ref, params)
             except QueryFailed as e:
                 status = getattr(e.problem, "status", 0)
-                if status == 404:
-                    error.set_text("This org is too old to show its blobs: it needs tgzr.orgs.org 0.342 or newer.")
-                elif status == 403:
+                if status == 403:
                     error.set_text("You cannot see the org's blobs: it needs the org:blobs:read permission.")
                 else:
                     error.set_text(f"The org refused: {e}")
@@ -752,7 +750,7 @@ def build_app() -> NiceApp:
         ui.label("Services").classes("text-lg mt-4")
         _table(
             [
-                {"contract": contract_name(c), "provider": p.app, "priority": p.priority.name}
+                {"contract": contract_name(c), "provider": p.provider, "priority": p.priority.name}
                 for c, p in manager.resolution.bindings.items()
             ],
             ["contract", "provider", "priority"],

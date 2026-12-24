@@ -353,11 +353,11 @@ class Membership:
         while batch := store.read(after=after, limit=500, filter=flt):
             for ev in batch:
                 if ev.event_type == topics[2]:
-                    if ev.aggregate_id == found:
+                    if ev.stream_id == found:
                         found = None
                 elif ev.data.get("email") == email:
-                    found = ev.aggregate_id
-                elif ev.aggregate_id == found:  # its email changed (refresh)
+                    found = ev.stream_id
+                elif ev.stream_id == found:  # its email changed (refresh)
                     found = None
             after = batch[-1].position
         return found

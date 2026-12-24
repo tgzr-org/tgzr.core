@@ -150,13 +150,6 @@ class CommandBus:
             if isinstance(payload, model)
             else model.model_validate(payload.model_dump() if isinstance(payload, BaseModel) else payload)
         )
-        if principal.job_id is not None:
-            # A job token (V3-D33): only its job's listed commands, then the submitter's relations.
-            name = f"{aggregate_type}.{command}"
-            if name not in principal.claims.get("cmds", ()) or aggregate_id != principal.job_id:
-                raise Forbidden(
-                    f"{name} on {aggregate_id or 'a new aggregate'} (a job token)", f"job:{principal.job_id}"
-                )
         # The central policy check, on the command's object (on=, default org:self).
         cctx = CommandCtx(self._contexts[spec.module], principal)
         # A callable gets the aggregate id (None for a creating command), never the loaded

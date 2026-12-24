@@ -1085,9 +1085,9 @@ async def events() -> None:
         table.rows = [
             {
                 "position": e.position,
-                "timestamp": e.timestamp.isoformat(timespec="seconds"),
+                "timestamp": e.occurred_at.isoformat(timespec="seconds"),
                 "event_type": e.event_type,
-                "aggregate": f"{e.aggregate_type} {e.aggregate_id} v{e.aggregate_version}",
+                "aggregate": f"{e.stream_type} {e.stream_id} v{e.stream_version}",
                 "actor": e.actor,
                 "app": e.app,
                 "data": json.dumps(e.data, indent=2, default=str),

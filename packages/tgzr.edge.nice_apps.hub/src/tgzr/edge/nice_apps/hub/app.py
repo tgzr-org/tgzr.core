@@ -94,15 +94,12 @@ def _cache_folder() -> Path:
 ASSETS_URL = "/_hub/assets"
 
 
-def _load_indexes() -> str:
-    load = getattr(installer.get(), "load_indexes", None)  # a client before 0.304 has none
-    return load() if load is not None else ""
-
-
 @app.setup
 def _setup() -> None:
     if state.source is None:
-        src = IndexSource(_cache_folder(), lambda: installer.get().indexes(), load=_load_indexes)
+        src = IndexSource(
+            _cache_folder(), lambda: installer.get().indexes(), load=lambda: installer.get().load_indexes()
+        )
         src.catalog.assets_dir.mkdir(parents=True, exist_ok=True)
         if state.assets is None:
             nicegui_app.add_static_files(ASSETS_URL, src.catalog.assets_dir)

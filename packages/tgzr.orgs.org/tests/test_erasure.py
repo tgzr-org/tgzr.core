@@ -84,7 +84,7 @@ def test_erasure_removes_personal_data_everywhere(client, org, issuer):
 
     # Replay: the log endpoint and a fresh rebuild.
     evs = client.get("/events", params={"limit": 100}, headers=bearer(admin)).json()
-    ada_events = [e for e in evs if e["aggregate_id"] == ada]
+    ada_events = [e for e in evs if e["stream_id"] == ada]
     assert ada_events and all(e["data"].get("name") is None and e["data"].get("email") is None for e in ada_events)
     org.projections.get("directory.people").rebuild()
     org.projections.get("tasks.board").rebuild()

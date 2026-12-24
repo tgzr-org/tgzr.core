@@ -83,7 +83,7 @@ class PillsView(Projection):
     def handle(self, conn, ev) -> None:
         if FAIL["projection"] and ev.data["label"] == "bad":
             raise RuntimeError("poisoned projection")
-        conn.execute(insert(pills).values(id=ev.aggregate_id, label=ev.data["label"]))
+        conn.execute(insert(pills).values(id=ev.stream_id, label=ev.data["label"]))
 
 
 poison.projection(PillsView())

@@ -324,7 +324,7 @@ def test_upgrade_runs_migrations_rebuilds_and_upcasts(org_settings, issuer):
         # New events use v2 directly; the aggregate loads through the upcaster.
         nid = n.commands.execute(ADMIN, "notes.Note", "create", {"text": "new", "priority": "high"}).aggregate_id
         assert n.store.load(notes.Note, nid).priority == "high"
-        assert n.store.load(notes.Note, evs[0].aggregate_id).priority == "normal"
+        assert n.store.load(notes.Note, evs[0].stream_id).priority == "normal"
     finally:
         n.close()
 

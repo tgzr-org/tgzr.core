@@ -75,7 +75,7 @@ class UiStatus:
     pending: str | None = None
     # UI environments the agent could not build for this org (lock hash -> why; tried again later).
     failed: dict[str, str] = field(default_factory=dict[str, str])
-    # From the agent (None with an agent up to 0.322): the org's UI lock it last derived an
+    # From the agent (None until it derived one): the org's UI lock it last derived an
     # environment from, and that environment, which also has the user's own packages.
     agent_org_lock: str | None = None
     agent_target: str | None = None
@@ -91,12 +91,9 @@ class UiStatus:
         """The org's lock changed since the agent last took it into account, or the agent
         targets another environment than the running one. The org's lock alone is never
         the running one when the user has packages of their own: it is compared with what
-        the agent derived from it, not with the running hash (only an older agent, which
-        does not say, falls back to that)."""
+        the agent derived from it, not with the running hash."""
         if not self.org_lock or self.running in ("", "dev") or self.update_failed:
             return False
-        if self.agent_target is None:
-            return self.org_lock != self.running
         return self.org_lock != self.agent_org_lock or self.agent_target != self.running
 
     @property
@@ -190,7 +187,9 @@ class UiEnvironment:
         """What the agent says of this org's UI environments: ``pending`` (built, waiting for
         a restart), ``failed`` (could not be built: lock hash -> why), ``org_lock`` and
         ``target`` (the org's lock it last used, and the environment that means here). None
-        and {} when it has none, or cannot say (an older agent)."""
+        and {} when it has none. Raises ``OrgUnavailable`` when the agent does not answer."""
+        from tgzr.edge.nice_client.session import OrgUnavailable
+
         state: dict[str, Any] = {"pending": None, "failed": {}, "org_lock": None, "target": None}
         agent = self.runtime.agent
         if agent is None:
@@ -198,9 +197,8 @@ class UiEnvironment:
         org = self.runtime.org_url.rstrip("/")
         try:
             rows = agent.clients()
-        except Exception as e:  # noqa: BLE001 - an older agent, or none: nothing shown
-            log.info("cannot ask the agent for a pending UI environment: %s", e)
-            return state
+        except Exception as e:
+            raise OrgUnavailable(f"the TGZR agent cannot say which UI environments it built: {e}") from e
         row = next((r for r in rows if str(r.get("org", "")).rstrip("/") == org), None)
         if row is None:
             return state
@@ -309,8 +307,8 @@ class UiEnvironment:
     def next_state(self) -> tuple[str, str]:
         """Where the environment of the last change of packages is (blocking: asks the
         agent): ``("ready", "")`` (built: a restart uses it), ``("building", "")``,
-        ``("failed", why)``, or ``("none", "")`` when no change waits. An agent that
-        cannot say (up to 0.322) gives ``ready``, as before."""
+        ``("failed", why)``, or ``("none", "")`` when no change waits. Raises
+        ``OrgUnavailable`` when the agent does not answer."""
         target = self.next_target
         if target is None or self.phase is not Phase.BUILT:
             return "none", ""
@@ -319,6 +317,4 @@ class UiEnvironment:
             return "failed", state["failed"][target]
         if state["pending"] == target:
             return "ready", ""
-        if state["target"] is None and state["pending"] is None:
-            return "ready", ""  # an older agent: it does not say
         return "building", ""

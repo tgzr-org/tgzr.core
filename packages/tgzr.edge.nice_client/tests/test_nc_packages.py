@@ -205,7 +205,7 @@ def test_the_users_own_packages_are_not_an_update():
     # The agent targets another environment (built in the background, or a newer client).
     status = UiStatus(running="overlay", org_lock="org1", agent_org_lock="org1", agent_target="overlay2")
     assert status.update_available
-    # An older agent does not say: compared with the running hash, as before.
+    # The agent has not derived an environment from the org's lock yet: an update.
     assert UiStatus(running="a", org_lock="b").update_available
 
 

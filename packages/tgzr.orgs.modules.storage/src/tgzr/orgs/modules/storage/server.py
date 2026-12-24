@@ -208,7 +208,7 @@ class StoragesProjection(Projection):
     def handle(self, conn: Any, ev: Any) -> None:
         t = storages_table
         d = ev.data
-        row = t.c.id == ev.aggregate_id
+        row = t.c.id == ev.stream_id
         if ev.event_type == Storage.Deleted.TOPIC:
             conn.execute(delete(t).where(row))
             return
@@ -217,10 +217,10 @@ class StoragesProjection(Projection):
             "type": d["type"],
             "config": d["config"],
             "description": d.get("description", ""),
-            "version": ev.aggregate_version,
+            "version": ev.stream_version,
         }
         if ev.event_type == Storage.Created.TOPIC:
-            conn.execute(insert(t).values(id=ev.aggregate_id, **values))
+            conn.execute(insert(t).values(id=ev.stream_id, **values))
         else:
             conn.execute(update(t).where(row).values(**values))
 

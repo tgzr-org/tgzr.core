@@ -43,17 +43,11 @@ org_services = Table(
     Column("client_id", String(255), nullable=False),
     Column("subject", String(255), nullable=False),
     Column("state", String(16), nullable=False),  # active, removed
-    Column("rotated_at", String(40), nullable=True),
+    Column("rotated_at", String(40), nullable=True),  # when the current credential was issued
+    # V3-D55: the SHA-256 of the secret of the credential the org issued (None: none yet).
+    Column("secret_hash", String(64), nullable=True),
     Column("version", Integer, nullable=False),
     Index("ix_org_services_identity", "issuer", "subject"),
-)
-# V3-D55: the SHA-256 of the secret of a credential issued by the org.
-org_service_credentials = Table(
-    "org_service_credentials",
-    services_md,
-    Column("service_id", String(64), primary_key=True),
-    Column("secret_hash", String(64), nullable=False),
-    Column("issued_at", String(40), nullable=False),
 )
 
 
@@ -149,14 +143,14 @@ class ServicesProjection(Projection):
 
     def handle(self, conn, ev) -> None:
         t = org_services
-        row = t.c.id == ev.aggregate_id
-        v = ev.aggregate_version
+        row = t.c.id == ev.stream_id
+        v = ev.stream_version
         match ev.event_type:
             case "org.Service.Registered":
                 d = ev.data
                 conn.execute(
                     insert(t).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         name=d["name"],
                         description=d.get("description", ""),
                         issuer=d["issuer"],
@@ -169,16 +163,8 @@ class ServicesProjection(Projection):
             case "org.Service.Removed":
                 conn.execute(update(t).where(row).values(state="removed", version=v))
             case "org.Service.CredentialIssued":
-                c = org_service_credentials
-                conn.execute(delete(c).where(c.c.service_id == ev.aggregate_id))
-                conn.execute(
-                    insert(c).values(
-                        service_id=ev.aggregate_id,
-                        secret_hash=ev.data["secret_hash"],
-                        issued_at=ev.occurred_at.isoformat(),
-                    )
-                )
-                conn.execute(update(t).where(row).values(rotated_at=ev.occurred_at.isoformat(), version=v))
+                at = ev.occurred_at.isoformat()
+                conn.execute(update(t).where(row).values(secret_hash=ev.data["secret_hash"], rotated_at=at, version=v))
 
 
 module.projection(ServicesProjection())
@@ -251,7 +237,7 @@ class ServiceBook:
                 if pos is None or pos <= self._position:
                     return
                 rows = conn.execute(select(org_services)).all()
-                creds = {r.service_id: r.secret_hash for r in conn.execute(select(org_service_credentials))}
+            creds = {r.id: r.secret_hash for r in rows if r.secret_hash is not None}
             self._by_identity = {
                 (r.issuer, r.subject): ServiceRecord(r.id, r.name, r.issuer, r.subject, r.client_id)
                 for r in rows

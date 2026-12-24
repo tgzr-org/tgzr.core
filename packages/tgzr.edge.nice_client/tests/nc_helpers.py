@@ -78,8 +78,8 @@ class FakeAgent:
                 200,
                 json={
                     "clients": [
-                        {"org": "https://a.test", "name": "A", "state": "running", "badge": 2},
-                        {"org": "https://b.test", "name": "B", "state": "stopped", "badge": None},
+                        {"org": "https://a.test", "name": "A", "state": "running", "badge": 2, "signed_in": True},
+                        {"org": "https://b.test", "name": "B", "state": "stopped", "badge": None, "signed_in": False},
                     ]
                 },
             )

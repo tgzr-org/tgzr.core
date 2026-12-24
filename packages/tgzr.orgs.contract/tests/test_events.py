@@ -111,10 +111,10 @@ def test_stored_event_defaults_and_aliases() -> None:
     assert ev.app == "" and ev.access_object == "org:self"
     assert ev.command_id is None and ev.correlation_id is None and ev.causation_id is None
     assert ev.traceparent is None
-    assert ev.aggregate_type == "contracttest.Task"
-    assert ev.aggregate_id == "t-1"
-    assert ev.aggregate_version == 3
-    assert ev.timestamp == ev.occurred_at
+    assert ev.stream_type == "contracttest.Task"
+    assert ev.stream_id == "t-1"
+    assert ev.stream_version == 3
+    assert ev.occurred_at == ev.occurred_at
     with pytest.raises(ValidationError):
         ev.position = 8  # pyright: ignore[reportAttributeAccessIssue]
 

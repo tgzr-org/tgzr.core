@@ -626,7 +626,7 @@ def prune_up(ctx: ReactionCtx, ev: StoredEvent) -> None:
 def shred(ctx: ReactionCtx, ev: StoredEvent) -> None:
     """Release the message's images (unless another message of the conversation shows them),
     then erase its key."""
-    msg = ctx.load(Message, ev.aggregate_id)
+    msg = ctx.load(Message, ev.stream_id)
     obj = _entity(msg.entity_id)
     shas = {a.sha256 for a in msg.attachments}
     if shas:
@@ -634,7 +634,7 @@ def shred(ctx: ReactionCtx, ev: StoredEvent) -> None:
         with ctx.module.read_connection() as conn:
             others = conn.execute(
                 select(m.c.attachments).where(
-                    m.c.entity_id == msg.entity_id, m.c.id != ev.aggregate_id, m.c.deleted.is_(False)
+                    m.c.entity_id == msg.entity_id, m.c.id != ev.stream_id, m.c.deleted.is_(False)
                 )
             ).scalars()
             used = {a.get("sha256") for row in others for a in (row or [])}
@@ -723,7 +723,7 @@ class ConversationsProjection(Projection):
     )
 
     def handle(self, conn, ev: StoredEvent) -> None:
-        data, mid = ev.data, ev.aggregate_id
+        data, mid = ev.data, ev.stream_id
         m = messages
         match ev.event_type:
             case "talky.Message.Posted":

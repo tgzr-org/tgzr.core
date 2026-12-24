@@ -96,29 +96,24 @@ class Profile:
     relations: tuple[str, ...] = ()  # on org:self: member, admin, storage:manager...
     permissions: tuple[str, ...] = ()  # what those relations grant on org:self
     name: str = ""
-    display_name_: str = ""  # the org's display_name; see display_name
+    display_name: str = ""  # the org's: name, else the email's local part, else the subject
     preferred_username: str = ""
     picture: str | None = None
-    member: str | None = None  # the member id (orgs from 0.341 on)
-
-    @property
-    def display_name(self) -> str:
-        """The org's ``display_name``; an older org (no profile in ``/me``) gives the subject's tail."""
-        return self.display_name_ or (self.subject.split("|")[-1] if self.subject else "")
+    member: str | None = None  # the member id; None when the user is not a member
 
     @classmethod
     def from_me(cls, me: dict[str, Any]) -> Profile:
         return cls(
-            subject=str(me.get("subject", "")),
-            issuer=str(me.get("issuer", "")),
+            subject=str(me["subject"]),
+            issuer=str(me["issuer"]),
             groups=tuple(me.get("groups", ())),
             relations=tuple(me.get("relations", ())),
             permissions=tuple(me.get("permissions", ())),
             name=str(me.get("name") or ""),
-            display_name_=str(me.get("display_name") or ""),
+            display_name=str(me["display_name"]),
             preferred_username=str(me.get("preferred_username") or ""),
             picture=me.get("picture") or None,
-            member=me.get("member") or None,
+            member=me["member"] or None,
         )
 
 

@@ -326,7 +326,7 @@ def conversation_view(
                         ui.upload(
                             auto_upload=True,
                             multiple=True,
-                            max_file_size=info.max_image_bytes,  # the org's limit; None: the org says
+                            max_file_size=info.max_image_bytes,  # the org's limit
                             on_upload=uploaded,
                             on_rejected=lambda: too_large(info.max_image_bytes),
                         )

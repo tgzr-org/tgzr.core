@@ -66,8 +66,7 @@ class AgentClient:
 
     def health(self) -> dict[str, Any]:
         """``GET /health``: ``{ok, version, versions, python}``: ``versions`` maps the tgzr
-        install's distributions to their versions, ``python`` is the agent's (both after
-        0.336.2; no ``version`` before 0.306)."""
+        install's distributions to their versions, ``python`` is the agent's."""
         return self._json("GET", "/health")
 
     def environments(self) -> list[dict[str, Any]]:

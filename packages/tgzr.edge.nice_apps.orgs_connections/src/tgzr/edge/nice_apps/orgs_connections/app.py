@@ -161,7 +161,7 @@ async def index() -> None:
                     ui.label(f"Client: {row.get('state', 'stopped')}").classes("text-sm").mark(f"org-state-{mark}")
                     if row.get("message"):
                         ui.label(row["message"]).classes("text-xs text-warning")
-                    signed_in = row.get("signed_in")  # None: unknown (an older agent, a keyring error): offer both
+                    signed_in = row["signed_in"]  # None: the agent cannot read its keyring: offer both
 
                 with ui.card_actions().props("vertical side"):
                     with ui.button(icon="more_vert").props("flat round dense").mark(f"org-menu-{mark}"):

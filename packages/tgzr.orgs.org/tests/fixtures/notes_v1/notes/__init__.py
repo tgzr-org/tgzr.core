@@ -43,7 +43,7 @@ class NotesProjection(Projection):
 
     def handle(self, conn, ev):
         if ev.event_type == "notes.Note.Created":
-            conn.execute(insert(notes_table).values(id=ev.aggregate_id, text=ev.data["text"]))
+            conn.execute(insert(notes_table).values(id=ev.stream_id, text=ev.data["text"]))
 
 
 module.projection(NotesProjection())

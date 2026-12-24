@@ -177,7 +177,7 @@ def test_the_content_is_erased_with_the_member(client, org, issuer, bob):
     doc_id = bob.create("notes", "prefs", {"private": "data"}).json()["aggregate_id"]
     member = org.member_book.by_identity("https://issuer.test", "bob")
     # Encrypted in the log.
-    stored = [e for e in org.store.read(after=0, limit=1000) if e.aggregate_id == doc_id]
+    stored = [e for e in org.store.read(after=0, limit=1000) if e.stream_id == doc_id]
     assert stored[0].data["content"] == {"private": "data"} and stored[0].data["owner"] == member.id
     result = org.erase_subject(member.id)
     assert "user_documents.documents" in result["rebuilt"]

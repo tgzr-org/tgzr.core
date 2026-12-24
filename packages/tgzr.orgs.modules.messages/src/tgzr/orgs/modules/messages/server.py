@@ -332,11 +332,11 @@ def fan_out(ctx: ReactionCtx, ev: StoredEvent) -> None:
     """Deliver a sent message to each recipient (a retry skips those already delivered)."""
     for recipient in ev.data.get("recipients") or []:
         try:
-            ctx.load(Delivery, str(delivery_id(ev.aggregate_id, recipient)))
+            ctx.load(Delivery, str(delivery_id(ev.stream_id, recipient)))
             continue  # delivered by an earlier attempt
         except AggregateNotFound:
             pass
-        ctx.dispatch("messages.Delivery", "deliver", {"message_id": ev.aggregate_id, "recipient": recipient})
+        ctx.dispatch("messages.Delivery", "deliver", {"message_id": ev.stream_id, "recipient": recipient})
 
 
 # -- projection -------------------------------------------------------------------------------
@@ -398,13 +398,13 @@ class MailboxesProjection(Projection):
 
     def handle(self, conn, ev: StoredEvent) -> None:
         d, s = deliveries, sent_messages
-        data, v = ev.data, ev.aggregate_version
-        row = d.c.id == ev.aggregate_id
+        data, v = ev.data, ev.stream_version
+        row = d.c.id == ev.stream_id
         match ev.event_type:
             case "messages.Message.Sent":
                 conn.execute(
                     insert(s).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         sender=data["sender"],
                         to=list(data.get("to") or []),
                         recipients=list(data.get("recipients") or []),
@@ -420,7 +420,7 @@ class MailboxesProjection(Projection):
             case "messages.Delivery.Delivered":
                 conn.execute(
                     insert(d).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         message_id=data["message_id"],
                         recipient=data["recipient"],
                         sender=data["sender"],

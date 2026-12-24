@@ -281,7 +281,7 @@ class TypesProjection(Projection):
                 conn.execute(delete(t).where(t.c.name == d["name"]))
                 conn.execute(
                     insert(t).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         name=d["name"],
                         title=d["title"],
                         icon=d.get("icon", ""),
@@ -293,7 +293,7 @@ class TypesProjection(Projection):
             case "entities.EntityType.Changed":
                 conn.execute(
                     update(t)
-                    .where(t.c.id == ev.aggregate_id)
+                    .where(t.c.id == ev.stream_id)
                     .values(
                         title=d["title"],
                         icon=d.get("icon", ""),
@@ -303,7 +303,7 @@ class TypesProjection(Projection):
                     )
                 )
             case "entities.EntityType.Removed":
-                conn.execute(delete(t).where(t.c.id == ev.aggregate_id))
+                conn.execute(delete(t).where(t.c.id == ev.stream_id))
 
 
 class TreeProjection(Projection):
@@ -339,7 +339,7 @@ class TreeProjection(Projection):
 
     def _tree(self, conn, ev) -> None:
         t, a = tree, ancestors
-        eid, d, v = ev.aggregate_id, ev.data, ev.aggregate_version
+        eid, d, v = ev.stream_id, ev.data, ev.stream_version
         row = t.c.id == eid
         match ev.event_type:
             case "entities.Entity.Created":

@@ -201,7 +201,7 @@ class DesktopHost(Host):
     def _call(self, op: str, **args: Any) -> Any:
         from tgzr.edge.agent.client import AgentError
 
-        agent = _client(self.app).agent
+        agent = _client(self.provider).agent
         if agent is None:
             raise HostUnavailable("the desktop is not reachable: this client was not started by the TGZR agent")
         try:
@@ -250,7 +250,7 @@ class ClientHost(Host):
 
     def notify(self, title: str, body: str = "", *, urgency: Urgency = "normal") -> None:
         """Dropped while the member silenced notifications (the user card, V3-D82)."""
-        if _client(self.app).notifications_silenced():
+        if _client(self.provider).notifications_silenced():
             log.debug("notification silenced: %s", title)
             return
         self.impl.notify(title, body, urgency=urgency)

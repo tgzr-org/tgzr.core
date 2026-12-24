@@ -404,7 +404,7 @@ class StateProjection(Projection):
             self._level(conn, ev)
 
     def _collection(self, conn: Any, ev: Any) -> None:
-        t, d, cid = collections_table, ev.data, ev.aggregate_id
+        t, d, cid = collections_table, ev.data, ev.stream_id
         if ev.event_type == contract.EntityCollectionCreated.TOPIC:
             conn.execute(
                 insert(t).values(
@@ -415,7 +415,7 @@ class StateProjection(Projection):
                     description=d.get("description", ""),
                     attributes=d.get("attributes", {}),
                     members=d.get("members", []),
-                    version=ev.aggregate_version,
+                    version=ev.stream_version,
                 )
             )
             for m in d.get("members", []):
@@ -424,7 +424,7 @@ class StateProjection(Projection):
             conn.execute(
                 update(t)
                 .where(t.c.id == cid)
-                .values(name=d["name"], description=d.get("description", ""), version=ev.aggregate_version)
+                .values(name=d["name"], description=d.get("description", ""), version=ev.stream_version)
             )
         else:
             conn.execute(delete(t).where(t.c.id == cid))
@@ -432,7 +432,7 @@ class StateProjection(Projection):
             conn.execute(delete(member_index).where(member_index.c.collection_id == cid))
 
     def _view(self, conn: Any, ev: Any) -> None:
-        t, d, vid = views_table, ev.data, ev.aggregate_id
+        t, d, vid = views_table, ev.data, ev.stream_id
         if ev.event_type == contract.EntityViewCreated.TOPIC:
             conn.execute(
                 insert(t).values(
@@ -443,14 +443,14 @@ class StateProjection(Projection):
                     criteria=d["criteria"],
                     columns=d.get("columns", []),
                     group_by=d.get("group_by", []),
-                    version=ev.aggregate_version,
+                    version=ev.stream_version,
                 )
             )
             return
         if ev.event_type == contract.EntityViewDeleted.TOPIC:
             conn.execute(delete(t).where(t.c.id == vid))
             return
-        values: dict[str, Any] = {"version": ev.aggregate_version}
+        values: dict[str, Any] = {"version": ev.stream_version}
         if ev.event_type == contract.EntityViewRenamed.TOPIC:
             values.update(name=d["name"], description=d.get("description", ""))
         elif ev.event_type == contract.EntityViewCriteriaChanged.TOPIC:
@@ -497,7 +497,7 @@ class StateProjection(Projection):
             "member_attributes": member_attributes,
             "changed_by": ev.actor,
             "changed_at": ev.occurred_at,
-            "version": ev.aggregate_version,
+            "version": ev.stream_version,
         }
         if row is None:
             conn.execute(insert(t).values(collection_id=d["collection_id"], entity_id=d["entity_id"], **values))

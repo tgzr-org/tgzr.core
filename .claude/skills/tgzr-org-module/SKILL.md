@@ -316,7 +316,7 @@ class TicketsView(Projection):
 
     def handle(self, conn, ev: StoredEvent) -> None:  # must not commit
         if ev.event_type == "tickets.Ticket.Opened":
-            conn.execute(insert(tickets_table).values(id=ev.aggregate_id, subject=ev.data["subject"]))
+            conn.execute(insert(tickets_table).values(id=ev.stream_id, subject=ev.data["subject"]))
 
 
 module.projection(TicketsView())

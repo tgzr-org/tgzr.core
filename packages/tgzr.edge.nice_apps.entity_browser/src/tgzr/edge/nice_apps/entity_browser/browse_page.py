@@ -283,20 +283,11 @@ async def browse_page(entity: str | None = None) -> None:
             return
         # The extra row only says that a next page exists.
         more, rows = len(rows) > per_page, rows[:per_page]
-        if page and found is not None and found.found and rows and rows[0].id == found.found[0][0].id:
-            # An org up to 0.311 ignores the offset: the same page again, so no more pages.
-            found.more = False
-            results_pane.refresh()
-            return
         rows = visible(rows, opts.show_archived)
         paths = await asyncio.gather(*(fetch(entities.path, {"id": r.id}) for r in rows))
-        found_rows: list[tuple[Any, list[Any] | None]] = []
-        for row, (ok, chain) in zip(rows, paths, strict=True):
-            chain = chain if ok and chain else None
-            # An org up to 0.311 ignores ``under``: keep only its descendants.
-            if under is not None and chain is not None and all(r.id != under.id for r in chain[:-1]):
-                continue
-            found_rows.append((row, chain))
+        found_rows: list[tuple[Any, list[Any] | None]] = [
+            (row, chain if ok and chain else None) for row, (ok, chain) in zip(rows, paths, strict=True)
+        ]
         found = SearchPage(text, under, type_, page, per_page, found_rows, more)
         results_pane.refresh()
         look_up_later()

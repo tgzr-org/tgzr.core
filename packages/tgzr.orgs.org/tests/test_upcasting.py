@@ -79,7 +79,7 @@ def test_v2_events_round_trip_alongside_v1(store, ctx):
     with command_context(ctx):
         new = Note(title="fresh", priority="high")
         store.save(new)
-    by_id = {e.aggregate_id: e for e in store.read(after=0)}
+    by_id = {e.stream_id: e for e in store.read(after=0)}
     assert by_id[old_id].data["priority"] == "normal"
     assert by_id[str(new.id)].data["priority"] == "high"
     assert store.load(Note, str(new.id)).priority == "high"

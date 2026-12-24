@@ -217,9 +217,9 @@ def live_emails(ctx: CommandCtx) -> dict[str, str]:
     while batch := ctx.module.read_events(after=after, limit=500, filter=flt):
         for ev in batch:
             if ev.event_type == Member.Removed.TOPIC:
-                emails.pop(ev.aggregate_id, None)
+                emails.pop(ev.stream_id, None)
             elif ev.data.get("email"):  # None once erased
-                emails[ev.aggregate_id] = ev.data["email"]
+                emails[ev.stream_id] = ev.data["email"]
         after = batch[-1].position
     return {e: mid for mid, e in emails.items()}
 
@@ -346,8 +346,8 @@ class MembersProjection(Projection):
 
     def handle(self, conn, ev: StoredEvent) -> None:
         t = org_members
-        row = t.c.id == ev.aggregate_id
-        v = ev.aggregate_version
+        row = t.c.id == ev.stream_id
+        v = ev.stream_version
         match ev.event_type:
             case "org.Member.Invited":
                 email = ev.data.get("email")
@@ -355,7 +355,7 @@ class MembersProjection(Projection):
                     conn.execute(delete(t).where(t.c.email == email, t.c.state == "removed"))
                 conn.execute(
                     insert(t).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         email=email,
                         issuer=None,
                         subject=None,
@@ -376,7 +376,7 @@ class MembersProjection(Projection):
             case "org.Member.ProfileRefreshed":
                 email = ev.data.get("email")
                 if email:  # a removed member's row gives way, as for an invitation
-                    conn.execute(delete(t).where(t.c.email == email, t.c.state == "removed", t.c.id != ev.aggregate_id))
+                    conn.execute(delete(t).where(t.c.email == email, t.c.state == "removed", t.c.id != ev.stream_id))
                 conn.execute(update(t).where(row).values(name=ev.data.get("name"), email=email, version=v))
             case "org.Member.Suspended":
                 conn.execute(update(t).where(row).values(state="suspended", version=v))
@@ -407,7 +407,7 @@ class MembershipPolicyProjection(Projection):
         conn.execute(delete(org_membership_policy))
         conn.execute(
             insert(org_membership_policy).values(
-                id=ev.aggregate_id, open=bool(ev.data["open"]), groups=list(ev.data["groups"])
+                id=ev.stream_id, open=bool(ev.data["open"]), groups=list(ev.data["groups"])
             )
         )
 

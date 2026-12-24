@@ -223,11 +223,11 @@ def a_view(org, ids, columns: list, group_by: list | None = None) -> str:
 
 
 def stored_group_by(org, vid: str) -> list:
-    return [e.data["group_by"] for e in org.store.read(after=0, limit=10_000) if e.aggregate_id == vid][-1]
+    return [e.data["group_by"] for e in org.store.read(after=0, limit=10_000) if e.stream_id == vid][-1]
 
 
 def stored_columns(org, vid: str) -> list:
-    return [e.data["columns"] for e in org.store.read(after=0, limit=10_000) if e.aggregate_id == vid][-1]
+    return [e.data["columns"] for e in org.store.read(after=0, limit=10_000) if e.stream_id == vid][-1]
 
 
 def my_layout(vid: str) -> Any:

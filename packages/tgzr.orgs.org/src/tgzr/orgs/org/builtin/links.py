@@ -316,7 +316,7 @@ class LinksProjection(Projection):
 
     def handle(self, conn, ev) -> None:
         t = links_links
-        lid, d, v = ev.aggregate_id, ev.data, ev.aggregate_version
+        lid, d, v = ev.stream_id, ev.data, ev.stream_version
         row = t.c.id == lid
         match ev.event_type:
             case "links.Link.Requested":

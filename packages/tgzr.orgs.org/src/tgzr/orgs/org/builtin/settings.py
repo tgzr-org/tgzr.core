@@ -243,7 +243,7 @@ class ValuesProjection(Projection):
             "data": current,
             "changed_by": ev.actor,
             "changed_at": ev.occurred_at,
-            "version": ev.aggregate_version,
+            "version": ev.stream_version,
         }
         if row is None:
             conn.execute(insert(t).values(level=level, key=d["key"], **values))

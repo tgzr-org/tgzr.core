@@ -166,10 +166,10 @@ class BoardProjection(Projection):
 
     def handle(self, conn, ev: StoredEvent) -> None:
         a, p = assignments, task_people
-        v = ev.aggregate_version
+        v = ev.stream_version
         if ev.event_type.startswith("tasks.Assignment.") and v == 1:
-            conn.execute(insert(a).values(task_id=ev.aggregate_id, done=False, assignee_id=None, version=0))
-        row = a.c.task_id == ev.aggregate_id
+            conn.execute(insert(a).values(task_id=ev.stream_id, done=False, assignee_id=None, version=0))
+        row = a.c.task_id == ev.stream_id
         match ev.event_type:
             case "tasks.Assignment.Assigned":
                 conn.execute(update(a).where(row).values(assignee_id=ev.data["person_id"], version=v))
@@ -181,21 +181,21 @@ class BoardProjection(Projection):
                 conn.execute(update(a).where(row).values(done=False, version=v))
             # Building on the directory module's public events:
             case "directory.Person.Registered":
-                conn.execute(delete(p).where(p.c.person_id == ev.aggregate_id))
+                conn.execute(delete(p).where(p.c.person_id == ev.stream_id))
                 conn.execute(
                     insert(p).values(
-                        person_id=ev.aggregate_id,
+                        person_id=ev.stream_id,
                         name=ev.data["name"],
                         archived=False,
                         member_id=ev.data.get("member_id"),
                     )
                 )
             case "directory.Person.LinkedToMember":
-                conn.execute(update(p).where(p.c.person_id == ev.aggregate_id).values(member_id=ev.data["member_id"]))
+                conn.execute(update(p).where(p.c.person_id == ev.stream_id).values(member_id=ev.data["member_id"]))
             case "directory.Person.Renamed":
-                conn.execute(update(p).where(p.c.person_id == ev.aggregate_id).values(name=ev.data["name"]))
+                conn.execute(update(p).where(p.c.person_id == ev.stream_id).values(name=ev.data["name"]))
             case "directory.Person.Archived":
-                conn.execute(update(p).where(p.c.person_id == ev.aggregate_id).values(archived=True))
+                conn.execute(update(p).where(p.c.person_id == ev.stream_id).values(archived=True))
 
 
 module.projection(BoardProjection())
@@ -265,7 +265,7 @@ def unassign_archived_person(ctx: ReactionCtx, ev: StoredEvent) -> None:
             r.task_id
             for r in conn.execute(
                 select(assignments.c.task_id).where(
-                    assignments.c.assignee_id == ev.aggregate_id, assignments.c.done.is_(False)
+                    assignments.c.assignee_id == ev.stream_id, assignments.c.done.is_(False)
                 )
             )
         ]

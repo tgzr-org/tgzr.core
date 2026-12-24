@@ -30,13 +30,13 @@ class TasksProjection(Projection):
         if event.position in self.fail_on:
             raise RuntimeError(f"injected failure at position {event.position}")
         t = tasks_table
-        common = {"version": event.aggregate_version, "updated_by": event.actor}
+        common = {"version": event.stream_version, "updated_by": event.actor}
         match event.event_type:
             case "spike.Task.Created":
-                conn.execute(insert(t).values(id=event.aggregate_id, title=event.data["title"], done=False, **common))
+                conn.execute(insert(t).values(id=event.stream_id, title=event.data["title"], done=False, **common))
             case "spike.Task.Renamed":
-                conn.execute(update(t).where(t.c.id == event.aggregate_id).values(title=event.data["title"], **common))
+                conn.execute(update(t).where(t.c.id == event.stream_id).values(title=event.data["title"], **common))
             case "spike.Task.Completed":
-                conn.execute(update(t).where(t.c.id == event.aggregate_id).values(done=True, **common))
+                conn.execute(update(t).where(t.c.id == event.stream_id).values(done=True, **common))
             case _:
                 pass  # not ours

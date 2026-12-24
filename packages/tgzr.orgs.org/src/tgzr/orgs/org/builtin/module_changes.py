@@ -103,9 +103,9 @@ def open_requests(ctx: CommandCtx | ReactionCtx) -> list[str]:
     while batch := ctx.module.read_events(after=after, limit=500, filter=flt):
         for ev in batch:
             if ev.event_type == ModuleChange.Requested.TOPIC:
-                open_[ev.aggregate_id] = None
+                open_[ev.stream_id] = None
             else:
-                open_.pop(ev.aggregate_id, None)
+                open_.pop(ev.stream_id, None)
         after = batch[-1].position
     return list(open_)
 
@@ -239,20 +239,20 @@ def complete(ctx: CommandCtx, change: ModuleChange, payload: CompleteModuleChang
 def apply_change(ctx: ReactionCtx, ev: StoredEvent) -> None:
     org: Org = ctx.module.org
     ops = ModuleOps(org.settings.project_dir)
-    if ev.aggregate_id in ops.done_ids():
+    if ev.stream_id in ops.done_ids():
         return  # applied already: this is a replay after the restart
     if supervisor_pid() is None:
-        log.warning("module change %s requested, but this org has no supervisor: not applied", ev.aggregate_id)
+        log.warning("module change %s requested, but this org has no supervisor: not applied", ev.stream_id)
         return
     op = ModuleOp(
-        id=ev.aggregate_id,
+        id=ev.stream_id,
         op=ev.data["op"],
         requirement=ev.data.get("requirement"),
         namespace=ev.data.get("namespace"),
         distribution=ev.data.get("distribution"),
         index=ev.data.get("index"),
         actor=ev.actor,
-        requested_at=ev.timestamp.isoformat(timespec="seconds"),
+        requested_at=ev.occurred_at.isoformat(timespec="seconds"),
     )
     if ops.submit(op):
         notify_supervisor()
@@ -268,7 +268,7 @@ def record_results(org: Org) -> int:
     completed: set[str] = set()
     after = 0
     while batch := org.store.read(after=after, limit=500, filter=flt):
-        completed |= {ev.aggregate_id for ev in batch}
+        completed |= {ev.stream_id for ev in batch}
         after = batch[-1].position
     who = system_principal(SUPERVISOR, (PERM_MODULES_ADMIN,))
     n = 0

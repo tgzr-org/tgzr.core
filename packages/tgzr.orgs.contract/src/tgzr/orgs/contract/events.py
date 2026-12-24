@@ -120,28 +120,6 @@ class StoredEvent(BaseModel):
     traceparent: str | None = None
     data: dict[str, Any]
 
-    # Aliases kept for module API 1/2 code (event-store.md). Computed fields, so
-    # JSON for V2 clients (``/events``, the WebSocket stream) keeps them too.
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def aggregate_type(self) -> str:
-        return self.stream_type
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def aggregate_id(self) -> str:
-        return self.stream_id
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def aggregate_version(self) -> int:
-        return self.stream_version
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def timestamp(self) -> datetime:
-        return self.occurred_at
-
 
 E = TypeVar("E", bound=DomainEvent)
 

@@ -154,36 +154,30 @@ class PeopleProjection(Projection):
             case "directory.Person.Registered":
                 conn.execute(
                     insert(t).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         name=ev.data["name"],
                         email=ev.data["email"],
                         archived=False,
-                        version=ev.aggregate_version,
+                        version=ev.stream_version,
                         member_id=ev.data.get("member_id"),
                     )
                 )
             case "directory.Person.Renamed":
                 conn.execute(
-                    update(t)
-                    .where(t.c.id == ev.aggregate_id)
-                    .values(name=ev.data["name"], version=ev.aggregate_version)
+                    update(t).where(t.c.id == ev.stream_id).values(name=ev.data["name"], version=ev.stream_version)
                 )
             case "directory.Person.EmailChanged":
                 conn.execute(
-                    update(t)
-                    .where(t.c.id == ev.aggregate_id)
-                    .values(email=ev.data["email"], version=ev.aggregate_version)
+                    update(t).where(t.c.id == ev.stream_id).values(email=ev.data["email"], version=ev.stream_version)
                 )
             case "directory.Person.LinkedToMember":
                 conn.execute(
                     update(t)
-                    .where(t.c.id == ev.aggregate_id)
-                    .values(member_id=ev.data["member_id"], version=ev.aggregate_version)
+                    .where(t.c.id == ev.stream_id)
+                    .values(member_id=ev.data["member_id"], version=ev.stream_version)
                 )
             case "directory.Person.Archived":
-                conn.execute(
-                    update(t).where(t.c.id == ev.aggregate_id).values(archived=True, version=ev.aggregate_version)
-                )
+                conn.execute(update(t).where(t.c.id == ev.stream_id).values(archived=True, version=ev.stream_version))
 
 
 module.projection(PeopleProjection())
@@ -205,7 +199,7 @@ def list_people(ctx: QueryCtx, params: PeopleParams) -> list[PersonRow]:
 def register_member(ctx: ReactionCtx, ev: StoredEvent) -> None:
     """When an org member first signs in, link the person with the same email,
     or register them. Replays find the person already linked."""
-    member_id = ev.aggregate_id
+    member_id = ev.stream_id
     name, email = ev.data.get("name"), ev.data.get("email")
     if not email:
         return  # the member was erased meanwhile

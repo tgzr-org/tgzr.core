@@ -147,11 +147,9 @@ class Service(ABC):  # noqa: B024 - a contract is a subclass with abstract metho
     An implementation is built once per process, with its provider."""
 
     provider: Provider
-    app: Any  # the provider too: implementations written for NiceApps (D65) use self.app
 
     def __init__(self, provider: Any) -> None:
         self.provider = provider
-        self.app = provider
 
 
 S = TypeVar("S", bound=Service)
@@ -176,17 +174,12 @@ class Provide:
 
 @dataclass(frozen=True)
 class Provision:
-    """A provider's implementation of a contract. ``app`` is the provider's
-    name (the field kept its D65 name)."""
+    """A provider's implementation of a contract; ``provider`` is the provider's name."""
 
-    app: str
+    provider: str
     contract: type[Service]
     implementation: type[Service]
     priority: ServicePriority
-
-    @property
-    def provider(self) -> str:
-        return self.app
 
 
 def check_contract(who: str, contract: type[Service]) -> None:
@@ -226,7 +219,6 @@ class ServiceRef(Generic[S]):
 
     def __init__(self, owner: Any, contract: type[S], lookup: Callable[[type[S]], S]) -> None:
         self.owner = owner
-        self.app = owner  # D65
         self.contract = contract
         self._lookup = lookup
 
@@ -303,14 +295,14 @@ def resolve(
     refused: dict[str, str] = {}
     while True:
         live = set(alive)
-        bindings, conflicts = _bind(p for p in provisions if p.app in live and p.contract not in fixed_set)
+        bindings, conflicts = _bind(p for p in provisions if p.provider in live and p.contract not in fixed_set)
         newly: dict[str, str] = {}
         for name in alive:
             for contract in requirements.get(name, ()):
                 if contract in fixed_set or contract in bindings:
                     continue
                 if contract in conflicts:
-                    who = ", ".join(f"{p.app} ({p.implementation.__qualname__})" for p in conflicts[contract])
+                    who = ", ".join(f"{p.provider} ({p.implementation.__qualname__})" for p in conflicts[contract])
                     newly[name] = (
                         f"requires the service {contract_name(contract)}: conflict between "
                         f"{who} at priority {conflicts[contract][0].priority.name}"
@@ -319,7 +311,11 @@ def resolve(
                     newly[name] = f"requires the service {contract_name(contract)}: no {kind} provides it"
                 break
         deps = {
-            name: [bindings[c].app for c in requirements.get(name, ()) if c in bindings and bindings[c].app != name]
+            name: [
+                bindings[c].provider
+                for c in requirements.get(name, ())
+                if c in bindings and bindings[c].provider != name
+            ]
             for name in alive
         }
         if not newly:
@@ -394,7 +390,7 @@ class ServiceRegistry:
             return
         self._ready.discard(name)
         for contract, provision in self.resolution.bindings.items():
-            if provision.app == name:
+            if provision.provider == name:
                 self._instances.pop(contract, None)
 
     def is_ready(self, name: str) -> bool:
@@ -419,13 +415,13 @@ class ServiceRegistry:
             conflict = self.resolution.conflicts.get(contract)
             if conflict:
                 raise ServiceConflict(
-                    f"{contract_name(contract)}: provided by {[p.app for p in conflict]} "
+                    f"{contract_name(contract)}: provided by {[p.provider for p in conflict]} "
                     f"at priority {conflict[0].priority.name}"
                 )
             raise ServiceMissing(f"{contract_name(contract)}: no loaded {self.kind} provides it")
-        if provision.app not in self._ready:
-            raise ServiceNotReady(f"{contract_name(contract)}: its provider {provision.app!r} is not set up yet")
-        instance = provision.implementation(self._providers[provision.app])
+        if provision.provider not in self._ready:
+            raise ServiceNotReady(f"{contract_name(contract)}: its provider {provision.provider!r} is not set up yet")
+        instance = provision.implementation(self._providers[provision.provider])
         self._instances[contract] = instance
         return instance  # type: ignore[return-value]
 

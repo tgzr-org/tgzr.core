@@ -146,7 +146,7 @@ def test_stored_event_aliases_and_timezone(db: Db) -> None:
     store = db.store()
     store.append(AppendBatch((task_stream("t", 0, "a", "b"),), ctx()))
     ev = store.read()[1]
-    assert ev.aggregate_type == Task.TOPIC == ev.stream_type
-    assert ev.aggregate_id == "t" == ev.stream_id
-    assert ev.aggregate_version == 2 == ev.stream_version
-    assert ev.timestamp == ev.occurred_at and ev.timestamp.tzinfo is not None
+    assert ev.stream_type == Task.TOPIC == ev.stream_type
+    assert ev.stream_id == "t" == ev.stream_id
+    assert ev.stream_version == 2 == ev.stream_version
+    assert ev.occurred_at == ev.occurred_at and ev.occurred_at.tzinfo is not None

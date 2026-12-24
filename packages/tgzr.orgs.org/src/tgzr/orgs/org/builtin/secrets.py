@@ -117,12 +117,12 @@ class SecretsProjection(Projection):
     def handle(self, conn: Any, ev: Any) -> None:
         t = secrets_table
         d = ev.data
-        row = t.c.id == ev.aggregate_id
+        row = t.c.id == ev.stream_id
         changed = {"changed_by": ev.actor, "changed_at": ev.occurred_at, "position": ev.position}
         if ev.event_type == Secret.Created.TOPIC:
             conn.execute(
                 insert(t).values(
-                    id=ev.aggregate_id,
+                    id=ev.stream_id,
                     name=d["name"],
                     description=d.get("description", ""),
                     value_id=d["value_id"],

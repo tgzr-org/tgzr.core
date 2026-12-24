@@ -349,7 +349,7 @@ class ConversationInfo(BaseModel):
     can_moderate: bool
     can_mention_here: bool
     attachments_enabled: bool  # talky.attachments on the conversation's entity
-    max_image_bytes: int | None = None  # the org's largest file (MAX_BLOB_BYTES); None from an older org
+    max_image_bytes: int  # the org's largest file (MAX_BLOB_BYTES)
     retention_days: int
     level: NotifyLevel | None  # the caller's level, None when not following
     followers: int

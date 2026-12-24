@@ -351,9 +351,7 @@ async def test_blobs_page_shows_the_store(user: User, started):
     await user.should_see(marker="blobs-off", retries=50)
 
 
-@pytest.mark.parametrize(
-    ("status", "says"), [(404, "too old to show its blobs"), (403, "needs the org:blobs:read permission")]
-)
+@pytest.mark.parametrize(("status", "says"), [(404, "The org refused"), (403, "needs the org:blobs:read permission")])
 async def test_blobs_page_explains_a_refusal(user: User, started, monkeypatch, status, says):
     from types import SimpleNamespace
 

@@ -214,12 +214,12 @@ class DocumentsProjection(Projection):
 
     def handle(self, conn, ev: StoredEvent) -> None:
         t = user_documents
-        head = {"revision": ev.aggregate_version, "updated_at": ev.timestamp}
+        head = {"revision": ev.stream_version, "updated_at": ev.occurred_at}
         match ev.event_type:
             case "user_documents.Document.Created":
                 conn.execute(
                     insert(t).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         owner=ev.data["owner"],
                         app=ev.data["app_name"],
                         name=ev.data["name"],
@@ -231,11 +231,11 @@ class DocumentsProjection(Projection):
             case "user_documents.Document.Replaced":
                 conn.execute(
                     update(t)
-                    .where(t.c.id == ev.aggregate_id)
+                    .where(t.c.id == ev.stream_id)
                     .values(deleted=False, content=ev.data.get("content"), **head)
                 )
             case "user_documents.Document.Deleted":
-                conn.execute(update(t).where(t.c.id == ev.aggregate_id).values(deleted=True, content=None, **head))
+                conn.execute(update(t).where(t.c.id == ev.stream_id).values(deleted=True, content=None, **head))
 
 
 module.projection(DocumentsProjection())

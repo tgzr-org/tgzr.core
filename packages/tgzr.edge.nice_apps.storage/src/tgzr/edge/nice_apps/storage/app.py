@@ -130,7 +130,7 @@ class ClientStorageService(BoundStorageService):
     """The client's storages (Storage's own implementation)."""
 
     def storages_api(self) -> Storages:
-        return storages_of(self.app.context)
+        return storages_of(self.provider.context)
 
 
 app.provide(StorageService, ClientStorageService, priority=ServicePriority.DEFAULT)

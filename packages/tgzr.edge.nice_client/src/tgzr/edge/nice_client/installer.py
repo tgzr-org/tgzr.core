@@ -184,7 +184,7 @@ class ClientInstaller(PackageInstaller):
         self._loading = threading.Lock()  # one org query for the indexes at a time
 
     def _env(self) -> UiEnvironment | None:
-        return self.app.context.runtime.ui_env
+        return self.provider.context.runtime.ui_env
 
     def unavailable(self) -> str:
         env = self._env()
@@ -194,7 +194,7 @@ class ClientInstaller(PackageInstaller):
             return "An update is in progress: try again in a moment."
         if env.phase is Phase.RESTARTING:
             return "The app is restarting."
-        session = self.app.context.session
+        session = self.provider.context.session
         if session is None or not session.signed_in():
             return "Sign in to your organization to install apps."
         return ""
@@ -207,7 +207,7 @@ class ClientInstaller(PackageInstaller):
         env = self._env()
         if env is None or self.indexes():
             return ""
-        session = self.app.context.session
+        session = self.provider.context.session
         if session is None or not session.signed_in():
             return "Sign in to your organization to see its apps."
         with self._loading:
@@ -221,7 +221,7 @@ class ClientInstaller(PackageInstaller):
         return ""
 
     def dev_environment(self) -> bool:
-        return self.app.context.runtime.lock_hash == "dev"
+        return self.provider.context.runtime.lock_hash == "dev"
 
     def _org_packages(self) -> set[str]:
         env = self._env()

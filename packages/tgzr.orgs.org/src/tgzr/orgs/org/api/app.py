@@ -194,11 +194,11 @@ class ReactionDetail(BaseModel):
 
 class ModuleDetail(ModuleInfo):
     requires: list[str]
-    edge_requirements: bool = False  # declares home plugins (D48); orgs before D48 do not send it
+    edge_requirements: bool  # declares home plugins (D48)
     aggregates: list[AggregateDetail]
     commands: list[CommandDetail]
     queries: list[QueryDetail]
-    pages: list[PageDetail] = []  # optional: orgs before D46 do not send it
+    pages: list[PageDetail]
     reactions: list[ReactionDetail]
     projections: list[str]
 

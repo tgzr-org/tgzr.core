@@ -248,7 +248,7 @@ class TicketService(Service):  # the contract
 
 class DefaultTickets(TicketService):  # built once, with the providing app
     def open_count(self) -> int:
-        return len(self.app.context.session.query("tickets.open_tickets", {}))
+        return len(self.provider.context.session.query("tickets.open_tickets", {}))
 
 
 app.provide(TicketService, DefaultTickets, priority=ServicePriority.DEFAULT)
@@ -285,7 +285,7 @@ base app's implementation works but ties you to its internals):
 - `@setup`, `@startup` and `@connect` run with providers before their
   consumers. A provider whose `@setup` fails is refused; its consumers get the
   next provider, or are refused when none is left.
-- `get()` gives one instance per process (`self.app` is its provider app). It
+- `get()` gives one instance per process (`self.provider` is its provider: the app). It
   raises `ServiceNotReady` before the provider's `@setup` ran (do not call it
   at a module's top level), `ServiceMissing` or `ServiceConflict`.
 - Tests: `NiceAppManager(report, services={TicketService: FakeTickets(app)})`
@@ -417,26 +417,26 @@ from tgzr.edge.nice_client.actions import ActionCtx, ActionPackage, ActionResult
 
 
 @action(
-    "submit_render",
-    title="Submit render",
-    icon="movie",
+    "assign_task",
+    title="Assign a task",
+    icon="assignment_ind",
     contexts=["entity_browser.*"],
     item=EntityRef,
     entity_types=("shot",),
-    modules=["jobs"],
-    group="farm",
+    modules=["tasks"],
+    group="tasks",
     order=100,
 )
-async def submit_render(ctx: ActionCtx) -> ActionResult | None:
-    values = await ctx.ask(RenderForm, title="Render")  # a PydanticDialog; None: cancelled
+async def assign_task(ctx: ActionCtx) -> ActionResult | None:
+    values = await ctx.ask(AssignForm, title="Assign")  # a PydanticDialog; None: cancelled
     if values is None:
         return None
-    job = await run.io_bound(submit, ctx.app.session, ctx.item, values)
-    return ActionResult.notify(f"Render job {job} submitted")
+    task = await run.io_bound(assign, ctx.app.session, ctx.item, values)
+    return ActionResult.notify(f"Task {task} assigned")
 
 
-package = ActionPackage("studio_farm", actions=[submit_render], client_api=">=4,<5")
-# pyproject.toml: [project.entry-points."tgzr.edge.actions"]  studio_farm = "studio_farm.actions:package"
+package = ActionPackage("studio_tasks", actions=[assign_task], client_api=">=4,<5")
+# pyproject.toml: [project.entry-points."tgzr.edge.actions"]  studio_tasks = "studio_tasks.actions:package"
 ```
 
 **Tools for your module's settings key** (V3-D74): the Settings app
@@ -600,8 +600,7 @@ check; the hub warns when the user's org lacks one) and a `[permissions]` table,
 permission → why in words (`"tasks:write" = "Assign tasks to people"`): the hub
 asks the org (`access.check` on `org:self`) and marks those granted to the user
 on `org:self`, through the org relations bound to them. Name permissions, never
-groups or relations: each org grants them its own way. A hub up to 0.311 does not know these two fields and
-reports a hub data problem: depend on the tgzr release that adds them.
+groups or relations: each org grants them its own way.
 `uvx tgzr.tools.devops hub-data init` writes one, `hub-data check` builds the
 wheel and shows what the hub will show. Write for users, not developers: no
 package names or API words in the title, tagline or provides.

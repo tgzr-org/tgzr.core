@@ -54,12 +54,11 @@ def host_ops(agent: FakeAgent) -> list:
     return [(b["op"], b["args"]) for b in agent.ops("/clients/host")]
 
 
-def rows(*signed_in):
-    """``GET /clients`` with b.test's ``signed_in`` (no argument: an older agent, no field)."""
-    b = {"org": "https://b.test", "name": "B", "state": "running", "badge": None}
-    if signed_in:
-        b["signed_in"] = signed_in[0]
-    return lambda body: (200, {"clients": [{"org": "https://a.test", "name": "A", "state": "running"}, b]})
+def rows(signed_in: bool | None):
+    """``GET /clients`` with b.test's ``signed_in`` (None: the agent cannot read its keyring)."""
+    a = {"org": "https://a.test", "name": "A", "state": "running", "signed_in": True}
+    b = {"org": "https://b.test", "name": "B", "state": "running", "badge": None, "signed_in": signed_in}
+    return lambda body: (200, {"clients": [a, b]})
 
 
 def menu(user: User, item: str) -> None:
@@ -141,7 +140,7 @@ async def test_add_an_org_outside_the_desktop_starts_it_in_the_browser(user: Use
 
 
 async def test_sign_in_and_out(user: User, agent):
-    agent.extra["/clients"] = rows()  # an older agent: both offered
+    agent.extra["/clients"] = rows(None)  # a keyring error: both offered
     await user.open("/apps/orgs_connections")
     menu(user, "signin")
     await user.should_see("Signed in.", marker="orgs-message")
@@ -177,8 +176,8 @@ async def test_the_cards_are_redrawn_only_when_what_they_show_changes(user: User
 
     def clients(body, state="running"):
         polls.append(1)  # memory_mb (the poll count here) changes on every poll, and is not shown
-        b = {"org": "https://b.test", "name": "B", "state": state, "memory_mb": len(polls)}
-        return 200, {"clients": [{"org": "https://a.test", "name": "A", "state": "running"}, b]}
+        b = {"org": "https://b.test", "name": "B", "state": state, "memory_mb": len(polls), "signed_in": False}
+        return 200, {"clients": [{"org": "https://a.test", "name": "A", "state": "running", "signed_in": True}, b]}
 
     agent.extra["/clients"] = clients
     await user.open("/apps/orgs_connections")

@@ -37,11 +37,11 @@ def test_every_event_records_required_metadata(store, ctx):
     assert created.event_type == "spike.Task.Created"
     assert renamed.event_type == "spike.Task.Renamed"
     for i, e in enumerate(events, start=1):
-        assert e.aggregate_type == "spike.Task"
-        assert e.aggregate_id == str(t.id)
-        assert e.aggregate_version == i
+        assert e.stream_type == "spike.Task"
+        assert e.stream_id == str(t.id)
+        assert e.stream_version == i
         assert e.schema_version == 1
-        assert isinstance(e.timestamp, datetime) and e.timestamp.tzinfo is not None
+        assert isinstance(e.occurred_at, datetime) and e.occurred_at.tzinfo is not None
         assert e.actor == ctx.actor
         assert e.module == "spike"
     assert created.data == {"title": "a"}
@@ -83,7 +83,7 @@ def test_read_with_filters_and_paging(store, ctx):
         store.save(a, b)
 
     only_b = store.read(filter=EventFilter(stream_ids=frozenset({str(b.id)})))
-    assert [e.aggregate_id for e in only_b] == [str(b.id)]
+    assert [e.stream_id for e in only_b] == [str(b.id)]
     completed = store.read(filter=EventFilter(event_types=frozenset({"spike.Task.Completed"})))
     assert [e.event_type for e in completed] == ["spike.Task.Completed"]
 

@@ -14,7 +14,7 @@ the highest :class:`ServicePriority`::
 
     class DefaultTickets(TicketService):
         def open_tickets(self) -> list[Ticket]:
-            return self.app.context.session.query(...)
+            return self.provider.context.session.query(...)
 
     app.provide(TicketService, DefaultTickets, priority=ServicePriority.DEFAULT)
 

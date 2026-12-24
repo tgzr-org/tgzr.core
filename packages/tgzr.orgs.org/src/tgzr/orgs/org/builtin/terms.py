@@ -164,19 +164,19 @@ class TermsProjection(Projection):
                     "text": d["text"],
                     "version": d["terms_version"],
                     "retired": False,
-                    "updated_at": ev.timestamp,
+                    "updated_at": ev.occurred_at,
                 }
                 conn.execute(delete(t).where(t.c.name == d["name"]))
                 conn.execute(insert(t).values(name=d["name"], **values))
             case "terms.Terms.Retired":
                 t = terms_table
-                conn.execute(update(t).where(t.c.name == d["name"]).values(retired=True, updated_at=ev.timestamp))
+                conn.execute(update(t).where(t.c.name == d["name"]).values(retired=True, updated_at=ev.occurred_at))
             case "terms.Agreement.Agreed":
                 a = agreements_table
                 conn.execute(delete(a).where(a.c.member == d["member"], a.c.name == d["name"]))
                 conn.execute(
                     insert(a).values(
-                        member=d["member"], name=d["name"], version=d["terms_version"], agreed_at=ev.timestamp
+                        member=d["member"], name=d["name"], version=d["terms_version"], agreed_at=ev.occurred_at
                     )
                 )
 

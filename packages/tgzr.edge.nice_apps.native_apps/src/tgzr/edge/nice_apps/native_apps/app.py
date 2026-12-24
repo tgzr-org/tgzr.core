@@ -127,7 +127,7 @@ class ClientNativeApps(NativeAppsService):
     """The client's native apps (Native Apps' own implementation)."""
 
     def _core(self) -> NativeApps:
-        return native_apps_of(self.app.context)
+        return native_apps_of(self.provider.context)
 
     def apps(self) -> list[AppInfo]:
         return [
@@ -167,7 +167,7 @@ class ClientNativeApps(NativeAppsService):
         try:
             name = (await io(core.app_for, path, entity_id)).name
         except AmbiguousApp as e:
-            if self.app.context.runtime.host_kind == "headless":
+            if self.provider.context.runtime.host_kind == "headless":
                 raise
             chosen = await choose_app(core, e.candidates, path)
             if chosen is None:

@@ -398,7 +398,7 @@ def test_the_manage_title_shows_the_agent_version(window):
     w, agent, app = window
     w.show_manage()
     assert _process(app, lambda: "agent 0.306" in w.manage.title.text())
-    agent.health = lambda: {"ok": True}  # an agent before 0.306
+    agent.health = lambda: {"ok": True}  # a /health answer without a version
     w.show_manage()
     assert _process(app, lambda: "agent version unknown" in w.manage.title.text())
 
@@ -445,14 +445,14 @@ def test_quit_closes_and_stops_the_agent(window, monkeypatch):
     assert agent.shutdowns == 1 and quits == [True]
 
 
-def test_quit_survives_an_agent_without_shutdown(window, monkeypatch):
+def test_quit_survives_a_failing_shutdown(window, monkeypatch):
     from tgzr.edge.desktop import window as window_module
 
     monkeypatch.setattr(window_module.QApplication, "quit", staticmethod(lambda: None))
     w, agent, _app = window
 
     def gone():
-        raise RuntimeError("404: no /shutdown before 0.307")
+        raise RuntimeError("the agent is gone")
 
     agent.shutdown = gone
     w.show()

@@ -34,7 +34,7 @@ def _p(provider: str, contract, impl, priority=P) -> Provision:
 
 def test_the_highest_priority_wins():
     r = resolve(["base", "acme"], [_p("base", Tickets, DefaultTickets, D), _p("acme", Tickets, AcmeTickets)], {})
-    assert r.bindings[Tickets].app == "acme" and r.refused == {}
+    assert r.bindings[Tickets].provider == "acme" and r.refused == {}
 
 
 def test_a_tie_refuses_the_consumers_and_names_both_providers():
@@ -88,7 +88,7 @@ def test_the_registry_builds_once_with_the_provider_when_ready():
     reg.set_ready("acme")
     board = reg.get(Board)
     assert board is reg.get(Board) and board.title() == "board of acme"
-    assert board.provider is provider and board.app is provider  # self.app kept for D65 code
+    assert board.provider is provider
     reg.set_ready("acme", False)  # setup failed: the instance is dropped
     reg.set_ready("acme")
     assert reg.get(Board) is not board

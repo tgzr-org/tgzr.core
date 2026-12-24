@@ -85,10 +85,14 @@ def test_ui_environment_check(nc_live, issuer):
 def test_update_available_compares_lock_hashes():
     from tgzr.edge.nice_client.ui_env import UiStatus
 
-    assert UiStatus(running="a", org_lock="b").update_available
-    assert not UiStatus(running="a", org_lock="a").update_available
-    assert not UiStatus(running="dev", org_lock="b").update_available  # --dev-repo
-    assert not UiStatus(running="", org_lock="b").update_available
+    # The agent took org lock "a" into account and targets "a" (the running one).
+    assert not UiStatus(running="a", org_lock="a", agent_org_lock="a", agent_target="a").update_available
+    assert UiStatus(running="a", org_lock="b", agent_org_lock="a", agent_target="a").update_available
+    # The user's own packages: the agent targets "u", derived from org lock "a".
+    assert UiStatus(running="a", org_lock="a", agent_org_lock="a", agent_target="u").update_available
+    assert not UiStatus(running="u", org_lock="a", agent_org_lock="a", agent_target="u").update_available
+    assert not UiStatus(running="dev", org_lock="b", agent_org_lock="a", agent_target="a").update_available
+    assert not UiStatus(running="", org_lock="b", agent_org_lock="a", agent_target="a").update_available
 
 
 @pytest.mark.parametrize("sub", ["alice"])

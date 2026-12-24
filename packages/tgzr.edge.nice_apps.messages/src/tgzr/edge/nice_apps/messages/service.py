@@ -57,7 +57,7 @@ class DefaultMessageService(MessageService):
         entity_id: str | None = None,
         sender_label: str = "",
     ) -> str:
-        session = self.app.context.session
+        session = self.provider.context.session
         if session is None:
             raise RuntimeError("not signed in to the org")
         payload = contract.SendMessage(
@@ -77,7 +77,7 @@ class DefaultMessageService(MessageService):
         from tgzr.edge.nice_apps.messages.compose import compose
         from tgzr.edge.nice_client.mentions import org_resolve
 
-        session = self.app.context.session
+        session = self.provider.context.session
         if session is None:
             raise RuntimeError("not signed in to the org")
         # The chips show names (an entity: its path), not ids.

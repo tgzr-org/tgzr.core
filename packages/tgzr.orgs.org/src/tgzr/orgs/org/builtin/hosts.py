@@ -93,90 +93,20 @@ class HostsProjection(Projection):
             d = ev.data
             conn.execute(
                 insert(t).values(
-                    id=ev.aggregate_id,
+                    id=ev.stream_id,
                     name=d["name"],
                     enrolled_by=d["enrolled_by"],
                     enrolled_at=ev.occurred_at,
                     secret_hash=d["secret_hash"],
                     state="enrolled",
-                    version=ev.aggregate_version,
+                    version=ev.stream_version,
                 )
             )
         else:
-            conn.execute(
-                update(t).where(t.c.id == ev.aggregate_id).values(state="removed", version=ev.aggregate_version)
-            )
+            conn.execute(update(t).where(t.c.id == ev.stream_id).values(state="removed", version=ev.stream_version))
 
 
 module.projection(HostsProjection())
-
-host_dccs_md = MetaData()
-org_host_dccs = Table(
-    "org_host_dccs",
-    host_dccs_md,
-    Column("host_id", String(64), primary_key=True),
-    Column("name", String(32), primary_key=True),
-    Column("version", String(64), primary_key=True),
-    Column("python_platform", String(64), primary_key=True),
-    Column("host", String(64), nullable=False),
-    Column("python_version", String(8), nullable=False),
-    Column("provided", JSON, nullable=False),
-    Column("reported_at", DateTime(timezone=True), nullable=True),
-)
-
-
-class HostDccsProjection(Projection):
-    """The catalog of the enrolled hosts' DCC installs (V3-D57)."""
-
-    name = HOST_DCCS_PROJECTION
-    metadata = host_dccs_md
-    event_types = frozenset({Host.Enrolled.TOPIC, Host.DccsReported.TOPIC, Host.Removed.TOPIC})
-
-    def handle(self, conn: Any, ev: Any) -> None:
-        t = org_host_dccs
-        if ev.event_type == Host.Enrolled.TOPIC:
-            return  # no DCC yet; the name comes with each report
-        conn.execute(delete(t).where(t.c.host_id == ev.aggregate_id))
-        if ev.event_type != Host.DccsReported.TOPIC:
-            return
-        host = ev.data.get("host") or ev.aggregate_id
-        for d in ev.data.get("dccs") or ():
-            conn.execute(
-                insert(t).values(
-                    host_id=ev.aggregate_id,
-                    host=host,
-                    name=d["name"],
-                    version=d["version"],
-                    python_version=d["python_version"],
-                    python_platform=d["python_platform"],
-                    provided=d.get("provided") or {},
-                    reported_at=ev.occurred_at,
-                )
-            )
-
-
-module.projection(HostDccsProjection())
-
-
-@module.query(contract.host_dccs, permission=PERM_SERVICES_READ, projections=(HOST_DCCS_PROJECTION, HOSTS_PROJECTION))
-def host_dccs_query(ctx: QueryCtx, params: HostDccsParams) -> list[HostDccRow]:
-    """The DCC installs the enrolled hosts reported (``dcc``: one DCC)."""
-    t = org_host_dccs
-    q = select(t).order_by(t.c.name, t.c.version, t.c.host)
-    if params.dcc:
-        q = q.where(t.c.name == params.dcc)
-    return [HostDccRow.model_validate({k: r._mapping[k] for k in HostDccRow.model_fields}) for r in ctx.conn.execute(q)]
-
-
-def farm_dcc(conn: Any, name: str, version: str, python_platform: str | None = None) -> HostDccRow | None:
-    """The newest report of DCC ``name`` at ``version`` (and platform) among the enrolled hosts:
-    the target and bundled packages the org resolves a farm ``dcc:*`` environment with."""
-    t = org_host_dccs
-    q = select(t).where(t.c.name == name, t.c.version == version).order_by(t.c.reported_at.desc())
-    if python_platform:
-        q = q.where(t.c.python_platform == python_platform)
-    r = conn.execute(q).first()
-    return None if r is None else HostDccRow.model_validate({k: r._mapping[k] for k in HostDccRow.model_fields})
 
 
 @module.query(contract.list_hosts, permission=PERM_SERVICES_READ, projections=(HOSTS_PROJECTION,))

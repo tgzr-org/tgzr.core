@@ -224,7 +224,7 @@ def test_bootstrap_admin_only_when_the_org_has_no_members(config, tmp_path, issu
             boss = c.get("/me", headers=bearer(issuer.token(sub="boss", extra={"jti": "2"}))).json()
             assert boss["groups"] == ["admins"] and "admin" in boss["relations"] and boss["permissions"] == ["*"]
         invited = events(n, "org.Member.Invited")
-        assert [e.aggregate_id for e in invited] == [me_] and invited[0].data["email"] == "boss@test.example"
+        assert [e.stream_id for e in invited] == [me_] and invited[0].data["email"] == "boss@test.example"
         # Every member removed: still "has members", no new admin (recovery is the CLI).
         n.commands.execute(SYSTEM, "org.Member", "remove", {}, me_)
         assert n.bootstrap_admin() is None

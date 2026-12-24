@@ -148,15 +148,15 @@ class ReactorsProjection(Projection):
 
     def handle(self, conn: Any, ev: Any) -> None:
         t = org_reactors
-        row = t.c.id == ev.aggregate_id
-        v = ev.aggregate_version
+        row = t.c.id == ev.stream_id
+        v = ev.stream_version
         d = ev.data
         match ev.event_type:
             case "org.Reactor.Declared":
                 conn.execute(delete(t).where(t.c.name == d["name"], t.c.state == "removed"))
                 conn.execute(
                     insert(t).values(
-                        id=ev.aggregate_id,
+                        id=ev.stream_id,
                         name=d["name"],
                         package=d["package"],
                         version=d.get("version") or "",

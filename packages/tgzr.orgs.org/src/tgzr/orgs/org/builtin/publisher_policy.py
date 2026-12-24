@@ -121,7 +121,7 @@ class PublisherPolicyProjection(Projection):
     def handle(self, conn, ev) -> None:
         conn.execute(delete(org_publisher_policy))
         if ev.event_type == PublisherPolicy.Set.TOPIC:
-            conn.execute(insert(org_publisher_policy).values(id=ev.aggregate_id, accepted=dict(ev.data["accepted"])))
+            conn.execute(insert(org_publisher_policy).values(id=ev.stream_id, accepted=dict(ev.data["accepted"])))
 
 
 module.projection(PublisherPolicyProjection())

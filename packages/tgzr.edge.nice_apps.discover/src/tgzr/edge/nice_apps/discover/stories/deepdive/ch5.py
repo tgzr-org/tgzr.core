@@ -306,7 +306,7 @@ class BoardProjection(Projection):
     event_types = frozenset({"tasks.Assignment.Completed", ...})
 
     def handle(self, conn, ev: StoredEvent) -> None:  # never commits
-        row = assignments.c.task_id == ev.aggregate_id
+        row = assignments.c.task_id == ev.stream_id
         if ev.event_type == "tasks.Assignment.Completed":
             q = update(assignments).where(row).values(done=True)
             conn.execute(q)
@@ -507,7 +507,7 @@ with OrgSession(url, tokens) as session:
         print(e.code, e)  # permission_denied, and why
     rows = session.query(tasks.board, tasks.BoardParams())
     for ev in session.stream(event_types=[tasks.TaskCompleted.TOPIC]):
-        print(ev.position, ev.aggregate_id)
+        print(ev.position, ev.stream_id)
 """
 
 
