@@ -2,7 +2,8 @@
 
     <home>/
       tgzr_home.json                 {"layout": 1, "launcher": [argv of the last launcher],
-                                      "last_launch": {"org", "client"}}
+                                      "last_launch": {"org", "client"},
+                                      "default_org_pending": true until the org directory answered}
       orgs/<org-slug>/
         org.json                     {"url", "name"}
         .locks/<name>.lock           HomeManager.file_lock(name), shared by the org's clients and plugins
@@ -486,6 +487,22 @@ class Home:
     def launcher_command(self, cmd: Sequence[str] | None) -> None:
         data = self._data()
         data["launcher"] = list(cmd) if cmd else None
+        write_json(self._file, data)
+
+    @property
+    def default_org_pending(self) -> bool:
+        """The home waits for the org directory's default org: set by the desktop when it
+        creates a home without an org, cleared once the directory answered (with an org or
+        none) or the home got an org another way."""
+        return self._data().get("default_org_pending") is True
+
+    @default_org_pending.setter
+    def default_org_pending(self, pending: bool) -> None:
+        data = self._data()
+        if pending:
+            data["default_org_pending"] = True
+        else:
+            data.pop("default_org_pending", None)
         write_json(self._file, data)
 
     @property

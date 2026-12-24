@@ -367,6 +367,17 @@ class MainWindow(QMainWindow):
         else:
             self.show_manage(tab=0)
 
+    def directory_failed(self, error: str) -> None:
+        """The org directory could not give this new home its default org: say so, over
+        Manage's "Add an org" (the next start tries again)."""
+        self.show_manage(tab=0)
+        QMessageBox.warning(
+            self,
+            "TGZR",
+            f"TGZR could not get its default org: {error}.\n\n"
+            "Add an org with its URL, or start TGZR again later to try again.",
+        )
+
     def title_for(self, text: str = "") -> str:
         """A window title: ``TGZR — <text>``, marked while the clients run a repository's code
         (``--dev-repo``: its folder's name) or in reload mode."""
@@ -794,8 +805,10 @@ def hand_over(opts: DesktopOptions, client: Any) -> int:
     return 0
 
 
-def run_window(opts: DesktopOptions, client: Any) -> int:
-    """Open the window (one desktop per home: a second one hands over to it)."""
+def run_window(opts: DesktopOptions, client: Any, directory_error: str = "") -> int:
+    """Open the window (one desktop per home: a second one hands over to it).
+    ``directory_error``: the org directory could not give this new home its default org
+    (:mod:`.directory`); a dialog says so over Manage's "Add an org"."""
     (opts.home / "desktop").mkdir(parents=True, exist_ok=True)
     lock = FileLock(str(opts.home / "desktop" / "desktop.lock"), timeout=0)
     try:
@@ -813,6 +826,8 @@ def run_window(opts: DesktopOptions, client: Any) -> int:
             window.show()
             QTimer.singleShot(0, window.raise_)
             QTimer.singleShot(0, startup.shown)  # e.g. the first-run splash closes now
+            if directory_error:
+                QTimer.singleShot(0, lambda: window.directory_failed(directory_error))
             return int(app.exec())
         finally:
             interrupts.close()

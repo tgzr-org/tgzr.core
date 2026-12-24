@@ -645,6 +645,17 @@ def test_run_window_tells_the_startup_hooks_once_the_window_is_shown(tmp_path, m
     assert seen == [True]
 
 
+def test_a_directory_error_shows_a_dialog_over_add_an_org(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    w, _agent, _app = window
+    said = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, text: said.append(text))
+    w.directory_failed("the org directory (https://d.example/v1/default-org) answered HTTP 503")
+    assert w.stack.currentWidget() is w.manage
+    assert len(said) == 1 and "answered HTTP 503" in said[0] and "Add an org" in said[0]
+
+
 def test_the_rail_hides_itself_and_quits_after_asking(window, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 

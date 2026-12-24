@@ -221,6 +221,7 @@ def executable(s: SlideContext) -> None:
             "Next runs: the desktop opens at once",
             "Commands print to the console: `tgzr signin`, `tgzr envs`...",
             "`tgzr --help` lists every option and command",
+            "A new home opens the org directory's default org",
         ],
         built=[
             "A PyApp executable with Python embedded",
@@ -243,6 +244,9 @@ EXECUTABLE_NOTES = """
 **How it is used.** A member downloads one file, named `tgzr-<version>-<system>-<machine>`
 (`.exe` on Windows), and runs it. The first run shows a splash (the TGZR logo, a spinner and the
 installer's current step) while the desktop installs; later runs open the desktop at once.
+A new home, started without `--org`, opens the default org of the TGZR org directory
+(`directory.public.tgzr.net`), read once; if the directory cannot be read, a dialog says so over
+"Add an org", and the next start tries again.
 Commands (`tgzr signin`, `tgzr signout`, `tgzr envs`...) and `--headless` show the progress on the
 console instead.
 

@@ -100,7 +100,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--org",
         metavar="URL|NAME",
-        help="open this org: a URL (added to the home if new) or the name of one of its orgs",
+        help="open this org: a URL (added to the home if new) or the name of one of its orgs; "
+        "a new home without one gets the TGZR org directory's default org",
     )
     p.add_argument("--single", action="store_true", help="one org, no rail")
     p.add_argument("--headless", action="store_true", help="the agent only, no window (servers)")
@@ -288,12 +289,26 @@ def run(opts: DesktopOptions) -> int:
     from tgzr.edge.agent import AgentError
     from tgzr.edge.agent import cli as agent_cli
     from tgzr.edge.home_manager import Home
+    from tgzr.edge.home_manager.paths import HOME_FILE
 
-    if opts.headless:
-        return agent_cli.main(["--home-dir", str(opts.home), "agent"])
+    from .directory import DirectoryError, resolve_default_org
+
+    fresh = not (opts.home / HOME_FILE).is_file()
     home = Home.create(opts.home)
+    if fresh and not opts.org and not opts.link:
+        home.default_org_pending = True
     if opts.org:
         home.add_org(opts.org)
+    directory_error = ""
+    try:
+        resolve_default_org(home)
+    except DirectoryError as e:
+        if opts.headless or opts.web:
+            print(f"tgzr: {e} (the next start tries again; or give --org URL)", file=sys.stderr)
+            return 1
+        directory_error = str(e)  # the window shows it in a dialog
+    if opts.headless:
+        return agent_cli.main(["--home-dir", str(opts.home), "agent"])
     try:
         client = _agent_client(opts.home)
         if opts.raw_link:
@@ -307,7 +322,7 @@ def run(opts: DesktopOptions) -> int:
         return 1
     from .window import run_window
 
-    return run_window(opts, client)
+    return run_window(opts, client, directory_error=directory_error)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

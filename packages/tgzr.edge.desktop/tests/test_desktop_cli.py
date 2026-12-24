@@ -73,6 +73,9 @@ def test_bad_usage_returns_2(capsys):
 
 def test_headless_runs_the_agent(monkeypatch, tmp_path):
     from tgzr.edge.agent import cli as agent_cli
+    from tgzr.edge.desktop import directory
+
+    monkeypatch.setattr(directory, "fetch_default_org", lambda: None)  # a new home: no default org
 
     seen = []
     monkeypatch.setattr(agent_cli, "main", lambda argv: seen.append(argv) or 0)
