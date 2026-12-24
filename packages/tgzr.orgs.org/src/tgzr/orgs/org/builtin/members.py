@@ -499,8 +499,8 @@ def _lookup_ids(ctx: QueryCtx, params: contract.LookupParams) -> list[contract.L
 
 @module.page("members", permission=PERM_MEMBERS_ADMIN)
 def members_page(ctx: QueryCtx) -> dict[str, Any]:
-    """Invite members (into groups), suspend or remove them. Group memberships change on
-    the Access page."""
+    """Invite members (into groups, typing a new name creates one), suspend or remove them.
+    Group memberships change on the Access page."""
     me = ctx.principal
     groups = sorted(_group_names(ctx.conn) | {"admins"})
     member = Member.TOPIC
@@ -558,9 +558,10 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
         ui.label("Invite").classes("text-lg")
         with ui.row().classes("w-full items-center gap-4 no-wrap"):
             ui.input("Email", placeholder="someone@example.com").mark("invite-email")
-            ui.select(groups, value=[], multiple=True, label="Groups").classes("grow").props("use-chips").mark(
-                "invite-groups"
-            )
+            # Typing a new name creates the group: it exists once the invitee signs in.
+            ui.select(groups, value=[], multiple=True, label="Groups", new_value_mode="add-unique").classes(
+                "grow"
+            ).props("use-chips").tooltip("Pick groups, or type a new group name and press Enter").mark("invite-groups")
             ui.button(
                 "Invite",
                 icon="person_add",
@@ -587,7 +588,10 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                 value=open_groups,
                 multiple=True,
                 label="Groups for people who join",
-            ).classes("grow").props("use-chips").mark("open-membership-groups")
+                new_value_mode="add-unique",
+            ).classes("grow").props("use-chips").tooltip("Pick groups, or type a new group name and press Enter").mark(
+                "open-membership-groups"
+            )
             ui.button(
                 "Save",
                 icon="save",

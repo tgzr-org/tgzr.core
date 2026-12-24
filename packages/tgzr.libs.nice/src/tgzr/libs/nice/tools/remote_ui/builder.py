@@ -349,7 +349,10 @@ class RemoteUI:
         with_input: bool = False,
         multiple: bool = False,
         clearable: bool = False,
-    ) -> RemoteElement: ...
+        new_value_mode: Literal["add", "add-unique", "toggle"] | None = None,
+    ) -> RemoteElement:
+        """A dropdown. ``new_value_mode`` lets the user type values that are not in ``options``
+        (it implies ``with_input``), as NiceGUI's ``ui.select``."""
 
     @element("nicegui.ui.radio", value=True)
     def radio(

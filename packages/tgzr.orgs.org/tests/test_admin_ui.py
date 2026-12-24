@@ -363,6 +363,20 @@ async def test_members_page_invites_and_suspends(env, issuer):
     await env.user.should_not_see(marker=f"suspend-{alice}")
 
 
+async def test_members_page_invites_into_a_typed_new_group(env):
+    await env.sign_in()
+    await env.user.open("/adminui/members")
+    groups = await _el(env, "invite-groups")
+    assert "td" not in groups.options
+    env.user.find(marker="invite-email").type("dave@example.com")
+    # What Quasar sends for a typed value: the new name as a string, not an option.
+    env.user.find(marker="invite-groups").trigger("update:model-value", ["td"])
+    assert groups.value == ["td"]
+    env.user.find(marker="invite-member").click()
+    await _until(lambda: env.org.member_book.by_email("dave@example.com") is not None, timeout=5)
+    assert list(env.org.member_book.by_email("dave@example.com").groups) == ["td"]
+
+
 # -- modules (D47) ------------------------------------------------------------------------------
 
 

@@ -21,11 +21,11 @@ and serve desktop apps.
   `CommandRef`/`QueryRef`), not from OpenAPI.
 - Services (reactors, integrations) authenticate with OAuth client credentials at the org's IdP
   (`tgzr.orgs.org services create`, admin UI Services page); V2's org API tokens are gone.
-- OIDC resource server with deny-by-default, role-based authorization. Org membership (invite by email, first verified sign-in binds the identity, suspend, remove), roles and their permissions are stored in the org as events and edited at runtime (built-in `org` module); `.env` only seeds the roles and names the first admin.
+- OIDC resource server with deny-by-default authorization by relations (V3-D84): who holds which relation on what (`org:self#admin@group:admins#member`), with groups of members, stored in the org as events and edited at runtime, like org membership (invite by email into groups, first verified sign-in binds the identity, suspend, remove; built-in `org` module). `.env` only seeds the first relations (`ACCESS_SEED`) and names the first admin.
 - Modules can ship UI pages (remote_ui documents from `tgzr.libs.nice`) that clients render.
 - Optional browser admin UI at `/adminui` (NiceGUI, extra `tgzr.orgs.org[admin-ui]`), including module install, upgrade and uninstall: `run` supervises the org and restarts it to apply them (D47).
 - Optional blobs in an S3-compatible bucket (`BLOB_STORE=s3`, extra `tgzr.orgs.org[s3]`, `init --s3`; V3-D47).
-- Client introspection: `/me` (who you are, your roles and permissions) and `/modules` (what each module offers and what you may call).
+- Client introspection: `/me` (who you are, your groups, relations and permissions) and `/modules` (what each module offers and what you may call).
 - User documents (built-in `user_documents` module): what a member's edge apps keep for them (settings, the client's theme), private to the member, with revisions, synced by the clients across the member's machines.
 - Realtime, resumable Server-Sent Events subscriptions (`GET /events/stream`), filtered by access.
 - `/health` reports each follower and the dead letter count; `/metrics` (Prometheus) when
