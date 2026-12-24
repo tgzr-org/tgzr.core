@@ -66,12 +66,12 @@ def expected_closure(org) -> set[tuple[str, str, int]]:
     return out
 
 
-def test_the_minimal_template_seeds_project_and_task(org):
+def test_the_minimal_template_seeds_folder_project_and_task(org):
     assert org.seed_entity_types() == [] or True  # the fixture's org may have seeded already at start
     org.seed_entity_types()
     org.catch_up()
     names = [t.name for t in org.queries.run(A, "entities", "types", {})]
-    assert names == ["project", "task"]
+    assert names == ["folder", "project", "task"]
     assert org.seed_entity_types() == []  # once only
 
 

@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
-from tgzr.orgs.contract import CommandRef, DomainEvent, NoParams, NoPayload, QueryRef
+from tgzr.orgs.contract import CommandRef, DomainEvent, NoParams, NoPayload, OrgRelationRef, QueryRef
 
 __all__ = [
     "NAMESPACE",
@@ -65,6 +65,22 @@ PERM_READ = "messages:read"  # members: their own mailboxes, and filing what the
 PERM_SEND = "messages:send"  # members: plain (markdown) messages
 PERM_SEND_UI = "messages:send_ui"  # apps and services: remote UI bodies (actions confirmed by the reader)
 PERM_DELIVER = "messages:deliver"  # the module itself (its reaction fans a message out)
+
+# Org relations (V3-D84): org:self#messages:ui_sender@service:<client id> lets an app or a
+# service send remote UI bodies; messages:manager reads every message's raw events
+# (messages:admin), so it reads everyone's mail: grant it with care.
+UI_SENDER = OrgRelationRef(
+    NAMESPACE,
+    "ui_sender",
+    title="Remote UI senders",
+    description="Send messages with a remote UI body (actions the reader confirms).",
+)
+MANAGER = OrgRelationRef(
+    NAMESPACE,
+    "manager",
+    title="Message managers",
+    description="Read every message's events (messages:admin): everyone's mail.",
+)
 
 BodyFormat = Literal["text", "remote_ui"]
 RECIPIENT_PATTERN = r"^(member:[A-Za-z0-9-]{1,64}|group:[A-Za-z0-9][A-Za-z0-9_.-]{0,99})$"

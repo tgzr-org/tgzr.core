@@ -96,7 +96,10 @@ module = Module(
 
 TEMPLATES: dict[str, list[DefineEntityType]] = {
     "minimal": [
-        DefineEntityType(name="project", title="Project", icon="folder", allowed_parents=[ORG_PARENT]),
+        # Projects are not root entities: an admin creates a root folder ("Projects") and lets
+        # members create projects under it. A project at the top level stays possible for admins.
+        DefineEntityType(name="folder", title="Folder", icon="folder_open", allowed_parents=[ORG_PARENT]),
+        DefineEntityType(name="project", title="Project", icon="folder", allowed_parents=[ORG_PARENT, "folder"]),
         DefineEntityType(name="task", title="Task", icon="task_alt", allowed_parents=["project"]),
     ],
     "empty": [],

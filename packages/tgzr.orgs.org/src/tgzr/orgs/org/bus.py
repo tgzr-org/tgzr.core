@@ -255,6 +255,10 @@ class QueryBus:
         self.commands = commands
         self.timeout = timeout
 
+    # The org (set by Org): access_view(conn, principal) and require(..., conn, view),
+    # so a query's permission check and its ctx.visible() share one view of the caller.
+    access: Any = None
+
     def run(
         self,
         principal: Principal,
@@ -266,18 +270,25 @@ class QueryBus:
         spec = self.registry.queries.get((namespace, name))
         if spec is None:
             raise UnknownQuery(f"{namespace}/{name}")
-        if principal.job_id is not None:
-            raise Forbidden(f"{namespace}.{name} (a job token runs no queries)", f"job:{principal.job_id}")
         model = spec.params_model
         data = params if isinstance(params, model) else model.model_validate(params)
         obj = spec.on(None, data, None) if callable(spec.on) else spec.on
-        self.commands.check(principal, spec.permission, str(obj))
+        if self.access is None or min_position:
+            # Fail fast, before waiting: the view is computed again after the wait, so the
+            # query sees the access changes it waited for.
+            self.commands.check(principal, spec.permission, str(obj))
         if min_position:
             names = spec.projections or tuple(self.registry.projections_of(namespace))
             if not self.projections.wait_for(names, min_position, self.timeout):
                 raise ProjectionLagging(f"{namespace}/{name} has not reached position {min_position}")
         with self.read_engine.connect() as conn:
-            result = spec.handler(QueryCtx(self.commands.module_context(namespace), principal, conn), data)
+            view = None
+            if self.access is not None:
+                view = self.access.access_view(conn, principal)
+                if not min_position:
+                    self.access.require(principal, spec.permission, str(obj), conn, view)
+            ctx = QueryCtx(self.commands.module_context(namespace), principal, conn, access=view)
+            result = spec.handler(ctx, data)
         return spec.validate_result(result)
 
     def position(self, namespace: str, name: str) -> int:

@@ -21,7 +21,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, String, Table, Text, delete, insert, select, update
-from tgzr.orgs.contract import NoParams
+from tgzr.orgs.contract import NoParams, OrgRelationRef
 from tgzr.orgs.contract.builtins import terms as contract
 from tgzr.orgs.contract.builtins.terms import (
     AGREEMENT_REQUIRED,
@@ -53,12 +53,18 @@ PROJECTION = "terms.terms"
 
 _NS = uuid.UUID("0d6f3c1e-7b0e-4d78-9a3e-5e1c2f4a7b78")
 
+# V3-D84: who writes the terms without being an org admin.
+MANAGER = OrgRelationRef(
+    NAMESPACE, "manager", title="Terms managers", description="Create and edit the terms members agree to."
+)
+
 module = Module(
     namespace=NAMESPACE,
     version="1.0.0",
     publisher="tgzr.orgs.org",
     description="Terms of use members agree to (built in)",
-    permissions={PERM_READ: {"org": "member"}, PERM_MANAGE: {"org": "admin"}},
+    org_relations=[MANAGER],
+    permissions={PERM_READ: {"org": "member"}, PERM_MANAGE: {"org": ["admin", MANAGER.relation]}},
 )
 
 

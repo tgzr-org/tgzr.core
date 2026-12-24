@@ -98,6 +98,7 @@ module = Module(
     requires=("entities", "terms"),
     description="Conversations about entities: messages, mentions, reactions, replies and threads",
     migrations=Path(__file__).parent / "migrations",
+    org_relations=[contract.MANAGER],
     permissions={
         # Members list their own conversations and mentions (org:self); each conversation
         # follows its entity's access.
@@ -106,6 +107,7 @@ module = Module(
         PERM_CREATE: {"entity": "contributor"},
         PERM_HERE: {"entity": "contributor"},
         PERM_MODERATE: {"entity": "manager"},
+        "talky:admin": {"org": ["admin", contract.MANAGER.relation]},
     },
     settings=[
         SettingsKey(

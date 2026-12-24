@@ -18,8 +18,9 @@ Two built-in modules of `tgzr.orgs.org` (namespaces reserved):
   name (clients show `label` when empty). `allowed_parents` lists type names, or
   `"org"` for the top level. `update` takes the same fields but the name and
   replaces the whole definition: send back what you do not change. The
-  `minimal` template (setting `entity_template`) seeds `project` (top level,
-  `folder`) and `task` (under a project, `task_alt`); admins add `episode`,
+  `minimal` template (setting `entity_template`) seeds `folder` (top level,
+  `folder_open`), `project` (under a folder or at the top level, `folder`) and
+  `task` (under a project, `task_alt`); admins add `episode`,
   `shot`, `asset`… for their studio, from the admin UI's Entities page too
   (define, or edit a type's title, icon and parents).
 - **Entities**: `entities.Entity.create {type, code, parent_id, name,
@@ -27,6 +28,13 @@ Two built-in modules of `tgzr.orgs.org` (namespaces reserved):
   `archive`, `restore`. The org refuses a parent the type does not allow, a
   code that does not match the type's pattern, attributes that do not match its
   JSON Schema, and a move under the entity's own subtree.
+- **Projects are not root entities.** Only admins write at the top level
+  (`entities:write` on `org:self` binds to no relation but `admin`). An admin
+  creates a root folder such as "Projects" and grants who may create projects
+  under it (`entity:<projects>#editor@group:producers#member`, or
+  `@org:self#member` for every member); members then create projects there.
+  Examples, tests and docs show that shape, never a member creating a
+  top-level project.
 - **Reading**: queries `entities.children`, `entities.get`, `entities.search`,
   `entities.path` (root first) and `entities.types`. Rows are only the
   entities the caller may read. `entities.search {text, type, under, limit,
@@ -173,6 +181,18 @@ binding with `access.Binding.set {permission, bindings}` and goes back with
   permissions are checked on `org:self` and granted through relations on
   `org`: the built-in `admin`, `member`, `reactor`, `reactor_host`, and the
   relations modules declare (`OrgRelationRef`, `org:self#storage:manager@...`).
+  Built in: `org:members_manager`, `org:services_manager`, `secrets:manager`,
+  `terms:manager`; in modules: `storage:manager`, `directory:editor`,
+  `messages:ui_sender`, `messages:manager`, `talky:manager`. Nobody holds them
+  by default.
+- `org:self#member` takes users, groups, `*` (every member user) and
+  services: a service is a member only by an explicit
+  `org:self#member@service:<client id>`.
+- Members read no secret by default (`secrets:read` is for admins and
+  `secrets:manager`).
+- A refused check waits for the closure index to see the log before refusing
+  (read-your-writes): acting on an entity just created, or right after a
+  grant, works without waiting by hand.
 - Groups are stored tuples (`group:compositors#member@user:<iss>|<sub>`,
   nesting allowed), so `access.who`, mentions and `group_member_ids` see every
   membership. Invitations and the join policy carry `groups`, written at the

@@ -636,6 +636,19 @@ class FollowerScheduler:
     def is_rebuilding(self, name: str) -> bool:
         return self._state(name).status == "rebuilding"
 
+    def known_position(self, name: str) -> int | None:
+        """The log position follower ``name`` has handled, as this process knows it without a
+        query, while the scheduler runs here and the follower is running. ``None`` otherwise
+        (not started in this process, halted, rebuilding): read the database instead.
+        Another process's runner (the CLI) moving the follower shows here once this
+        scheduler's notifier wakes it (at once on PostgreSQL, within a poll on SQLite)."""
+        if self._thread is None:
+            return None
+        st = self._states.get(name)
+        if st is None or _status_of(st) != "running":
+            return None
+        return st.known
+
     # -- status and admin actions --------------------------------------------------
 
     def status(self) -> dict[str, dict[str, Any]]:

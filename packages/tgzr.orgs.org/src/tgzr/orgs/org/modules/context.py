@@ -245,10 +245,13 @@ class CommandCtx:
 
 
 class QueryCtx:
-    def __init__(self, module: ModuleContext, principal: Principal, conn: Connection):
+    def __init__(self, module: ModuleContext, principal: Principal, conn: Connection, access: Any = None):
         self.module = module
         self.principal = principal
         self.conn = conn  # read-only
+        # The caller's access view (Org.access_view), shared with the query's permission check;
+        # computed on the first visible() when the bus did not give one.
+        self._access = access
 
     @property
     def config(self) -> dict[str, Any]:
@@ -284,10 +287,12 @@ class QueryCtx:
             return true() if self.principal.allows(permission) else false()
         if org is None:
             return false()
-        sets = org.subject_sets(self.conn, self.principal)
-        index = org.access_index
-        admin = index.is_admin(self.conn, sets)
-        return index.visible_filter(col, object_type, permission, sets, org.bindings(self.conn), admin=admin)
+        if self._access is None:
+            self._access = org.access_view(self.conn, self.principal)
+        view = self._access
+        return org.access_index.visible_filter(
+            col, object_type, permission, view.subject_sets, view.bindings, admin=view.admin
+        )
 
 
 class ReactionCtx:

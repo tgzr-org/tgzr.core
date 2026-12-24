@@ -76,6 +76,39 @@ def test_viewers_cannot_write_and_the_refusal_names_the_entity(studio):
         org.commands.execute(carol, "entities.Entity", "create", {"type": "project", "code": "P3"})
 
 
+def test_projects_are_not_root_entities_members_create_them_under_a_folder(studio):
+    """An admin creates the root "Projects" folder and lets members create projects under it."""
+    org, _ = studio
+    admin = user("dora")
+    grant(org, "org:self", "admin", subject("dora"))
+    org.catch_up()
+    projects = org.commands.execute(
+        admin, "entities.Entity", "create", {"type": "folder", "code": "Projects"}
+    ).aggregate_id
+    grant(org, f"entity:{projects}", "editor", "org:self#member", who=admin)
+    org.catch_up()
+    eve = user("eve")
+    with pytest.raises(Forbidden):  # not at the top level
+        org.commands.execute(eve, "entities.Entity", "create", {"type": "project", "code": "PE"})
+    pe = org.commands.execute(
+        eve, "entities.Entity", "create", {"type": "project", "code": "PE", "parent_id": projects}
+    ).aggregate_id
+    org.catch_up()
+    assert [r.code for r in org.queries.run(eve, "entities", "path", {"id": pe})] == ["Projects", "PE"]
+
+
+def test_acting_on_an_entity_just_created_waits_for_the_closure(studio):
+    """No catch-up between the two commands: the check waits for the closure before refusing."""
+    org, ids = studio
+    carol = user("carol")
+    t4 = org.commands.execute(
+        carol, "entities.Entity", "create", {"type": "task", "code": "t4", "parent_id": ids["p2"]}
+    ).aggregate_id
+    org.commands.execute(carol, "entities.Entity", "rename", {"code": "t4b"}, t4)
+    with pytest.raises(Forbidden):  # a real refusal still refuses
+        org.commands.execute(user("bob"), "entities.Entity", "rename", {"code": "nope"}, t4)
+
+
 def test_managers_grant_on_their_subtree_only(studio):
     org, ids = studio
     carol = user("carol")

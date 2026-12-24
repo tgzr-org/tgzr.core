@@ -77,6 +77,15 @@ def access_model_of(registry: ModuleRegistry) -> AuthorizationModel:
     return model
 
 
+@dataclass(frozen=True)
+class AccessView:
+    """One request's view of the caller's access (:meth:`Org.access_view`)."""
+
+    subject_sets: frozenset[str]
+    admin: bool
+    bindings: Bindings
+
+
 class OrgError(Exception):
     pass
 
@@ -401,13 +410,30 @@ class Org:
 
     # -- access ----------------------------------------------------------
 
-    def bindings(self, conn: Any) -> Bindings:
+    def access_position(self, conn: Any) -> int:
+        """The position access caches are keyed by: the closure follower's, known without a
+        query while it runs in this process; the closure's last access event in the
+        database otherwise (CLI, tests, a halted or rebuilding follower)."""
+        known = self.followers.known_position(TREE_PROJECTION)
+        return known if known is not None else self.access_index.position(conn)
+
+    def bindings(self, conn: Any, position: int | None = None) -> Bindings:
         """The permission bindings in force (declared, with admin overrides), cached per closure position."""
-        pos = self.access_index.position(conn)
+        pos = self.access_position(conn) if position is None else position
         cached = self._bindings
         if cached is None or cached[0] != pos:
             cached = self._bindings = (pos, self.access_index.bindings(conn, self.declared_bindings))
         return cached[1]
+
+    def access_view(self, conn: Any, principal: Principal) -> AccessView | None:
+        """What a request's checks need, computed once (one position, cached per position):
+        the principal's subject sets, whether it is an org admin, the bindings. ``None``
+        for a system principal (its fixed permissions decide)."""
+        if principal.kind == "system":
+            return None
+        pos = self.access_position(conn)
+        sets, admin = self.access_index.principal_access(conn, self.subjects_of(principal), pos)
+        return AccessView(sets, bool(admin), self.bindings(conn, pos))
 
     def _check_supervised(self, claims: dict[str, Any]) -> None:
         """A supervised reactor's service token (V3-D55): its reactor is still declared and,
@@ -441,7 +467,7 @@ class Org:
         return []
 
     def subject_sets(self, conn: Any, principal: Principal) -> frozenset[str]:
-        return self.access_index.subject_sets(conn, self.subjects_of(principal))
+        return self.access_index.subject_sets(conn, self.subjects_of(principal), self.access_position(conn))
 
     def access_summary(self, principal: Principal) -> dict[str, list[str]]:
         """The principal's groups, relations on ``org:self`` and the permissions those
@@ -473,7 +499,14 @@ class Org:
             perms = sorted(p for p in bindings.permissions() if held & set(bindings.relations_for(p, "org")))
         return {"groups": groups, "relations": sorted(rels), "permissions": perms}
 
-    def decide(self, principal: Principal, permission: str, obj: str = "org:self", conn: Any = None) -> Decision:
+    def decide(
+        self,
+        principal: Principal,
+        permission: str,
+        obj: str = "org:self",
+        conn: Any = None,
+        view: AccessView | None = None,
+    ) -> Decision:
         """May ``principal`` use ``permission`` on ``obj``?
 
         The relations on the object decide (the closure index, with the permission's
@@ -492,19 +525,39 @@ class Org:
             return Decision(False, f"{permission} is needed on {obj}")
         if conn is None:
             with self.read_engine.connect() as c:
-                return self.decide(principal, permission, obj, c)
-        return self.access_index.check(conn, self.subjects_of(principal), permission, obj, self.bindings(conn))
+                return self.decide(principal, permission, obj, c, view)
+        if view is None:
+            view = self.access_view(conn, principal)
+            assert view is not None  # not a system principal
+        return self.access_index.check_sets(conn, view.subject_sets, permission, obj, view.bindings)
 
     def allows(self, principal: Principal, permission: str, obj: str = "org:self") -> bool:
         """``decide(...).allowed``: the UIs' and routes' check."""
         return bool(self.decide(principal, permission, obj).allowed)
 
-    def require(self, principal: Principal, permission: str, obj: str = "org:self") -> None:
+    def require(
+        self,
+        principal: Principal,
+        permission: str,
+        obj: str = "org:self",
+        conn: Any = None,
+        view: AccessView | None = None,
+    ) -> None:
         """Raise :class:`Forbidden` naming the permission and the object unless ``decide`` allows it."""
-        self._access_check(principal, permission, obj)
+        self._access_check(principal, permission, obj, conn, view)
 
-    def _access_check(self, principal: Principal, permission: str, obj: str) -> None:
-        decision = self.decide(principal, permission, obj)
+    def _access_check(
+        self, principal: Principal, permission: str, obj: str, conn: Any = None, view: AccessView | None = None
+    ) -> None:
+        decision = self.decide(principal, permission, obj, conn, view)
+        if not decision.allowed and principal.kind != "system":
+            # Read-your-writes for access (V3-D84): an entity the caller just created, or a
+            # grant just made, may not be in the closure index yet. Before refusing, wait
+            # (up to the read-your-writes timeout) until the index has seen the log as this
+            # process knows it, then decide once more. Only refusals pay for it.
+            head = self.store.notifier.known
+            if self.followers.wait_for(TREE_PROJECTION, head, self.settings.read_your_writes_timeout):
+                decision = self.decide(principal, permission, obj)
         if not decision.allowed:
             err = Forbidden(permission, obj)
             err.reason = decision.reason  # type: ignore[attr-defined]

@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from tgzr.orgs.contract import CommandRef, DomainEvent, NoParams, NoPayload, QueryRef, SettingsKeyRef
+from tgzr.orgs.contract import CommandRef, DomainEvent, NoParams, NoPayload, OrgRelationRef, QueryRef, SettingsKeyRef
 
 __all__ = [
     "ATTACHMENTS_PURPOSE",
@@ -98,6 +98,14 @@ PERM_CREATE = "talky:create"  # start an entity's conversation with its first me
 PERM_HERE = "talky:here"  # mention @here: every follower (contributors)
 PERM_MODERATE = "talky:moderate"  # delete others' messages, prune a conversation (entity managers)
 PERM_SYSTEM = "talky:system"  # the module itself: retention, prune, auto-follow (its reactions)
+
+# V3-D84: talky:admin reads the raw events of every member's read markers.
+MANAGER = OrgRelationRef(
+    NAMESPACE,
+    "manager",
+    title="Talky managers",
+    description="Read every member's read markers (talky:admin).",
+)
 
 TYPING_TOPIC = "talky.typing"  # live topic (V3-D77) on entity:<id>: {"typing": true}
 ATTACHMENTS_PURPOSE = "talky.attachments"  # blob purpose (V3-D79) on entity:<id>

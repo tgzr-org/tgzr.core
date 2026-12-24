@@ -20,7 +20,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import BigInteger, Column, DateTime, MetaData, String, Table, delete, insert, select, update
-from tgzr.orgs.contract import NoParams, NoPayload
+from tgzr.orgs.contract import NoParams, NoPayload, OrgRelationRef
 from tgzr.orgs.contract.builtins import secrets as contract
 from tgzr.orgs.contract.builtins.secrets import (
     CreateSecret,
@@ -52,15 +52,25 @@ PERM_REVEAL = "secrets:reveal"
 PERM_ADMIN = "secrets:admin"
 SECRETS_PROJECTION = "secrets.secrets"
 
+# V3-D84: who manages secrets without being an org admin. No one reads secrets' names by
+# default: which group reads which secret is to be designed (owner, 2026-12-24).
+MANAGER = OrgRelationRef(
+    NAMESPACE,
+    "manager",
+    title="Secret managers",
+    description="Create, change and delete secrets, and grant who reveals each one.",
+)
+
 module = Module(
     namespace=NAMESPACE,
     version="1.0.0",
     publisher="tgzr.orgs.org",
     description="Named secret values, granted per secret (V3-D62, built in)",
+    org_relations=[MANAGER],
     permissions={
-        PERM_READ: {"org": "member"},  # names and descriptions, never values
+        PERM_READ: {"org": ["admin", MANAGER.relation]},  # names and descriptions, never values
         PERM_REVEAL: {"secret": "user"},  # granted per secret; org admins hold every permission
-        PERM_ADMIN: {"org": "admin"},
+        PERM_ADMIN: {"org": ["admin", MANAGER.relation]},
     },
 )
 

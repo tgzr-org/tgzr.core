@@ -81,8 +81,10 @@ def _assigned(org) -> list[Any]:
 
 def test_the_example_reactor_processes_a_duplicated_event_once(org, live_org, issuer, tmp_path, caplog):
     project = new_project(org, "ONBOARDING")
-    # directory, entities and tasks, read and write: org#member takes no service, so admin (to review)
-    sid = add_service(org, CLIENT_ID, "admin")
+    # A member service (directory, tasks), editor of the project it fills.
+    sid = add_service(org, CLIENT_ID, "member")
+    grant(org, f"entity:{project}#editor@service:{service_client_id(CLIENT_ID)}")
+    sync_access(org)
     session = OrgSession(live_org, StaticToken(service_token(org, sid)))
     settings = Settings(  # type: ignore[call-arg]
         _env_file=None,

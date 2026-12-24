@@ -223,3 +223,17 @@ def test_recompute_all_equals_incremental(world):
     assert {tuple(r) for r in world.conn.execute(select(access_closure)).all()} == before
     assert {tuple(r) for r in world.conn.execute(select(access_memberships)).all()} == members
     assert allowed(world, BOB, "tasks:read", "entity:sh1")
+
+
+def test_principal_access_caches_sets_and_admin_per_position(world):
+    world.grant("group:admins", "member", ALICE)
+    pos = world.index.position(world.conn)
+    sets, admin = world.index.principal_access(world.conn, [ALICE], pos)
+    assert "group:admins#member" in sets and admin is False
+    world.grant("org:self", "admin", "group:admins#member")
+    # Same position: the cached answer (the caller's position decides what is fresh).
+    assert world.index.principal_access(world.conn, [ALICE], pos)[1] is False
+    assert world.index.principal_access(world.conn, [ALICE], world.index.position(world.conn))[1] is True
+    # subject_sets alone does not compute the admin flag.
+    assert world.index.subject_sets(world.conn, [BOB], pos) == {BOB}
+    assert world.index._cache[frozenset([BOB])][2] is None

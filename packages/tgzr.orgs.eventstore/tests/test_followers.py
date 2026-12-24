@@ -422,6 +422,23 @@ def test_wait_for_read_your_writes(db: Db) -> None:
     assert not sched.running
 
 
+def test_known_position_only_while_the_scheduler_runs_here(db: Db) -> None:
+    store = db.store()
+    proj = TaskTitles()
+    sched = db.scheduler(store, [proj])
+    append_tasks(store, "a")
+    assert sched.known_position(proj.name) is None  # not started here: read the database
+    sched.start()
+    try:
+        pos = store.max_position()
+        assert sched.wait_for(proj.name, pos, timeout=5)
+        assert sched.known_position(proj.name) == pos
+        assert sched.known_position("estest.nobody") is None
+    finally:
+        sched.stop()
+    assert sched.known_position(proj.name) is None
+
+
 def test_wait_for_without_a_running_scheduler_does_the_work(db: Db) -> None:
     store = db.store()
     proj = TaskTitles()

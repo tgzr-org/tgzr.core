@@ -522,7 +522,8 @@ await messages.get().compose(to=["member:42"], subject="Notes on SH010", entity_
 
 `send` runs the org's `messages.Message.send` as the user, with their
 permissions; a remote UI body (`body_format="remote_ui"`) also needs
-`messages:send_ui`. Outside the desktop (reactions, reactors), use the
+`messages:send_ui` (org admins, and whoever holds `org:self#messages:ui_sender`,
+such as `org:self#messages:ui_sender@service:<client id>`). Outside the desktop (reactions, reactors), use the
 command from `tgzr.orgs.modules.messages.contract`.
 
 ## A page's state in the address (client API 3.4)

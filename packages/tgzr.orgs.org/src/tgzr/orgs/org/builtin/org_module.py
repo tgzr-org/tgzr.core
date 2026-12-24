@@ -3,8 +3,8 @@ reactors, publisher policy and blobs register their commands and queries on it.
 
 Org roles are gone (V3-D84, v0.400): org-level permissions come through relations on
 ``org:self`` (built-in ``admin``, ``member``, ``reactor``, ``reactor_host``, and the
-relations modules declare). The ``org`` module declares one of its own,
-``org:members_manager``.
+relations modules declare). The ``org`` module declares two of its own,
+``org:members_manager`` and ``org:services_manager``.
 """
 
 from __future__ import annotations
@@ -13,16 +13,22 @@ import logging
 
 from tgzr.orgs.contract import NoParams, OrgRelationRef
 from tgzr.orgs.contract.builtins import org as contract
-from tgzr.orgs.org.auth import AUTHENTICATED
+from tgzr.orgs.org.auth import AUTHENTICATED, PERM_SERVICES_ADMIN, PERM_SERVICES_READ
 from tgzr.orgs.org.members import PERM_MEMBERS_ADMIN, PERM_MEMBERS_READ
 from tgzr.orgs.org.modules import CommandCtx, CommandRejected, Module, OrgAggregate, QueryCtx, event
 
-# V3-D84 (proposal under review, 2026-12-23): who manages members without being an admin.
+# V3-D84: who manages members, and services, without being an admin.
 MEMBERS_MANAGER = OrgRelationRef(
     "org",
     "members_manager",
     title="Member managers",
     description="Invite, suspend and remove members, and set the join policy.",
+)
+SERVICES_MANAGER = OrgRelationRef(
+    "org",
+    "services_manager",
+    title="Service managers",
+    description="Register, rotate and remove services, reactor hosts and reactors.",
 )
 
 # The schema version of this module's projection, not the package version.
@@ -31,12 +37,14 @@ module = Module(
     version="1.1.0",
     publisher="tgzr.orgs.org",
     description="Org members, services, join policy and module changes (built in)",
-    org_relations=[MEMBERS_MANAGER],
+    org_relations=[MEMBERS_MANAGER, SERVICES_MANAGER],
     permissions={
         # V3-D55: enrolling a reactor host is for org admins and people given org:self#reactor_host.
         "org:hosts:enroll": {"org": ["admin", "reactor_host"]},
         PERM_MEMBERS_READ: {"org": ["admin", MEMBERS_MANAGER.relation]},
         PERM_MEMBERS_ADMIN: {"org": ["admin", MEMBERS_MANAGER.relation]},
+        PERM_SERVICES_READ: {"org": ["admin", SERVICES_MANAGER.relation]},
+        PERM_SERVICES_ADMIN: {"org": ["admin", SERVICES_MANAGER.relation]},
     },
 )
 

@@ -69,6 +69,16 @@ def _plaintext_anywhere(org, needle: str) -> list[str]:
 
 def test_admin_creates_lists_and_reveals(secrets):
     sid = secrets.create("ftp-password", "s3cr3t-value-1")
+    # Members do not even list secret names; secret managers do.
+    with pytest.raises(Forbidden):
+        secrets.org.queries.run(secrets.ben, "secrets", "list", {})
+    secrets.org.commands.execute(
+        A,
+        "access.Tuple",
+        "grant",
+        {"object": "org:self", "relation": "secrets:manager", "subject": f"user:{ISSUER}|ben"},
+    )
+    secrets.org.catch_up()
     rows = secrets.org.queries.run(secrets.ben, "secrets", "list", {})
     assert [(r.id, r.name, r.description) for r in rows] == [(sid, "ftp-password", "for tests")]
     assert secrets.reveal(secrets.admin, "ftp-password") == "s3cr3t-value-1"

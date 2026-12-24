@@ -165,7 +165,7 @@ def test_the_size_limit_is_a_setting(config, tmp_path):
 
 
 def test_services_have_no_documents(client, org):
-    sid = add_service(org, "bot", "admin")
+    sid = add_service(org, "bot", "member")  # a member service: still no documents
     h = bearer(service_token(org, sid))
     r = post_path(client, CREATE, json={"app": "notes", "name": "prefs", "content": {}}, headers=h)
     assert r.status_code == 400

@@ -184,8 +184,6 @@ def test_me_reflects_membership(client, org, issuer):
         "avatar:read",
         "directory:read",
         "entities:read",
-        "environments:read",
-        "secrets:read",
         "settings:read",
         "tasks:read",
         "terms:read",

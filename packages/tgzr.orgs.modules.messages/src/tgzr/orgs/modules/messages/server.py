@@ -89,9 +89,15 @@ module = Module(
     description="Messages between the members of the org: inboxes, outboxes, read receipts",
     migrations=Path(__file__).parent / "migrations",
     # Every member reads their own mailboxes and sends plain messages (each command and query
-    # only reaches the caller's own copies); remote UI bodies (messages:send_ui)
-    # are for org admins unless an admin binds the permission to more (apps, services).
-    permissions={PERM_READ: {"org": "member"}, PERM_SEND: {"org": "member"}},
+    # only reaches the caller's own copies); remote UI bodies (messages:send_ui) are for
+    # org admins and the holders of messages:ui_sender (apps, services).
+    org_relations=[contract.UI_SENDER, contract.MANAGER],
+    permissions={
+        PERM_READ: {"org": "member"},
+        PERM_SEND: {"org": "member"},
+        PERM_SEND_UI: {"org": ["admin", contract.UI_SENDER.relation]},
+        "messages:admin": {"org": ["admin", contract.MANAGER.relation]},
+    },
     edge_requirements=edge_requirements,
 )
 

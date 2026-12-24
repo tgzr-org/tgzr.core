@@ -171,7 +171,9 @@ def load_view(storages: Storages) -> View:
     admin = session.query(access.check, access.CheckParams(permission=PERM_ADMIN)).allowed
     view = View(rows=rows, types=types, admin=admin)
     if admin:
-        view.secrets = [s.name for s in session.query(list_secrets, NoParams())]
+        # Secret names are for org admins and secret managers: a storage manager may not read them.
+        if session.query(access.check, access.CheckParams(permission="secrets:read")).allowed:
+            view.secrets = [s.name for s in session.query(list_secrets, NoParams())]
         for row in rows:
             holders = session.query(access.who, access.WhoParams(object=storage_object(row.id)))
             view.holders[row.id] = [h.subject for h in holders if h.relation == "user" and h.inherited_from is None]

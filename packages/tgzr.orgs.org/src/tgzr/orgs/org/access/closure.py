@@ -725,29 +725,49 @@ class AccessIndex:
         rows = conn.execute(select(access_bindings.c.permission, access_bindings.c.bindings)).all()
         return Bindings(declared, {r.permission: r.bindings for r in rows})
 
-    def subject_sets(self, conn: Connection, principal_subjects: Iterable[str]) -> frozenset[str]:
+    def subject_sets(
+        self, conn: Connection, principal_subjects: Iterable[str], position: int | None = None
+    ) -> frozenset[str]:
         """The principal's own subjects plus every userset they are in, recursively
-        (group nesting, entity usersets), from ``access_memberships``."""
+        (group nesting, entity usersets), from ``access_memberships``. Cached per
+        ``position`` (default: :meth:`position`), which must move whenever the index does."""
+        return self.principal_access(conn, principal_subjects, position, admin=False)[0]
+
+    def principal_access(
+        self,
+        conn: Connection,
+        principal_subjects: Iterable[str],
+        position: int | None = None,
+        *,
+        admin: bool = True,
+    ) -> tuple[frozenset[str], bool | None]:
+        """``(subject sets, org admin)`` of a principal, both cached per ``position``
+        (default: :meth:`position`). ``admin=False``: the admin flag is not computed
+        (``None`` unless cached)."""
         own = frozenset(principal_subjects)
-        pos = self.position(conn)
+        pos = self.position(conn) if position is None else position
         with self._lock:
             hit = self._cache.get(own)
-            if hit is not None and hit[0] == pos:
+            if hit is not None and hit[0] == pos and (hit[2] is not None or not admin):
                 self._cache.move_to_end(own)
-                return hit[1]
-        sets = set(own)
-        frontier = set(own)
-        while frontier:
-            found = conn.execute(self._q_members, {"members": sorted(frontier)}).scalars().all()
-            frontier = set(found) - sets
-            sets |= frontier
-        result = frozenset(sets)
+                return hit[1], hit[2]
+        if hit is not None and hit[0] == pos:
+            result = hit[1]
+        else:
+            sets = set(own)
+            frontier = set(own)
+            while frontier:
+                found = conn.execute(self._q_members, {"members": sorted(frontier)}).scalars().all()
+                frontier = set(found) - sets
+                sets |= frontier
+            result = frozenset(sets)
+        is_admin = self.is_admin(conn, result) if admin else None
         with self._lock:
-            self._cache[own] = (pos, result)
+            self._cache[own] = (pos, result, is_admin)
             self._cache.move_to_end(own)
             while len(self._cache) > self._cache_size:
                 self._cache.popitem(last=False)
-        return result
+        return result, is_admin
 
     def check(
         self,

@@ -333,7 +333,8 @@ BUILTIN_MODEL = AuthorizationModel(
         "org": ObjectTypeDef(
             relations={
                 "admin": _rel(types=_PRINCIPALS),
-                "member": _rel(types=["user", "userset", EVERY_MEMBER], includes=["admin"]),
+                # A service is a member only by an explicit tuple: "*" means every member user.
+                "member": _rel(types=["user", "service", "userset", EVERY_MEMBER], includes=["admin"]),
                 "reactor": _rel(types=["service"]),
                 # V3-D55: may enroll machines that run the reactors declared placement: lan.
                 "reactor_host": _rel(types=_PRINCIPALS),
