@@ -501,6 +501,37 @@ async def test_entities_page_defines_a_type_and_creates_entities(env):
     await _until(lambda: "unknown entity type" in env.user.find(marker="entity-error").elements.pop().text)
 
 
+async def test_an_entity_editor_who_is_not_an_admin_creates_under_the_entity(env):
+    """Creating is decided on the parent: no form at the top level, a form inside the entity
+    the member edits; Archive shows on what they may write."""
+    from org_conftest import grant
+
+    for name, parents in (("folder", ["org"]), ("project", ["org", "folder"])):
+        payload = {"name": name, "title": name.title(), "allowed_parents": parents}
+        env.org.commands.execute(ADMIN, "entities.EntityType", "define", payload)
+    studio = env.org.commands.execute(
+        ADMIN, "entities.Entity", "create", {"type": "folder", "code": "STUDIO", "name": "Studio"}
+    ).aggregate_id
+    env.org.commands.execute(ADMIN, "entities.Entity", "create", {"type": "folder", "code": "OTHER", "name": "Other"})
+    grant(env.org, f"entity:{studio}#editor@group:tds#member")
+    add_member(env.org, "td", "tds")
+    await env.sign_in(sub="td")
+    await env.user.open("/adminui/entities")
+    await env.user.should_see(marker="entity-STUDIO", retries=50)
+    await env.user.should_not_see(marker="new-entity-form")
+    await env.user.should_see(marker="archive-STUDIO")  # archiving is decided on the entity itself
+    await env.user.should_not_see(marker="archive-OTHER")
+    env.user.find("STUDIO").click()
+    await env.user.should_see(marker="new-entity-form", retries=50)
+    env.user.find(marker="new-entity-type").type("project")
+    env.user.find(marker="new-entity-code").type("SHOW")
+    env.user.find(marker="new-entity-create").click()
+    await env.user.should_see(marker="entity-SHOW", retries=50)
+    await env.user.should_see(marker="archive-SHOW")
+    env.user.find(marker="entity-up").click()
+    await env.user.should_not_see(marker="new-entity-form", retries=50)
+
+
 async def test_entities_page_sets_and_resets_settings(tmp_path, issuer, first_party_modules, monkeypatch):
     """V3-D49: the org root's settings, a field set there, then given back to the default."""
     from pydantic import BaseModel

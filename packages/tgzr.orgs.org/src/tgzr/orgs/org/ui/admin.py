@@ -616,7 +616,7 @@ async def entities_page() -> None:
                     ui.button("Copy ID", icon="content_copy", on_click=copy_id).props("flat dense").tooltip(
                         f"Copies entity:{r.id}, the object to give the Access page"
                     ).mark(f"copy-id-{r.code}")
-                    if org().allows(p, "entities:write") and not r.archived:
+                    if not r.archived and org().allows(p, "entities:write", f"entity:{r.id}"):
 
                         async def archive(r: Any = r) -> None:
                             if await execute("entities.Entity", "archive", {}, r.id):
@@ -699,14 +699,17 @@ async def entities_page() -> None:
         state["parent"] = entity_id
         tree_view.refresh()
         settings_view.refresh()
+        new_entity_form.refresh()
 
-    await types_list()
-    ui.label("Tree").classes("text-lg mt-4")
-    await tree_view()
-    await settings_view()
-    if org().allows(p, "entities:write"):
+    @ui.refreshable
+    def new_entity_form() -> None:
+        """Creating is decided on the parent (the org at the top level): an editor of an entity
+        who is not an admin creates under it."""
+        level = state["parent"]
+        if not org().allows(p, "entities:write", f"entity:{level}" if level else "org:self"):
+            return
         ui.label("New entity here").classes("text-lg mt-4")
-        with ui.row().classes("items-end gap-2"):
+        with ui.row().classes("items-end gap-2").mark("new-entity-form"):
             etype = ui.input("Type").mark("new-entity-type")
             code = ui.input("Code").mark("new-entity-code")
             name = ui.input("Name").mark("new-entity-name")
@@ -723,6 +726,12 @@ async def entities_page() -> None:
                     tree_view.refresh()
 
             ui.button("Create", on_click=create).mark("new-entity-create")
+
+    await types_list()
+    ui.label("Tree").classes("text-lg mt-4")
+    await tree_view()
+    await settings_view()
+    new_entity_form()
     if org().allows(p, ENT_ADMIN):
         ui.label("New entity type").classes("text-lg mt-4")
         with ui.row().classes("items-end gap-2"):
