@@ -33,5 +33,5 @@ def test_the_client_binds_it():
     manager.setup(org_url="https://org.test")
     assert manager.report.refused == []
     service = manager.service(MotdService)
-    assert isinstance(service, PoolMotd) and service.app is app
+    assert isinstance(service, PoolMotd) and service.provider is app
     assert {service.message() for _ in range(50)} <= set(MESSAGES)

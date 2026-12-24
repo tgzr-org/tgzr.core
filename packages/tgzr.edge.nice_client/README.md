@@ -11,7 +11,7 @@ UI environment (a lock-hash environment), and the TGZR desktop shows it.
   `manage/context` user document.
 - **Host service:** notifications, the rail badge, links, file pickers
   (`tgzr.edge.nice_client.host`), per window mode: desktop, browser, headless.
-- **Agent:** `app.context.agent.run(entity, profile, argv)`, `environments()`, `context()`.
+- **Agent:** `app.context.agent`: `environments()`, `processes()`, `process(run_id)`, `connection(org_url, app=...)`.
 - **User documents** sync with the org and get live pushes over SSE.
 - **Manage app:** Overview, Context, Modules (module pages through remote_ui,
   queries and commands with pydantic_ui forms), Environments, Access,

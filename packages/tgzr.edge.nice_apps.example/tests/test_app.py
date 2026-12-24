@@ -174,8 +174,8 @@ async def test_the_header_counter_follows_the_preferences(user: User, manager):
     await user.should_see(marker="example-header")
 
 
-async def test_the_context_page_follows_the_picker_and_runs_python(user: User):
-    """Client API 3: ``app.context.entity``, ``@on_context_change``, ``agent.run``, the Host service."""
+async def test_the_context_page_follows_the_picker_and_notifies(user: User):
+    """Client API 3: ``app.context.entity``, ``@on_context_change``, the Host service."""
     from nc_helpers import FakeAgent, client_runtime
     from tgzr.edge.nice_apps.example.app import context_state
     from tgzr.edge.nice_client.context import EntityRef
@@ -197,8 +197,6 @@ async def test_the_context_page_follows_the_picker_and_runs_python(user: User):
     rt.context.set(EntityRef("e1", "shot", "SH010", "PX / SH010"))
     await user.should_see("shot PX / SH010", marker="example-context")
     assert context_state.changes == before + 1
-    user.find(marker="example-run-python").click()
-    await user.should_see("Started (pid 42)", marker="example-run-status")
-    [run] = agent.ops("/run")
-    assert run["entity_id"] == "e1" and run["profile"] == "python"
+    user.find(marker="example-notify").click()
+    await user.should_see("Notified: PX / SH010", marker="example-notify-status")
     assert agent.ops("/clients/host")[-1]["op"] == "notify"  # the desktop Host

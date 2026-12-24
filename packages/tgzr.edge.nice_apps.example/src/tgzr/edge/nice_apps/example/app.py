@@ -10,7 +10,7 @@
 ``@app.page("/widgets")``         ``/apps/example/widgets``: every installed widget
 ``@app.page("/preferences")``        ``/apps/example/preferences``: a user document, edited in a form
 ``@app.page("/context")``         ``/apps/example/context``: the picked context (client API 3), a
-                                  "Run Python here" button (``app.context.agent.run``)
+                                  "Notify me" button (the Host service)
 ``@app.on_context_change``        follow the context the user picks in the header
 ``app.require(Host)``             notifications through the window (desktop, browser or headless)
 ``app.document(...)``  the app's preferences: kept for the user, synced by the org to their other machines
@@ -434,7 +434,7 @@ class ContextState:
     def __init__(self) -> None:
         self.changes = 0
         self.last: EntityRef | None = None
-        self.runs: list[str] = []
+        self.notified: list[str] = []
 
 
 context_state = ContextState()
@@ -451,32 +451,27 @@ def context_changed(entity: EntityRef | None) -> None:
 def context_page() -> None:
     ui.label("Context").classes("text-2xl")
     label = ui.label("").mark("example-context")
-    status = ui.label("").classes("opacity-70").mark("example-run-status")
+    status = ui.label("").classes("opacity-70").mark("example-notify-status")
     seen = {"changes": -1}
 
     def show() -> None:
         seen["changes"] = context_state.changes
         entity = app.context.entity
         label.set_text(f"{entity.type} {entity.label}" if entity else "No context picked: use the header's picker.")
-        run_button.set_enabled(entity is not None and app.context.agent is not None)
+        notify_button.set_enabled(entity is not None)
 
-    async def run_here() -> None:
-        entity, agent = app.context.entity, app.context.agent
-        if entity is None or agent is None:
+    def notify_here() -> None:
+        entity = app.context.entity
+        if entity is None:
             return
-        argv = ["-c", "import os; print('hello from', os.environ.get('TGZR_ENTITY_ID'))"]
         try:
-            record = await run.io_bound(agent.run, entity, "python", argv)
-        except Exception as e:  # noqa: BLE001 - say why on the page
-            status.set_text(f"Could not start: {e}")
+            host.get().notify("Your context", entity.label)
+        except HostUnavailable as e:
+            status.set_text(f"No notification: {e}")
             return
-        context_state.runs.append(str(record.get("id", "")))
-        status.set_text(f"Started (pid {record.get('pid')})")
-        try:
-            host.get().notify("Python started", entity.label)
-        except HostUnavailable:
-            pass
+        context_state.notified.append(entity.id)
+        status.set_text(f"Notified: {entity.label}")
 
-    run_button = ui.button("Run Python here", icon="terminal", on_click=run_here).mark("example-run-python")
+    notify_button = ui.button("Notify me", icon="notifications", on_click=notify_here).mark("example-notify")
     show()
     ui.timer(1.0, lambda: show() if context_state.changes != seen["changes"] else None)
