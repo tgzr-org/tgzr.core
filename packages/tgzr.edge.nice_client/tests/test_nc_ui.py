@@ -197,6 +197,97 @@ async def test_the_signed_out_page_cancels_a_sign_in_that_never_comes_back(user:
     await user.should_not_see(marker="sign-in-cancel")
 
 
+def _old_info(url: str, client_api: str | None = "3.2") -> dict:
+    return {"organization": "Old Org", "version": "0.333", "client_api": client_api}
+
+
+@pytest.mark.parametrize(
+    "client_api, advice",
+    [
+        ("3.2", "Ask the org's admin"),
+        (None, "Ask the org's admin"),
+        ("5.0", "Update TGZR"),
+        ("4.0", None),
+        ("4.7", None),
+    ],
+)
+def test_incompatibility_compares_the_client_api_major_version(client_api, advice):
+    from tgzr.edge.nice_client.ui import incompatibility
+
+    message = incompatibility(_old_info("", client_api), "https://old.example")
+    if advice is None:
+        assert message is None
+    else:
+        assert message is not None and message.startswith("Old Org (https://old.example) runs tgzr 0.333, ")
+        assert advice in message
+
+
+@pytest.mark.parametrize("token", [None, "signed-in"])
+async def test_an_org_of_another_version_says_so_instead_of_asking_to_sign_in(
+    user: User, nc_live, issuer, monkeypatch, token
+):
+    url, _ids = nc_live
+    from tgzr.edge.agent.client import BrokerTokenSource
+    from tgzr.edge.nice_client.session import ClientSession
+
+    agent = FakeAgent(token=issuer.token(sub="alice") if token else None)
+    rt = client_runtime(url, None, agent=agent)
+    session = rt.session = ClientSession(url, BrokerTokenSource(agent.client(), url), agent=rt.agent, timeout=10)
+    monkeypatch.setattr(session, "public_info", lambda: _old_info(url))
+    monkeypatch.setattr(session, "me", lambda: pytest.fail("/me of an org this client cannot use"))
+    prepare(rt)
+    build_ui(rt)
+    await user.open("/apps/manage")
+    await user.should_see("runs tgzr 0.333, which this client can't use", marker="org-incompatible")
+    await user.should_not_see(marker="sign-in")
+    assert agent.ops("/signin") == []
+
+
+def test_public_info_needs_no_token_and_refuses_what_is_not_an_org():
+    import httpx
+    from tgzr.edge.nice_client.session import ClientSession, OrgUnavailable
+
+    class NoToken:
+        def access_token(self):
+            pytest.fail("/info asked for a token")
+
+    def session(response: httpx.Response) -> ClientSession:
+        http = httpx.Client(transport=httpx.MockTransport(lambda _request: response))
+        return ClientSession("https://org.example", NoToken(), http)  # type: ignore[arg-type]
+
+    assert session(httpx.Response(200, json={"client_api": "4.0"})).public_info() == {"client_api": "4.0"}
+    for bad in (
+        httpx.Response(502, text="Bad gateway"),
+        httpx.Response(200, text="<html>"),
+        httpx.Response(200, json=[]),
+    ):
+        with pytest.raises(OrgUnavailable, match="no org answers"):
+            session(bad).public_info()
+
+
+async def test_an_error_after_the_sign_in_replaces_the_waiting_text(user: User, nc_live, monkeypatch, caplog):
+    """2026-12-26: an unexpected /me answer left "Waiting for the sign-in in your browser..."."""
+    url, _ids = nc_live
+    agent = FakeAgent(token=None)
+    from tgzr.edge.agent.client import BrokerTokenSource
+    from tgzr.edge.nice_client.session import ClientSession
+
+    rt = client_runtime(url, None, agent=agent)
+    session = rt.session = ClientSession(url, BrokerTokenSource(agent.client(), url), agent=rt.agent, timeout=10)
+    prepare(rt)
+    build_ui(rt)
+    await user.open("/")
+    await user.should_see(marker="signed-out")
+    monkeypatch.setattr(session, "sign_in", lambda: None)
+    monkeypatch.setattr(session, "signed_in", lambda: True)
+    monkeypatch.setattr(session, "me", lambda: {"subject": "alice", "issuer": "x", "display_name": "Alice"})
+    user.find(marker="sign-in").click()
+    await user.should_see("Signed in, but the org could not be opened: KeyError: 'member'", marker="retry-error")
+    await user.should_not_see(marker="sign-in-cancel")
+    assert "signed in, but the org could not be opened" in caplog.text  # with its traceback
+    caplog.clear()  # expected: NiceGUI's user fixture fails a test that logged an error
+
+
 def test_a_route_added_after_the_catch_all_page_is_reached(tmp_path):
     """An app's ``add_static_file`` while a page draws: the file, not the shell page."""
     from fastapi import FastAPI

@@ -32,11 +32,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from nicegui import core as nicegui_core
 from nicegui import ui
+from packaging.version import InvalidVersion, Version
 from tgzr.edge.nice_client.app_manager import call
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.live import LiveClient
 from tgzr.edge.nice_client.manage import ThemeDocument
+from tgzr.edge.nice_client.plugins import CLIENT_API_VERSION
 from tgzr.edge.nice_client.runtime import SIGNED_OUT, TITLE, ClientRuntime, current_path, io
 from tgzr.edge.nice_client.session import NotSignedIn, OrgUnavailable, Profile, QueryFailed
 from tgzr.edge.nice_client.shell import PanelState
@@ -56,6 +58,22 @@ STOPPED_MESSAGE = "This TGZR client has stopped. Open the org again in TGZR."
 LOST_MESSAGE = "Lost the connection to this TGZR client. If it has stopped, open the org again in TGZR."
 CONTEXT_LINK = "/_tgzr/context"
 SHUTDOWN_PATH = "/_tgzr/shutdown"
+
+
+def incompatibility(info: dict[str, Any], org_url: str) -> str | None:
+    """Why this client cannot use the org whose ``/info`` this is, or None: the org's client
+    API has another major version than this client's."""
+    theirs = str(info.get("client_api") or "")
+    try:
+        org_major = Version(theirs).major
+    except InvalidVersion:
+        org_major = 0  # it does not say: older than any this client can use
+    ours = Version(CLIENT_API_VERSION).major
+    if org_major == ours:
+        return None
+    advice = "Ask the org's admin to upgrade it." if org_major < ours else "Update TGZR to open it."
+    name = info.get("organization") or "This org"
+    return f"{name} ({org_url}) runs tgzr {info.get('version') or '(unknown)'}, which this client can't use. {advice}"
 
 
 def load_theme_manager(
@@ -221,6 +239,9 @@ def build_ui(rt: ClientRuntime) -> None:
         # NiceGUI gives up on a page that is not built within its response_timeout (3 s).
         await ui.context.client.connected()
         await view.refresh()
+        if view.incompatible:
+            view.incompatible_page()
+            return
         with ui.column().classes("w-full p-4"):
             ui.sub_pages(
                 {
@@ -307,6 +328,7 @@ class ShellView:
         self.app: NiceApp | None = None  # the app whose page is shown
 
         self.signed_in = False
+        self.incompatible: str | None = None  # why this client cannot use the org (refresh)
         self.presenting = False  # set_presenting: the header, drawers and toggles hidden, not remembered
         self._render_lock = asyncio.Lock()
         self._render_generation = 0
@@ -521,6 +543,9 @@ class ShellView:
         app's header and right panel. Signed out: go to the signed-out page (False)."""
         if not self.signed_in:
             await self.refresh()  # signed in since the window opened (another client, a resumed session)
+            if self.incompatible:  # the org changed since the window opened
+                ui.navigate.reload()
+                return False
             if not self.signed_in:
                 ui.navigate.to(SIGNED_OUT)
                 return False
@@ -623,6 +648,15 @@ class ShellView:
         self.rt.context.set(entity)
         ui.navigate.to("/")
 
+    def incompatible_page(self) -> None:
+        """Instead of every page: nothing of this org would work in this client."""
+        self.loaded()
+        with ui.column().classes("w-full items-center justify-center min-h-[60vh]"):
+            with ui.card().classes("w-[32rem] p-6 gap-4 items-stretch"):
+                ui.label(TITLE).classes("text-xl self-center")
+                ui.label(self.incompatible or "").classes("self-center").mark("org-incompatible")
+                ui.button("Retry", on_click=lambda _e=None: ui.navigate.reload()).mark("incompatible-retry")
+
     async def signed_out_page(self) -> None:
         s = self.rt.session
         if s is not None and await io(s.signed_in):
@@ -658,7 +692,17 @@ class ShellView:
                             cancel.set_visibility(False)
                             error.set_text(f"Sign-in failed: {e}")
                         return
-                    await self.refresh()
+                    cancel.set_visibility(False)
+                    await enter()
+
+                async def enter() -> None:
+                    """Signed in: show the org. A failure must not leave the page waiting."""
+                    try:
+                        await self.refresh()
+                    except Exception as e:  # noqa: BLE001
+                        log.exception("signed in, but the org could not be opened")
+                        error.set_text(f"Signed in, but the org could not be opened: {type(e).__name__}: {e}")
+                        return
                     ui.navigate.to("/")
 
                 async def cancel_sign_in() -> None:
@@ -673,8 +717,7 @@ class ShellView:
 
                 async def retry() -> None:
                     if s is not None and await io(s.signed_in):
-                        await self.refresh()
-                        ui.navigate.to("/")
+                        await enter()
                         return
                     error.set_text("Still not signed in.")
 
@@ -686,10 +729,22 @@ class ShellView:
     # -- session ------------------------------------------------------------
 
     async def refresh(self) -> None:
-        """Show the signed-in state, or hide the shell."""
+        """Show the signed-in state, or hide the shell. An org this client cannot use sets
+        :attr:`incompatible`, before anyone is asked to sign in."""
         s = self.rt.session
         if s is None:  # tests, and development without an org session
             self.show({"organization": "", "url": self.rt.org_url})
+            return
+        self.step(f"Connecting to {self.rt.org_url}...")
+        info: dict[str, Any] | None = None
+        try:
+            info = await io(s.public_info)
+        except OrgUnavailable as e:
+            log.info("the org's /info is not readable: %s", e)
+        self.incompatible = incompatibility(info, self.rt.org_url) if info is not None else None
+        if self.incompatible:
+            log.warning("%s", self.incompatible)
+            self.show(None)
             return
         self.step(f"Signing in to {self.rt.org_url}...")
         if not await io(s.signed_in):
@@ -698,7 +753,7 @@ class ShellView:
         org = {"organization": "unreachable", "url": self.rt.org_url}
         try:
             self.step(f"Connecting to {self.rt.org_url}...")
-            info = await io(s.org_info)
+            info = info or await io(s.org_info)
             org["organization"] = info.get("organization", "")
             me = await io(s.me_cached)
         except NotSignedIn:

@@ -207,6 +207,21 @@ class ClientSession(OrgSession):
         """The user's relations on ``org:self``, built-in and module ones (client API 4.0)."""
         return self.profile().relations
 
+    def public_info(self) -> dict[str, Any]:
+        """The org's ``GET /info`` without a token: it answers before anyone signs in."""
+
+        def read() -> dict[str, Any]:
+            response = self.http.get(f"{self.org_url}/info")
+            try:
+                info = response.json() if response.is_success else None
+            except ValueError:
+                info = None
+            if not isinstance(info, dict):  # a proxy's page, an org starting...
+                raise OrgUnavailable(f"no org answers at {self.org_url} (HTTP {response.status_code})")
+            return info
+
+        return self.call(read)
+
     def org_info(self) -> dict[str, Any]:
         return self.call(self.info)
 
