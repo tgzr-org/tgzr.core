@@ -170,13 +170,14 @@ def test_a_refused_refresh_token_ends_the_session(tmp_path, fake_org):
         broker.access_token(fake_org.url)
 
 
-def test_the_sign_in_service_failing_keeps_the_session(tmp_path, fake_org):
+@pytest.mark.parametrize("status", [503, 429])  # 429: the IdP limits or blocks this IP
+def test_the_sign_in_service_failing_keeps_the_session(tmp_path, fake_org, status):
     from tgzr.edge.agent.org_api import OrgUnreachable
 
     store = MemoryTokenStore()
     store.save(fake_org.url, _expired())
     broker = TokenBroker(tmp_path / "locks", store=store)
-    fake_org.refuse_refresh = (503, {"error": "temporarily_unavailable"})
+    fake_org.refuse_refresh = (status, {"error": "temporarily_unavailable"})
     with pytest.raises(OrgUnreachable, match="sign-in service"):
         broker.access_token(fake_org.url)
     assert store.load(fake_org.url) is not None

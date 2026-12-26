@@ -133,7 +133,8 @@ class TokenBroker:
         """The refresh grant, under the org's lock. The IdP refusing the refresh token
         (expired, revoked, rotated by another program: a 4xx) ends the session: the dead
         tokens are removed and the caller is told to sign in again, instead of every call
-        failing on the same token. The IdP out of reach leaves the tokens alone."""
+        failing on the same token. The IdP out of reach, or asking to try later (429: it
+        limits or blocks this IP, whatever the token), leaves the tokens alone."""
         try:
             conn = self.connection(org)
             return conn._token_request(  # pyright: ignore[reportPrivateUsage] - connect's refresh grant
@@ -142,7 +143,7 @@ class TokenBroker:
         except httpx.TransportError as e:
             raise OrgUnreachable(f"the sign-in service of {org} cannot be reached: {e}") from e
         except LoginError as e:
-            if not 400 <= e.status < 500:
+            if not 400 <= e.status < 500 or e.status in (408, 429):
                 raise OrgUnreachable(f"the sign-in service of {org} failed: {e}") from e
             self.store.delete(org)
             self._memory.pop(org, None)
