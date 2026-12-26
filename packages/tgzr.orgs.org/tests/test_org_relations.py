@@ -230,3 +230,19 @@ def test_a_log_written_before_0400_is_refused(config, tmp_path, issuer, first_pa
             n.start()
     finally:
         n.close()
+
+
+@pytest.mark.parametrize("command", [["migrate"], ["run", "--no-supervisor"]])
+def test_the_cli_refuses_an_old_log_in_one_line(command, config, tmp_path, issuer, first_party_modules, monkeypatch):
+    """Not "run migrate first" (it cannot help), and no traceback."""
+    from click.testing import CliRunner
+    from tgzr.orgs.org import cli, migrations
+
+    n = Org(make_org_settings(config, tmp_path), modules=first_party_modules, jwks_fetch=issuer.jwks)
+    migrations.upgrade(n.engine, "core", migrations.CORE_VERSIONS)
+    n.commands.execute(system_principal("test"), "org.Member", "invite", {"email": "old@test.example"})
+    monkeypatch.setattr(cli, "_org", lambda **kw: n)  # the command closes it
+    r = CliRunner().invoke(cli.main, command)
+    assert r.exit_code == 1 and isinstance(r.exception, SystemExit)
+    assert r.output.startswith("Error: This org's log was written before tgzr 0.400")
+    assert "Create a new org" in r.output and "pending migrations" not in r.output

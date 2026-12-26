@@ -357,10 +357,14 @@ def pin_org_version(directory: Path, version: str) -> None:
 @main.command()
 def migrate() -> None:
     """Apply core and module migrations (and module upgrades)."""
+    from tgzr.orgs.org.org import OrgError
+
     org = _org()
     try:
         for line in org.migrate() or ["up to date"]:
             click.echo(line)
+    except OrgError as e:  # a refusal (a pre-0.400 log, a downgrade): one line, no traceback
+        raise click.ClickException(str(e)) from e
     finally:
         org.close()
 
@@ -375,7 +379,15 @@ WINDOWS_SUPERVISOR_WARNING = (
 
 
 def _refuse_pending_migrations(org) -> None:
-    """Stop with one clear line instead of a traceback from the app's startup."""
+    """Stop with one clear line instead of a traceback from the app's startup. A log written
+    before 0.400 is refused first: migrating cannot help it."""
+    from tgzr.orgs.org.org import OrgError
+
+    try:
+        org.check_log_format()
+    except OrgError as e:
+        org.close()
+        raise click.ClickException(str(e)) from e
     pending = org.pending_migrations()
     if pending:
         org.close()

@@ -287,7 +287,7 @@ class Org:
         try:
             first = self.store.read(after=0, limit=1)
         except Exception as e:  # an event this version cannot read: fail closed
-            raise OrgError(f"{refused} (its first event cannot be read: {e})") from e
+            raise OrgError(f"{refused} (its first event cannot be read: {str(e) or type(e).__name__})") from e
         if not first:
             return
         ev = first[0]
