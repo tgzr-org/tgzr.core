@@ -4049,6 +4049,8 @@ name = "tgzr-orgs-modules-community"
 source = { editable = "packages/tgzr.orgs.modules.community" }
 dependencies = [
     { name = "tgzr-orgs-contract" },
+    { name = "tgzr-orgs-modules-messages" },
+    { name = "tgzr-orgs-modules-talky" },
 ]
 
 [package.optional-dependencies]
@@ -4059,6 +4061,8 @@ org = [
 [package.metadata]
 requires-dist = [
     { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-modules-messages", editable = "packages/tgzr.orgs.modules.messages" },
+    { name = "tgzr-orgs-modules-talky", editable = "packages/tgzr.orgs.modules.talky" },
     { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
 ]
 provides-extras = ["org"]

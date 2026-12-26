@@ -6,7 +6,11 @@ readme = "README.md"
 authors = [{ name = "Dee", email = "dee.sometech@gmail.com" }]
 requires-python = ">=3.12"
 # The base install is the contract only (V3-D10); the org installs tgzr.orgs.modules.community[org].
-dependencies = ["tgzr.orgs.contract"]
+dependencies = [
+    "tgzr.orgs.contract",
+    "tgzr.orgs.modules.messages",
+    "tgzr.orgs.modules.talky",
+]
 
 [project.optional-dependencies]
 org = ["tgzr.orgs.org"]
