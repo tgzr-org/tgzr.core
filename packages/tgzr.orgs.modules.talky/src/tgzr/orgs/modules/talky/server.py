@@ -80,6 +80,7 @@ from .contract import (
 NICE_CLIENT = "tgzr.edge.nice_client"
 APP = "tgzr.edge.nice_apps.talky"
 _ID_NAMESPACE = uuid.UUID("3f6c1e52-8a0d-4b7e-9c21-5d4e7a9b0c18")
+DELETED_USER = "deleted user"  # shown for an author the org no longer knows
 PURGE_BATCH = 200  # messages expired per reaction run; the next post continues
 
 
@@ -950,7 +951,7 @@ def _rows(ctx: QueryCtx, found: list[Any]) -> list[MessageRow]:
             reply = ReplyPreview(
                 id=row.reply_to,
                 author=src.author if src else "",
-                author_name=(names.get(src.author) or src.author) if src else "",
+                author_name=_author_name(names, src.author) if src else "",
                 excerpt=(src.body or "")[:200]
                 if src is not None and not src.deleted and src.body is not None
                 else None,
@@ -961,7 +962,7 @@ def _rows(ctx: QueryCtx, found: list[Any]) -> list[MessageRow]:
                 id=row.id,
                 entity_id=row.entity_id,
                 author=row.author,
-                author_name=names.get(row.author) or row.author,
+                author_name=_author_name(names, row.author),
                 body=row.body,
                 mentions=list(row.mentions or []),
                 attachments=[Attachment.model_validate(x) for x in row.attachments or []],
@@ -1000,6 +1001,12 @@ def message(ctx: QueryCtx, params: contract.IdParams) -> MessageRow:
     if row is None or not _may(ctx, PERM_READ, row.entity_id):
         raise AggregateNotFound(params.id)
     return _rows(ctx, [row])[0]
+
+
+def _author_name(names: dict[str, str], author: str) -> str:
+    """The author's name. The org forgets a removed member whose email is invited again: their
+    messages stay, without showing the member id."""
+    return names.get(author) or DELETED_USER
 
 
 def _entity_names(ctx: QueryCtx, ids: Iterable[str]) -> dict[str, str]:

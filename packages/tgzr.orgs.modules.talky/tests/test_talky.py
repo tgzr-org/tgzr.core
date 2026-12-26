@@ -91,6 +91,21 @@ def place(org, issuer):
     return {"px": px, "sh": sh, **people}
 
 
+def test_messages_of_a_deleted_member_do_not_show_their_id(org, place):
+    """A removed member invited again is a new member: the old one's messages have no name."""
+    ada, ben, px = place["ada"], place["ben"], place["px"]
+    first = ada.post(px, "one")
+    ada.post(px, "two", reply_to=first)
+    email = org.member_book.by_identity(ISSUER, "ada").email
+    admin = system_principal("test", ("*",))
+    org.commands.execute(admin, "org.Member", "remove", {}, ada.id)
+    org.commands.execute(admin, "org.Member", "invite", {"email": email})
+    org.catch_up()
+    rows = {r.body: r for r in ben.timeline(px)}
+    assert {r.author_name for r in rows.values()} == {"deleted user"}
+    assert rows["two"].reply_to.author_name == "deleted user"
+
+
 def test_the_first_message_starts_the_conversation(place):
     ada, ben, px = place["ada"], place["ben"], place["px"]
     info = ada.q("conversation_for", {"entity_id": px})
