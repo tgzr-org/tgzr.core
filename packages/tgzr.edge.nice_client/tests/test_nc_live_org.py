@@ -33,7 +33,7 @@ def test_user_documents_sync_and_live_push(nc_live, issuer, tmp_path):
     changes: list[Prefs] = []
     prefs_b.on_change(changes.append)
     assert b.session is not None and b.session.signed_in()  # starts b's push
-    wait_until(lambda: b.document_push is not None and b.document_push.running)
+    wait_until(lambda: b.document_push is not None and b.document_push.connected)
 
     prefs_a.save(Prefs(sort="title"))
     report = a.document_sync.run()  # type: ignore[union-attr]
