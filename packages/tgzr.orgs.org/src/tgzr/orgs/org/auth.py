@@ -18,6 +18,7 @@ The org is an OAuth 2 resource server trusting ONE configured OIDC issuer.
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -31,6 +32,8 @@ from tgzr.orgs.org.settings import OrgSettings
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.members import Membership
+
+log = logging.getLogger(__name__)
 
 ALLOWED_ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "EdDSA"]
 
@@ -302,11 +305,16 @@ class Authenticator:
 
     def profile(self, token: str, claims: dict[str, Any]) -> dict[str, Any]:
         """The ``email``, ``email_verified`` and ``name`` claims: the access
-        token's, completed from UserInfo when ``email`` or ``email_verified``
-        is missing."""
-        if "email" in claims and "email_verified" in claims:
-            return claims
-        return {**claims, **self._userinfo(token, claims)}
+        token's, completed from UserInfo when one is missing. Without the name alone, a
+        UserInfo failure is not an error: the sign-in goes on, and a later one reads it."""
+        if "email" not in claims or "email_verified" not in claims:
+            return {**claims, **self._userinfo(token, claims)}
+        if not claims.get("name"):
+            try:
+                return {**claims, "name": self._userinfo(token, claims).get("name")}
+            except AuthError as e:
+                log.warning("no name for %s: %s", claims.get("sub"), e)
+        return claims
 
     def display_profile(self, token: str, claims: dict[str, Any]) -> dict[str, str | None]:
         """What a UI shows for the person (``GET /me``): ``name``, ``display_name``,

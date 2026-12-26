@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from org_conftest import add_member, bearer, make_org_settings, post_path, sync_access, sync_members
 from tgzr.orgs.org.api.app import create_app
-from tgzr.orgs.org.auth import AUTHENTICATED, Authenticator, AuthError
+from tgzr.orgs.org.auth import AUTHENTICATED, Authenticator, AuthError, system_principal
 from tgzr.orgs.org.org import Org
 from tgzr.orgs.org.settings import OrgSettings
 
@@ -457,6 +457,42 @@ def test_first_sign_in_reads_the_email_from_userinfo(config, tmp_path, issuer, f
         assert {(m["email"], m["name"], m["subject"], m["state"]) for m in rows} >= {
             ("bob@test.example", "Bob", "bob", "active")
         }
+    n.close()
+
+
+def test_a_token_with_the_email_but_no_name_gets_the_name_from_userinfo(config, tmp_path, issuer, first_party_modules):
+    """Some providers put the email in the access token, and the name in UserInfo only."""
+    mode = {"fail": False}
+
+    def userinfo(token):
+        if mode["fail"]:
+            raise ConnectionError("provider down")
+        sub = jwt.decode(token, options={"verify_signature": False})["sub"]
+        return {"sub": sub, "name": sub.title()}
+
+    n = Org(
+        make_org_settings(config, tmp_path, member_profile_refresh_seconds=1),
+        modules=first_party_modules,
+        jwks_fetch=issuer.jwks,
+        userinfo_fetch=userinfo,
+    )
+    n.migrate()
+    admin = system_principal("test", ("*",))
+
+    def sign_in(sub: str, jti: str) -> str:
+        n.authenticator.authenticate(issuer.token(sub=sub, extra={"name": None, "jti": jti}))
+        sync_members(n)
+        return n.member_book.by_identity("https://issuer.test", sub).name
+
+    for sub in ("ann", "bob"):
+        n.commands.execute(admin, "org.Member", "invite", {"email": f"{sub}@test.example"})
+    sync_members(n)
+    assert sign_in("ann", "1") == "Ann"
+    mode["fail"] = True  # the sign-in goes on without the name...
+    assert sign_in("bob", "1") == "bob@test.example"
+    mode["fail"] = False  # ...and a later request corrects it
+    time.sleep(1.1)
+    assert sign_in("bob", "2") == "Bob"
     n.close()
 
 
