@@ -244,5 +244,5 @@ def test_the_cli_refuses_an_old_log_in_one_line(command, config, tmp_path, issue
     monkeypatch.setattr(cli, "_org", lambda **kw: n)  # the command closes it
     r = CliRunner().invoke(cli.main, command)
     assert r.exit_code == 1 and isinstance(r.exception, SystemExit)
-    assert r.output.startswith("Error: This org's log was written before tgzr 0.400")
+    assert r.stderr.startswith("Error: This org's log was written before tgzr 0.400")
     assert "Create a new org" in r.output and "pending migrations" not in r.output
