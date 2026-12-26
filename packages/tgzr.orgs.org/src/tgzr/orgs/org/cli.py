@@ -397,10 +397,16 @@ def _refuse_pending_migrations(org) -> None:
 def _serve(host: str | None, port: int | None) -> None:
     import uvicorn
     from tgzr.libs.telemetry import setup_telemetry
+    from tgzr.orgs.org import CLIENT_API_VERSION, MODULE_API_VERSION, __version__
     from tgzr.orgs.org.access_log import log_config
     from tgzr.orgs.org.api.app import create_app
 
+    # Printed, not logged: the default log level hides INFO. The version comes first, so it is
+    # there when the org then refuses to start.
+    click.echo(f"tgzr.orgs.org {__version__} (module API {MODULE_API_VERSION}, client API {CLIENT_API_VERSION})")
     org = _org()
+    modules = [m.module.info() for m in org.registry.modules.values()]
+    click.echo("modules: " + ", ".join(f"{m['namespace']} {m['version']}" for m in modules))
     _refuse_pending_migrations(org)
     # Traces, metrics, logs (V3-D28): exported only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
     org.telemetry = setup_telemetry("tgzr.org", org_url=org.settings.public_url)

@@ -466,3 +466,16 @@ def test_run_refuses_pending_migrations_in_one_line(org_settings, issuer, first_
         assert r.exit_code == 1, r.output
         assert "pending migrations for: core, " in r.stderr and "Run 'tgzr.orgs.org migrate' first." in r.stderr
         assert "Traceback" not in r.output + r.stderr
+
+
+def test_run_says_which_version_it_is_first(org_settings, issuer, first_party_modules, monkeypatch):
+    """Also when the org then refuses to start (here: pending migrations)."""
+    from tgzr.orgs.org import CLIENT_API_VERSION, MODULE_API_VERSION, __version__
+
+    monkeypatch.setattr(
+        cli_mod, "_org", lambda **kw: Org(org_settings, modules=first_party_modules, jwks_fetch=issuer.jwks)
+    )
+    r = CliRunner().invoke(main, ["serve"])
+    first, modules = r.stdout.splitlines()[:2]
+    assert first == f"tgzr.orgs.org {__version__} (module API {MODULE_API_VERSION}, client API {CLIENT_API_VERSION})"
+    assert modules.startswith("modules: ") and "entities " in modules
