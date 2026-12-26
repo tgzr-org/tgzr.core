@@ -1,8 +1,7 @@
 """The welcome: "Getting started" and its celebration.
 
-* The clock shows "Welcome, <name>! Start here →" (the preferred username, else
-  the display name) instead of the time while
-  ``HomeScreens.show_welcome`` (on by default). It goes off once every step is
+* The clock shows "Welcome, <display name>! Start here →" instead of the time
+  while ``HomeScreens.show_welcome`` (on by default). It goes off once every step is
   ticked (the preferences page can show it again).
 * The Welcome widget (``widget:home_screen:welcome``) is always there for whoever
   places it.
@@ -103,8 +102,7 @@ def welcome_tile() -> bool:
         if session is None:
             return
         try:
-            profile = await io(session.profile)
-            name = profile.preferred_username or profile.display_name
+            name = (await io(session.profile)).display_name
         except (NotSignedIn, OrgUnavailable, QueryFailed) as e:
             log.info("welcome: no name to greet: %s", e)
             return
