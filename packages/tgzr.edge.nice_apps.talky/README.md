@@ -14,8 +14,10 @@ conversations about entities** (V3-D76), deployed to every member by the module.
   images (after agreeing to the terms of use, when the entity allows them), replies and threads.
 - **The pages:** `/` the conversations the member follows, newest activity first, with their
   unread messages and mentions; `/mentions` the messages that mention the member; `/c/{entity}`
-  a conversation's large view, the thread beside the timeline (`?m=<message>` shows a message,
+  a conversation's large view: hovering a message offers 👍 ✅ 🙏 ❌, reply and open thread; the
+  thread shows beside the timeline, resizable, with the message box on its side (`?m=<message>` shows a message,
   `?t=<message>` opens its thread). "Copy link" in a message's menu copies its large view's link.
+- **Preferences** (`/preferences`, a user document): the hover actions, on by default.
 - **Read markers** move when the member looks at the messages: in the large view as they show,
   in the panel when the pointer enters it or the member sends.
 - **Drafts** stay on this computer, in the app's folder, for 30 days.

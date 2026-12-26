@@ -30,6 +30,7 @@ from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR
 from tgzr.orgs.modules.talky.contract import Attachment, MessageRow
 
 EMOJIS = ["👍", "❤️", "😂", "🎉", "👀", "✅", "❌", "🙏", "🔥", "🤔"]
+QUICK_EMOJIS = ["👍", "✅", "🙏", "❌"]  # one click away while a message is hovered
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"}
 # Markdown images may only show blobs (attachments), never external URLs: no tracking pixels.
 _MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)")
@@ -46,6 +47,10 @@ CSS = """
 .talky-body p { margin: 0 0 0.3em 0; }
 .talky-message { border-radius: 4px; }
 .talky-message:hover { background: rgba(127, 127, 127, 0.08); }
+.talky-message.talky-thread-open {
+  background: color-mix(in srgb, var(--q-primary) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--q-primary);
+}
 .talky-message .talky-hover { visibility: hidden; }
 .talky-message:hover .talky-hover { visibility: visible; }
 @keyframes talky-flash {
@@ -239,6 +244,9 @@ def message(
     on_react: Callable[[MessageRow, str], Any],
     on_quote: Callable[[str], Any],
     on_thread: Callable[[MessageRow], Any] | None,
+    on_reply: Callable[[MessageRow], Any] | None = None,
+    quick: bool = False,
+    highlight: bool = False,
     on_mention: Callable[[str, str], Any] | None = None,
     on_annotated: Callable[[MessageRow, bytes, str, str, ui.dialog], Any] | None = None,
     max_image_bytes: int | None = None,
@@ -246,22 +254,27 @@ def message(
     compact: bool = False,
     times: list[tuple[ui.label, datetime]] | None = None,
 ) -> None:
-    """One message of a timeline (``on_thread`` None: inside a thread). ``compact``: under the
+    """One message of a timeline (``on_thread`` None: inside a thread). ``quick``: with
+    :func:`quick_buttons` while it is hovered. ``highlight``: its thread is open beside it. ``compact``: under the
     previous message's header (no avatar, name or time; the time shows on hover).
+    ``on_reply`` None: the member may not post here (no quick reactions either).
     ``on_mention(member, name)``: the author's name or a member chip was clicked.
     ``on_annotated(row, data, content_type, name, preview)``: an annotated copy of one of its
     images was saved (None: its images cannot be annotated). ``times``
     collects the "5 min ago" labels the view keeps true."""
+    on_open = on_thread if conv.thread_root is None else None  # already in a thread: no other one
     if unread_line:
         with ui.row().classes("w-full items-center gap-2 no-wrap").mark("talky-unread-line"):
             ui.separator().classes("grow min-w-0").props("color=negative")
             ui.label("New").classes("text-xs text-negative shrink-0")
     with (
         ui.row()
-        .classes("w-full gap-2 no-wrap items-start talky-message " + ("pt-0" if compact else "pt-2"))
+        .classes("group/message w-full gap-2 no-wrap items-start talky-message " + ("pt-0" if compact else "pt-2"))
         .mark(f"talky-message-{row.id}") as box
     ):
         box.props(f'id="talky-{row.id}"')
+        if highlight:
+            box.classes("talky-thread-open").mark(f"talky-message-{row.id} talky-highlighted")
         with ui.element("div").classes("w-8 shrink-0 flex justify-center"):
             if compact:
                 ui.label(local(row.posted_at).strftime("%H:%M")).classes(
@@ -287,7 +300,11 @@ def message(
                         times.append((when, row.posted_at))
                 if row.edited_at and not compact:
                     ui.label("(edited)").classes("text-xs opacity-60").tooltip(f"Edited {full_time(row.edited_at)}")
-                if not compact:
+                if quick and not compact and not row.deleted:
+                    # Beside the time when there is room; else over it, from the right (mr-auto is 0 then).
+                    with ui.element("div").classes("flex flex-row-reverse flex-nowrap grow basis-0 min-w-0"):
+                        quick_buttons(row, on_react=on_react, on_reply=on_reply, on_thread=on_open, compact=False)
+                elif not compact:
                     ui.space()
                 if not row.deleted and message_context is not None:
                     with (
@@ -297,6 +314,8 @@ def message(
                         .mark(f"talky-menu-{row.id}")
                     ):
                         ActionMenu(message_context, item=ref(row, conv))
+            if quick and compact and not row.deleted:
+                quick_buttons(row, on_react=on_react, on_reply=on_reply, on_thread=on_open, compact=True)
             if row.reply_to is not None:
                 quote = row.reply_to
                 text = quote.excerpt if quote.excerpt is not None else "(message removed)"
@@ -348,6 +367,44 @@ def message(
                             icon="forum",
                             on_click=lambda _e=None, r=row: on_thread(r),
                         ).props("flat dense no-caps size=sm").mark(f"talky-thread-{row.id}")
+
+
+def quick_buttons(
+    row: MessageRow,
+    *,
+    on_react: Callable[[MessageRow, str], Any],
+    on_reply: Callable[[MessageRow], Any] | None,
+    on_thread: Callable[[MessageRow], Any] | None,
+    compact: bool,
+) -> None:
+    """Shown while the message is hovered: a few reactions, reply and open thread (icons only).
+    Plain ``title`` tooltips: a tooltip element per button of every message is a lot of them."""
+    if on_reply is None and on_thread is None:
+        return
+    with (
+        ui.element("div")
+        .classes(
+            # Always there, shown by the message's hover (its "group"): nothing is drawn or moved.
+            "z-20 flex items-center flex-nowrap shrink-0 px-0.5 rounded shadow-md "
+            "bg-neutral-50 dark:bg-neutral-800 opacity-0 pointer-events-none "
+            "group-hover/message:opacity-100 group-hover/message:pointer-events-auto "
+            # After the author and the time; without them, above the message's first line.
+            + ("absolute left-0 -top-5" if compact else "-my-1 ml-2 mr-auto")
+        )
+        .mark(f"talky-quick-{row.id}")
+    ):
+        if on_reply is not None:
+            for emoji in QUICK_EMOJIS:
+                ui.button(emoji, on_click=lambda _e=None, em=emoji: on_react(row, em)).props(
+                    f'flat dense size=sm title="React with {emoji}"'
+                ).mark(f"talky-quick-{emoji}-{row.id}")
+            ui.button(icon="reply", on_click=lambda: on_reply(row)).props(
+                'flat dense size=sm title="Reply" aria-label="Reply"'
+            ).mark(f"talky-quick-reply-{row.id}")
+        if on_thread is not None:
+            ui.button(icon="forum", on_click=lambda: on_thread(row)).props(
+                'flat dense size=sm title="Open thread" aria-label="Open thread"'
+            ).mark(f"talky-quick-thread-{row.id}")
 
 
 def entity_menu(holder: ui.element, body: ui.element, entity_id: str, path: str) -> None:

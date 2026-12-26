@@ -1,5 +1,6 @@
-"""Talky's pages: ``/`` the member's conversations, ``/mentions`` their mentions, and
-``/c/{entity_id}`` the large view of one conversation (the thread beside the timeline).
+"""Talky's pages: ``/`` the member's conversations, ``/mentions`` their mentions,
+``/preferences``, and ``/c/{entity_id}`` the large view of one conversation (the thread beside
+the timeline).
 
 The lists follow the org's events (:data:`~.app.inbox` moves); nothing is polled.
 """
@@ -11,7 +12,7 @@ from typing import Any
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.talky import views
-from tgzr.edge.nice_apps.talky.app import Conversation, app, inbox, session
+from tgzr.edge.nice_apps.talky.app import Conversation, app, current_preferences, inbox, preferences, session
 from tgzr.edge.nice_apps.talky.view import conversation_view
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.orgs.modules.talky import contract
@@ -149,6 +150,23 @@ async def mentions_page() -> None:
                             ui.label(_when(m.posted_at)).classes("text-xs opacity-60")
 
     _follow_inbox(lambda: session().q(contract.mentions, {}), draw)
+
+
+@app.page("/preferences", title="Preferences")
+async def preferences_page() -> None:
+    ui.label("Preferences").classes("text-2xl")
+    ui.label("Kept for you in this org: saved on this machine, then synced to your other ones.").classes("opacity-70")
+
+    def save(e: Any) -> None:
+        preferences.save(current_preferences().model_copy(update={"hover_actions": bool(e.value)}))
+        ui.notify("Preferences saved", type="positive")
+
+    ui.switch("Show actions when hovering a message", value=current_preferences().hover_actions, on_change=save).mark(
+        "talky-preferences-hover"
+    )
+    ui.label(
+        "Quick reactions, reply and open thread, in a conversation's full view. The message's menu always has them."
+    ).classes("opacity-70 text-sm")
 
 
 @app.page("/c/{entity_id}", title="Conversation")

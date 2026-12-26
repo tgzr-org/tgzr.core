@@ -20,6 +20,7 @@ from tgzr.edge.nice_apps.talky.app import (
     app,
     composer_context,
     conversation_context,
+    current_preferences,
     session,
 )
 from tgzr.edge.nice_client.actions import ActionBar, ActionMenu
@@ -88,7 +89,8 @@ async def act(conv: Conversation, fn: Any, *args: Any, **kw: Any) -> bool:
 
 
 async def toggle_reaction(conv: Conversation, row: MessageRow, emoji: str) -> None:
-    ref = contract.unreact if conv.me in row.reactions.get(emoji, []) else contract.react
+    now = conv.find(row.id) or row  # the row drawn may be older than the last reload
+    ref = contract.unreact if conv.me in now.reactions.get(emoji, []) else contract.react
     await act(conv, session().c, ref, {"emoji": emoji}, aggregate_id=row.id)
 
 
@@ -127,15 +129,19 @@ def _signature(rows: list[MessageRow]) -> tuple[Any, ...]:
 MEMBER_TOKEN = re.compile(r"\(member:([^)\s]+)\)")
 
 
+# The conversation's share (%) of a large view with a thread open, until the client restarts.
+_split = {"value": 60.0}
+
+
 def conversation_view(
     conv: Conversation, *, wide: bool = False, on_title: Any = None, focus: str | None = None
 ) -> None:
-    """Draw ``conv`` here and follow it. ``focus``: a message id to scroll to once it shows."""
+    """Draw ``conv`` here and follow it. ``focus``: a message id to scroll to, and highlight briefly, once it shows."""
     views.ensure_css()
     seen = conv.version
     composer_for: str | None = conv.target
     pending: list[Attachment] = []
-    drawn: dict[str, Any] = {"main": None, "thread": None, "last": None, "typing": (), "mode": None}
+    drawn: dict[str, Any] = {"main": None, "thread": None, "last": None, "typing": (), "mode": None, "root": None}
     want_focus = {"id": focus}
     times: dict[str, list[tuple[ui.label, Any]]] = {"main": [], "thread": []}  # "5 min ago" labels
     composer_box: dict[str, TalkyInput | None] = {"box": None}
@@ -222,6 +228,9 @@ def conversation_view(
             )
             ui.label(text).classes("text-xs opacity-80").mark("talky-none-yet")
 
+    def quick_buttons_on() -> bool:  # not in the drawer: too narrow
+        return wide and current_preferences().hover_actions
+
     def draw_message(
         row: MessageRow, *, in_thread: bool, unread_line: bool = False, compact: bool = False, where: str = "main"
     ) -> None:
@@ -231,6 +240,9 @@ def conversation_view(
             on_react=lambda r, em: toggle_reaction(conv, r, em),
             on_quote=lambda q: jump(q, flash=True),
             on_thread=None if in_thread else open_thread,
+            on_reply=reply_to if can_post() else None,
+            quick=quick_buttons_on(),
+            highlight=wide and not in_thread and conv.thread_root is not None and conv.thread_root.id == row.id,
             on_mention=mention,
             on_annotated=post_annotated if can_attach() else None,
             max_image_bytes=conv.info.max_image_bytes if conv.info is not None else None,
@@ -291,12 +303,16 @@ def conversation_view(
         ui.label(text).classes("text-xs opacity-60 h-4").mark("talky-typing")
         if conv.reply_to is not None:
             quote = conv.reply_to
-            with ui.row().classes("w-full items-center gap-1 no-wrap text-xs border-l-2 pl-2").mark("talky-replying"):
-                ui.label(f"Replying to {quote.author_name}:").classes("font-bold")
-                ui.label(views.excerpt(quote.body, 80)).classes("ellipsis grow min-w-0")
-                ui.button(icon="close", on_click=cancel_reply).props("flat dense round size=xs").mark(
-                    "talky-reply-cancel"
-                )
+            with ui.row().classes("w-full items-start gap-1 no-wrap text-xs border-l-2 pl-1").mark("talky-replying"):
+                ui.button(icon="close", on_click=cancel_reply).props("flat dense round size=xs").classes(
+                    "shrink-0"
+                ).mark("talky-reply-cancel")
+                # The whole quote, wrapped; a very long one scrolls instead of filling the view.
+                with ui.element("div").classes("grow min-w-0 max-h-32 overflow-y-auto pt-0.5 wrap-anywhere"):
+                    ui.label(f"Replying to {quote.author_name}:").classes("font-bold inline mr-1")
+                    ui.label(views.excerpt(quote.body, len(quote.body or ""))).classes("inline").mark(
+                        "talky-reply-quote"
+                    )
         if conv.thread_root is not None:
             ui.label("Posting in the thread").classes("text-xs opacity-60").mark("talky-posting-thread")
         if pending:
@@ -528,6 +544,13 @@ def conversation_view(
             box.area.value = value + " "
         box.choose(Suggestion("member", f"member:{member}", name))
 
+    def can_post() -> bool:
+        return conv.info is not None and conv.info.can_post
+
+    def reply_to(row: MessageRow) -> None:
+        conv.reply_to = row
+        conv.changed()
+
     def cancel_reply() -> None:
         conv.reply_to = None
         conv.changed()
@@ -564,11 +587,14 @@ def conversation_view(
 
     def redraw_rows() -> None:
         mode = "thread" if conv.thread_root is not None else "main"
-        if not wide:
-            main_box.set_visibility(mode == "main")
-        thread_box.set_visibility(mode == "thread")
-        sig_main = _signature(conv.rows)
-        sig_thread = (conv.thread_root.id if conv.thread_root else None, _signature(conv.thread_rows))
+        if mode != drawn["mode"]:
+            drawn["mode"] = mode
+            show_mode(mode)
+        quick = quick_buttons_on()
+        root = conv.thread_root.id if conv.thread_root else None
+        # root: its message is highlighted, and "Open thread" is offered only without one
+        sig_main = (can_post(), quick, root, _signature(conv.rows))
+        sig_thread = (can_post(), quick, root, _signature(conv.thread_rows))
         if sig_main != drawn["main"]:
             drawn["main"] = sig_main
             main_rows.refresh()
@@ -580,33 +606,63 @@ def conversation_view(
             drawn["thread"] = sig_thread
             thread_rows.refresh()
             bottoms["thread"].stick()
+        if root != drawn["root"]:
+            drawn["root"] = root
+            if wide and root is not None and conv.find(root):  # show what the thread is about
+                bottoms["main"].release()
+                scroll_to(root)
         unread_jump.refresh()
         if want_focus["id"] and conv.find(want_focus["id"]):
-            jump(want_focus["id"])
+            jump(want_focus["id"], flash=True)
             want_focus["id"] = None
+
+    def resized(e: Any) -> None:
+        if drawn["mode"] == "thread":
+            _split["value"] = e.value
+
+    def show_mode(mode: str) -> None:
+        thread_box.set_visibility(mode == "thread")
+        if split is None:  # the drawer: one at a time, the message box under both
+            main_box.set_visibility(mode == "main")
+            return
+        split.props["limits"] = (25, 80) if mode == "thread" else (100, 100)
+        split.value = _split["value"] if mode == "thread" else 100
+        split.props(f'separator-class="{"" if mode == "thread" else "invisible"}"')
+        bar.move(thread_box if mode == "thread" else main_box)
 
     height = "h-full" if not wide else "h-[calc(100vh-14rem)]"  # the panel fills the drawer's tab panel
     with ui.column().classes(f"w-full gap-1 no-wrap talky-chips {height}").mark("talky-view") as view_box:
         header()
         unread_jump()
-        with ui.row().classes("w-full grow gap-2 no-wrap min-h-0"):
-            with ui.column().classes("grow h-full gap-1 no-wrap min-w-0") as main_box:
-                with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-timeline"):
-                    main_rows()
-                    bottoms["main"] = FollowBottom()
-            with ui.column().classes(
-                "h-full gap-1 no-wrap min-w-0 " + ("w-[40%] border-l pl-2" if wide else "grow")
-            ) as thread_box:
-                with ui.row().classes("w-full items-center gap-1"):
-                    ui.button(icon="close" if wide else "arrow_back", on_click=close_thread).props(
-                        "flat dense round"
-                    ).mark("talky-thread-back")
-                    ui.label("Thread").classes("font-bold")
-                with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-thread"):
-                    thread_rows()
-                    bottoms["thread"] = FollowBottom()
-        status()
-        composer()
+        split: ui.splitter | None = None
+        if wide:
+            split = ui.splitter(value=100, limits=(100, 100), on_change=resized).classes("w-full grow min-h-0")
+            split.mark("talky-split")
+            main_slot, thread_slot = split.before, split.after
+        else:
+            main_slot = thread_slot = ui.row().classes("w-full grow gap-2 no-wrap min-h-0")
+        with main_slot, ui.column().classes("w-full h-full gap-1 no-wrap min-w-0").mark("talky-main-side") as main_box:
+            with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-timeline"):
+                main_rows()
+                bottoms["main"] = FollowBottom()
+        with (
+            thread_slot,
+            ui.column()
+            .classes("w-full h-full gap-1 no-wrap min-w-0 " + ("pl-2" if wide else ""))
+            .mark("talky-thread-side") as thread_box,
+        ):
+            with ui.row().classes("w-full items-center gap-1"):
+                ui.button(icon="close" if wide else "arrow_back", on_click=close_thread).props("flat dense round").mark(
+                    "talky-thread-back"
+                )
+                ui.label("Thread").classes("font-bold")
+            with ui.scroll_area().classes("w-full grow talky-scroll").mark("talky-thread"):
+                thread_rows()
+                bottoms["thread"] = FollowBottom()
+        # The message box: in a large view it is on the side it posts to (``show_mode``).
+        with ui.column().classes("w-full gap-1 no-wrap shrink-0").mark("talky-bar") as bar:
+            status()
+            composer()
     chips = ui.html(views.presence_css(chip_members()), sanitize=False).classes("hidden")  # our own CSS
     redraw_rows()
     ui.timer(0.3, follow_state)

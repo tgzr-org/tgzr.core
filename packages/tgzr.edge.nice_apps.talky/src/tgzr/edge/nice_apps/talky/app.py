@@ -18,9 +18,11 @@ from datetime import datetime
 from typing import Any
 
 from nicegui import run
+from pydantic import BaseModel, Field
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.host import Host
+from tgzr.edge.nice_client.user_documents import DocumentInvalid
 from tgzr.orgs.contract.builtins import avatar, entities
 from tgzr.orgs.modules.talky import contract
 from tgzr.orgs.modules.talky.contract import ConversationInfo, MessageRow
@@ -36,6 +38,31 @@ app = NiceApp(
     layout=ShellLayout(left_drawer=Panel(open=False)),  # the pages have their own tabs: the drawer starts closed
 )
 host = app.require(Host)
+
+
+class Preferences(BaseModel):
+    """The member's preferences (a user document: they follow them to their other machines)."""
+
+    hover_actions: bool = Field(
+        default=True, description="Reactions, reply and open thread while hovering a message (large view)"
+    )
+
+
+preferences = app.document("preferences", Preferences)
+
+
+def current_preferences() -> Preferences:
+    try:
+        return preferences.load()
+    except DocumentInvalid as e:
+        log.warning("talky: using the default preferences: %s", e)
+        return Preferences()
+
+
+@preferences.on_change
+def _preferences_changed(_value: Preferences) -> None:  # on another machine: open views follow
+    for conv in list(_open):
+        conv.changed()
 
 
 @dataclass(frozen=True)

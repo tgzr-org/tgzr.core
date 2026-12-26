@@ -14,8 +14,18 @@ from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui import run, ui
 from nicegui.testing import User
 from org_conftest import ISSUER
-from tgzr.edge.nice_apps.talky import TalkyPlugin, drafts, views
-from tgzr.edge.nice_apps.talky.app import Conversation, ConversationRef, Inbox, app, inbox, panel, pictures
+from tgzr.edge.nice_apps.talky import TalkyPlugin, drafts, view, views
+from tgzr.edge.nice_apps.talky.app import (
+    Conversation,
+    ConversationRef,
+    Inbox,
+    _open,
+    app,
+    inbox,
+    panel,
+    pictures,
+    preferences,
+)
 from tgzr.edge.nice_client.actions import ActionBar
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
@@ -60,7 +70,7 @@ def test_the_entry_point_is_declared():
         "edit",
         "delete",
     }
-    assert list(app.pages) == ["/", "/mentions", "/c/{entity_id}"]
+    assert list(app.pages) == ["/", "/mentions", "/preferences", "/c/{entity_id}"]
     assert [h.stream_types for h in app.org_event_handlers] == [
         ("talky.Message", "talky.Conversation", "talky.ReadMarker"),
         ("access.Tuple", "org.Member"),
@@ -310,6 +320,103 @@ async def test_reply_thread_react_and_delete_through_the_message_menu(user: User
     result = await acts._do(ref(mine, panel), rt.session.c, acts.contract.delete, {}, aggregate_id=mine.id)
     assert result is None, result.notify_text if hasattr(result, "notify_text") else result
     await until(lambda: next(r for r in panel.rows if r.id == mine.id).deleted, timeout=10)
+
+
+async def test_the_quick_buttons_and_the_thread_side_of_the_large_view(user: User, started, monkeypatch):
+    monkeypatch.setitem(view._split, "value", 60.0)  # kept by the process: not the last test's
+    _rt, side = started
+    px = side.ids["PX"]
+    long = "Root " + "very long line " * 12 + "end"
+    root, other = side.post(px, long), side.post(px, "Other")
+    await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
+    await until(lambda: any(r.id == root for r in panel.rows), timeout=10)
+    await user.should_see(marker=f"talky-message-{root}", retries=60)
+    await user.should_not_see(marker=f"talky-quick-{root}")  # the drawer: only the menu
+
+    await user.open(f"/apps/talky/c/{px}")
+    await user.should_see(marker=f"talky-quick-{root}", retries=100)
+
+    def inside(marker: str, container: str) -> bool:
+        [large] = user.find(marker="talky-split").elements  # the drawer shows it too, without a split
+        [holder] = [e for e in large.descendants() if container in e._markers]
+        return any(marker in e._markers for e in holder.descendants())
+
+    [page] = [c for c in _open if c is not panel and c.shown == px]
+    for emoji in ("👍", "✅", "🙏", "❌"):
+        await user.should_see(marker=f"talky-quick-{emoji}-{root}")
+
+    def reactions() -> dict:
+        return next(r for r in page.rows if r.id == root).reactions
+
+    user.find(marker=f"talky-quick-✅-{root}").click()
+    await until(lambda: reactions() == {"✅": [side.alice]}, timeout=10)
+    await user.should_see(marker="talky-reaction-✅", retries=60)
+    user.find(marker=f"talky-quick-✅-{root}").click()  # again: taken back
+    await until(lambda: not reactions(), timeout=10)
+
+    await user.should_not_see(marker="talky-reaction-✅", retries=60)
+    user.find(marker=f"talky-quick-reply-{root}").click()
+    await user.should_see(marker="talky-reply-quote", retries=60)
+    [quote] = user.find(marker="talky-reply-quote").elements
+    assert quote.text == long  # type: ignore[attr-defined]  # whole, not an excerpt
+    user.find(marker="talky-reply-cancel").click()
+    await user.should_not_see(marker="talky-replying", retries=60)
+
+    # The message box is on the side it posts to; no other thread is offered meanwhile.
+    assert inside("talky-bar", "talky-main-side")
+    user.find(marker=f"talky-quick-thread-{root}").click()
+    await user.should_not_see(marker=f"talky-quick-thread-{other}", retries=60)
+    await user.should_see(marker=f"talky-quick-reply-{other}")
+    [highlighted] = user.find(marker="talky-highlighted").elements
+    assert f"talky-message-{root}" in highlighted._markers  # the thread's message
+    assert inside("talky-bar", "talky-thread-side")
+    [split] = user.find(marker="talky-split").elements
+    assert split.props["limits"] == (25, 80) and split.value == 60  # type: ignore[attr-defined]
+    split.value = 45  # type: ignore[attr-defined]
+    user.find(marker="talky-thread-back").click()
+    await user.should_see(marker=f"talky-quick-thread-{other}", retries=60)
+    assert inside("talky-bar", "talky-main-side") and split.value == 100  # type: ignore[attr-defined]
+    user.find(marker=f"talky-quick-thread-{other}").click()
+    await until(lambda: split.value == 45, timeout=10)  # type: ignore[attr-defined]  # as it was left
+
+
+async def test_the_preferences_turn_the_quick_buttons_off(user: User, started):
+    _rt, side = started
+    px = side.ids["PX"]
+    root = side.post(px, "Root")
+    try:
+        await user.open("/apps/talky/preferences")
+        await user.should_see(marker="talky-preferences-hover", retries=100)
+        [switch] = user.find(marker="talky-preferences-hover").elements
+        assert switch.value is True  # type: ignore[attr-defined]
+        user.find(marker="talky-preferences-hover").click()
+        await until(lambda: not preferences.load().hover_actions, timeout=5)
+        await user.open(f"/apps/talky/c/{px}")
+        await user.should_see(marker=f"talky-message-{root}", retries=100)
+        await user.should_not_see(marker=f"talky-quick-{root}")
+        await user.should_see(marker=f"talky-menu-{root}")
+    finally:
+        preferences.delete()
+
+
+async def test_the_quick_buttons_follow_what_the_member_may_do():
+    from datetime import datetime
+
+    from nicegui.testing import user_simulation
+    from tgzr.orgs.modules.talky.contract import MessageRow
+
+    row = MessageRow.model_construct(id="m1", posted_at=datetime(2026, 1, 1))
+
+    def root() -> None:
+        def none(*_a) -> None: ...
+
+        views.quick_buttons(row, on_react=none, on_reply=None, on_thread=none, compact=False)
+
+    async with user_simulation(root) as user:
+        await user.open("/")
+        await user.should_see(marker="talky-quick-thread-m1")
+        await user.should_not_see(marker="talky-quick-reply-m1")
+        await user.should_not_see(marker="talky-quick-👍-m1")
 
 
 async def test_a_page_s_message_menu_acts_on_the_page_not_the_drawer(user: User, started):

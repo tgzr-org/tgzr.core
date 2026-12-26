@@ -60,6 +60,12 @@ def _row(ref: MessageRef) -> MessageRow | None:
     return conv.find(ref.id) if conv is not None else None
 
 
+def _in_thread(ref: MessageRef) -> bool:
+    """Whether the view showing the message has a thread open (it posts there)."""
+    conv = _conv(ref)
+    return conv is not None and conv.thread_root is not None
+
+
 def _can_post(ref: MessageRef) -> bool | str:
     conv = _conv(ref)
     info = conv.info if conv is not None else None
@@ -105,7 +111,7 @@ async def reply(ctx: ActionCtx) -> None:
     contexts=["talky.message"],
     item=MessageRef,
     order=90,
-    when=lambda ctx: ctx.item.thread_root is None,
+    when=lambda ctx: ctx.item.thread_root is None and not _in_thread(ctx.item),
 )
 async def thread(ctx: ActionCtx) -> None:
     conv = _conv(ctx.item)
