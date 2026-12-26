@@ -442,6 +442,30 @@ def test_member_chips_show_the_presence_mode(monkeypatch):
     assert 'evil"' not in css  # a member id cannot break out of the rule
 
 
+async def test_tag_suggestions_show_the_presence_of_members_only(monkeypatch):
+    from types import SimpleNamespace
+
+    from tgzr.edge.nice_apps.talky import view, views
+    from tgzr.libs.nice.controls.mentions import Suggestion
+
+    modes = {"m-on": "online", "m-focus": "focused"}
+    monkeypatch.setattr(views, "presence_of", lambda m: modes.get(m, "offline"))
+
+    async def base(trigger, text, group):
+        people = [Suggestion("member", f"member:{m}", m) for m in ("m-on", "m-focus", "m-off")]
+        return [*people, Suggestion("group", "group:layout", "layout")]
+
+    conv = SimpleNamespace(info=SimpleNamespace(can_mention_here=True))
+    found = await view.suggest_with_here(base, conv)("people", "", None)
+    assert [(s.id, s.dot, s.dot_text) for s in found] == [
+        ("here", "", ""),
+        ("member:m-on", "#43a047", "Online"),
+        ("member:m-focus", "#ffa000", "Focused"),
+        ("member:m-off", "#9e9e9e", "Offline"),
+        ("group:layout", "", ""),
+    ]
+
+
 async def test_an_attached_image_is_a_plain_img_with_a_size_cap(user: User, monkeypatch):
     """A plain <img> keeps its own size (ui.image, a q-img, is 0 wide in a row: not shown)."""
     sha = "ab" * 32

@@ -296,6 +296,9 @@ to = MentionPicker(suggest, kinds={"member", "group"}, label="To")
 render_mentions(body.text, on_click=lambda id: print(id))
 ```
 
+`Suggestion(..., dot="#43a047", dot_text="Online")` puts a colored dot on the icon in
+`MentionInput`'s list (a member's presence).
+
 A mention is stored as a token: `@[Zoe](member:<id>)`, `@[layout](group:layout)`,
 `#[PX / T1](entity:<id>)` (`token(suggestion)`, `mentions(text)` ->
 `(kind, id, label)`, `to_display(text)` -> `@Zoe`). In `MentionInput`, `@`

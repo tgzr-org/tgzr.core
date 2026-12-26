@@ -9,6 +9,7 @@ presence dots follow by themselves), and the view scrolls down only for a new la
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import Any
 
 from nicegui import background_tasks, run, ui
@@ -52,9 +53,19 @@ def apps_dir() -> Any:
     return app.context.runtime.apps_dir() if app.context is not None else None
 
 
+def with_presence(s: Suggestion) -> Suggestion:
+    """A member's suggestion with their presence dot, as it is now (V3-D82)."""
+    if s.kind != "member":
+        return s
+    state = views.presence_of(s.id.removeprefix("member:"))
+    return replace(s, dot=views.PRESENCE_COLORS[state], dot_text=views.PRESENCE_TEXT[state])
+
+
 def suggest_with_here(base: Any, conv: Conversation) -> Any:
+    """The org's suggestions, members with their presence, and ``@here`` for who may use it."""
+
     async def suggest(trigger: Any, text: str, group: str | None) -> list[Suggestion]:
-        found = await base(trigger, text, group)
+        found = [with_presence(s) for s in await base(trigger, text, group)]
         info = conv.info
         if trigger == "people" and group is None and info is not None and info.can_mention_here:
             if "here".startswith(text.lower()):

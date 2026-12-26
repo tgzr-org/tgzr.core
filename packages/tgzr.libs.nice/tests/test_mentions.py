@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from nicegui import ui
 from tgzr.libs.nice.controls.mentions import (
     MentionInput,
@@ -67,6 +69,24 @@ async def test_typing_suggests_and_choosing_stores_a_token(simulate):
         assert ASKED[-1] == ("entities", "px", None)
         box.choose(SHOT)
         assert mentions(box.text)[-1] == ("entity", "entity:e1", "PX / SH010")
+
+
+async def test_a_suggestion_may_have_a_dot(simulate):
+    async def people(trigger, text, group):
+        return [replace(ZOE, icon="person", dot="#43a047", dot_text="Online"), ZEKE]
+
+    made: dict = {}
+
+    def root():
+        made["input"] = MentionInput(people)
+
+    async with simulate(root) as user:
+        await user.open("/")
+        with made["input"]:
+            await made["input"].show("people", "z")
+        await user.should_see(marker=f"mention-dot-{ZOE.id}")
+        await user.should_see(marker=f"mention-{ZEKE.id}")
+        await user.should_not_see(marker=f"mention-dot-{ZEKE.id}")
 
 
 async def test_picker_keeps_what_is_picked(simulate):

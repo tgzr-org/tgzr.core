@@ -59,6 +59,8 @@ class Suggestion:
     label: str  # what the text shows: a name, a group, an entity's path
     detail: str = ""  # a second line in the list (an entity's type...)
     icon: str = ""
+    dot: str = ""  # a CSS color: a dot on the icon (someone's presence...)
+    dot_text: str = ""  # what the dot means (its tooltip)
 
 
 Suggest = Callable[[Trigger, str, str | None], Awaitable[list[Suggestion]]]
@@ -196,7 +198,14 @@ class MentionInput(ui.element):
                 with ui.item(on_click=lambda _e=None, s=s: self.choose(s)).props("clickable").mark(f"mention-{s.id}"):
                     if s.icon:
                         with ui.item_section().props("avatar"):
-                            ui.icon(s.icon)
+                            with ui.element("span").classes("relative inline-flex"):
+                                ui.icon(s.icon)
+                                if s.dot:
+                                    dot = ui.element("span").mark(f"mention-dot-{s.id}")
+                                    dot.classes("absolute -bottom-0.5 -right-1.5 w-2 h-2 rounded-full")
+                                    dot.style(f"background: {s.dot}")
+                                    if s.dot_text:
+                                        dot.tooltip(s.dot_text)
                     with ui.item_section():
                         ui.item_label(s.label)
                         if s.detail:
