@@ -437,7 +437,8 @@ with ui.scroll_area():
 
 Like a chat: the area starts at the bottom and stays there while its content
 grows or it resizes (new rows, images that load late, an area that was
-hidden), until the reader scrolls up. `follow.stick()` goes back to the bottom
+hidden), until the reader scrolls up: then it stays where they are, also when
+the rows are drawn again. `follow.stick()` goes back to the bottom
 and follows again; call `follow.release()` before scrolling to something else
 yourself. Prefer it to `scroll_area.scroll_to(percent=1)` right after a
 refresh, which runs before the new content is laid out.

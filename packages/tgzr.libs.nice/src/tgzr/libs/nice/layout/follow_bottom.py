@@ -2,7 +2,8 @@
 
 Put it in a ``ui.scroll_area``, after the content. The area starts at the bottom and stays
 there while the content grows or the area resizes (new rows, images that load late, an area
-that was hidden), until the reader scrolls up; scrolling back down follows again.
+that was hidden), until the reader scrolls up: then it stays where they are, also when the rows
+are drawn again. Scrolling back down follows again.
 :meth:`FollowBottom.stick` goes to the bottom and follows again (a conversation opened, a
 new message of one's own); :meth:`FollowBottom.release` stops following (before scrolling to
 something else)::
