@@ -1,4 +1,4 @@
-"""A fresh home gets the org directory's default org (tgzr.www.org_index)."""
+"""A fresh home gets the org directory's default org (tgzr.www.directory)."""
 
 from __future__ import annotations
 

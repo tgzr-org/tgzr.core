@@ -1,4 +1,4 @@
-"""The TGZR org directory (tgzr.www.org_index): the org a fresh home connects to.
+"""The TGZR org directory (tgzr.www.directory): the org a fresh home connects to.
 
 When the desktop creates a home and no org is given (no ``--org``, no link), it marks the home
 as waiting for its default org (:attr:`Home.default_org_pending`). The next start (this one

@@ -34,7 +34,7 @@ the launcher `tgzr.edge.bootstrap`, which installs this package behind a splash 
 
 **A new home's first org.** When `tgzr` creates a home and no org is given (no `--org`, no
 link), it adds the default org of the TGZR org directory (`https://directory.public.tgzr.net`,
-`GET /v1/default-org`, served by tgzr.www.org_index). It reads the directory once; the answer
+`GET /v1/default-org`, served by tgzr.www.directory). It reads the directory once; the answer
 may be "no default org", and then the home starts without one. If the directory cannot be
 read, the window says so in a dialog over Manage's "Add an org", and `--headless` and `--web`
 print the error and exit with 1. In both cases the next start tries again.
