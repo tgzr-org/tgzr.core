@@ -218,6 +218,106 @@ def test_client_events_update_badges_and_show_restart(window):
     assert not view.loaded and "boom" in view.status.text() and not view.restart.isHidden()
 
 
+def test_an_org_never_opened_here_signs_in_then_opens(window):
+    """The browser sign-in, asked again while the first one waits; then an org that wants
+    an invitation; then the invitation came."""
+    from tgzr.edge.agent import AgentError
+
+    w, agent, app = window
+    org = "https://b.example"
+    waits, state = [], {"answer": "not_signed_in"}
+    start = agent.start_client
+
+    def start_client(o, **opts):
+        if o == org and state["answer"]:
+            code = state["answer"]
+            raise AgentError(code, 502, {"error": code, "code": code, "detail": "bob@x.example is not a member"})
+        return start(o, **opts)
+
+    def sign_in(o):
+        gate, error = threading.Event(), []
+        waits.append((gate, error))
+        gate.wait(10)
+        if error:
+            raise error[0]
+
+    agent.start_client, agent.sign_in = start_client, sign_in
+    w.select(org, "/apps/notes")
+    view = w.view(org)
+    assert _process(app, lambda: len(waits) == 1)
+    assert "Sign in to Beta in your browser" in view.status.text()
+    assert not view.restart.isHidden() and view.restart.text() == "Open the browser again"
+
+    w.select(org)  # its rail button again: the browser is not opened a second time
+    _process(app, lambda: False, tries=10)
+    assert len(waits) == 1
+
+    view.restart.click()
+    assert _process(app, lambda: len(waits) == 2)
+    waits[0][1].append(AgentError("cancelled by a newer sign-in", 409, {"cancelled": True}))
+    waits[0][0].set()  # the older one ends: ignored
+    _process(app, lambda: False, tries=10)
+    assert "Sign in to Beta in your browser" in view.status.text()
+
+    state["answer"] = "membership_required"
+    waits[1][0].set()
+    assert _process(app, lambda: "need an invitation to open Beta" in view.status.text())
+    assert "bob@x.example is not a member" in view.status.text() and view.restart.text() == "Try again"
+
+    state["answer"] = ""
+    view.restart.click()
+    assert _process(app, lambda: view.loaded)
+    assert len(waits) == 2 and view.path == "/apps/notes"
+
+
+def test_removing_an_org_that_waits_for_its_sign_in(window):
+    from tgzr.edge.agent import AgentError
+
+    w, agent, app = window
+    gate, ended = threading.Event(), []
+
+    def start_client(o, **opts):
+        raise AgentError("not signed in", 401, {"code": "not_signed_in"})
+
+    def sign_in(o):
+        gate.wait(10)
+        ended.append(o)
+
+    agent.start_client, agent.sign_in = start_client, sign_in
+    w.select("https://b.example")
+    view = w.view("https://b.example")
+    assert _process(app, lambda: view.signing_in)
+    w.remove_rail("https://b.example")
+    gate.set()
+    assert _process(app, lambda: ended == ["https://b.example"])
+    _process(app, lambda: False, tries=10)
+    assert view.signing_in  # untouched since
+
+
+def test_a_failed_sign_in_can_be_tried_again(window):
+    from tgzr.edge.agent import AgentError
+
+    w, agent, app = window
+    asked = []
+
+    def start_client(o, **opts):
+        raise AgentError("not signed in", 401, {"code": "not_signed_in"})
+
+    def sign_in(o):
+        asked.append(o)
+        if len(asked) == 1:
+            raise AgentError("the browser never came back", 400)
+
+    agent.start_client, agent.sign_in = start_client, sign_in
+    w.select("https://b.example")
+    view = w.view("https://b.example")
+    assert _process(app, lambda: "never came back" in view.status.text())
+    assert view.restart.text() == "Sign in"
+    view.restart.click()  # signed in, yet still refused: said, not asked in a loop
+    assert _process(app, lambda: "could not start" in view.status.text())
+    assert len(asked) == 2 and view.restart.text() == "Restart"
+
+
 def test_host_pick_folder_answers_the_agent(window, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
 

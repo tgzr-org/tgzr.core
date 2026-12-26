@@ -72,6 +72,20 @@ def test_context_entities_are_filtered_by_access(nc_live, issuer):
     wait_until(lambda: [r.code for r in bob.q(entities.children, {"parent_id": None})] == ["PX"])
 
 
+def test_a_stranger_is_told_an_invitation_is_needed(nc_live, issuer):
+    """The agent's call for a first start, by someone who signed in but is not a member."""
+    from tgzr.edge.agent.org_api import OrgApi, OrgRefused
+
+    url, _ = nc_live
+    token = issuer.token(sub="stranger", extra={"email": "stranger@x.example", "email_verified": True})
+    with pytest.raises(OrgRefused) as e:
+        OrgApi(lambda _org: token).edge_requirements(url, {"client": "tgzr.edge.nice_client==0"})
+    assert e.value.code == "membership_required"
+    assert e.value.detail == (
+        "stranger@x.example is not a member of this org: ask an org admin to invite stranger@x.example"
+    )
+
+
 def test_ui_environment_check(nc_live, issuer):
     """No module declares edge plugins here: the org's UI lock holds the client alone, and
     a client running another environment is offered the update."""

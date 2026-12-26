@@ -12,8 +12,10 @@ import pytest
 from starlette.testclient import TestClient
 from tgzr.edge.agent import BuildRequest, ClientStartFailed
 from tgzr.edge.agent.api import create_app
+from tgzr.edge.agent.broker import NotSignedIn
 from tgzr.edge.agent.clients import ClientSettings, NoDesktop, _default_resolver, lock_pins
-from tgzr.libs.localserver import Principal
+from tgzr.edge.agent.org_api import OrgApi, OrgUnreachable
+from tgzr.libs.localserver import LocalAccessGuard, Principal
 
 LOCK = "iniconfig==2.0.0 --hash=sha256:00\n"
 ORG = "https://a.example"
@@ -300,8 +302,6 @@ def test_dev_repo_uses_the_repository_interpreter(manager, tmp_path):
 
 def test_clients_api(manager, agent):
     user = agent.secrets.add(Principal("user", name="tgzr"))
-    from tgzr.libs.localserver import LocalAccessGuard
-
     app = LocalAccessGuard(create_app(agent), allowed_hosts={"testserver"}, secrets=agent.secrets)
     with TestClient(app) as http:
         auth = {"Authorization": f"Bearer {user}"}
@@ -332,26 +332,51 @@ def test_clients_api(manager, agent):
         assert http.post("/clients/a.example/stop", params={"org": ORG}, headers=auth).json()["state"] == "stopped"
 
 
-def test_client_alone_before_sign_in(manager, agent):
+@pytest.mark.parametrize("indexes", [[], ["https://index.example/simple"]])
+def test_an_org_never_opened_here_needs_a_sign_in(manager, agent, monkeypatch, indexes):
+    """No UI environment yet: the caller is told to sign the user in, whatever the index
+    (the publisher policy needs the sign-in too)."""
     org = "https://fresh.example"
-    with pytest.raises(ClientStartFailed, match="sign in"):
+
+    def not_signed_in(_org, _params):
+        raise NotSignedIn("not signed in")
+
+    monkeypatch.setattr(agent.org_api, "edge_requirements", not_signed_in)
+    manager.client_alone_indexes = indexes
+    with pytest.raises(NotSignedIn):
         manager.start(org)
-    seen = {}
+    assert manager.client(org).state == "failed"
+    user = agent.secrets.add(Principal("user", name="tgzr"))
+    app = LocalAccessGuard(create_app(agent), allowed_hosts={"testserver"}, secrets=agent.secrets)
+    with TestClient(app) as http:
+        auth = {"Authorization": f"Bearer {user}"}
+        r = http.post("/clients/fresh.example/start", params={"org": org}, json={}, headers=auth)
+    assert (r.status_code, r.json()["code"]) == (401, "not_signed_in")
+    assert manager.start(ORG).state == "running"  # opened before: starts on its last environment
 
-    def resolver(reqs, target, **kw):
-        seen.update(reqs=list(reqs), **kw)
 
-        class Lock:
-            lock_hash = h(50)
-            text = LOCK
+def test_an_org_never_opened_here_says_why_it_refuses(manager, agent, monkeypatch):
+    org, reason = "https://fresh.example", "bob@x.example is not a member of this org: ask an org admin to invite them"
 
-        return Lock()
+    def refused(request):
+        problem = {"type": "https://tgzr.net/problems/membership_required", "status": 403, "detail": reason}
+        return httpx.Response(403, json=problem)
 
-    manager.resolver = resolver
-    manager.client_alone_indexes = ["https://index.example/simple"]
-    c = manager.start(org)
-    assert c.lock_hash == h(50) and seen["reqs"][0].startswith("tgzr.edge.nice_client==")
-    assert seen["indexes"] == ["https://index.example/simple"]
+    api = OrgApi(lambda _org: "token", http=httpx.Client(transport=httpx.MockTransport(refused)))
+    monkeypatch.setattr(agent.org_api, "edge_requirements", api.edge_requirements)
+    user = agent.secrets.add(Principal("user", name="tgzr"))
+    app = LocalAccessGuard(create_app(agent), allowed_hosts={"testserver"}, secrets=agent.secrets)
+    with TestClient(app) as http:
+        auth = {"Authorization": f"Bearer {user}"}
+        r = http.post("/clients/fresh.example/start", params={"org": org}, json={}, headers=auth)
+    assert r.status_code == 502 and r.json()["code"] == "membership_required" and r.json()["detail"] == reason
+
+    def unreachable(_org, _params):
+        raise OrgUnreachable(f"{org} cannot be reached")
+
+    monkeypatch.setattr(agent.org_api, "edge_requirements", unreachable)
+    with pytest.raises(OrgUnreachable, match="cannot be reached"):
+        manager.start(org)
 
 
 def test_overlay_and_restart(manager, agent, monkeypatch):
@@ -416,8 +441,6 @@ def test_overlay_refused_when_org_gives_no_lock(manager):
 
 
 def test_client_processes_may_use_client_endpoints(manager, agent, monkeypatch):
-    from tgzr.libs.localserver import LocalAccessGuard
-
     monkeypatch.setattr(agent.broker, "sign_in", lambda org: None)
     monkeypatch.setattr(agent.broker, "sign_out", lambda org: None)
     monkeypatch.setattr(manager, "set_overlay", lambda org, pkgs: h(61))

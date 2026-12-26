@@ -263,6 +263,30 @@ def not_reloading(opts: DesktopOptions, org: str, row: dict[str, Any]) -> str:
     return f"{org}: its client was already running without --reload; stop it (Manage, or tgzr agent) to reload"
 
 
+def invitation_needed(name: str, error: Any) -> str:
+    """What to tell a signed-in user the org does not know (``error``: an ``AgentError``)."""
+    return (
+        f"You need an invitation to open {name}.\n{error.detail}\n"
+        "To use another account, sign out of the org (Manage, Connections; or tgzr signout --org URL) "
+        "and sign in again."
+    )
+
+
+def start_signed_in(client: Any, org: str, options: dict[str, Any]) -> dict[str, Any]:
+    """Start ``org``'s client. An org never opened on this computer needs a sign-in first:
+    the browser opens, then the start goes on."""
+    from tgzr.edge.agent import AgentError
+
+    try:
+        return client.start_client(org, **options)
+    except AgentError as e:
+        if e.code != "not_signed_in":
+            raise
+    print(f"tgzr: sign in to {org} in your browser", file=sys.stderr, flush=True)
+    client.sign_in(org)
+    return client.start_client(org, **options)
+
+
 def run_web(opts: DesktopOptions, client: Any, open_url: Callable[[str], Any] = webbrowser.open) -> int:
     from tgzr.edge.home_manager import Home
 
@@ -273,7 +297,7 @@ def run_web(opts: DesktopOptions, client: Any, open_url: Callable[[str], Any] = 
         print("tgzr --web: no org yet (give --org URL)", file=sys.stderr)
         return 2
     for org in targets:
-        row = client.start_client(org, **opts.start_options())
+        row = start_signed_in(client, org, opts.start_options())
         path = opts.link.client_path() if opts.link and org == first else "/"
         open_url(with_path(row["launch_url"], path))
         # A browser tab cannot tell the agent it is shown: mark it, or the agent stops the
@@ -318,7 +342,8 @@ def run(opts: DesktopOptions) -> int:
         if opts.web:
             return run_web(opts, client)
     except (AgentError, TimeoutError) as e:
-        print(f"tgzr: {e}", file=sys.stderr)
+        needed = isinstance(e, AgentError) and e.code == "membership_required"
+        print(f"tgzr: {invitation_needed('this org', e) if needed else e}", file=sys.stderr)
         return 1
     from .window import run_window
 

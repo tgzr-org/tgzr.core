@@ -46,6 +46,7 @@ from . import startup
 from .cli import (
     DesktopOptions,
     allow_foreground,
+    invitation_needed,
     not_reloading,
     orgs_to_open,
     rail_hidden,
@@ -203,9 +204,14 @@ class OrgView(QWidget):
         box.addWidget(self.stack)
         self.loaded = False
         self.restarting = False
+        self.path = "/"  # what the last start opens
+        self.attempt = 0  # the last start asked for: an older one's answer is ignored
+        self.signing_in = False  # waiting for the browser sign-in
 
-    def set_status(self, text: str, restart: bool = False) -> None:
+    def set_status(self, text: str, restart: bool = False, button: str = "Restart") -> None:
+        """``restart``: also show the button that starts the org again, labelled ``button``."""
         self.status.setText(text)
+        self.restart.setText(button)
         self.restart.setVisible(restart)
         self.stack.setCurrentIndex(0)
         self.loaded = False
@@ -436,6 +442,7 @@ class MainWindow(QMainWindow):
             button.deleteLater()
         view = self.views.pop(org, None)
         if view is not None:
+            view.attempt += 1  # a start or a sign-in still waiting must not touch it
             self.stack.removeWidget(view)
             view.deleteLater()
 
@@ -474,7 +481,7 @@ class MainWindow(QMainWindow):
                 org,
                 self.profile(org),
                 self.open_link,
-                lambda o=org: self.start(o, force=True),
+                lambda o=org: self.start(o, path=self.views[o].path, force=True),
                 fullscreen=self.page_fullscreen,
             )
             self.views[org] = view
@@ -496,6 +503,9 @@ class MainWindow(QMainWindow):
             if path != "/":
                 view.go(path)
             return
+        if view.signing_in:  # the browser is open already: do not open it again
+            view.path = path if path != "/" else view.path
+            return
         self.start(org, path=path)
 
     def page_fullscreen(self, on: bool) -> None:
@@ -514,11 +524,30 @@ class MainWindow(QMainWindow):
 
     def start(self, org: str, path: str = "/", force: bool = False) -> None:
         view = self.view(org)
+        self.start_in(view, path)
+
+    def start_in(self, view: OrgView, path: str = "/", signed_in: bool = False) -> None:
+        """Start ``view``'s org and load it at ``path``. An org never opened on this computer
+        needs a sign-in first: the browser opens, then the start goes on (``signed_in``: that
+        was just done, never ask twice in a row)."""
+        org = view.org
+        view.path = path
+        view.signing_in = False
         view.set_status(f"Starting {self.org_name(org)}…")
+        view.attempt += 1
+        attempt = view.attempt
 
         def done(row: Any, error: Exception | None) -> None:
+            if attempt != view.attempt:
+                return
             if error is not None:
-                view.set_status(f"{self.org_name(org)} could not start:\n{error}", restart=True)
+                code = getattr(error, "code", "")
+                if code == "not_signed_in" and not signed_in:
+                    self.sign_in_then_start(view)
+                elif code == "membership_required":
+                    view.set_status(invitation_needed(self.org_name(org), error), restart=True, button="Try again")
+                else:
+                    view.set_status(f"{self.org_name(org)} could not start:\n{error}", restart=True)
                 return
             view.load(row["launch_url"], path)
             if row.get("message"):
@@ -528,27 +557,42 @@ class MainWindow(QMainWindow):
 
         self.invoker.run(lambda: self.client.start_client(org, **self.opts.start_options()), done)
 
+    def sign_in_then_start(self, view: OrgView) -> None:
+        """Sign in through the browser, then start. The button starts again, which opens the
+        browser again: the agent cancels the older sign-in."""
+        org = view.org
+        view.signing_in = True
+        view.set_status(
+            f"Sign in to {self.org_name(org)} in your browser to open it here.",
+            restart=True,
+            button="Open the browser again",
+        )
+        attempt = view.attempt
+
+        def done(_result: Any, error: Exception | None) -> None:
+            if attempt != view.attempt:
+                return  # a newer start took over, or the org was removed
+            view.signing_in = False
+            if error is not None:
+                view.set_status(f"Not signed in to {self.org_name(org)}:\n{error}", restart=True, button="Sign in")
+                return
+            self.start_in(view, view.path, signed_in=True)
+
+        self.invoker.run(lambda: self.client.sign_in(org), done)
+
     def pop_out(self, org: str, path: str = "/") -> None:
         """The org in its own window (the rail's Pop out, a ``?window=new`` link), at ``path``."""
         self.add_rail(org)
         win = QMainWindow()
         win.setWindowTitle(self.title_for(self.org_name(org)))
         win.resize(1200, 800)
-        view = OrgView(org, self.profile(org), self.open_link, lambda: None)
-        view.set_status("Opening…")
+        view = OrgView(org, self.profile(org), self.open_link, lambda: self.start_in(view, view.path))
         win.setCentralWidget(view)
         win.show()
         win.raise_()
         win.activateWindow()
         self.popouts.append(win)
-
-        def done(row: Any, error: Exception | None) -> None:
-            if error is not None:
-                view.set_status(str(error))
-            else:
-                view.load(row["launch_url"], path)
-
-        self.invoker.run(lambda: self.client.start_client(org, **self.opts.start_options()), done)
+        self.start_in(view, path)
 
     # -- tray: hide, or show and raise ------------------------------------------------
 

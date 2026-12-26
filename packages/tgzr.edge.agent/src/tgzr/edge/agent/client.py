@@ -21,6 +21,17 @@ class AgentError(Exception):
         self.status = status
         self.payload = payload
 
+    @property
+    def code(self) -> str:
+        """Why, when the caller can act on it: ``not_signed_in`` (sign in, then ask again),
+        ``membership_required`` (the user needs an invitation to the org)."""
+        return str(self.payload.get("code") or "") if isinstance(self.payload, dict) else ""
+
+    @property
+    def detail(self) -> str:
+        """The org's own reason, when it refused; else the message."""
+        return str(self.payload.get("detail") or self) if isinstance(self.payload, dict) else str(self)
+
 
 class AgentClient:
     def __init__(self, url: str, secret: str, http: httpx.Client | None = None, timeout: float = 3600) -> None:

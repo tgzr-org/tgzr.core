@@ -181,6 +181,43 @@ def test_web_mode_opens_browser_tabs(tmp_path):
     assert agent.shown == [("https://a.example", True)]  # not stopped as an idle hidden client
 
 
+class SignedOutAgent(FakeAgent):
+    """Refuses to start an org until it is signed in; then maybe the org refuses the user."""
+
+    def __init__(self, member=True):
+        super().__init__()
+        self.member = member
+        self.signed_in = []
+
+    def sign_in(self, org):
+        self.signed_in.append(org)
+
+    def start_client(self, org, **opts):
+        from tgzr.edge.agent import AgentError
+
+        if not self.signed_in:
+            raise AgentError("not signed in", 401, {"error": "not signed in", "code": "not_signed_in"})
+        if not self.member:
+            detail = "bob@x.example is not a member of this org"
+            raise AgentError("refused", 502, {"error": "refused", "code": "membership_required", "detail": detail})
+        return super().start_client(org, **opts)
+
+
+def test_web_mode_signs_in_an_org_never_opened_here(tmp_path, monkeypatch, capsys):
+    opts = parse_options(["--web", "--org", "https://a.example"], str(tmp_path))
+    agent, opened = SignedOutAgent(), []
+    assert cli.run_web(opts, agent, open_url=opened.append) == 0
+    assert agent.signed_in == ["https://a.example"] and len(opened) == 1
+    assert "sign in to https://a.example in your browser" in capsys.readouterr().err
+
+    stranger = SignedOutAgent(member=False)
+    monkeypatch.setattr(cli, "_agent_client", lambda home: stranger)
+    assert cli.main(["--home-dir", str(tmp_path), "--web", "--org", "https://a.example"]) == 1
+    err = capsys.readouterr().err
+    assert "need an invitation" in err and "bob@x.example is not a member" in err
+    assert stranger.signed_in == ["https://a.example"]  # asked once
+
+
 def test_reload_warns_when_the_running_client_does_not_reload(tmp_path, capsys):
     opts = parse_options(["--web", "--reload", "--org", "https://a.example"], str(tmp_path))
     assert cli.run_web(opts, FakeAgent(reload=False), open_url=lambda _u: None) == 0

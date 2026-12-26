@@ -21,9 +21,14 @@ class OrgUnreachable(Exception):
 
 
 class OrgRefused(Exception):
-    def __init__(self, message: str, status: int = 0) -> None:
+    """``code``: the org's problem code (``membership_required``: the user needs an
+    invitation), ``detail``: its reason, written for the user."""
+
+    def __init__(self, message: str, status: int = 0, code: str = "", detail: str = "") -> None:
         super().__init__(message)
         self.status = status
+        self.code = code
+        self.detail = detail or message
 
 
 def _detail(r: httpx.Response) -> str:
@@ -36,6 +41,16 @@ def _detail(r: httpx.Response) -> str:
             if body.get(key):
                 return str(body[key])
     return str(body)[:300]
+
+
+def _code(r: httpx.Response) -> str:
+    """The problem code: the end of the problem document's ``type`` URL."""
+    try:
+        body = r.json()
+    except ValueError:
+        return ""
+    kind = str(body.get("type") or "") if isinstance(body, dict) else ""
+    return kind.rsplit("/", 1)[-1] if "/problems/" in kind else ""
 
 
 class OrgApi:
@@ -63,7 +78,7 @@ class OrgApi:
                 self.invalidate(org, token)
                 continue
             if r.status_code >= 400:
-                raise OrgRefused(f"{org} refused: {_detail(r)}", r.status_code)
+                raise OrgRefused(f"{org} refused: {_detail(r)}", r.status_code, _code(r), _detail(r))
             return r
         raise AssertionError("unreachable")
 

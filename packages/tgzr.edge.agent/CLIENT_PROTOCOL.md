@@ -128,7 +128,7 @@ Besides `/clients/ready|failed|host` and `/tokens/...`, an org client may call
 | Endpoint | |
 |---|---|
 | `GET /clients` | `{"clients": [{org, name, state, port, pid, origin, lock_hash, fell_back, message, badge, shown, memory_mb, last_used_at}]}`; state: `stopped|starting|running|crashed|failed` |
-| `POST /clients/{org}/start` | body `{window?: "none"|"browser", reload?: bool, dev_repo?: path, wait?: bool}` -> the client row + `launch_url` |
+| `POST /clients/{org}/start` | body `{window?: "none"|"browser", reload?: bool, dev_repo?: path, wait?: bool}` -> the client row + `launch_url`. For an org with no UI environment here yet: 401 `{"code": "not_signed_in"}` (sign in with `POST /signin`, then start again), 502 `{"code": "membership_required", "detail"}` (the user needs an invitation), 503 (unreachable) |
 | `POST /clients/{org}/stop` | |
 | `POST /clients/{org}/link` | a new `launch_url` |
 | `POST /clients/{org}/shown` | `{"shown": bool}`: visibility (warm budget, V3-D35) |

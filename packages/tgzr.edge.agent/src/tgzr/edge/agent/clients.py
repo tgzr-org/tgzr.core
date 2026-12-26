@@ -570,21 +570,28 @@ class ClientManager:
             "python_platform": target.python_platform,
         }
 
-    def refresh_ui_lock(self, org: str, progress: Progress = lambda _m: None) -> str | None:
+    def refresh_ui_lock(self, org: str, progress: Progress = lambda _m: None, *, required: bool = False) -> str | None:
         """Ask the org for its UI lock and apply it to the chain: made current
         when there is none yet, else built in the background and offered
         (``pending``). Returns the org's (or overlay's) hash, None when the
-        org cannot answer (not signed in, offline, conflict)."""
+        org cannot answer (not signed in, offline, conflict). ``required``: there is no
+        environment to fall back on, so not signed in, unreachable and refused are raised."""
         org = _norm(org)
         try:
             answer = self.agent.org_api.edge_requirements(org, self.edge_params())
         except NotSignedIn:
-            progress(f"not signed in to {org}: using the client alone")
+            if required:
+                raise
+            progress(f"not signed in to {org}: using the last UI environment")
             return None
         except OrgUnreachable as e:
+            if required:
+                raise
             progress(f"{e}: using the last UI environment")
             return None
         except OrgRefused as e:
+            if required:
+                raise
             progress(f"{org} gave no UI lock: {e}")
             return None
         self.agent.connections.remember(org, answer)
@@ -619,16 +626,16 @@ class ClientManager:
         return str(lock_hash)
 
     def ensure_client_alone(self, org: str, progress: Progress = lambda _m: None) -> None:
-        """Before sign-in: a UI environment with the client alone."""
+        """When the org's UI requirements do not resolve: a UI environment with the client alone."""
         if self.agent.ui.chain(org).current:
             return
         indexes = self.client_alone_indexes or self.org_indexes.get(_norm(org), [])
         if not indexes:
             raise ClientStartFailed(
-                f"{org} has no UI environment on this computer yet and its UI lock is not available: "
-                "sign in to the org (tgzr signin --org URL), or set TGZR_INDEX_URL to build the client alone"
+                f"{org} has no UI environment on this computer yet, and the org gave neither its UI lock "
+                "nor a package index: ask an org admin to check its modules' UI requirements"
             )
-        progress("building the client alone (sign in for the org's apps)")
+        progress("building the client alone (the org's UI requirements do not resolve)")
         try:
             lock = self.resolver([f"{CLIENT_DIST}=={client_version()}"], self._target(), indexes=indexes)
         except Exception as e:  # noqa: BLE001
@@ -661,7 +668,10 @@ class ClientManager:
                     self._spawn_and_wait(c, dev_python(dev_repo), "dev")
                     fell_back = False
                 else:
-                    if self.refresh_ui_lock(c.org, progress) is None:
+                    # Without an environment yet, the org's answer is needed: the caller signs the
+                    # user in, or says why the org refused.
+                    required = self.agent.ui.chain(c.org).current is None
+                    if self.refresh_ui_lock(c.org, progress, required=required) is None:
                         self.ensure_client_alone(c.org, progress)
                     _, fell_back = self.agent.ui.start(
                         c.org, lambda info: self._spawn_and_wait(c, info.python, info.lock_hash)
@@ -672,7 +682,7 @@ class ClientManager:
                     progress(c.message)
                 c.state = "running"
                 self._touch(c)
-            except ClientStartFailed as e:
+            except Exception as e:
                 c.state, c.message = "failed", str(e)
                 raise
             finally:

@@ -69,11 +69,11 @@ def _error(e: Exception) -> JSONResponse:
     if isinstance(e, PolicyRefused):
         return JSONResponse({"error": str(e)}, status_code=403)
     if isinstance(e, NotSignedIn):
-        return JSONResponse({"error": str(e)}, status_code=401)
+        return JSONResponse({"error": str(e), "code": "not_signed_in"}, status_code=401)
     if isinstance(e, OrgUnreachable):
         return JSONResponse({"error": str(e)}, status_code=503)
     if isinstance(e, OrgRefused):
-        return JSONResponse({"error": str(e)}, status_code=502)
+        return JSONResponse({"error": str(e), "code": e.code, "detail": e.detail}, status_code=502)
     if isinstance(e, ClientStartFailed):
         return JSONResponse({"error": str(e)}, status_code=500)
     if isinstance(e, NoDesktop):

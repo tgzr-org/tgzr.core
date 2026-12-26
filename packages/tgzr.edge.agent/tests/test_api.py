@@ -107,9 +107,9 @@ def test_managed_clients_list_and_settings(api):
         "idle_minutes": 20,
         "warm_memory_mb": 1024,
     }
-    # a client that cannot start (no UI environment, org unreachable) answers with the reason
+    # a client that cannot start (no UI environment, not signed in) answers with the reason
     r = http.post("/clients/org/start", params={"org": "http://127.0.0.1:9"}, headers=auth)
-    assert r.status_code == 500 and r.json()["error"]
+    assert r.status_code == 401 and r.json()["code"] == "not_signed_in" and r.json()["error"]
 
 
 def test_shutdown_is_for_the_command_line_and_needs_a_server(api, agent, fake_org):
