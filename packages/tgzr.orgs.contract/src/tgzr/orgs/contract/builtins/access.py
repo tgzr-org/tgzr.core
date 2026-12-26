@@ -2,10 +2,10 @@
 
 Access is a set of relation tuples ``object#relation@subject``::
 
-    entity:8c0e#editor@user:https://id.public.tgzr.net|4711
+    entity:8c0e#editor@user:https://id.public.tgzr.net/auth/v1/|4711
     entity:8c0e#viewer@group:compositors#member
     org:self#admin@group:admins#member
-    group:compositors#member@user:https://id.public.tgzr.net|4712
+    group:compositors#member@user:https://id.public.tgzr.net/auth/v1/|4712
     org:self#member@*
 
 - **Objects:** ``org:self``, ``entity:<id>``, ``group:<id>``, ``module:<ns>``, ``secret:<id>`` and

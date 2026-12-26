@@ -10,10 +10,12 @@ linked (V3-D38).
 
 from __future__ import annotations
 
+import httpx
 import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.tasks.server
 from org_conftest import ISSUER
+from pydantic import SecretStr
 from xorg_helpers import link, put_in_group, settle, start_org, wait_until
 
 MODULES = [tgzr.orgs.modules.directory.server.module, tgzr.orgs.modules.tasks.server.module]
@@ -46,6 +48,39 @@ def test_linking_orgs_with_different_issuers_is_refused(orgs, issuer):
     r = b.http.post(b.url + "/links/requests", json=body, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401
     assert "another identity provider" in r.json()["detail"]
+
+
+class _Provider(httpx.HTTPTransport):
+    """The issuer's token endpoint, with resource indicators (RFC 8707): the token is for the
+    requested ``resource``, or for the client itself without one. Other hosts: the network."""
+
+    def __init__(self, issuer) -> None:
+        super().__init__()
+        self.issuer = issuer
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if not str(request.url).startswith(ISSUER):
+            return super().handle_request(request)
+        if request.url.path.endswith("/openid-configuration"):
+            return httpx.Response(200, json={"issuer": ISSUER, "token_endpoint": f"{ISSUER}/token"})
+        form = dict(httpx.QueryParams(request.read().decode()))
+        assert (form["grant_type"], form["client_secret"]) == ("client_credentials", "s3cret")
+        client = form["client_id"]
+        token = self.issuer.token(
+            sub=client, aud=form.get("resource", client), extra={"email": None, "email_verified": None}
+        )
+        return httpx.Response(200, json={"access_token": token, "expires_in": 300})
+
+
+def test_orgs_link_with_client_credentials_for_the_peer_as_resource(orgs, issuer):
+    a, b = orgs("a"), orgs("b")
+    for live in (a, b):
+        live.org.settings.org_client_secret = SecretStr("s3cret")
+        live.org.links.http = httpx.Client(timeout=15, transport=_Provider(issuer))
+        live.org.links.token = live.org.links._client_credentials_token
+    link_id = link(a, b, accept={})
+    assert a.org.links.get(link_id).state == b.org.links.get(link_id).state == "established"
+    assert b.org.links.get(link_id).peer_subject == "org-a"
 
 
 def test_handshake_records_both_sides_and_grants_the_link_principal(orgs):

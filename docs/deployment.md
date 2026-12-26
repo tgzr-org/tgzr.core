@@ -96,7 +96,7 @@ Deploy the published image: nothing is built on the CapRover server.
      - `TGZR_ORG_ADMIN_EMAIL=you@example.com`: invited as the first admin (§5). Without it, nobody can sign in.
      - The OIDC settings (§4, §5): `TGZR_ORG_OIDC_ISSUER`, `TGZR_ORG_OIDC_AUDIENCE`, `TGZR_ORG_OIDC_CLIENT_ID`…
      - For the admin UI: `TGZR_ORG_INIT_ARGS=--admin-ui` (read only on the first start; `init` then writes `TGZR_ORG_ADMIN_UI=true`).
-     - To link this org with other orgs (cross-org.md): its own identity, `TGZR_ORG_ORG_CLIENT_ID=<client id>` (a confidential client with client credentials at the same issuer), and the secret in `/org/secrets/org_client_secret`.
+     - To link this org with other orgs (cross-org.md): its own identity, `TGZR_ORG_ORG_CLIENT_ID=<client id>` (a confidential client with client credentials at the same issuer), and the secret in `/org/secrets/org_client_secret`. The issuer must support resource indicators (RFC 8707): allow the client to request each linked org's `OIDC_AUDIENCE` as `resource`, and put the client id in the tokens' `sub`.
 3. **HTTP Settings.** Enable HTTPS (and **Force HTTPS**) and **Websocket Support**: the realtime API and the admin UI use WebSockets.
 4. **Deploy** the image of the version you want:
 
@@ -198,7 +198,7 @@ Secrets never go in the database or the logs.
 | `DB_BACKEND` | `sqlite` | `sqlite` or `postgres` |
 | `SQLITE_PATH` | `data/org.sqlite` | |
 | `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_DBNAME`, `PG_SCHEMA` | | `PG_PASSWORD` goes in `secrets/pg_password` |
-| `OIDC_ISSUER` | platform issuer | The ONE issuer this org trusts |
+| `OIDC_ISSUER` | `https://id.public.tgzr.net/auth/v1/` (the platform's) | The ONE issuer this org trusts, exactly as its discovery document writes it (a trailing slash counts) |
 | `OIDC_AUDIENCE` | `tgzr.orgs.org` | Must be the `aud` of access tokens |
 | `OIDC_JWKS_URL` | discovered | Override JWKS discovery |
 | `OIDC_CLIENT_ID` | `tgzr.edge.home` | Public client the desktop client signs in with (PKCE), once for all its apps |
@@ -297,7 +297,7 @@ curl -H "Authorization: Bearer $TOKEN" https://org.acme.example/queries/director
 
 `login` runs the redirect listener on `127.0.0.1` of the machine it runs on. Inside a container, the host's browser cannot reach it: run `login` from a source checkout on your workstation (same `.env` values), and use `check-token` in the container.
 
-**Leaving the platform:** point `OIDC_ISSUER` at your own provider. Users are keyed by (issuer, subject), so accounts are never silently merged. Migrating users' history to new subjects is your responsibility (no DIDs, by design).
+**Leaving the platform:** point `OIDC_ISSUER` at your own provider. Users are keyed by (issuer, subject), so accounts are never silently merged: the org's current members are refused under the new issuer, admins included, until they are removed and invited again (`tgzr.orgs.org members remove <id>`, then `members invite <email>`), and what was granted to them directly must be granted again. Migrating users' history to new subjects is your responsibility (no DIDs, by design).
 
 ### Services for headless processes
 

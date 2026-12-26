@@ -21,7 +21,7 @@ from tgzr.orgs.org.db import StoreConfig
 # "profile" release the email, email_verified and name claims a first sign-in
 # needs, from the access token or else UserInfo.
 OIDC_SCOPES = ("openid", "offline_access", "email", "profile")
-PLATFORM_ISSUER = "https://id.public.tgzr.net"  # the platform's identity provider (V3-D85)
+PLATFORM_ISSUER = "https://id.public.tgzr.net/auth/v1/"  # the platform's identity provider (V3-D88)
 PLATFORM_INDEX = "https://pi.public.tgzr.net/tgzr/beta"  # the platform's package index (the Docker image's default)
 
 

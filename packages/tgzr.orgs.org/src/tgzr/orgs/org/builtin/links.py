@@ -546,7 +546,8 @@ class LinkService:
 
     def _client_credentials_token(self, audience: str) -> str:
         """Client credentials at the issuer's token endpoint (``org_client_id`` and
-        ``secrets/org_client_secret``), for the peer's audience."""
+        ``secrets/org_client_secret``), for the peer's audience: the ``resource``
+        parameter (RFC 8707), which the issuer must allow for this client."""
         now = time.time()
         hit = self._token_cache.get(audience)
         if hit and hit[0] > now + 30:
@@ -564,7 +565,7 @@ class LinkService:
                 "grant_type": "client_credentials",
                 "client_id": s.org_client_id,
                 "client_secret": s.org_client_secret.get_secret_value(),
-                "audience": audience,
+                "resource": audience,
             },
         )
         if r.status_code >= 400:
