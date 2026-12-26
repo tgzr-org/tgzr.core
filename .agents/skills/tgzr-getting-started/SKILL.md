@@ -73,9 +73,9 @@ uv add --dev tgzr.tools.devops pytest
 ```
 
 `uv add` writes a lower bound only. Give each tgzr dependency an upper bound
-on the next series, e.g. `tgzr.orgs.contract>=0.302,<0.400`: all `tgzr.core`
-packages share one version number, released together, and V3 releases are
-numbered `0.3xx` (`tgzr-packaging-release`, "Versions").
+on the next series, e.g. `tgzr.orgs.contract>=0.400,<0.500`: all `tgzr.core`
+packages share one version number, released together, and releases are
+numbered `0.4xx` (`tgzr-packaging-release`, "Versions").
 
 ## 3. Install the tgzr skills for this project
 
@@ -117,7 +117,7 @@ Two places, each with its own job:
 
 | Package | Run it for real with |
 |---|---|
-| NiceApp | `tgzr --home-dir ~/tgzr_home_dev --org <url> --web --dev-repo .` (client API 3): see `tgzr-nice-app`, "Running it in a real client" |
+| NiceApp | `tgzr --home-dir ~/tgzr_home_dev --org <url> --web --dev-repo .` (client API 4): see `tgzr-nice-app`, "Running it in a real client" |
 | org module | an org of your own, with the module installed from its folder: see `tgzr-org-module`, "Trying it on a local org" |
 | reactor | `uv run <your script>` from your project, with the client id and secret of a service registered on the org (`tgzr.orgs.org services create`): see `tgzr-org-reactor` |
 

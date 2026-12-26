@@ -136,7 +136,7 @@ module = Module(
     namespace="storage_github",
     version=__version__,
     publisher="acme",
-    org_api=">=2.1,<3",
+    org_api=">=3,<4",
     requires=("storage",),
     contributes={"storage.types": [StorageTypeProvider(GITHUB, issue)]},
     edge_requirements=lambda edge: (

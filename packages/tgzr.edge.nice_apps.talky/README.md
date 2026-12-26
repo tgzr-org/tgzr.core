@@ -1,6 +1,6 @@
 # tgzr.edge.nice_apps.talky
 
-A NiceApp (client API 3.6) for the org's [talky module](../tgzr.orgs.modules.talky): **Talky,
+A NiceApp (client API 4) for the org's [talky module](../tgzr.orgs.modules.talky): **Talky,
 conversations about entities** (V3-D76), deployed to every member by the module.
 
 - **"Talk about this"**, an action on every entity item (V3-D58): it opens the entity's conversation

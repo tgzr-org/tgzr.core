@@ -5,7 +5,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 
 # Writing a tgzr.orgs.org module
 
-A module is an ordinary Python package, built **contract-first** (module API 2,
+A module is an ordinary Python package, built **contract-first** (module API 3,
 `MODULE_API_VERSION = "3.0"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
@@ -44,11 +44,11 @@ acme-tickets/
 name = "acme.tickets"
 dynamic = ["version"]
 # The base install is the contract only. Add the base packages of modules your contract uses.
-dependencies = ["tgzr.orgs.contract>=3,<4"]
+dependencies = ["tgzr.orgs.contract>=0.400,<0.500"]
 
 [project.optional-dependencies]
 # What server.py needs: the org installs acme.tickets[org]. Add "<module>[org]" for modules you build on.
-org = ["tgzr.orgs.org>=3,<4"]
+org = ["tgzr.orgs.org>=0.400,<0.500"]
 
 [project.entry-points."tgzr.orgs.modules"]
 tickets = "acme_tickets.server:module"

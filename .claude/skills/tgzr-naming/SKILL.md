@@ -108,7 +108,7 @@ module = Module(
     namespace="naming_mine",
     version=__version__,
     publisher="acme",
-    org_api=">=2.2,<3",
+    org_api=">=3,<4",
     requires=("naming",),
     contributes={"naming.schemes": [SchemeProvider("mine", "Mine", MineOptions)]},
     edge_requirements=lambda edge: (

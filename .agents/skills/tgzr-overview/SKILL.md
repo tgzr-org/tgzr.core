@@ -17,7 +17,7 @@ description: The tgzr ecosystem's vocabulary, architecture and package map. Use 
   environment store, and starts one **client** per org in that org's UI
   environment (a lock-hash environment, V3-D22). The client
   (`tgzr.edge.nice_client`) is a NiceGUI app, extended by **app plugins**
-  (NiceApps) written against **client API 3**: the current entity context,
+  (NiceApps) written against **client API 4**: the current entity context,
   the Host service, the agent, `OrgSession`.
 
 The two sides talk over HTTP only: command and query envelopes
@@ -82,7 +82,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.orgs.reactors.sdk` | helpers for reactors (the dependency of a reactor project) |
 | `tgzr.orgs.reactors.example` | the reference reactor, to copy |
 | `tgzr.edge.desktop`, `tgzr.edge.agent`, `tgzr.edge.home_manager` | the desktop window, the local agent, home management |
-| `tgzr.edge.nice_client` | the org client, and the app API, client API 3 (`tgzr.edge.nice_client.apps`, `.plugins`, `.context`, `.host`, `.agent`) |
+| `tgzr.edge.nice_client` | the org client, and the app API, client API 4 (`tgzr.edge.nice_client.apps`, `.plugins`, `.context`, `.host`, `.agent`) |
 | `tgzr.edge.nice_apps.example` | the reference NiceApp, to copy |
 | `tgzr.edge.nice_apps.example_motd`, `..._motd_emoji`, `..._motd_widget` | services between NiceApps (D65): the MOTD service (contract + default implementation), an implementation replacing it, and a widget using it |
 | `tgzr.edge.nice_apps.orgs_connections` | the Orgs Connections NiceApp: the home's orgs, opening, signing in to and adding them through the agent, for clients without a rail |

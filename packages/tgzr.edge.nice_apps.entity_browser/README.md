@@ -1,6 +1,6 @@
 # tgzr.edge.nice_apps.entity_browser
 
-A NiceApp (client API 3) to browse the org's entities in columns, like a file
+A NiceApp (client API 4) to browse the org's entities in columns, like a file
 browser's column view: the root entities, then the children of the one you
 click, and so on. A top bar has the display options, the selected entity's path
 and a search field; a right pane shows the selected entity's details, with

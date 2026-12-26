@@ -1,6 +1,6 @@
 # tgzr.edge.nice_apps.discover
 
-**Discover TGZR**: interactive story decks that present TGZR. A NiceApp (client API 3), and
+**Discover TGZR**: interactive story decks that present TGZR. A NiceApp (client API 4), and
 also a standalone web page for people who have not installed TGZR yet.
 
 Each story is a slide deck: the stories page lists them (title, who it is for, how long), a

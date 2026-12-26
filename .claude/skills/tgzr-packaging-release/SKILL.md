@@ -24,7 +24,7 @@ hatch-vcs:
 name = "acme.tickets"
 dynamic = ["version"]
 requires-python = ">=3.12"
-dependencies = ["tgzr.orgs.contract>=0.302,<0.400"]   # a module: plus an [org] extra (below)
+dependencies = ["tgzr.orgs.contract>=0.400,<0.500"]   # a module: plus an [org] extra (below)
 
 [build-system]
 requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
@@ -65,10 +65,10 @@ A module package has two installs (the `tgzr-org-module` skill shows the code):
 ```toml
 [project]
 name = "acme.tickets"
-dependencies = ["tgzr.orgs.contract>=3,<4"]       # base install: contract.py only
+dependencies = ["tgzr.orgs.contract>=0.400,<0.500"]       # base install: contract.py only
 
 [project.optional-dependencies]
-org = ["tgzr.orgs.org>=3,<4"]                      # what server.py needs
+org = ["tgzr.orgs.org>=0.400,<0.500"]                      # what server.py needs
 
 [project.entry-points."tgzr.orgs.modules"]
 tickets = "acme_tickets.server:module"
@@ -97,12 +97,12 @@ tickets = "acme_tickets.server:module"
 ## Versions
 
 Use semantic versions. Compatibility is declared in both directions:
-- A module declares the org module API it supports: `Module(org_api=">=2,<3")` (module API 2).
-- A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=4,<5")` (client API 3).
+- A module declares the org module API it supports: `Module(org_api=">=3,<4")` (module API 3).
+- A NiceApp declares the client API it supports: `NiceApp(..., client_api=">=4,<5")` (client API 4).
 - Dependencies on tgzr packages use ranges: a lower bound on the features
-  you use and an upper bound on the next series (`tgzr.orgs.org>=0.302,<0.400`).
+  you use and an upper bound on the next series (`tgzr.orgs.org>=0.400,<0.500`).
   Platform releases follow the package index's numbering: V1 `0.1xx`, V2 `0.2xx`,
-  V3 `0.3xx` (V3-D39). Every platform package shares one version number, so the
+  V3 `0.3xx`, then `0.4xx` since the fresh start of 0.400 (V3-D39). Every platform package shares one version number, so the
   same range works for each tgzr package you depend on.
 - The module API and client API versions above are separate from package
   versions: they change only when that contract changes, so a new platform
@@ -229,7 +229,7 @@ uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]  # ini
 
 **How a platform release is made** (by hand, not by CI):
 1. `git tag -a v<version>` on the release commit (versions follow the index:
-   V3 is `0.3xx`, for example `0.300`).
+   `0.4xx`, for example `0.400`).
 2. `uv run python tools/release.py build --version <version> --out <dir>`.
 3. Upload the wheels with twine to `https://pi.public.tgzr.net/tgzr/beta/`
    (https; the password from the owner's token file through `TWINE_PASSWORD`,

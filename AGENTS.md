@@ -17,7 +17,7 @@ uv run tgzr.tools.devops ci all                     # every check below, in orde
 uvx ruff check && uvx ruff format --check            # lint (`ci lint`)
 uv run pyright                                       # types (`ci types`)
 uv run python tools/release.py check                 # workspace consistency (sources, sibling pins)
-uv run python tools/release.py build --version 0.303 --out <dir>   # lockstep release build (V3: 0.3xx), nothing uploaded
+uv run python tools/release.py build --version 0.400 --out <dir>   # lockstep release build (0.4xx), nothing uploaded
 uv run python tools/check_links.py                   # Markdown links (`ci docs`)
 uv run tgzr.tools.devops skills check                # skills: frontmatter, links, imports
 uv run tgzr.tools.devops skills sync --project-dir . # re-sync .claude/skills and .agents/skills

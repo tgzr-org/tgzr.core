@@ -104,7 +104,7 @@ def first_package(s: SlideContext) -> None:
             "**NiceApp**: pages and widgets in the desktop client",
             "A normal uv project, named after your organization",
             "The TGZR package index, then the platform packages",
-            "Ranges on the platform: `>=0.3NN,<0.400`",
+            "Ranges on the platform: `>=0.4NN,<0.500`",
         ],
         """
 uv init --lib --name acme.tickets acme-tickets
@@ -138,8 +138,8 @@ are not on PyPI. Then the dependencies of your kind: `tgzr.orgs.contract` plus `
 the `[org]` extra for a module, `tgzr.orgs.reactors.sdk` for a reactor, `tgzr.edge.nice_client`
 as a dev dependency for a NiceApp (the client provides it at runtime).
 
-**Versions.** All platform packages share one version, and V3 releases are `0.3xx`: give each
-tgzr dependency an upper bound on the next series (`>=0.302,<0.400`). Your package has its own
+**Versions.** All platform packages share one version, and releases are now `0.4xx`: give each
+tgzr dependency an upper bound on the next series (`>=0.400,<0.500`). Your package has its own
 version, from your own git tags.
 
 Then `skills sync`, and ask your agent to read the skill for your kind of package.

@@ -205,7 +205,7 @@ The client in three rings, one per step.
    queries, one event stream for every app, V3-D45); `app.context.agent` and the **Host** service
    reach the computer: the agent, notifications, the rail's badge, file pickers.
 
-All of this is **client API 3** (V3-D23), version 3.2 today: what an app may use, and what the
+All of this is **client API 4** (V3-D23, V3-D85): what an app may use, and what the
 client checks before loading it.
 """
 
@@ -314,8 +314,8 @@ The smallest app the client accepts: one module and one entry point.
 
 - **`NiceApp(name, ...)`**: the name is in its URLs and widget ids (lowercase letters, digits,
   `_` or `-`). `title`, `description` and `icon` (a Material icon name) are what members see.
-  `client_api` is a version range: `">=3,<4"` accepts every client API 3; an app using settings
-  declares `">=3.1,<4"`, one using actions `">=3.2,<4"`.
+  `client_api` is a version range: `">=4,<5"` accepts every client API 4; an app using something
+  added in 4.1 would declare `">=4.1,<5"`.
 - **`AppPlugin`**: the entry point's target, built without arguments; `get_app()` returns the app.
 - **`@app.page("/", title="Notes")`**: a page at `/apps/notes`; pages may be sync or async, and
   take path parameters (`/items/{item_id}`). Titled pages without parameters fill the left drawer

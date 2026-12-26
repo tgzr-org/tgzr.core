@@ -1,6 +1,6 @@
 # tgzr.edge.nice_client
 
-The TGZR org client: one org's NiceGUI UI and its NiceApps, **client API 3**.
+The TGZR org client: one org's NiceGUI UI and its NiceApps, **client API 4**.
 The local agent (`tgzr.edge.agent`) starts one client per org, in the org's
 UI environment (a lock-hash environment), and the TGZR desktop shows it.
 

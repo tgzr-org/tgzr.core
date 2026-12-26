@@ -116,7 +116,7 @@ review = EntityCollectionType[Review, ReviewItem]("dailies.review", title="Revie
 # server.py
 module = Module(
     ...,
-    org_api=">=2.3,<3",
+    org_api=">=3,<4",
     requires=("entity_collections",),
     contributes={"entity_collections.types": [contract.review]},
 )

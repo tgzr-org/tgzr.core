@@ -70,7 +70,7 @@ module = Module(
     namespace="dailies",
     version=__version__,
     publisher="acme",
-    org_api=">=2.3,<3",
+    org_api=">=3,<4",
     requires=("entity_collections",),
     contributes={"entity_collections.types": [contract.review]},
 )

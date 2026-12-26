@@ -62,7 +62,7 @@ module = Module(
     namespace="storage_github",
     version=__version__,
     publisher="platform",
-    org_api=">=2.1,<3",
+    org_api=">=3,<4",
     requires=("storage",),
     contributes={"storage.types": [StorageTypeProvider(GITHUB, issue)]},
     edge_requirements=lambda edge: ["tgzr.edge.storage.github"] if edge.client_name == "tgzr.edge.nice_client" else [],

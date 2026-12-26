@@ -721,7 +721,7 @@ def releases(s: SlideContext) -> None:
         [
             "One uv workspace: every platform package in `packages/`",
             "One tag `vX.Y.Z` releases all of them (V3-D3)",
-            "Versions from the tag (hatch-vcs); V3 is `0.3xx`",
+            "Versions from the tag (hatch-vcs); V3 is `0.4xx` since 0.400",
             "Siblings pinned `==X.Y.Z` at build time",
             "Checks run on your own machine (V3-D46)",
             "GitHub Actions only build the executables and the image",
@@ -748,8 +748,8 @@ NOTES_RELEASES = """
 **One repository, one version (V3-D1, V3-D3).** `tgzr.core` is a uv workspace with every platform
 package under `packages/`. In the repository, packages name their `tgzr.*` siblings without a
 version. Each takes its version from the repository's git tag with hatch-vcs. V3 releases are
-numbered `0.3xx` (V3-D39), so third-party packages depend on ranges such as
-`tgzr.orgs.contract>=0.302,<0.400`.
+numbered `0.4xx` since 0.400 (V3-D39), so third-party packages depend on ranges such as
+`tgzr.orgs.contract>=0.400,<0.500`.
 
 **`tools/release.py`.** `check` verifies the workspace: one `{ workspace = true }` source per
 member, siblings named without a version, versions from the tag. `fix` rewrites what can be fixed

@@ -607,7 +607,7 @@ groups or relations: each org grants them its own way.
 wheel and shows what the hub will show. Write for users, not developers: no
 package names or API words in the title, tagline or provides.
 
-## The context, the Host service and the agent (client API 3)
+## The context, the Host service and the agent
 
 The user picks a **context**: an entity of the org (a project, a shot, a task... only those
 they can view), on Manage's Context page or with the entity browser's action ("Make current"), kept in

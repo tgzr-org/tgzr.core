@@ -14,7 +14,7 @@ click on the org opens it (no Open button), and a ⋮ menu: **Open in new window
 the agent cannot read its keyring), **Stop** (a running client, not this one); and a
 form to add an org.
 
-Everything goes through the local agent's API (client API 3,
+Everything goes through the local agent's API (client API 4,
 `app.context.agent`). The app never starts a launcher subprocess and never
 reads a process's output.
 

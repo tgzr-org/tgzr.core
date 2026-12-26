@@ -26,7 +26,7 @@ by the `image` workflow:
 docker volume create acme-org
 docker run -d --name acme-org --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v acme-org:/org \
-  -e TGZR_ORG_NAME="Acme" -e TGZR_ORG_INIT_ARGS="--admin-ui" ghcr.io/tgzr-org/tgzr-org:0.300
+  -e TGZR_ORG_NAME="Acme" -e TGZR_ORG_INIT_ARGS="--admin-ui" ghcr.io/tgzr-org/tgzr-org:0.400
 ```
 
 **Building it yourself.** `deploy/Dockerfile` installs a released `tgzr.orgs.org` from
@@ -39,14 +39,14 @@ comes from PyPI). Build it with `deploy/` as the context. Build arguments:
 The org project the image creates uses that index as its only index, and is
 pinned to the image's version (`init --org-index … --org-version …`).
 
-From a tgzr.core checkout, `tgzr.tools.devops image build --version 0.327` does this build
+From a tgzr.core checkout, `tgzr.tools.devops image build --version 0.400` does this build
 with the release's tags and labels (`--latest`, `--push` to publish to ghcr.io after
 `docker login ghcr.io`), and `tgzr.tools.devops image smoke --image <name> --module-from-index`
 checks an image: init, a module install, migrate, run and `/health` in a fresh volume.
 By hand:
 
 ```sh
-docker build -t tgzr.orgs.org --build-arg TGZR_ORG_VERSION=0.300 deploy/
+docker build -t tgzr.orgs.org --build-arg TGZR_ORG_VERSION=0.400 deploy/
 docker volume create acme-org
 docker run -d --name acme-org --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v acme-org:/org \
@@ -101,7 +101,7 @@ Deploy the published image: nothing is built on the CapRover server.
 4. **Deploy** the image of the version you want:
 
    ```sh
-   caprover deploy -i ghcr.io/tgzr-org/tgzr-org:0.300      # asks for the server and the app, or use -u/-a/-p
+   caprover deploy -i ghcr.io/tgzr-org/tgzr-org:0.400      # asks for the server and the app, or use -u/-a/-p
    ```
 
    Or, in the app's **Deployment** tab, "Deploy via ImageName" with the same name. The first start installs the org's environment into the volume before it answers, so it takes a minute or two.
@@ -109,7 +109,7 @@ Deploy the published image: nothing is built on the CapRover server.
 Notes:
 - **Pin a version.** Deploy `:<version>`, not `:latest`, so an org changes version only when you deploy another tag.
 - **Upgrading.** Deploy the next version's image. The container upgrades the org on start (§8). Take a backup first.
-- **V2 orgs are not upgraded to V3.** V3 orgs start fresh (V3-D2): deploy V3 as a new app, or on a new persistent directory. Never deploy a V3 image (0.3xx) on a V2 org's volume.
+- **V2 orgs are not upgraded to V3.** V3 orgs start fresh (V3-D2): deploy V3 as a new app, or on a new persistent directory. Never deploy a V3 image (0.3xx, 0.4xx) on a V2 org's volume.
 - **Settings.** `TGZR_ORG_*` variables override the project's `.env`. Prefer setting them in CapRover over editing `/org/.env`.
 - **Commands** (modules, backups, members): use the admin UI, or on the host run `docker exec -it $(docker ps -q -f name=srv-captain--<app>) tgzr-org-entrypoint modules list` (any `tgzr.orgs.org` command).
 - **Backups.** Back up the `captain--<label>` volume, and run `tgzr.orgs.org backup` on a schedule (§7).
@@ -130,7 +130,7 @@ and `tgzr.orgs.connect`; add modules with `tgzr.orgs.org modules install`.
 
 ```sh
 uvx --index-url https://pi.public.tgzr.net/tgzr/beta tgzr.orgs.org init /srv/acme-org \
-  --organization "Acme" --org-index https://pi.public.tgzr.net/tgzr/beta --org-version 0.300
+  --organization "Acme" --org-index https://pi.public.tgzr.net/tgzr/beta --org-version 0.400
 cd /srv/acme-org
 uv run tgzr.orgs.org migrate
 uv run tgzr.orgs.org run            # put it under systemd, see below

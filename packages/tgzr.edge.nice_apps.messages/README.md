@@ -1,6 +1,6 @@
 # tgzr.edge.nice_apps.messages
 
-A NiceApp (client API 3) for the org's [messages module](../tgzr.orgs.modules.messages)
+A NiceApp (client API 4) for the org's [messages module](../tgzr.orgs.modules.messages)
 (V3-D45). The module deploys it to every member (`edge_requirements`).
 
 - **Inbox** (`/apps/messages`): the list on the left, the selected message on the right
