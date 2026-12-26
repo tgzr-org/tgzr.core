@@ -792,7 +792,6 @@ class ShellView:
             with self.user_card, ui.card().classes("gap-1 p-4 min-w-[16rem]"):
                 if profile is not None:
                     ui.label(name).classes("text-lg").mark("display-name")
-                    ui.label(profile.subject).classes("text-sm opacity-70").mark("whoami")
                     ui.label(f"Groups: {', '.join(profile.groups) or 'none'}").classes("text-sm").mark("user-groups")
                 ui.label(f"{org['organization']} ({org['url']})").classes("text-sm opacity-70")
                 ui.separator()
