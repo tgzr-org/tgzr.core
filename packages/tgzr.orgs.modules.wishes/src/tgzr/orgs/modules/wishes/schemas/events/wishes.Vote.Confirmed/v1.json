@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "title": "Amount",
+      "type": "integer"
+    },
+    "member": {
+      "title": "Member",
+      "type": "string"
+    },
+    "wish_id": {
+      "title": "Wish Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "wish_id",
+    "member",
+    "amount"
+  ],
+  "title": "VoteConfirmed",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Vote.Confirmed",
+  "x-tgzr-schema-version": 1
+}

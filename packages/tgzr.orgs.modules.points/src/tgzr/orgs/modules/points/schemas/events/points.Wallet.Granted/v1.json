@@ -1,0 +1,51 @@
+{
+  "additionalProperties": false,
+  "description": "Points added to a wallet: earned under a rule (``rule``, with what it remembers in\n``state``), or given by an issuer (``reason``).",
+  "properties": {
+    "amount": {
+      "title": "Amount",
+      "type": "integer"
+    },
+    "kind": {
+      "title": "Kind",
+      "type": "string"
+    },
+    "owner": {
+      "title": "Owner",
+      "type": "string"
+    },
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    },
+    "rule": {
+      "default": "",
+      "title": "Rule",
+      "type": "string"
+    },
+    "state": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "title": "State",
+      "type": "object"
+    }
+  },
+  "required": [
+    "owner",
+    "kind",
+    "amount"
+  ],
+  "title": "WalletGranted",
+  "type": "object",
+  "x-tgzr-event-type": "points.Wallet.Granted",
+  "x-tgzr-schema-version": 1
+}

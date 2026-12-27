@@ -79,6 +79,7 @@ members = ["packages/*"]
 "tgzr.orgs.connect" = {workspace = true}
 "tgzr.orgs.contract" = {workspace = true}
 "tgzr.orgs.eventstore" = {workspace = true}
+"tgzr.orgs.modules.boosts" = {workspace = true}
 "tgzr.orgs.modules.community" = {workspace = true}
 "tgzr.orgs.modules.directory" = {workspace = true}
 "tgzr.orgs.modules.entity_collections" = {workspace = true}
@@ -87,12 +88,15 @@ members = ["packages/*"]
 "tgzr.orgs.modules.naming" = {workspace = true}
 "tgzr.orgs.modules.naming_typed" = {workspace = true}
 "tgzr.orgs.modules.native_apps" = {workspace = true}
+"tgzr.orgs.modules.points" = {workspace = true}
+"tgzr.orgs.modules.points_client" = {workspace = true}
 "tgzr.orgs.modules.status" = {workspace = true}
 "tgzr.orgs.modules.storage" = {workspace = true}
 "tgzr.orgs.modules.storage_ftp" = {workspace = true}
 "tgzr.orgs.modules.storage_s3" = {workspace = true}
 "tgzr.orgs.modules.talky" = {workspace = true}
 "tgzr.orgs.modules.tasks" = {workspace = true}
+"tgzr.orgs.modules.wishes" = {workspace = true}
 "tgzr.orgs.org" = {workspace = true}
 "tgzr.orgs.reactors.example" = {workspace = true}
 "tgzr.orgs.reactors.sdk" = {workspace = true}

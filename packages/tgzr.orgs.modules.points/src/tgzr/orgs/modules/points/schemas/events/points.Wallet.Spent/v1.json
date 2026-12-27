@@ -1,0 +1,41 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "title": "Amount",
+      "type": "integer"
+    },
+    "app": {
+      "title": "App",
+      "type": "string"
+    },
+    "kind": {
+      "title": "Kind",
+      "type": "string"
+    },
+    "org": {
+      "title": "Org",
+      "type": "string"
+    },
+    "owner": {
+      "title": "Owner",
+      "type": "string"
+    },
+    "reference": {
+      "title": "Reference",
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner",
+    "kind",
+    "amount",
+    "org",
+    "app",
+    "reference"
+  ],
+  "title": "WalletSpent",
+  "type": "object",
+  "x-tgzr-event-type": "points.Wallet.Spent",
+  "x-tgzr-schema-version": 1
+}

@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "WishlistOpened",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Wishlist.Opened",
+  "x-tgzr-schema-version": 1
+}

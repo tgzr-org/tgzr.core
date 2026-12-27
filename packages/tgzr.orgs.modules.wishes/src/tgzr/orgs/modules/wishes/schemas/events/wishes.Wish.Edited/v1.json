@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "title": "Body",
+      "type": "string"
+    },
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "body",
+    "by"
+  ],
+  "title": "WishEdited",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Wish.Edited",
+  "x-tgzr-schema-version": 1
+}

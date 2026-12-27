@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "A duplicate: its votes count for ``into`` from now on.",
+  "properties": {
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "into": {
+      "title": "Into",
+      "type": "string"
+    }
+  },
+  "required": [
+    "into",
+    "by"
+  ],
+  "title": "WishMerged",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Wish.Merged",
+  "x-tgzr-schema-version": 1
+}

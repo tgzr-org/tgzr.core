@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "description": "The wish has its entity: it can be discussed.",
+  "properties": {
+    "entity_id": {
+      "title": "Entity Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "entity_id"
+  ],
+  "title": "WishPlaced",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Wish.Placed",
+  "x-tgzr-schema-version": 1
+}

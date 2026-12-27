@@ -52,6 +52,7 @@ members = [
     "tgzr-orgs-connect",
     "tgzr-orgs-contract",
     "tgzr-orgs-eventstore",
+    "tgzr-orgs-modules-boosts",
     "tgzr-orgs-modules-community",
     "tgzr-orgs-modules-directory",
     "tgzr-orgs-modules-entity-collections",
@@ -60,12 +61,15 @@ members = [
     "tgzr-orgs-modules-naming",
     "tgzr-orgs-modules-naming-typed",
     "tgzr-orgs-modules-native-apps",
+    "tgzr-orgs-modules-points",
+    "tgzr-orgs-modules-points-client",
     "tgzr-orgs-modules-status",
     "tgzr-orgs-modules-storage",
     "tgzr-orgs-modules-storage-ftp",
     "tgzr-orgs-modules-storage-s3",
     "tgzr-orgs-modules-talky",
     "tgzr-orgs-modules-tasks",
+    "tgzr-orgs-modules-wishes",
     "tgzr-orgs-org",
     "tgzr-orgs-reactors-example",
     "tgzr-orgs-reactors-sdk",
@@ -4056,6 +4060,29 @@ requires-dist = [
 provides-extras = ["postgres"]
 
 [[package]]
+name = "tgzr-orgs-modules-boosts"
+source = { editable = "packages/tgzr.orgs.modules.boosts" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+    { name = "tgzr-orgs-modules-points" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-modules-points", extra = ["org"] },
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-modules-points", editable = "packages/tgzr.orgs.modules.points" },
+    { name = "tgzr-orgs-modules-points", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.points" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
 name = "tgzr-orgs-modules-community"
 source = { editable = "packages/tgzr.orgs.modules.community" }
 dependencies = [
@@ -4216,6 +4243,48 @@ requires-dist = [
 provides-extras = ["org"]
 
 [[package]]
+name = "tgzr-orgs-modules-points"
+source = { editable = "packages/tgzr.orgs.modules.points" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-modules-points-client", extra = ["org"] },
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-modules-points-client", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.points_client" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-points-client"
+source = { editable = "packages/tgzr.orgs.modules.points_client" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+    { name = "tgzr-orgs-modules-points" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-modules-points", editable = "packages/tgzr.orgs.modules.points" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
 name = "tgzr-orgs-modules-status"
 source = { editable = "packages/tgzr.orgs.modules.status" }
 dependencies = [
@@ -4331,6 +4400,31 @@ requires-dist = [
     { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
     { name = "tgzr-orgs-modules-directory", editable = "packages/tgzr.orgs.modules.directory" },
     { name = "tgzr-orgs-modules-directory", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.directory" },
+    { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
+]
+provides-extras = ["org"]
+
+[[package]]
+name = "tgzr-orgs-modules-wishes"
+source = { editable = "packages/tgzr.orgs.modules.wishes" }
+dependencies = [
+    { name = "tgzr-orgs-contract" },
+    { name = "tgzr-orgs-modules-points-client" },
+]
+
+[package.optional-dependencies]
+org = [
+    { name = "tgzr-orgs-modules-points-client", extra = ["org"] },
+    { name = "tgzr-orgs-modules-talky", extra = ["org"] },
+    { name = "tgzr-orgs-org" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
+    { name = "tgzr-orgs-modules-points-client", editable = "packages/tgzr.orgs.modules.points_client" },
+    { name = "tgzr-orgs-modules-points-client", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.points_client" },
+    { name = "tgzr-orgs-modules-talky", extras = ["org"], marker = "extra == 'org'", editable = "packages/tgzr.orgs.modules.talky" },
     { name = "tgzr-orgs-org", marker = "extra == 'org'", editable = "packages/tgzr.orgs.org" },
 ]
 provides-extras = ["org"]

@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "by"
+  ],
+  "title": "WishStatusChanged",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Wish.StatusChanged",
+  "x-tgzr-schema-version": 1
+}

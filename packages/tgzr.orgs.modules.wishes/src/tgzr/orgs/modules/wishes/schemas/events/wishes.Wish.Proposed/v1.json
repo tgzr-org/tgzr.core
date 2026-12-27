@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "author": {
+      "title": "Author",
+      "type": "string"
+    },
+    "body": {
+      "title": "Body",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "body",
+    "author"
+  ],
+  "title": "WishProposed",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Wish.Proposed",
+  "x-tgzr-schema-version": 1
+}

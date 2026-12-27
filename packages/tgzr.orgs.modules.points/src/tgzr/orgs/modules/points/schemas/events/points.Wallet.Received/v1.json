@@ -1,0 +1,47 @@
+{
+  "additionalProperties": false,
+  "description": "A gift arrived: ``amount`` of ``kind`` turned into ``got`` of ``got_kind``; what is too\nlittle to give one more (``rest``, of ``kind``) waits for the next gift.",
+  "properties": {
+    "amount": {
+      "title": "Amount",
+      "type": "integer"
+    },
+    "got": {
+      "title": "Got",
+      "type": "integer"
+    },
+    "got_kind": {
+      "title": "Got Kind",
+      "type": "string"
+    },
+    "kind": {
+      "title": "Kind",
+      "type": "string"
+    },
+    "owner": {
+      "title": "Owner",
+      "type": "string"
+    },
+    "rest": {
+      "title": "Rest",
+      "type": "integer"
+    },
+    "sender": {
+      "title": "Sender",
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner",
+    "sender",
+    "kind",
+    "amount",
+    "got_kind",
+    "got",
+    "rest"
+  ],
+  "title": "WalletReceived",
+  "type": "object",
+  "x-tgzr-event-type": "points.Wallet.Received",
+  "x-tgzr-schema-version": 1
+}

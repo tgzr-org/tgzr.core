@@ -191,6 +191,12 @@ class ModuleContext:
         """This org's public URL: how other orgs name it."""
         return self._org.links.own_url
 
+    @property
+    def issuer(self) -> str:
+        """Where this org's people sign in: the start of their ``<issuer>|<subject>``. Orgs of
+        different issuers cannot be linked."""
+        return str(self._org.settings.oidc_issuer)
+
     def linked_orgs(self) -> dict[str, str]:
         """The orgs this org has an established link with: their URL and name."""
         return {r.peer_url.rstrip("/"): r.peer_name for r in self._org.link_book.all() if r.state == "established"}

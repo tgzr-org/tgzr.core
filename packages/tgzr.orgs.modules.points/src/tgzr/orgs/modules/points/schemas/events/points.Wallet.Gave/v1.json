@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "title": "Amount",
+      "type": "integer"
+    },
+    "kind": {
+      "title": "Kind",
+      "type": "string"
+    },
+    "owner": {
+      "title": "Owner",
+      "type": "string"
+    },
+    "to": {
+      "title": "To",
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner",
+    "kind",
+    "amount",
+    "to"
+  ],
+  "title": "WalletGave",
+  "type": "object",
+  "x-tgzr-event-type": "points.Wallet.Gave",
+  "x-tgzr-schema-version": 1
+}
