@@ -412,11 +412,11 @@ async def test_modules_page_requests_an_install(env, monkeypatch):
     await env.user.open("/adminui/modules")
     await env.user.should_see(marker="install", retries=20)
     await env.user.should_not_see(marker="unsupervised")
-    env.user.find(marker="install-requirement").type("acme.notes>=1")
+    env.user.find(marker="install-requirement").type("acme.notes>=1, acme.wiki")
     env.user.find(marker="install-button").click()
     ops = ModuleOps(env.org.settings.project_dir)
     await _until(lambda: ops.pending() is not None, timeout=5)  # the org's reaction wrote it
-    assert ops.pending().requirement == "acme.notes>=1" and signals == ["usr1"]
+    assert ops.pending().requirement == "acme.notes>=1\nacme.wiki" and signals == ["usr1"]
     await env.user.should_see(marker="pending", retries=50)
     # A second request is refused while the first is pending.
     env.user.find(marker="install-requirement").type("acme.other")

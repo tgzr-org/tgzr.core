@@ -329,6 +329,7 @@ Signing in uses the authorization code flow with PKCE. Tokens stay on the server
 ```sh
 tgzr.orgs.org modules list
 tgzr.orgs.org modules install tgzr.orgs.modules.tasks            # resolves from your configured indexes
+tgzr.orgs.org modules install tgzr.orgs.modules.messages tgzr.orgs.modules.talky   # together: one backup, all or nothing
 tgzr.orgs.org modules install --upgrade tgzr.orgs.modules.tasks
 tgzr.orgs.org modules uninstall tasks               # drops its tables; its events stay in the log
 ```
@@ -343,7 +344,7 @@ If any step fails, `pyproject.toml` and `uv.lock` are restored. **Downgrades are
 
 ### From the admin UI or the API
 
-The admin UI's **Modules** page (permission `org:modules:admin`) lists the installed modules with their details, checks each module's index for a newer version, and installs (a requirement, like the CLI), upgrades and uninstalls modules. The same request is `POST /aggregates/org.ModuleChange/commands/request` with `{"op": "install", "requirement": "…"}`, `{"op": "upgrade", "namespace": "…", "version": "…"}` or `{"op": "uninstall", "namespace": "…"}`. `GET /admin/modules/changes` shows the pending change and the latest results, and `GET /admin/modules/updates` shows the available updates.
+The admin UI's **Modules** page (permission `org:modules:admin`) lists the installed modules with their details, checks each module's index for a newer version, and installs (one or several requirements, separated by spaces or commas, with one backup and one restart), upgrades and uninstalls modules. The same request is `POST /aggregates/org.ModuleChange/commands/request` with `{"op": "install", "requirement": "…"}`, `{"op": "upgrade", "namespace": "…", "version": "…"}` or `{"op": "uninstall", "namespace": "…"}`. `GET /admin/modules/changes` shows the pending change and the latest results, and `GET /admin/modules/updates` shows the available updates.
 
 A running org cannot change its own modules, so `tgzr.orgs.org run` runs the org under a small **supervisor** process. When a change is requested, the org writes it to `.tgzr/module-op.json` in the project and signals the supervisor. The supervisor then:
 1. Stops the org. **The org is unavailable** until step 3.

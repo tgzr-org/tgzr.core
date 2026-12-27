@@ -68,7 +68,7 @@ from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN, ModuleChang
 from tgzr.orgs.org.builtin.publisher_policy import PERM_POLICY_ADMIN as PERM_PUBLISHERS_ADMIN
 from tgzr.orgs.org.builtin.secrets import PERM_ADMIN as PERM_SECRETS_ADMIN
 from tgzr.orgs.org.members import PERM_MEMBERS_ADMIN
-from tgzr.orgs.org.module_ops import ModuleOps, OpResult, supervisor_pid
+from tgzr.orgs.org.module_ops import ModuleOps, OpResult, split_requirements, supervisor_pid
 from tgzr.orgs.org.modules.api import CommandRejected
 from tgzr.orgs.org.modules.catalog import UpdateChecker, UpdateInfo
 from tgzr.orgs.org.settings import OIDC_SCOPES
@@ -1743,7 +1743,8 @@ def _distribution_version(dist: str | None) -> str:
 
 def _result_card(r: OpResult) -> None:
     req = r.request
-    what = f"{req.get('op')} {req.get('requirement') or req.get('namespace') or ''}".strip()
+    target = ", ".join(split_requirements(req.get("requirement") or "")) or req.get("namespace") or ""
+    what = f"{req.get('op')} {target}".strip()
     ok_cls = "bg-green-100 dark:bg-green-900" if r.ok else "bg-red-100 dark:bg-red-900"
     with ui.card().classes(f"w-full {ok_cls}").mark("last-result"):
         ui.label(f"Last change: {what}: {'done' if r.ok else 'failed'}").classes("font-medium").mark(
@@ -2061,10 +2062,13 @@ async def modules() -> None:
         edge_btn.on_click(check_edge)
 
     with ui.card().classes("w-full mt-4").mark("install"):
-        ui.label("Install a module").classes("text-lg")
+        ui.label("Install modules").classes("text-lg")
         with ui.row().classes("w-full items-end gap-4 no-wrap"):
             req = (
-                ui.input("Requirement", placeholder="e.g. tgzr.orgs.modules.tasks or tgzr.orgs.modules.tasks>=1.2")
+                ui.input(
+                    "Requirements",
+                    placeholder="one or several, e.g. tgzr.orgs.modules.tasks tgzr.orgs.modules.talky>=1.2",
+                )
                 .classes("grow")
                 .mark("install-requirement")
             )
@@ -2087,6 +2091,10 @@ async def modules() -> None:
             ui.button("Install", icon="download", on_click=install).props("" if supervised else "disable").mark(
                 "install-button"
             )
+        ui.label(
+            "Separate several modules with spaces or commas: they are installed together, with one backup and "
+            "one restart. If one cannot be installed, none is."
+        ).classes("text-xs opacity-70")
         if n.settings.allow_local_modules:
             ui.label("allow_local_modules is on: a local path is accepted (installed editable).").classes(
                 "text-xs opacity-70"

@@ -27,7 +27,7 @@ from tgzr.orgs.contract.builtins import org as contract
 from tgzr.orgs.contract.builtins.org import CompleteModuleChange, RequestModuleChange
 from tgzr.orgs.org.auth import system_principal
 from tgzr.orgs.org.builtin.org_module import module
-from tgzr.orgs.org.module_ops import ModuleOp, ModuleOps, notify_supervisor, supervisor_pid
+from tgzr.orgs.org.module_ops import ModuleOp, ModuleOps, notify_supervisor, split_requirements, supervisor_pid
 from tgzr.orgs.org.modules import (
     CommandCtx,
     CommandRejected,
@@ -122,24 +122,29 @@ def _installed_distribution(org: Org, requirement: str) -> str | None:
 
 
 def _install(org: Org, p: RequestModuleChange) -> ModuleChange:
+    from tgzr.orgs.org.installer import is_local
+
     s = org.settings
-    req = (p.requirement or "").strip()
-    if not req:
+    reqs = split_requirements(p.requirement or "")
+    if not reqs:
         raise CommandRejected("install needs a requirement")
-    if Path(req).expanduser().exists() or "://" in req or req.startswith((".", "/", "~")):
-        if not s.allow_local_modules:
-            raise CommandRejected("paths and URLs are only allowed with allow_local_modules (development)")
-    else:
+    for req in reqs:
+        if Path(req).expanduser().exists() or "://" in req or req.startswith((".", "/", "~")):
+            if not s.allow_local_modules:
+                raise CommandRejected("paths and URLs are only allowed with allow_local_modules (development)")
+            continue
         try:
             Requirement(req)
         except InvalidRequirement as e:
             raise CommandRejected(f"invalid requirement: {e}") from None
         if ns := _installed_distribution(org, req):
-            raise CommandRejected(f"already installed as module {ns!r}: upgrade it instead")
+            raise CommandRejected(f"{req} is already installed as module {ns!r}: upgrade it instead")
+    if len({is_local(r) for r in reqs}) > 1:
+        raise CommandRejected("install local folders and packages from an index separately")
     index = (p.index or "").strip() or None
     if index and _norm(index) not in {_norm(u) for u in s.trusted_indexes()}:
         raise CommandRejected("the index must be one of the trusted publishers' indexes (trusted_publishers)")
-    return ModuleChange(op="install", requirement=req, namespace=None, distribution=None, index=index)
+    return ModuleChange(op="install", requirement="\n".join(reqs), namespace=None, distribution=None, index=index)
 
 
 def _installed(org: Org, namespace: str | None):

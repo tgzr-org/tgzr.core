@@ -544,15 +544,15 @@ def modules_check() -> None:
 
 
 @modules.command("install")
-@click.argument("requirement")
-@click.option("--upgrade", is_flag=True, help="Upgrade an installed module.")
-@click.option("--index", default=None, help="Package index URL for this requirement.")
-def modules_install(requirement: str, upgrade: bool, index: str | None) -> None:
-    """Install or upgrade a module (backup, resolve, check, migrate)."""
+@click.argument("requirements", nargs=-1, required=True)
+@click.option("--upgrade", is_flag=True, help="Upgrade installed modules.")
+@click.option("--index", default=None, help="Package index URL for these requirements.")
+def modules_install(requirements: tuple[str, ...], upgrade: bool, index: str | None) -> None:
+    """Install or upgrade one or several modules, together (backup, resolve, check, migrate)."""
     from tgzr.orgs.org.installer import InstallError, install
 
     try:
-        report = install(_settings(), requirement, upgrade=upgrade, index=index)
+        report = install(_settings(), requirements, upgrade=upgrade, index=index)
     except InstallError as e:
         raise click.ClickException(str(e)) from e
     for line in report.log:

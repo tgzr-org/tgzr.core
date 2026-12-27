@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import tempfile
 from dataclasses import asdict, dataclass, field
@@ -39,6 +40,34 @@ HISTORY_FILE = "module-ops.jsonl"
 Op = Literal["install", "upgrade", "uninstall", "pin"]
 
 
+# One requirement of a list: a name, its extras, its version specifiers (spaces allowed inside).
+_VERSION = r"(?:===|==|~=|!=|<=|>=|<|>)\s*[^\s,;\[\]]+"
+_REQUIREMENT = re.compile(
+    rf"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\s*\[[^\]]*\])?(?:\s*{_VERSION}(?:\s*,\s*{_VERSION})*)?"
+)
+_SEPARATOR = re.compile(r"[\s,]*")
+
+
+def split_requirements(text: str) -> list[str]:
+    """The requirements in ``text``, separated by spaces, commas or lines: ``"a, b>=1,<2 c[x]"``
+    is ``a``, ``b>=1,<2`` and ``c[x]``. A line that is not such a list (a path, a URL, a marker)
+    is one requirement, checked by the caller."""
+    out: list[str] = []
+    for line in filter(None, (ln.strip().strip(",").strip() for ln in text.splitlines())):
+        found: list[str] = []
+        pos = 0
+        while pos < len(line):
+            m = _REQUIREMENT.match(line, pos)
+            end = m.end() if m else pos
+            if m is None or (end < len(line) and line[end] not in ", \t"):
+                found = [line]
+                break
+            found.append(m.group())
+            pos = _SEPARATOR.match(line, end).end()  # type: ignore[union-attr]
+        out += found
+    return list(dict.fromkeys(out))
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -46,7 +75,7 @@ def _now() -> str:
 @dataclass(frozen=True)
 class ModuleOp:
     """One requested change. ``requirement`` is what ``uv add`` gets (install
-    and upgrade); ``distribution`` is what ``uv remove`` gets (uninstall)."""
+    and upgrade; several, one per line, are installed together); ``distribution`` is what ``uv remove`` gets (uninstall)."""
 
     id: str
     op: Op
@@ -66,7 +95,7 @@ class ModuleOp:
             return f"uninstall {self.namespace} ({self.distribution})"
         if self.op == "pin":
             return "pin the modules to their publishers' main indexes"
-        return f"{self.op} {self.requirement}"
+        return f"{self.op} {', '.join(split_requirements(self.requirement or ''))}"
 
 
 @dataclass(frozen=True)
@@ -174,7 +203,7 @@ def apply(settings: OrgSettings, op: ModuleOp) -> OpResult:
         else:
             if not op.requirement:
                 raise InstallError(f"{op.op} needs a requirement")
-            report = install(settings, op.requirement, upgrade=op.op == "upgrade", index=op.index)
+            report = install(settings, split_requirements(op.requirement), upgrade=op.op == "upgrade", index=op.index)
     except InstallError as e:
         return OpResult(op.id, False, asdict(op), error=str(e), started_at=started)
     except Exception as e:  # never leave a request half-handled in the supervisor

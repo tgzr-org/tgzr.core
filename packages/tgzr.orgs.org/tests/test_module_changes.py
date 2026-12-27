@@ -17,7 +17,7 @@ from org_conftest import bearer, member_token, post_path
 from tgzr.orgs.org.auth import system_principal
 from tgzr.orgs.org.builtin import module_changes
 from tgzr.orgs.org.builtin.module_changes import ModuleChange, record_results
-from tgzr.orgs.org.module_ops import SUPERVISOR_ENV, ModuleOp, ModuleOps, OpResult
+from tgzr.orgs.org.module_ops import SUPERVISOR_ENV, ModuleOp, ModuleOps, OpResult, split_requirements
 from tgzr.orgs.org.modules import CommandRejected
 from tgzr.orgs.org.modules.loader import LoadedModule
 from tgzr.orgs.org.supervisor import Supervisor
@@ -79,6 +79,51 @@ def test_install_is_handed_to_the_supervisor_once(org, supervised):
         _request(org, op="install", requirement="other")
 
 
+def test_several_modules_are_one_change(org, supervised):
+    r = _request(org, op="install", requirement="acme.notes>=1.0,<2, acme.tickets[x, y]  acme.wiki")
+    org.catch_up()
+    op = _ops(org).pending()
+    assert op.id == r.aggregate_id and supervised == [WAKE]
+    assert split_requirements(op.requirement) == ["acme.notes>=1.0,<2", "acme.tickets[x, y]", "acme.wiki"]
+    assert op.describe() == "install acme.notes>=1.0,<2, acme.tickets[x, y], acme.wiki"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("", []),
+        (" , \n ", []),
+        ("a", ["a"]),
+        ("a b,c\nd", ["a", "b", "c", "d"]),
+        ("a, a", ["a"]),
+        ("a >= 1.2, < 2 b == 1.*", ["a >= 1.2, < 2", "b == 1.*"]),
+        ("a>=1 b ~=2.0", ["a>=1", "b ~=2.0"]),
+        ("a>=1; python_version < '3.13'\nb", ["a>=1; python_version < '3.13'", "b"]),
+        ("../acme tickets", ["../acme tickets"]),  # a path is a whole line
+        ("a @ https://x.example/a.whl", ["a @ https://x.example/a.whl"]),
+        ("not a requirement !", ["not a requirement !"]),  # refused by the caller, whole
+    ],
+)
+def test_split_requirements(text, expected):
+    assert split_requirements(text) == expected
+
+
+def test_the_supervisor_installs_several_modules_at_once(tmp_path, monkeypatch):
+    from tgzr.orgs.org import installer, module_ops
+    from tgzr.orgs.org.settings import OrgSettings
+
+    calls = []
+
+    def install(settings, requirements, **kw):
+        calls.append(requirements)
+        return installer.InstallReport()
+
+    monkeypatch.setattr(installer, "install", install)
+    settings = OrgSettings(name="Acme", project_dir=tmp_path)
+    assert module_ops.apply(settings, ModuleOp("i1", "install", requirement="acme.notes\nacme.wiki>=1,<2")).ok
+    assert calls == [["acme.notes", "acme.wiki>=1,<2"]]
+
+
 def test_open_request_blocks_even_before_the_reaction_ran(org, supervised):
     _request(org, op="install", requirement="acme.notes")
     with pytest.raises(CommandRejected, match="in progress"):
@@ -90,6 +135,7 @@ def test_open_request_blocks_even_before_the_reaction_ran(org, supervised):
     [
         ({"op": "install", "requirement": ""}, "needs a requirement"),
         ({"op": "install", "requirement": "not a requirement !"}, "invalid requirement"),
+        ({"op": "install", "requirement": "acme.notes\nnot a requirement !"}, "invalid requirement"),
         ({"op": "install", "requirement": "acme.notes", "index": "https://evil.example/simple"}, "trusted"),
         ({"op": "upgrade", "namespace": "nope"}, "not installed"),
         ({"op": "uninstall", "namespace": "org"}, "built in"),
@@ -106,6 +152,8 @@ def test_paths_need_allow_local_modules(org, supervised, tmp_path):
     with pytest.raises(CommandRejected, match="allow_local_modules"):
         _request(org, op="install", requirement=str(tmp_path))
     org.settings.allow_local_modules = True
+    with pytest.raises(CommandRejected, match="separately"):
+        _request(org, op="install", requirement=f"{tmp_path}\nacme.notes")
     _request(org, op="install", requirement=str(tmp_path))
 
 
@@ -113,6 +161,8 @@ def test_already_installed_is_an_upgrade(org, supervised):
     _from_registry(org, "tasks", "tgzr.orgs.modules.tasks")
     with pytest.raises(CommandRejected, match="upgrade it instead"):
         _request(org, op="install", requirement="tgzr-orgs-modules-tasks>=2")
+    with pytest.raises(CommandRejected, match="modules-tasks is already installed"):  # none is installed
+        _request(org, op="install", requirement="acme.notes tgzr-orgs-modules-tasks")
 
 
 def test_upgrade_pins_the_version_and_its_index(org, supervised):

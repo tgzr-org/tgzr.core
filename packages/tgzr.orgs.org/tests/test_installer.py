@@ -113,6 +113,24 @@ def test_install_conflict_incompatible_and_uninstall(project, tmp_path):
     db.dispose()
 
 
+def test_several_modules_are_installed_together(project):
+    settings = load_settings(project_dir=project)
+    backups = lambda: sorted(p for p in project.rglob("*") if "backup" in str(p.parent) and p.is_file())  # noqa: E731
+    before = len(backups())
+    dirs = [str(MODULES_DIR / f"tgzr.orgs.modules.{m}") for m in ("directory", "messages")]
+    report = install(settings, dirs)
+    text = "\n".join(report.log)
+    assert "installed directory " in text and "installed messages " in text
+    assert len(backups()) - before == (1 if report.backup else 0)
+    with pytest.raises(InstallError, match="separately"):
+        install(settings, [dirs[0], "acme.notes"])
+    # All or nothing: one that does not resolve leaves the project as it was.
+    files = (project / "pyproject.toml").read_text(), (project / "uv.lock").read_text()
+    with pytest.raises(InstallError, match="nothing was installed"):
+        install(settings, ["httpx", "sqlalchemy<2"])
+    assert ((project / "pyproject.toml").read_text(), (project / "uv.lock").read_text()) == files
+
+
 def test_the_org_installs_the_org_extra():
     """api.md: a module package's base install is its contract; the org installs <name>[org]."""
     from tgzr.orgs.org.installer import with_org_extra

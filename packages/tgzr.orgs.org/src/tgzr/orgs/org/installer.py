@@ -23,6 +23,7 @@ Downgrades are refused by ``migrate``; restore the backup instead.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -89,17 +90,29 @@ def with_org_extra(requirement: str) -> str:
     return str(req)
 
 
+def is_local(requirement: str) -> bool:
+    """A path to a local checkout, not a package of an index."""
+    return Path(requirement).expanduser().is_dir()
+
+
 def install(
     settings: OrgSettings,
-    requirement: str,
+    requirements: str | Sequence[str],
     *,
     upgrade: bool = False,
     index: str | None = None,
     do_backup: bool = True,
     on_event: UvCallback | None = None,
 ) -> InstallReport:
-    """Install (or, with ``upgrade``, upgrade) ``requirement`` in the org
-    project. ``on_event`` gets every line uv writes, as it writes it."""
+    """Install (or, with ``upgrade``, upgrade) ``requirements`` in the org
+    project, together: one backup, one resolution, all or nothing. ``on_event``
+    gets every line uv writes, as it writes it."""
+    wanted = [requirements] if isinstance(requirements, str) else list(requirements)
+    if not wanted:
+        raise InstallError("nothing to install: give a requirement")
+    local = [is_local(r) for r in wanted]
+    if any(local) and not all(local):
+        raise InstallError("install local folders and packages from an index separately")
     project = _project(settings, on_event)
     report = InstallReport()
     snap = project.snapshot()
@@ -108,24 +121,24 @@ def install(
         report.backup = backup(settings)
         report.log.append(f"database backed up to {report.backup}")
 
-    name = _package_name(requirement) if upgrade else None
-    requirement = with_org_extra(requirement)
+    names = [name for r in wanted if (name := _package_name(r))] if upgrade else []
+    wanted = [with_org_extra(r) for r in wanted]
     try:
         project.add(
-            [requirement],
+            wanted,
             # Local module checkouts (development, allow_local_modules) are
             # added editable, like the tgzr.orgs.org and tgzr.orgs.connect
             # sources that 'init --editable-packages-dir' writes (D43): a
             # non-editable path for a directory another source already names
             # editable would conflict ("conflicting URLs for package").
-            editable=Path(requirement).expanduser().is_dir(),
+            editable=all(local),
             index=index,
-            upgrade_packages=[name] if name else (),
+            upgrade_packages=names,
         )
     except ProjectError as e:
         snap.restore()
         raise InstallError(f"dependency resolution failed, nothing was installed:\n{_uv_message(e)}") from e
-    report.log.append(f"resolved and installed {requirement}")
+    report.log.append(f"resolved and installed {', '.join(wanted)}")
     try:
         report.log += _pin_publishers(project)
     except (InstallError, ProjectError) as e:

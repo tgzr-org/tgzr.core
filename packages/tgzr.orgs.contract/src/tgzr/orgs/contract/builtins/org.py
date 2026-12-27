@@ -212,7 +212,9 @@ class RequestModuleChange(BaseModel):
         description="pin: every module to its publisher's main index (the first of trusted_publishers)"
     )
     requirement: str | None = Field(
-        default=None, description="install: a requirement ('name', 'name>=1.2') or, for development, a path"
+        default=None,
+        description="install: a requirement ('name', 'name>=1.2') or, for development, a path. "
+        "Several, separated by spaces, commas or lines, are installed together",
     )
     index: str | None = Field(default=None, description="install: one of the trusted publishers' index URLs")
     namespace: str | None = Field(default=None, description="upgrade, uninstall: the installed module")
