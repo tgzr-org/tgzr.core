@@ -1,0 +1,263 @@
+"""Boost & Trust in the client's shell, against live orgs: one that is its own points org, then
+one whose points are in a linked org (V3-D89)."""
+
+from __future__ import annotations
+
+import sys
+from importlib.metadata import entry_points
+from types import SimpleNamespace
+
+import pytest
+import tgzr.orgs.modules.boosts.server as boosts_server
+import tgzr.orgs.modules.points.server as points_server
+import tgzr.orgs.modules.points_client.server as client_server
+from nc_helpers import FakeAgent, client_runtime, until, wait_until
+from nc_live import *  # noqa: F403 - the live org fixtures
+from nicegui import run, ui
+from nicegui.testing import User
+from org_conftest import ISSUER, make_org_settings
+from tgzr.edge.nice_apps.points import PointsPlugin
+from tgzr.edge.nice_apps.points.app import State, app, state
+from tgzr.edge.nice_apps.points.service import DefaultPoints, PointsService
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
+from tgzr.edge.nice_client.ui import build_ui, prepare
+from tgzr.orgs.connect import OrgSession, StaticToken
+from tgzr.orgs.modules.points_client import contract as client
+from tgzr.orgs.org.auth import system_principal
+from xorg_helpers import link, settle, start_org
+
+points_app = sys.modules["tgzr.edge.nice_apps.points.app"]  # the package's `app` is the NiceApp
+A = system_principal("test")
+HERE = "https://here.test"
+
+shop = NiceApp("shop", title="Shop", client_api=">=4,<5")  # an app that charges points
+till = shop.require(PointsService)
+sales: list = []
+prepared: list = []
+cancelled: list = []
+
+
+@shop.page("/")
+def shop_page() -> None:
+    async def buy() -> None:
+        def prepare(amount: int) -> str:
+            prepared.append(amount)
+            return f"sale-{len(prepared)}"
+
+        sales.append(
+            await till.get().pay(
+                "trust", app="shop", what="Buy a hat", minimum=10, prepare=prepare, cancel=cancelled.append
+            )
+        )
+
+    ui.button("Buy", on_click=buy).mark("shop-buy")
+    ui.element().classes("w-64 h-32").mark("shop-tile")
+
+
+@pytest.fixture
+def first_party_modules():
+    return [points_server.module, boosts_server.module, client_server.module]
+
+
+@pytest.fixture
+def org_settings(config, tmp_path):
+    return make_org_settings(config, tmp_path, public_url=HERE)
+
+
+@pytest.fixture(autouse=True)
+def fresh_state():
+    for name, value in vars(State()).items():
+        setattr(state, name, value)
+    sales.clear(), prepared.clear(), cancelled.clear()
+
+
+def stop(rt) -> None:
+    if rt.live is not None:
+        rt.live.stop()
+    if rt.document_push is not None:
+        rt.document_push.stop()
+    if rt.document_sync is not None:
+        rt.document_sync.cancel()
+
+
+class Side:
+    def __init__(self, org) -> None:
+        self.org = org
+        self.bob = org.member_book.by_identity(ISSUER, "bob").id
+
+    def choose(self, url: str) -> None:
+        self.run(
+            "settings.Value", "set", {"entity_id": None, "key": "points_client.points_org", "values": {"url": url}}
+        )
+
+    def grant(self, kind: str, amount: int, sub: str = "alice") -> None:
+        self.run("points.Wallet", "grant", {"kind": kind, "amount": amount, "to": f"{ISSUER}|{sub}"})
+
+    def run(self, topic: str, name: str, payload: dict) -> None:
+        self.org.commands.execute(A, topic, name, payload)
+        wait_until(lambda: all(s["lag"] == 0 for s in self.org.followers.status().values()))
+
+
+@pytest.fixture
+def started(nc_live, org, issuer):
+    url, _ids = nc_live
+    org.authenticator.authenticate(issuer.token(sub="bob"))
+    rt = client_runtime(url, issuer.token(sub="alice"), plugins=[app, shop], agent=FakeAgent())
+    prepare(rt)
+    build_ui(rt)
+    assert rt.session is not None and rt.session.signed_in()
+    yield rt, Side(org)
+    stop(rt)
+
+
+def test_the_entry_point_is_declared():
+    [ep] = [e for e in entry_points(group=ENTRY_POINT_GROUP) if e.name == "points"]
+    assert ep.load() is PointsPlugin and PointsPlugin().get_app() is app
+    assert list(app.pages) == ["/"] and list(app.widgets) == ["balance"]
+    [provision] = app.provisions
+    assert (provision.contract, provision.implementation) == (PointsService, DefaultPoints)
+
+
+async def test_without_a_points_org_the_page_says_what_to_do(user: User, started):
+    await user.open("/apps/points")
+    await user.should_see(marker="points-unavailable", retries=60)
+    await user.should_see("An org admin can choose one", retries=20)
+
+
+async def test_the_days_boosts_come_by_themselves_and_are_given(user: User, started, monkeypatch):
+    _rt, side = started
+    said = []
+    monkeypatch.setattr(
+        points_app, "host", SimpleNamespace(get=lambda: SimpleNamespace(notify=lambda *a: said.append(a)))
+    )
+    side.choose(HERE)
+    await user.open("/apps/points")  # connecting claims
+    await until(lambda: state.wallet is not None and state.wallet.balances["boost"].amount == 110, timeout=10)
+    await until(lambda: said == [("+110 boosts", "Daily boosts")])
+    await user.should_see("1 day in a row", retries=60)
+    await user.should_see("Daily boosts", retries=60)
+    assert await run.io_bound(points_app.claim_all) == []  # once a day
+
+    user.find(marker="points-give-boost").click()
+    await user.should_see(marker="points-give-dialog", retries=60)
+    [dialog_send] = user.find(marker="points-give-send").elements
+    assert not dialog_send.enabled
+    from tgzr.edge.nice_apps.points.views import give
+
+    await run.io_bound(give, "boost", 25, side.bob)
+    await run.io_bound(points_app.refresh)
+    assert state.wallet.balances["boost"].amount == 85
+    await user.should_see("Given to bob", retries=60)
+    await user.should_see(marker="points-give-dialog")  # still open: the page was redrawn under it
+    user.find("Cancel").click()
+    await user.should_not_see(marker="points-give-dialog", retries=20)
+    scores = await run.io_bound(DefaultPoints(app).scores, [side.bob])
+    assert scores[side.bob]["trust"].amount == 5
+
+
+async def test_paying_asks_first_and_gives_a_receipt(user: User, started):
+    _rt, side = started
+    side.choose(HERE)
+    side.grant("trust", 45)
+    await user.open("/apps/shop")
+    await user.should_see(marker="shop-buy", retries=60)
+    user.find(marker="shop-buy").click()
+    await user.should_see(marker="points-pay-dialog", retries=60)
+    await user.should_see("You have 45")
+    assert prepared == []  # nothing happens before the person agrees
+    user.find("Cancel").click()
+    await until(lambda: sales == [None])
+
+    user.find(marker="shop-buy").click()
+    await user.should_see(marker="points-pay-amount", retries=60)
+    [amount] = user.find(marker="points-pay-amount").elements
+    amount.set_value(46)
+    [send] = user.find(marker="points-pay-send").elements
+    assert not send.enabled
+    amount.set_value(20)
+    assert send.enabled
+    user.find(marker="points-pay-send").click()
+    await until(lambda: len(sales) == 2, timeout=10)
+    assert (sales[1].reference, sales[1].amount) == ("sale-1", 20) and sales[1].receipt
+    assert state.wallet.balances["trust"].amount == 25
+    assert await run.io_bound(till.get().receipt, "sale-1")
+    assert await run.io_bound(till.get().receipt, "sale-9") is None
+
+
+async def test_a_refused_payment_is_undone_and_an_unsure_one_is_not_paid_twice(user: User, started, monkeypatch):
+    rt, side = started
+    side.choose(HERE)
+    side.grant("trust", 30)
+    await user.open("/apps/shop")
+    await user.should_see(marker="shop-buy", retries=60)
+    user.find(marker="shop-buy").click()
+    await user.should_see(marker="points-pay-amount", retries=60)
+    # Spent on another machine since the dialog opened.
+    s = rt.session
+    body = {"kind": "trust", "amount": 25, "org": HERE, "app": "x", "reference": "elsewhere"}
+    await run.io_bound(s.command, "points.Wallet.spend", body)
+    user.find(marker="points-pay-send").click()
+    await user.should_see("not enough trust", retries=60)
+    assert cancelled == ["sale-1"] and sales == []
+
+    side.grant("trust", 20)
+    real, failed = s.command, []
+
+    def cut(ref, payload=None, **kw):
+        done = real(ref, payload, **kw)
+        if not failed and "spend" in str(getattr(ref, "name", ref)):
+            failed.append(1)
+            raise ConnectionError("the line dropped")  # paid, and the answer never came
+        return done
+
+    monkeypatch.setattr(s, "command", cut)
+    user.find(marker="points-pay-send").click()
+    await user.should_see("you will not pay twice", retries=60)
+    assert cancelled == ["sale-1"]
+    user.find(marker="points-pay-send").click()
+    await until(lambda: len(sales) == 1, timeout=10)
+    assert sales[0].reference == "sale-2" and prepared == [10, 10]
+    assert state.wallet.balances["trust"].amount == 5 + 20 - 10
+
+
+async def test_too_little_to_pay_says_how_to_get_more(user: User, started):
+    _rt, side = started
+    side.choose(HERE)
+    await user.open("/apps/shop")
+    await user.should_see(marker="shop-buy", retries=60)
+    user.find(marker="shop-buy").click()
+    await user.should_see(marker="points-pay-short", retries=60)
+    await user.should_see("People give you trust by giving you boosts.")
+    user.find("Close").click()
+    await until(lambda: sales == [None])
+
+
+async def test_points_in_a_linked_org(tmp_path, issuer, monkeypatch):
+    studio = bank = rt = None
+    try:
+        bank = start_org(tmp_path, issuer, "bank", [points_server.module, boosts_server.module])
+        studio = start_org(tmp_path, issuer, "studio", [client_server.module])
+        bank.org.seed_access(), studio.org.seed_access()
+        assert bank.command("org.Membership.set_policy", {"open": True, "groups": []}).status_code == 200
+        link(studio, bank, connections=["points_client"], accept={"connections": [{"for_app": "points_client"}]})
+        settle(studio, bank)
+        key = {"entity_id": None, "key": "points_client.points_org", "values": {"url": bank.url}}
+        assert studio.command("settings.Value.set", key, sub=studio.admin).status_code == 200
+        settle(studio)
+        asked = []
+
+        def connection(url, *, app):
+            asked.append((url, app))
+            return OrgSession(url, StaticToken(bank.token(studio.admin)))
+
+        rt = client_runtime(studio.url, studio.token(studio.admin), plugins=[app], agent=FakeAgent())
+        monkeypatch.setattr(rt.agent, "connection", connection)
+        [(rule, kind)] = await run.io_bound(points_app.claim_all)
+        assert (rule.available, kind.name) == (110, "boost")
+        assert set(asked) == {(bank.url, client.CONNECTION)} and len(asked) == 1  # one session, kept
+        assert state.wallet.owner == f"{ISSUER}|{studio.admin}"
+    finally:
+        for live in (studio, bank):
+            if live is not None:
+                live.stop()

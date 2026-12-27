@@ -1,0 +1,17 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Boost & Trust"
+tagline = "Thank people with boosts, and spend the trust they give you"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["community", "productivity"]
+provides = [
+    "Boosts each day you use TGZR, more with each day in a row",
+    "Boosts to give to the people you want to support: they become their trust",
+    "Your trust, to spend in the apps that take it, and the history of it all",
+    "A widget with your boosts and your trust",
+]
+description = """
+You earn boosts by using TGZR, and give them to people. What people give you becomes trust:
+spend it on what matters to you, or keep it. Your org decides which org keeps the points.
+"""
+org_modules = ["points_client"]
