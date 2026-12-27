@@ -35,6 +35,7 @@ from tgzr.orgs.org.db import make_engine
 from tgzr.orgs.org.members import MEMBERS_ACTOR, MEMBERS_PROJECTION, PERM_MEMBERS_ADMIN, MemberBook, Membership
 from tgzr.orgs.org.modules.api import Module
 from tgzr.orgs.org.modules.loader import ModuleRegistry, build_registry
+from tgzr.orgs.org.peers import PeerFacts
 from tgzr.orgs.org.projections import ModuleProjectionFollower, ProjectionManager
 from tgzr.orgs.org.reactions import ReactionFollower, ReactionManager
 from tgzr.orgs.org.settings import OIDC_SCOPES, OrgSettings
@@ -194,6 +195,7 @@ class Org:
         self.link_book = LinkBook(self.read_engine)
         self.projections.get(LINKS_PROJECTION).on_advance.append(self.link_book.refresh)
         self.links = LinkService(self)
+        self.peers = PeerFacts(self)  # what modules read from other orgs (V3-D89)
         # Set when the server is asked to stop (serve): long-lived responses (event streams)
         # end by themselves, so the stop does not wait for them.
         self.stopping = threading.Event()
@@ -387,8 +389,28 @@ class Org:
         from tgzr.orgs.org.builtin.entities import seed_template
 
         defined = seed_template(self, self.settings.entity_template)
+        defined += self._seed_module_types()
         if defined:
-            log.info("entity types from the %r template: %s", self.settings.entity_template, ", ".join(defined))
+            log.info(
+                "entity types from the %r template and the modules: %s",
+                self.settings.entity_template,
+                ", ".join(defined),
+            )
+        return defined
+
+    def _seed_module_types(self) -> list[str]:
+        """The entity types the modules declare (V3-D89), each unless its name was ever defined:
+        an admin's changes, and a type they removed, are kept."""
+        from tgzr.orgs.eventstore import EventFilter
+        from tgzr.orgs.org.builtin.entities import type_id
+
+        defined = []
+        for lm in self.registry.modules.values():
+            for spec in lm.module.entity_types:
+                if self.store.read(after=0, limit=1, filter=EventFilter.of(stream_ids=[type_id(spec.name)])):
+                    continue
+                self.commands.execute(system_principal("entities"), "entities.EntityType", "define", spec)
+                defined.append(spec.name)
         return defined
 
     def seed_access(self) -> list[str]:

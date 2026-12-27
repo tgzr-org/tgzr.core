@@ -8,7 +8,7 @@ dispatching commands to their own aggregates.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
@@ -124,6 +124,28 @@ class ModuleContext:
         with self._org.read_engine.connect() as conn:
             return set(conn.execute(select(m.c.id).where(m.c.id.in_(ids), m.c.state == "active")).scalars())
 
+    def member_actors(self, member_ids: Iterable[str]) -> dict[str, str]:
+        """Who members are in every org (module API 3.1, V3-D89): their ``<issuer>|<subject>``, the
+        actor of their events. A member who has not signed in yet is left out."""
+        ids = set(member_ids)
+        return {
+            r.id: f"{r.issuer}|{r.subject}"
+            for r in self._org.member_book.records()
+            if r.id in ids and r.issuer is not None and r.subject is not None
+        }
+
+    def actor_names(self, actors: Iterable[str]) -> dict[str, str]:
+        """Display names of the members behind event actors (``<issuer>|<subject>``), module API
+        3.1. An actor who is not a member of this org is left out."""
+        by_actor = {a: rec.id for a in set(actors) if (rec := self._by_actor(a)) is not None}
+        names = self.member_names(by_actor.values())
+        return {a: names[i] for a, i in by_actor.items() if i in names}
+
+    def _by_actor(self, actor: str) -> Any:
+        # The issuer is a URL (no '|'); a subject may hold any character.
+        issuer, sep, subject = actor.partition("|")
+        return self._org.member_book.by_identity(issuer, subject) if sep else None
+
     def group_members(self, group: str) -> set[str]:
         """The active members of ``group`` (by name), through nested groups."""
         from tgzr.orgs.org.members import group_member_ids
@@ -161,6 +183,42 @@ class ModuleContext:
         """May ``principal`` use ``permission`` on ``obj``? Roles and relation bindings (the
         same decision as the bus's; for a second permission inside a handler)."""
         return bool(self._org.decide(principal, permission, obj).allowed)
+
+    # -- other orgs (module API 3.1, V3-D89) ---------------------------------------------------
+
+    @property
+    def org_url(self) -> str:
+        """This org's public URL: how other orgs name it."""
+        return self._org.links.own_url
+
+    def linked_orgs(self) -> dict[str, str]:
+        """The orgs this org has an established link with: their URL and name."""
+        return {r.peer_url.rstrip("/"): r.peer_name for r in self._org.link_book.all() if r.state == "established"}
+
+    def org_modules(self, url: str | None = None) -> dict[str, str]:
+        """The modules (namespace: version) of this org, or of the org at ``url`` (what its
+        ``/info`` publishes, kept a minute). Raises :class:`OrgUnreachable`."""
+        if url is None or url.rstrip("/") == self.org_url:
+            return {ns: lm.module.version for ns, lm in self._org.registry.modules.items()}
+        return self._org.peers.modules(url)
+
+    def sign_statement(self, audience: str, claims: Mapping[str, Any]) -> str:
+        """What this module states to the org at the URL ``audience`` (a receipt): a token signed
+        with this org's key, which that org's module checks with :meth:`verify_statement`."""
+        if not self.org_url:
+            from tgzr.orgs.org.modules.api import CommandRejected
+
+            raise CommandRejected("this org has no public URL (PUBLIC_URL): other orgs cannot check what it signs")
+        return self._org.service_tokens.sign_statement(
+            self.namespace, audience.rstrip("/"), claims, issuer=self.org_url
+        )
+
+    def verify_statement(self, token: str, *, org: str, module: str) -> dict[str, Any]:
+        """The claims of a statement the module ``module`` of the org at the URL ``org`` signed for
+        this org. Raises ``CommandRejected`` when it is not one, :class:`OrgUnreachable` when that
+        org's keys cannot be read. It does not say whether ``org`` is trusted: the caller chooses
+        whom it asks about."""
+        return self._org.peers.verify(token, org=org, module=module)
 
     # -- extension points and secrets (V3-D62, V3-D63) -----------------------------------------
 
@@ -327,6 +385,38 @@ class ReactionCtx:
             payload or {},
             aggregate_id,
             issuer_module=self.module.namespace,
+            buffer=self._pending,
+        )
+        return res.aggregate_id
+
+    def dispatch_entity(self, ref: Any, payload: Any = None, entity_id: str | None = None) -> str:
+        """Run a command of the ``entities`` builtin on an entity of one of this module's own
+        types (``Module(entity_types=...)``), module API 3.1: saved with the reaction's position,
+        like :meth:`dispatch`. Returns the entity's id::
+
+            wish = ctx.dispatch_entity(entities.create_entity, {"type": "wish", "code": code, ...})
+        """
+        from dataclasses import replace
+
+        if ref.namespace != "entities" or ref.stream_type != "entities.Entity":
+            raise OwnershipError(f"dispatch_entity runs commands of entities.Entity, not {ref.name}")
+        org = self.module._org
+        own = {t.name for t in org.registry.modules[self.module.namespace].module.entity_types}
+        if entity_id is None:
+            data = payload if isinstance(payload, BaseModel) else ref.payload_model.model_validate(payload or {})
+            type_name, payload = getattr(data, "type", ""), data
+        else:
+            from tgzr.orgs.org.builtin.entities import Entity
+
+            type_name = self.module._bus.store.load(Entity, entity_id).type
+        if type_name not in own:
+            raise OwnershipError(f"module {self.module.namespace!r} does not declare the entity type {type_name!r}")
+        res = self.module._bus.execute(
+            replace(self.principal, permissions=frozenset({"entities:write"})),
+            ref.stream_type,
+            ref.command_name,
+            payload or {},
+            entity_id,
             buffer=self._pending,
         )
         return res.aggregate_id

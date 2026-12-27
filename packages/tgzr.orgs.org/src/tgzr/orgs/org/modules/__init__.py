@@ -5,6 +5,7 @@ module API version bump.
 """
 
 from tgzr.orgs.contract import NoPayload, OrgRelationRef
+from tgzr.orgs.contract.builtins.entities import DefineEntityType
 from tgzr.orgs.eventstore import EventFilter, OrgAggregate, StoredEvent, event
 from tgzr.orgs.org.blob_links import BlobPurpose
 from tgzr.orgs.org.live import LiveTopic
@@ -17,12 +18,14 @@ from tgzr.orgs.org.modules.api import (
     StatusCheck,
 )
 from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, QueryCtx, ReactionCtx
+from tgzr.orgs.org.peers import OrgUnreachable
 from tgzr.orgs.org.projections import Projection
 
 __all__ = [
     "BlobPurpose",
     "CommandCtx",
     "CommandRejected",
+    "DefineEntityType",
     "EdgeInfo",
     "EventFilter",
     "LiveTopic",
@@ -32,6 +35,7 @@ __all__ = [
     "NoPayload",
     "OrgAggregate",
     "OrgRelationRef",
+    "OrgUnreachable",
     "Projection",
     "QueryCtx",
     "ReactionCtx",

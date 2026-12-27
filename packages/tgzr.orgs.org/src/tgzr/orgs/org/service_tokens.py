@@ -22,6 +22,7 @@ import hmac
 import logging
 import secrets
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,17 +35,21 @@ __all__ = [
     "CLIENT_ID_PREFIX",
     "ORG_ISSUER",
     "SERVICE_TOKEN_TYPE",
+    "STATEMENT_TYPE",
     "ServiceTokenError",
     "ServiceTokens",
+    "UnknownKey",
     "hash_secret",
     "is_service_token",
     "load_or_create_key",
     "new_client_id",
     "new_secret",
     "secret_matches",
+    "verify_statement",
 ]
 
 SERVICE_TOKEN_TYPE = "tgzr-service+jwt"
+STATEMENT_TYPE = "tgzr-statement+jwt"  # what a module of this org states to another org (V3-D89)
 KID_PREFIX = "tgzr-svc-"
 CLIENT_ID_PREFIX = "tgzr-svc-"
 ORG_ISSUER = "tgzr-org"  # the issuer recorded on services whose credential the org issued
@@ -55,6 +60,10 @@ log = logging.getLogger("tgzr.orgs.org.service_tokens")
 
 class ServiceTokenError(Exception):
     """A service token or credential that is not valid here."""
+
+
+class UnknownKey(ServiceTokenError):
+    """The statement's key is not among the issuer's published ones (it may have been replaced)."""
 
 
 def load_or_create_key(pem: str | None, path: Path) -> Ed25519PrivateKey:
@@ -159,7 +168,53 @@ class ServiceTokens:
         except jwt.PyJWTError as e:
             raise ServiceTokenError(f"invalid service token: {e}") from e
 
+    def sign_statement(self, module: str, audience: str, claims: Mapping[str, Any], *, issuer: str) -> str:
+        """A statement of this org's ``module`` for another org (module API 3.1): a JWT signed with
+        the same key as the service tokens but of its own type, so neither passes for the other.
+        It does not expire: the reader decides what an old statement is worth."""
+        reserved = {"iss", "aud", "module", "iat", "jti"} & set(claims)
+        if reserved:
+            raise ValueError(f"reserved claims: {', '.join(sorted(reserved))}")
+        body = {
+            **claims,
+            "iss": issuer,
+            "aud": audience,
+            "module": module,
+            "iat": int(time.time()),
+            "jti": secrets.token_hex(8),
+        }
+        return jwt.encode(body, self._key, algorithm="EdDSA", headers={"kid": self.kid, "typ": STATEMENT_TYPE})
+
     def jwk(self) -> dict[str, Any]:
         jwk = jwt.algorithms.OKPAlgorithm.to_jwk(self._key.public_key(), as_dict=True)
         jwk.update(kid=self.kid, use="sig", alg="EdDSA")
         return jwk
+
+
+def verify_statement(token: str, jwks: Mapping[str, Any], *, issuer: str, audience: str, module: str) -> dict[str, Any]:
+    """The claims of a statement that ``issuer``'s ``module`` signed for ``audience``, checked with
+    the issuer's published keys (``GET /.well-known/jwks.json``)."""
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError as e:
+        raise ServiceTokenError("malformed statement") from e
+    if header.get("alg") != "EdDSA" or header.get("typ") != STATEMENT_TYPE:
+        raise ServiceTokenError("not a statement of an org")
+    key = next((k for k in jwks.get("keys") or [] if k.get("kid") == header.get("kid")), None)
+    if key is None:
+        raise UnknownKey(f"this statement was not signed with a key of {issuer}")
+    try:
+        claims = jwt.decode(
+            token,
+            key=jwt.PyJWK.from_dict(dict(key)).key,
+            algorithms=["EdDSA"],
+            audience=audience,
+            issuer=issuer,
+            leeway=60,
+            options={"require": ["iss", "aud", "iat"]},
+        )
+    except jwt.PyJWTError as e:
+        raise ServiceTokenError(f"invalid statement: {e}") from e
+    if claims.get("module") != module:
+        raise ServiceTokenError(f"this statement comes from the module {claims.get('module')!r}, not {module!r}")
+    return claims

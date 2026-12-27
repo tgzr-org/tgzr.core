@@ -72,6 +72,7 @@ from packaging.version import Version
 from pydantic import BaseModel, TypeAdapter
 from tgzr.libs.package_management.resolve import Target
 from tgzr.orgs.contract import CommandRef, NoPayload, OrgRelationRef, QueryRef
+from tgzr.orgs.contract.builtins.entities import DefineEntityType
 from tgzr.orgs.eventstore import OrgAggregate, event_types
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.blob_links import BlobPurpose
@@ -333,6 +334,10 @@ class Module:
     # (permissions={PERM: {"org": ["admin", REF.relation]}}). Subjects: user, service, link,
     # userset; no "*", no includes.
     org_relations: Iterable[OrgRelationRef] = ()
+    # Entity types this module needs (module API 3.1, V3-D89): defined when the org starts, unless
+    # a type of that name was ever defined. The module's reactions may create and change entities
+    # of these types (ReactionCtx.dispatch_entity).
+    entity_types: Iterable[DefineEntityType] = ()
 
     aggregates: dict[str, AggregateSpec] = field(default_factory=dict, init=False)
     commands: dict[tuple[str, str], CommandSpec] = field(default_factory=dict, init=False)
@@ -379,6 +384,10 @@ class Module:
                 raise ModuleDefinitionError(
                     f"org relation {ref.relation} must be in the module's namespace ('{self.namespace}:<name>')"
                 )
+        self.entity_types = tuple(self.entity_types)
+        for etype in self.entity_types:
+            if not isinstance(etype, DefineEntityType):
+                raise ModuleDefinitionError(f"{self.namespace}: entity_types holds DefineEntityType(...) items")
         if len({r.relation for r in self.org_relations}) != len(self.org_relations):
             raise ModuleDefinitionError(f"{self.namespace}: an org relation is declared twice")
         self.permissions = {p: dict(b) for p, b in self.permissions.items()}
