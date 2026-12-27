@@ -3,7 +3,7 @@ title = "Wishes"
 tagline = "Tell your org what you wish for, and back the best ideas"
 publisher = "TGZR"
 icon = "hub_assets/icon.svg"
-topics = ["community", "productivity"]
+topics = ["communication", "planning"]
 provides = [
     "A wishlist for your org: apps, features, anything people would like",
     "Upvotes paid with your trust: the ideas people really want come first",
@@ -23,7 +23,7 @@ org_modules = ["wishes"]
 
 [services.requires]
 "tgzr.edge.nice_apps.points.service.PointsService" = "The user's points, and paying with them"
-"tgzr.edge.nice_client.host.Host" = "The contract. ``kind`` tells which implementation answers"
+"tgzr.edge.nice_client.host.Host" = "The desktop: notifications"
 
 [action_contexts."wishes.wish"]
 title = "A wish"

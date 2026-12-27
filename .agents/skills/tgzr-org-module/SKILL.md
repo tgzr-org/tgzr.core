@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 3,
-`MODULE_API_VERSION = "3.0"`):
+`MODULE_API_VERSION = "3.1"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=3,<4",  # org module API versions you support (this org provides 3.0)
+    org_api=">=3,<4",  # org module API versions you support (this org provides 3.1)
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -606,6 +606,38 @@ statuses requires `entities` and contributes to the builtin's `entities.status_c
 status)` gets your module's context and raises `CommandRejected`; `at` is the entity, or its
 parent on create. The `status` module does this (`tgzr.orgs.modules.status`): to ship a
 scheme, require `status` and contribute a `SchemeProvider` to `status.schemes`.
+
+## Entities of your own, and other orgs (module API 3.1, V3-D89)
+
+Declare `org_api=">=3.1,<4"` to rely on these.
+
+**Entity types of your own.** `Module(entity_types=[DefineEntityType(name="ticket", title="Ticket",
+icon="bug_report", allowed_parents=["org"])])` declares them with the module. Members usually may
+not create entities; your module makes its own in a **reaction**, with `dispatch_entity`, which
+refuses any other module's types:
+
+```python no-check
+@module.reaction("tickets.Ticket.Opened")
+def make_entity(ctx: ReactionCtx, ev: StoredEvent) -> None:
+    entity_id = ctx.dispatch_entity(
+        entities.create_entity, {"type": "ticket", "code": f"ticket-{ev.stream_id[:8]}", "name": ev.data["title"]}
+    )
+    ctx.dispatch("tickets.Ticket", "place", Place(entity_id=entity_id), ev.stream_id)
+```
+
+**Who people are in every org.** A person has the same `<issuer>|<subject>` everywhere, and a
+different member id in each org. `ctx.module.member_actors(member_ids)` gives the former,
+`ctx.module.actor_names(actors)` the names of those who are members here.
+
+**Other orgs.** `ctx.module.org_url` is this org's public URL (empty without `PUBLIC_URL`), `issuer`
+its identity provider, `linked_orgs()` the linked ones (URL to name), and `org_modules(url)` the
+modules an org runs (cached a minute; `OrgUnreachable` when it does not answer).
+
+**Statements.** A module proves something to the same person's other org with a token it signs:
+`ctx.module.sign_statement(audience_url, claims)`. There, `ctx.module.verify_statement(token,
+org=url, module="points")` returns the claims, or raises `CommandRejected`. It says who signed, not
+whom to trust: choose `org` yourself (a setting), never from the token. Statements do not expire,
+so put in what makes each one count once, and check whom it is about.
 
 ## Live topics (V3-D77)
 

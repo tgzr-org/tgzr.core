@@ -76,6 +76,9 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.orgs.org` | the org server, CLI, admin UI, and the module API (`tgzr.orgs.org.modules`) |
 | `tgzr.orgs.modules.directory`, `tgzr.orgs.modules.tasks` | first-party modules (contract-first: `contract.py` + `server.py`), and reference code |
 | `tgzr.orgs.modules.status` | entity statuses typed by schemes (V3-D75): the `status.schemes` extension point (`basic`, `production`), the `status.scheme` key (entity type -> scheme, cascading), the org refusing statuses outside the scheme, `status.choices` for GUIs |
+| `tgzr.orgs.modules.points`, `.boosts` | what a points org runs (V3-D89): a wallet per person and signed receipts (`points.kinds` and `points.rules` extension points); boosts, trust and how they are earned |
+| `tgzr.orgs.modules.points_client` | which linked org keeps this org's points (`points_client.points_org`), and `check_receipt` for modules paid in points |
+| `tgzr.orgs.modules.wishes` | the org's wishlist: wishes as entities, moderated, upvoted with trust |
 | `tgzr.orgs.contract` | the light contract (pydantic only): `DomainEvent`, `CommandRef` / `QueryRef`, envelopes, problem documents; what module contracts import |
 | `tgzr.orgs.eventstore` | the event store and aggregates under the org |
 | `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream), a script's context (`script.current`) |
@@ -89,6 +92,8 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.edge.nice_apps.hub` | the Hub NiceApp (D70): an app store over the org's package indexes; install, update and remove apps through the client's `PackageInstaller` service (overlay locks built by the agent); store pages from each package's `tgzr_hub_data.toml` |
 | `tgzr.edge.nice_apps.home_screen` | the Home Screen NiceApp: the client's launcher when installed; a dock and screens of any app's widgets (a Context widget among them), laid out by the user (user document `home_screens`) |
 | `tgzr.edge.nice_apps.apps_drawer` | the App Drawer NiceApp: a right drawer tab listing every app and widget, with a search and the user's favorites (user document `favorites`); an App Drawer widget |
+| `tgzr.edge.nice_apps.points` | Boost & Trust: the user's points, gifts, the daily boosts, and the `PointsService` other apps charge points with |
+| `tgzr.edge.nice_apps.wishes` | the Wishes NiceApp: list, moderation, upvotes; its toolbar context `wishes.wish` |
 | `tgzr.edge.nice_apps.entity_browser` | the Entity Browser NiceApp (optional, from the hub): the org's entities in columns (`entities.children`, `search`, `path`), the selected one's details, Make current; display options in user document `settings` |
 | `tgzr.edge.nice_apps.native_apps`, `tgzr.libs.native_apps`, `tgzr.orgs.modules.native_apps` | Native Apps (V3-D61): native apps such as Blender run in an entity's context through installable plugins (`tgzr.native_apps` entry points), configured by the `native_apps.settings` key; the `tgzr-native-apps` skill |
 | `tgzr.edge.native_apps.blender` | the Blender native app plugin, its Open in Blender action and its startup script |
