@@ -12,7 +12,7 @@ and upvote them with your trust (V3-D89). The [wishes](../tgzr.orgs.modules.wish
 - **Moderation**, for the moderators only, is a table of the wishes of a status: change a status in
   it, edit, or merge duplicates. The bell counts the new wishes and opens this page.
 - The author and the people who upvoted a wish are told when its status changes.
-- A widget, `widget:wishes:top`, shows the first wishes.
+- A widget, `widget:wishes:top`, shows the first wishes, those the user trusted in color.
 
 The app does not open without a points org, and says so. When the points org does not answer, the
 list stays readable and upvotes are paused. A vote paid but not counted (the client was closed)

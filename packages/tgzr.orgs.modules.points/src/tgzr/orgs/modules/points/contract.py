@@ -156,6 +156,7 @@ class RuleInfo(BaseModel):
     times: int = Field(default=1, description="What multiplies ``base`` for the caller")
     most_times: int = Field(default=0, description="The most ``times`` can be; 0: not said")
     times_title: str = Field(default="", description="What ``times`` is, for people")
+    times_help: str = Field(default="", description="How ``times`` grows, for people")
 
 
 class Balance(BaseModel):

@@ -8,15 +8,18 @@ from datetime import datetime, timedelta
 from nicegui import run, ui
 from tgzr.edge.nice_apps.points import people
 from tgzr.edge.nice_apps.points.app import (
+    HEADER_READ_EVERY,
+    READ_EVERY,
     app,
     claim,
     current_preferences,
     in_words,
     points_org,
-    preferences,
     refresh,
+    set_preferences,
     state,
 )
+from tgzr.edge.nice_apps.points.colors import BOOST, LIGHTS, STREAK, TRUST, color, fill, ink, lights
 from tgzr.edge.nice_apps.points.dialogs import give_dialog
 from tgzr.edge.nice_apps.points.look import (
     Rises,
@@ -30,6 +33,7 @@ from tgzr.edge.nice_apps.points.look import (
     when,
 )
 from tgzr.edge.nice_apps.points.service import Spending, explain_spending
+from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.libs.nice.tools.juice import juice
 from tgzr.orgs.modules.points import contract as points
 
@@ -60,9 +64,9 @@ async def index() -> None:
             body.clear()
             with body:
                 cards = _wallet()
-                risen = [cards[k] for k in rises.risen() if k in cards]
+                risen = [k for k in rises.risen() if k in cards]
                 if risen:  # once the new cards are there
-                    ui.timer(0.3, lambda: [_cheer(c) for c in risen], once=True)
+                    ui.timer(0.3, lambda: [_cheer(cards[k], k) for k in risen], once=True)
 
         draw()
         follow(draw)
@@ -72,9 +76,9 @@ async def index() -> None:
     await history.reload()
 
 
-def _cheer(element: ui.element) -> None:
+def _cheer(element: ui.element, *kinds: str) -> None:
     juice().hop(element)
-    juice().burst(element, "stars", 1.5)
+    juice().burst(element, "stars", 1.5, lights(*kinds))
 
 
 def _wallet() -> dict[str, ui.element]:
@@ -96,7 +100,7 @@ def _wallet() -> dict[str, ui.element]:
     for rule in state.wallet.rules:
         with ui.card().classes("w-full gap-1").mark(f"points-rule-{rule.name}"):
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                ui.icon(FLAME, size="sm", color="primary")
+                ui.icon(FLAME, size="sm", color=ink(STREAK))
                 ui.label(rule.title).classes("text-lg")
                 ui.space()
                 if rule.available > 0:
@@ -105,15 +109,13 @@ def _wallet() -> dict[str, ui.element]:
                 bonus(rule)
             else:
                 ui.label(rule.description).classes("text-sm opacity-70")
-    notify = ui.switch("Tell me when I earn points", value=current_preferences().notify).mark("points-notify")
-    notify.on_value_change(lambda e: preferences.save(current_preferences().model_copy(update={"notify": e.value})))
     return cards
 
 
 def _kind(kind: points.KindInfo) -> None:
     held = balance(kind.name)
     with ui.row().classes("items-center gap-2 no-wrap"):
-        ui.icon(kind.icon or "toll", size="md", color="primary")
+        ui.icon(kind.icon or "toll", size="md", color=ink(kind.name))
         ui.label(number(held.amount)).classes("text-h4").mark(f"points-amount-{kind.name}")
         ui.label(kind.title).classes("text-lg opacity-80")
     ui.label(kind.description).classes("text-sm opacity-70")
@@ -122,6 +124,7 @@ def _kind(kind: points.KindInfo) -> None:
         ui.space()
         button = ui.button(f"{kind.verb} someone", icon=kind.icon or None, on_click=lambda: give_dialog(kind=kind.name))
         button.classes("self-center my-1").mark(f"points-give-{kind.name}").set_enabled(held.amount > 0)
+        fill(button, kind.name)
     elif held.earned:
         ui.label(f"{number(held.earned)} received in total").classes("text-sm opacity-70")
     if giver_of(kind.name):
@@ -227,7 +230,9 @@ def _move(move: points.Move, spending: Spending | None) -> None:
     past = kind.past if kind else "Used"
     with ui.item().classes("px-1").mark("points-move"):
         with ui.item_section().props("avatar"):
-            ui.icon((kind.icon if kind else "") or "toll", color="primary" if move.amount > 0 else None)
+            ui.icon((kind.icon if kind else "") or "toll", color=ink(move.kind)).classes(
+                "" if move.amount > 0 else "opacity-50"
+            )
         with ui.item_section():
             with ui.row().classes("items-center gap-2 min-w-0"):
                 if move.what in ("gave", "received"):
@@ -260,47 +265,42 @@ def _move(move: points.Move, spending: Spending | None) -> None:
             ui.label(f"{sign}{number(abs(move.amount))}")
 
 
-# -- the widget --------------------------------------------------------------------------------------------
+# -- the preferences ---------------------------------------------------------------------------------------
 
 
-@app.widget(
-    "balance",
-    title="Boost & Trust",
-    icon="rocket_launch",
-    description="Your streak, your boosts and your trust. It celebrates when they go up.",
-    size=(2, 1),
-)
-def balance_widget() -> None:
-    root = ui.row().classes("w-full h-full items-center justify-evenly no-wrap cursor-pointer overflow-hidden gap-0")
-    root.style("container-type: size;").mark("points-widget").on("click", details)
-    rises, drawn = Rises(), {"kinds": None}
-    gauges: dict[str, _Gauge] = {}
+@app.page("/preferences", title="Preferences")
+def preferences_page() -> None:
+    with ui.column().classes("w-full max-w-3xl mx-auto gap-2 p-4"):
+        ui.label("Preferences").classes("text-2xl")
+        ui.label("Kept for you in this org: saved on this machine, then synced to your other ones.").classes(
+            "opacity-70"
+        )
+        now = current_preferences()
+        ui.switch(
+            "Show my boosts and trust in the header",
+            value=now.in_header,
+            on_change=lambda e: set_preferences(in_header=bool(e.value)),
+        ).mark("points-in-header")
+        ui.switch(
+            "Tell me when I earn points",
+            value=now.notify,
+            on_change=lambda e: set_preferences(notify=bool(e.value)),
+        ).mark("points-notify")
 
-    def draw() -> None:
-        kinds = list(state.kinds) if state.wallet is not None else []
-        if drawn["kinds"] != kinds:  # else the gauges only move
-            drawn["kinds"] = kinds
-            root.clear(), gauges.clear()
-            with root:
-                if not kinds:
-                    ui.icon("rocket_launch", size="sm").classes("opacity-50").tooltip(state.error or "Boost & Trust")
-                    return
-                gauges["streak"] = _Gauge("streak", FLAME, "deep-orange")
-                for kind in state.kinds.values():
-                    gauges[kind.name] = _Gauge(kind.name, kind.icon or "toll", "primary")
-        if not kinds:
-            return
-        days = streak()
-        level, text = _bonus_level(), f"{days} {'day' if days == 1 else 'days'} in a row"
-        gauges["streak"].show(days, level, text)
-        for kind in state.kinds.values():
-            held = balance(kind.name)
-            gauges[kind.name].show(held.amount, *_level(kind, held))
-        for name in rises.risen():
-            _cheer(gauges[name].ring)
 
-    draw()
-    follow(draw)
+# -- the widgets -------------------------------------------------------------------------------------------
+
+
+def _levels() -> dict[str, tuple[int, float, str]]:
+    """What the gauges show, streak first: how many, how full, and in words. Empty: no wallet."""
+    if state.wallet is None:
+        return {}
+    days = streak()
+    found = {STREAK: (days, _bonus_level(), f"{days} {'day' if days == 1 else 'days'} in a row")}
+    for kind in state.kinds.values():
+        held = balance(kind.name)
+        found[kind.name] = (held.amount, *_level(kind, held))
+    return found
 
 
 def _bonus_level() -> float:
@@ -312,31 +312,140 @@ def _bonus_level() -> float:
 def _level(kind: points.KindInfo, held: points.Balance) -> tuple[float, str]:
     """A gauge's level and what it says: on the way to the next one for what others give, else
     what is left to give of all that was earned."""
-    giver = giver_of(kind.name)
+    amount, giver = f"{number(held.amount)} {kind.title.lower()}", giver_of(kind.name)
     if giver is not None:
         rest = balance(giver.name).rest
-        return rest / giver.per, f"{kind.title}. {rest} of the {giver.per} {giver.title.lower()} of the next one"
+        return rest / giver.per, f"{amount}, and {rest} of the {giver.per} {giver.title.lower()} of the next one"
     left = held.amount / held.earned if held.earned else 0.0
-    return left, f"{kind.title}. {left:.0%} of all you earned is left to give"
+    return left, f"{amount}: {left:.0%} of all you earned is left to give"
+
+
+def _nothing() -> None:
+    ui.icon("rocket_launch", size="sm").classes("opacity-50 m-auto").tooltip(state.error or "Boost & Trust")
+
+
+@app.widget(
+    "balance",
+    title="Boost & Trust",
+    icon="rocket_launch",
+    description="Your streak, your boosts and your trust. It celebrates when they go up.",
+    size=(2, 1),
+)
+def balance_widget() -> None:
+    ensure_css()
+    root = ui.row().classes("w-full h-full items-center justify-evenly no-wrap cursor-pointer overflow-hidden gap-0")
+    root.style("container-type: size;").mark("points-widget").on("click", details)
+    rises, drawn = Rises(), {"names": None}
+    gauges: dict[str, _Gauge] = {}
+
+    def draw() -> None:
+        levels = _levels()
+        if drawn["names"] != list(levels):  # else the gauges only move
+            drawn["names"] = list(levels)
+            root.clear(), gauges.clear()
+            with root:
+                if not levels:
+                    _nothing()
+                for name in levels:
+                    kind = state.kinds.get(name)
+                    gauges[name] = _Gauge(name, FLAME if name == STREAK else (kind.icon if kind else "") or "toll")
+        for name, level in levels.items():
+            gauges[name].show(*level)
+        for name in rises.risen():
+            _cheer(gauges[name].ring, name)
+
+    draw()
+    follow(draw)
 
 
 class _Gauge:
     """A ring around an icon and its number."""
 
-    def __init__(self, name: str, icon: str, color: str) -> None:
+    def __init__(self, name: str, icon: str) -> None:
         size = "min(76cqh, 29cqw)"
-        self.ring = ui.circular_progress(0.0, min=0, max=1, show_value=False, size=size, color=color)
-        self.ring.props('show-value track-color="grey-7" thickness="0.14"').classes("shrink-0")
+        self.ring = ui.circular_progress(0.0, min=0, max=1, show_value=False, size=size, color=color(name))
+        self.ring.props('show-value track-color="grey-9" thickness="0.14"').classes("shrink-0 points-ground")
         with self.ring, ui.column().classes("items-center justify-center gap-0"):
-            ui.icon(icon, color=color).style("font-size: min(27cqh, 10cqw)")
+            ui.icon(icon, color=color(name)).style("font-size: min(27cqh, 10cqw)")
             self.text = ui.label().style("font-size: min(20cqh, 7.5cqw); line-height: 1.1; font-weight: 700")
-            self.text.mark(f"points-gauge-{name}")
+            self.text.classes("text-white").mark(f"points-gauge-{name}")
             self.tip = ui.tooltip("")
 
     def show(self, value: int, level: float, tip: str) -> None:
         self.text.set_text(number(value))
         self.ring.set_value(round(level, 3))
         self.tip.set_text(tip)
+
+
+@app.widget(
+    "ring",
+    title="Boost & Trust, in one",
+    icon="data_usage",
+    description="Your streak, in a ring that shows how your streak, your boosts and your trust are doing.",
+    size=(1, 1),
+)
+def ring_widget() -> None:
+    root = ui.element("div").classes("w-full h-full flex items-center justify-center overflow-hidden")
+    root.style("container-type: size;")
+    with root:
+        _ring("min(86cqh, 86cqw)", READ_EVERY)
+
+
+@app.header
+def in_header(shown: NiceApp, path: str) -> None:
+    """The ring, while there is a wallet to show and the user wants it."""
+    box = ui.element("div").mark("points-header")
+
+    def follow_preference() -> None:
+        box.set_visibility(current_preferences().in_header and state.wallet is not None)
+
+    with box:
+        _ring("36px", HEADER_READ_EVERY)
+        follow_preference()
+        follow(follow_preference, HEADER_READ_EVERY)
+
+
+ARC, GAP = 94, 26  # degrees: three arcs, with room for their round ends
+
+
+def _ring(size: str, every: float) -> None:
+    """One gauge for all: the streak in the middle, and an arc each for the streak (on top), the
+    boosts (right) and the trust (left)."""
+    ensure_css()
+    names, rises = (STREAK, BOOST, TRUST), Rises()
+    levels: dict[str, ui.element] = {}
+    ring = ui.element("div").classes("points-ring points-ground relative cursor-pointer shrink-0")
+    ring.style(f"width: {size}; height: {size}; container-type: size").mark("points-ring").on("click", details)
+    with ring:
+        with ui.element("svg").props('viewBox="0 0 100 100"').classes("w-full h-full block"):
+            for i, name in enumerate(names):
+                turn = f"transform: rotate({-90 - ARC / 2 + i * (ARC + GAP):g}deg); stroke: {LIGHTS[name]}"
+                for full in (True, False):
+                    arc = ui.element("circle").props('cx="50" cy="50" r="42" pathLength="360"').style(turn)
+                    if full:
+                        arc.props(f'stroke-dasharray="{ARC} 360"').style("opacity: .22")
+                    else:
+                        levels[name] = arc.classes("points-level").mark(f"points-arc-{name}")
+        text = ui.label().classes("absolute inset-0 flex items-center justify-center text-white font-bold")
+        text.style("font-size: 40cqh; line-height: 1").mark("points-ring-streak")
+        with ui.tooltip().classes("text-sm"):
+            tips = {name: ui.label() for name in names}
+
+    def draw() -> None:
+        found = _levels()
+        text.set_text(number(found[STREAK][0]) if found else "–")
+        for name in names:
+            _amount, level, tip = found.get(name, (0, 0.0, ""))
+            levels[name].props(f'stroke-dasharray="{ARC * min(1.0, level):.1f} 360"')
+            levels[name].style(f"opacity: {1 if level > 0 else 0}")  # a round end would show as a dot
+            tips[name].set_text(tip)
+        if not found:
+            tips[STREAK].set_text(state.error or "Boost & Trust")
+        if risen := rises.risen():
+            _cheer(ring, *risen)
+
+    draw()
+    follow(draw, every)
 
 
 def details() -> None:
@@ -356,7 +465,7 @@ def details() -> None:
             else:
                 for rule in state.wallet.rules:
                     with ui.row().classes("items-center gap-2"):
-                        ui.icon(FLAME, size="sm", color="deep-orange")
+                        ui.icon(FLAME, size="sm", color=ink(STREAK))
                         ui.label(rule.title)
                     if rule.base:
                         bonus(rule)

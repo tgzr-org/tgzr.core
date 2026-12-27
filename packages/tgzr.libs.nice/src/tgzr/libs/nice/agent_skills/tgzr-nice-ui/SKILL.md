@@ -492,6 +492,7 @@ juice().wave(clock, "[data-tile]")  # targets: a CSS selector or elements
 juice().bounce(box)  # squash and stretch (a checkbox)
 juice().hop(row, 0.6)  # jump and shine (a row, a card)
 juice().burst(box, "sparks")  # or "stars", "popper"
+juice().burst(box, "stars", 2.0, ["#ff00ff", "#00ffff"])  # larger, in these colors only
 ```
 
 Effects are sent to the browser (`run_method`): in NiceGUI's user simulation,

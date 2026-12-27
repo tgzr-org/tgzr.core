@@ -18,6 +18,7 @@ every effect is a short glow instead.
 
 from __future__ import annotations
 
+import re
 import weakref
 from collections.abc import Iterable
 from typing import Literal
@@ -29,6 +30,7 @@ __all__ = ["BURSTS", "Burst", "Juice", "juice"]
 Burst = Literal["sparks", "stars", "popper"]
 BURSTS: tuple[str, ...] = ("sparks", "stars", "popper")
 
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _PAGES: weakref.WeakKeyDictionary[Client, Juice] = weakref.WeakKeyDictionary()
 
 
@@ -70,11 +72,15 @@ class Juice(ui.element, component="juice.js"):
         fall from ``origin``. ``targets``: elements, or a CSS selector (``"[data-tile]"``)."""
         self.run_method("wave", origin.id, targets if isinstance(targets, str) else [t.id for t in targets])
 
-    def burst(self, element: ui.element, kind: Burst = "sparks", size: float = 1.0) -> None:
-        """A small burst from ``element``: ``sparks`` (a little firework), ``stars`` or ``popper``."""
+    def burst(self, element: ui.element, kind: Burst = "sparks", size: float = 1.0, colors: Iterable[str] = ()) -> None:
+        """A small burst from ``element``: ``sparks`` (a little firework), ``stars`` or ``popper``.
+        ``colors`` (``"#rrggbb"``): in these only; without, the festive ones."""
         if kind not in BURSTS:
             raise ValueError(f"burst: {kind!r} is not one of {', '.join(BURSTS)}")
-        self.run_method("burst", element.id, kind, float(size))
+        found = list(colors)
+        if wrong := [c for c in found if not _HEX.fullmatch(c)]:
+            raise ValueError(f"burst: colors are #rrggbb, not {', '.join(wrong)}")
+        self.run_method("burst", element.id, kind, float(size), *([found] if found else []))
 
     def bounce(self, element: ui.element, strength: float = 1.0) -> None:
         """Squash and stretch ``element``, springing back (a checkbox, a button)."""

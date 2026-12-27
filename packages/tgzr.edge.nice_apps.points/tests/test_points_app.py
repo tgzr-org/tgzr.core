@@ -117,7 +117,7 @@ def started(nc_live, org, issuer):
 def test_the_entry_point_is_declared():
     [ep] = [e for e in entry_points(group=ENTRY_POINT_GROUP) if e.name == "points"]
     assert ep.load() is PointsPlugin and PointsPlugin().get_app() is app
-    assert list(app.pages) == ["/"] and list(app.widgets) == ["balance"]
+    assert list(app.pages) == ["/", "/preferences"] and list(app.widgets) == ["balance", "ring"]
     [provision] = app.provisions
     assert (provision.contract, provision.implementation) == (PointsService, DefaultPoints)
 
@@ -144,6 +144,8 @@ async def test_the_days_boosts_come_by_themselves_and_are_given(user: User, star
     shown = {m: [e.text for e in user.find(marker=f"points-bonus-{m}").elements] for m in ("base", "times")}
     assert shown == {"base": ["10"], "times": ["1"]}
     await user.should_see("streak bonus")
+    [help_] = user.find(marker="points-bonus-help").elements
+    assert "up to 20 times" in help_.text
     await user.should_see("0 of the 5 boosts of your next trust")
     assert await run.io_bound(points_app.claim_all) == []  # once a day
 
@@ -179,6 +181,7 @@ async def test_boosting_someone_from_the_dialog(user: User, started, monkeypatch
     try:
         await user.open("/apps/shop/friend")
         await user.should_see(marker="shop-give", retries=60)
+        await until(lambda: state.wallet is not None and state.wallet.balances["boost"].amount == 410, timeout=10)
         user.find(marker="shop-give").click()
         await user.should_see(marker="points-give-amount", retries=60)
         [send] = user.find(marker="points-give-send").elements
@@ -186,9 +189,14 @@ async def test_boosting_someone_from_the_dialog(user: User, started, monkeypatch
         [amount] = user.find(marker="points-give-amount").elements
         amount.set_value(120)
         await user.should_see("about 24 for them", retries=20)
+        [shown] = user.find(marker="points-amount-now").elements
+        assert (shown.text, shown.style["--share"]) == ("120", "0.29")  # 120 of 410: it grows with it
         user.find(marker="points-give-send").click()
+        await user.should_see("Boosted!", retries=60)  # the button says it, and stays to be seen
+        await user.should_see(marker="points-give-dialog")
+        assert {"bounce", "squash", "hop", "burst", "fireworks"} <= set(played)
         await user.should_see("Boosted bob with 120", retries=60)
-        assert {"bounce", "squash", "burst", "fireworks"} <= set(played)
+        await user.should_not_see(marker="points-give-dialog", retries=20)
         await until(lambda: DefaultPoints(app).scores([side.bob])[side.bob]["trust"].amount == 24, timeout=10)
     finally:
         del shop.pages["/friend"]
@@ -241,7 +249,7 @@ async def test_the_widget_celebrates_what_goes_up(user: User, started, monkeypat
         played.clear()
         side.grant("trust", 7)
         await run.io_bound(points_app.refresh)
-        await until(lambda: played == ["hop", "burst"], timeout=10)
+        await until(lambda: played == ["hop", "burst"] * 2, timeout=10)  # the widget, and the ring in the header
         assert gauge["trust"].text == "7"
         await run.io_bound(points_app.refresh)  # nothing new: nothing is drawn, nothing played
         user.find(marker="points-widget").click()
@@ -249,6 +257,34 @@ async def test_the_widget_celebrates_what_goes_up(user: User, started, monkeypat
         await user.should_see(marker="points-details-open")
     finally:
         del shop.pages["/home"]
+
+
+async def test_the_ring_is_in_the_header_unless_one_says_no(user: User, started, monkeypatch):
+    _rt, side = started
+    side.choose(HERE)
+    side.grant("trust", 7)
+    played = []
+    monkeypatch.setattr(Juice, "run_method", lambda self, name, *a, **k: played.append((name, *a[1:])))
+    await user.open("/apps/shop")
+    await until(lambda: state.wallet is not None and state.wallet.balances["boost"].amount == 110, timeout=10)
+    await user.should_see(marker="points-ring", retries=60)
+    one = lambda marker: next(iter(user.find(marker=marker).elements))  # noqa: E731
+    await until(lambda: one("points-ring-streak").text == "1", timeout=10)
+    assert one("points-arc-boost").props["stroke-dasharray"] == "94.0 360"  # all are left to give
+    assert one("points-arc-streak").props["stroke-dasharray"] == "4.7 360"  # 1 of 20
+    played.clear()
+    side.grant("trust", 1)
+    await run.io_bound(points_app.refresh)
+    await until(lambda: played == [("hop", 1.0), ("burst", "stars", 1.5, ["#00ffff"])], timeout=10)
+    user.find(marker="points-ring").click()
+    await user.should_see(marker="points-details", retries=60)
+
+    await user.open("/apps/points/preferences")
+    await user.should_see(marker="points-in-header", retries=60)
+    [switch] = user.find(marker="points-in-header").elements
+    switch.set_value(False)
+    assert points_app.current_preferences().in_header is False
+    await user.should_not_see(marker="points-ring", retries=20)
 
 
 async def test_paying_asks_first_and_gives_a_receipt(user: User, started):

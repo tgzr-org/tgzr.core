@@ -9,9 +9,15 @@ wherever their org keeps them (V3-D89). The
   and for what. **Boost someone** gives boosts to a member of the org.
 - **Boost** on a message of [Talky](../tgzr.edge.nice_apps.talky) opens the same dialog for its author.
 - The day's boosts come by themselves when the client connects, and each half hour it checks for a
-  new day. A notification says so (a switch on the page turns it off).
-- A widget, `widget:points:balance`, shows the streak, the boosts and the trust as gauges, and
-  celebrates when one goes up. A click opens the details.
+  new day. A notification says so.
+- Two widgets celebrate when something goes up, and open the details on a click:
+  `widget:points:balance` has a gauge each for the streak, the boosts and the trust, and
+  `widget:points:ring` has one for all three, with the streak in the middle.
+- The ring is also in the header, on every page. **Preferences** turns it off, and the notification
+  of the day's boosts too.
+- The streak is magenta, boosts are yellow and trust is cyan: the three lights of the TGZR logo. An
+  app that shows them takes the colors from `tgzr.edge.nice_apps.points.colors` (`ink` for text and
+  icons, `color` for fills, `fill(button, TRUST)`).
 
 When the org has no points org, or it does not answer, the page says so and what to do.
 

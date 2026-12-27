@@ -19,6 +19,9 @@ function mix(hex, white, t) {
   return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
+// A color and its light one, as in PAIRS.
+const pair = (hex) => [hex, mix(hex, true, 0.6)];
+
 const SPRITES = {};
 function sprite(key, size, paint) {
   if (!SPRITES[key]) {
@@ -124,13 +127,13 @@ export default {
       }
       this.later(520, () => this.stars(cx, cy, 16, 1, false));
     },
-    burst(target, kind = "sparks", size = 1) {
+    burst(target, kind = "sparks", size = 1, colors = []) {
       const el = find(target);
       if (!el || this.calm(el)) return;
       const { x, y } = center(el);
-      if (kind === "stars") this.stars(x, y, Math.round(7 * size), 0.55 * size, true);
-      else if (kind === "popper") this.popper(x, y, -Math.PI / 2 + rnd(-0.25, 0.25), 0.38 * size);
-      else this.explode(x, y, pick(PAIRS), 0.3 * size);
+      if (kind === "stars") this.stars(x, y, Math.round(7 * size), 0.55 * size, true, colors);
+      else if (kind === "popper") this.popper(x, y, -Math.PI / 2 + rnd(-0.25, 0.25), 0.38 * size, colors);
+      else this.explode(x, y, colors.length ? pair(pick(colors)) : pick(PAIRS), 0.3 * size);
     },
     bounce(target, strength = 1) {
       const el = find(target);
@@ -303,10 +306,10 @@ export default {
       const x0 = tx + rnd(-90, 90), y0 = this.H + 10, T = rnd(0.62, 0.78), vy = (2 * (ty - y0)) / T;
       this.add({ k: "rocket", x: x0, y: y0, vx: (tx - x0) / T, vy, g: -vy / T, t: T, life: 5, pal });
     },
-    popper(x, y, ang, k) {
+    popper(x, y, ang, k, colors = []) {
       this.add({ k: "flash", x, y, life: 0.22, r: 80 * k });
       for (let i = 0, n = Math.round(26 * k); i < n; i++) {
-        const a = ang + rnd(-0.32, 0.32), sp = rnd(900, 1500) * k, pr = pick(PAIRS), pts = [];
+        const a = ang + rnd(-0.32, 0.32), sp = rnd(900, 1500) * k, pr = colors.length ? pair(pick(colors)) : pick(PAIRS), pts = [];
         for (let j = 0; j < 10; j++) pts.push({ x: x - Math.cos(a) * j * 6 * k, y: y - Math.sin(a) * j * 6 * k });
         this.add({
           k: "ribbon", pts, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, seg: 7 * k, w: rnd(6, 9) * k, c: pr[0], c2: mix(pr[0], false, 0.35),
@@ -314,7 +317,7 @@ export default {
         });
       }
       for (let i = 0, n = Math.round(55 * k); i < n; i++) {
-        const a = ang + rnd(-0.45, 0.45), sp = rnd(600, 1400) * k, col = pick(PAL);
+        const a = ang + rnd(-0.45, 0.45), sp = rnd(600, 1400) * k, col = pick(colors.length ? colors : PAL);
         this.add({
           k: "chip", x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, w: rnd(7, 11) * k, h: rnd(4, 6) * k, c: col, c2: mix(col, false, 0.3),
           rot: rnd(0, 6), vr: rnd(-10, 10), f: rnd(0, 6), vf: rnd(8, 16), drag: rnd(2.4, 3.2), g: 320, flut: rnd(60, 160), fs: rnd(3, 7),
@@ -322,11 +325,11 @@ export default {
         });
       }
     },
-    stars(x, y, n, k, round) {
+    stars(x, y, n, k, round, colors = []) {
       for (let i = 0; i < n; i++) {
         const a = round ? Math.random() * Math.PI * 2 : rnd(0.12, 0.88) * Math.PI, sp = rnd(260, 620) * k;
         this.add({
-          k: "star", x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sz: rnd(7, 13) * Math.max(0.6, k), c: pick(STARS),
+          k: "star", x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sz: rnd(7, 13) * Math.max(0.6, k), c: pick(colors.length ? colors : STARS),
           rot: rnd(0, 6), vr: rnd(-6, 6), s: 0, vs: 14, drag: 2.2, g: 260, life: rnd(1.2, 1.9),
         });
       }

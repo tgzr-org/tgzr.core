@@ -208,6 +208,14 @@ async def test_an_upvote_spends_trust_and_moves_the_wish_up(user: User, started)
     paid = await run.io_bound(wishes_app._what_was_paid, [v.id for v in side.q(side.bob, "votes", wish_id=first).votes])
     assert [(p.title, p.url) for p in paid.values()] == [("Weather", f"/apps/wishes/w/{first}")]
     assert [w.id for w in side.q(side.bob, "list")] == [first, second]
+    # The widget shows the ones the user trusted in the color of trust, as the list does.
+    await user.open("/apps/wishes")
+    await user.should_see(marker=f"wishes-row-{first}", retries=60)
+    with user.client.content:
+        app.context.manager.render_widget("widget:wishes:top")
+    await user.should_see(marker=f"wishes-top-trust-{second}", retries=60)
+    colors = [element(user, f"wishes-top-trust-{w}").style.get("color") for w in (first, second)]
+    assert colors == ["var(--points-ink-trust)", None]
 
 
 async def test_a_vote_paid_and_never_confirmed_counts_at_the_next_connection(user: User, started):

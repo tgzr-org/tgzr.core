@@ -36,7 +36,17 @@ def _streak(state: dict[str, Any], today: date) -> int:
 def daily_bonus(ctx: ModuleContext, state: dict[str, Any], now: datetime) -> Bonus:
     rules = _rules(ctx)
     days = min(_streak(state, now.date()), rules.longest_streak)
-    return Bonus(rules.daily, days, "streak bonus", most=rules.longest_streak)
+    return Bonus(
+        rules.daily,
+        days,
+        "streak bonus",
+        most=rules.longest_streak,
+        help=(
+            "The days in a row you used TGZR, weekends included. Each one multiplies your daily boosts, "
+            f"up to {rules.longest_streak} times. Miss a day and it starts again at 1. "
+            "Days change at midnight, UTC."
+        ),
+    )
 
 
 def earn_daily(ctx: ModuleContext, state: dict[str, Any], now: datetime) -> Earned | None:

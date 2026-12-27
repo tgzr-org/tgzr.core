@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from typing import Any
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.points.app import PointsError, in_words, points_org, refresh, session, state
+from tgzr.edge.nice_apps.points.colors import fill
 from tgzr.edge.nice_apps.points.look import AmountSlider, balance, celebrate, giver_of, in_page, number
 from tgzr.edge.nice_client.mentions import org_resolve, org_suggest
 from tgzr.libs.nice.controls.mentions import MentionPicker
@@ -18,6 +20,8 @@ from tgzr.orgs.modules.points_client import contract as client
 
 log = logging.getLogger("tgzr.edge.nice_apps.points")
 
+CELEBRATE = 1.6  # seconds the dialog stays for its button to be seen
+
 
 def give(kind: str, amount: int, member: str) -> None:
     """Blocking. ``member``: a member id of this org."""
@@ -26,6 +30,24 @@ def give(kind: str, amount: int, member: str) -> None:
     if actor is None:
         raise PointsError("They have not signed in to this org yet: they cannot receive anything.")
     org.command(points.give, {"kind": kind, "amount": amount, "to": actor})
+
+
+def sending(dialog: ui.dialog, send: ui.button, cancel: ui.button, on: bool) -> None:
+    """While the points leave, the dialog stays: closing it would lose what came of them."""
+    dialog.props("persistent") if on else dialog.props(remove="persistent")
+    cancel.set_enabled(not on)
+    send.set_enabled(not on)
+    if on:
+        juice().squash(send)
+
+
+async def sent(send: ui.button, kind: points.KindInfo, amount: int) -> None:
+    """The points left: the button says so and celebrates, and the dialog waits for it."""
+    send.set_text(f"{kind.past}!")
+    send.set_icon("check")
+    send.classes("pointer-events-none").enable()  # not dimmed, and not clicked again
+    celebrate(send, kind.name, amount)
+    await asyncio.sleep(CELEBRATE)
 
 
 @in_page
@@ -57,25 +79,27 @@ async def give_dialog(member: str = "", kind: str = "") -> None:
             send.set_enabled(bool(to.picked) and amount.valid)
 
         start = min(has, max(10, given.per))
-        amount = AmountSlider("points-give-amount", least=1, most=has, value=start, on_change=check)
+        amount = AmountSlider("points-give-amount", kind=given.name, least=1, most=has, value=start, on_change=check)
         hint = ui.label().classes("text-sm opacity-70 text-center w-full")
         error = ui.label().classes("text-negative text-sm").mark("points-give-error")
 
         async def go() -> None:
-            send.disable()
-            juice().squash(send)
+            sending(dialog, send, cancel, True)
+            n = amount.value
             try:
-                await run.io_bound(give, given.name, amount.value, to.picked[0].id.removeprefix("member:"))
+                await run.io_bound(give, given.name, n, to.picked[0].id.removeprefix("member:"))
             except Exception as e:  # noqa: BLE001 - said in the dialog
                 error.set_text(in_words(e))
+                sending(dialog, send, cancel, False)
                 check()
                 return
-            celebrate(send, amount.value)
-            dialog.submit((to.picked[0].label, amount.value))
+            await sent(send, given, n)
+            dialog.submit((to.picked[0].label, n))
 
         with ui.row().classes("w-full justify-end items-center"):
-            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+            cancel = ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
             send = ui.button(given.verb, icon=given.icon or None, on_click=go).props("size=lg").mark("points-give-send")
+            fill(send, given.name)
         to.on_value_change(lambda _e: check())
         check()
     done = await dialog
@@ -147,28 +171,30 @@ async def pay_dialog(
             def check() -> None:
                 send.set_enabled(amount.valid)
 
-            amount = AmountSlider("points-pay-amount", least=minimum, most=has, value=minimum, on_change=check)
+            amount = AmountSlider(
+                "points-pay-amount", kind=kind, least=minimum, most=has, value=minimum, on_change=check
+            )
             ui.label(f"You have {number(has)} {title}. What you spend does not come back.").classes(
                 "text-sm opacity-70 text-center w-full"
             )
             error = ui.label().classes("text-negative text-sm").mark("points-pay-error")
 
             async def go() -> None:
-                send.disable()
-                juice().squash(send)
+                sending(dialog, send, cancel_button, True)
                 try:
                     paid = await run.io_bound(pay, amount.value)
                 except Exception as e:  # noqa: BLE001 - said in the dialog
                     error.set_text(str(e) if not asked else f"{in_words(e)} Try again: you will not pay twice.")
                     amount.set_enabled(not asked)
+                    sending(dialog, send, cancel_button, False)
                     check()
                     return
-                celebrate(send, amount.value)
+                await sent(send, spent, paid.amount)
                 dialog.submit(paid)
 
             with ui.row().classes("w-full justify-end items-center"):
-                ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
-                send = ui.button(spent.verb, icon=spent.icon or None, on_click=go).props("size=lg")
+                cancel_button = ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+                send = fill(ui.button(spent.verb, icon=spent.icon or None, on_click=go).props("size=lg"), kind)
                 send.mark("points-pay-send")
             check()
     paid = await dialog

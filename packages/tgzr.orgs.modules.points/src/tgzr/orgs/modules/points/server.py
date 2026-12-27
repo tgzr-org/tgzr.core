@@ -91,12 +91,13 @@ class PointKind:
 @dataclass(frozen=True)
 class Bonus:
     """What a rule gives now, taken apart for people: ``base``, times ``times`` (``title``), which
-    can grow up to ``most``."""
+    can grow up to ``most``, as ``help`` explains."""
 
     base: int
     times: int
     title: str
     most: int = 0
+    help: str = ""
 
 
 @dataclass(frozen=True)
@@ -462,6 +463,7 @@ def wallet(ctx: QueryCtx, params: NoParams) -> WalletInfo:
                 times=bonus.times if bonus else 1,
                 most_times=bonus.most if bonus else 0,
                 times_title=bonus.title if bonus else "",
+                times_help=bonus.help if bonus else "",
             )
         )
     return WalletInfo(owner=owner, balances=_balances(ctx.module, found), rules=rules)

@@ -23,11 +23,13 @@ from tgzr.orgs.modules.points_client import contract as client
 log = logging.getLogger("tgzr.edge.nice_apps.points")
 
 READ_EVERY = 60.0  # seconds: the points org tells nothing when someone boosts the user, so it is asked
+HEADER_READ_EVERY = 300.0  # seconds: the header is always there, for everybody: it asks less often
 CLAIM_EVERY = 1800.0  # seconds: a client that stays open gets the next day's points too
 
 
 class Preferences(BaseModel):
     notify: bool = True  # say it when points are earned
+    in_header: bool = True  # the small gauge, on every page
 
 
 app = NiceApp(
@@ -70,6 +72,16 @@ def current_preferences() -> Preferences:
     except DocumentInvalid as e:
         log.warning("points: using the default preferences: %s", e)
         return Preferences()
+
+
+@preferences.on_change
+def _preferences_changed(_value: Preferences) -> None:  # on another machine: what is shown follows
+    state.changed()
+
+
+def set_preferences(**values: Any) -> None:
+    preferences.save(current_preferences().model_copy(update=values))
+    state.changed()
 
 
 def session() -> Any:

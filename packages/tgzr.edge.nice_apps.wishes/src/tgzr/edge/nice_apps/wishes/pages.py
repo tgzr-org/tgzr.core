@@ -11,6 +11,8 @@ from typing import Any
 
 from nicegui import run, ui
 from pydantic import BaseModel, Field
+from tgzr.edge.nice_apps.points.colors import TRUST, ensure_colors, fill, ink
+from tgzr.edge.nice_apps.points.look import gone
 from tgzr.edge.nice_apps.wishes import dialogs
 from tgzr.edge.nice_apps.wishes.app import (
     NEEDS,
@@ -52,6 +54,8 @@ def when(t: datetime) -> str:
 
 def follow(redraw: Callable[[], Any]) -> None:
     """Call ``redraw`` when a wish or a vote changed, while the page or the tile shows."""
+    if gone():
+        return
     seen = {"version": state.version}
 
     async def check() -> None:
@@ -227,6 +231,15 @@ def _people(wish: contract.WishRow) -> None:
             ui.label(f"and {wish.people - len(wish.supporters)} more")
 
 
+def trust_label(wish: contract.WishRow) -> ui.label:
+    """Its trust, in the color of trust when some of it is the user's."""
+    ensure_colors()
+    label = ui.label(number(wish.trust))
+    if wish.my_trust:
+        label.classes("font-bold").style(f"color: {ink(TRUST)}").tooltip(f"{number(wish.my_trust)} of it is yours")
+    return label
+
+
 def _row(wish: contract.WishRow) -> None:
     with (
         ui.item(on_click=lambda: ui.navigate.to(wish_url(wish.id)))
@@ -235,7 +248,7 @@ def _row(wish: contract.WishRow) -> None:
         .mark(f"wishes-row-{wish.id}")
     ):
         with ui.item_section().props("avatar").classes("items-center min-w-16"):
-            ui.label(number(wish.trust)).classes("text-lg" + (" text-primary font-bold" if wish.my_trust else ""))
+            trust_label(wish).classes("text-lg")
             ui.label("trust").classes("text-xs opacity-60")
         with ui.item_section():
             ui.item_label(wish.title).classes("text-base")
@@ -304,7 +317,7 @@ def _wish(wish: contract.WishRow, kept: contract.WishRow | None, board: contract
     ui.button("All wishes", icon="arrow_back", on_click=lambda: ui.navigate.to(app.url("/"))).props("flat dense")
     with ui.row().classes("w-full items-start gap-4 no-wrap"):
         with ui.column().classes("items-center gap-0 min-w-20"):
-            ui.label(number(wish.trust)).classes("text-h4").mark("wishes-trust")
+            trust_label(wish).classes("text-h4").mark("wishes-trust")
             ui.label("trust").classes("text-sm opacity-60")
         with ui.column().classes("grow gap-1"):
             with ui.row().classes("items-start gap-1 no-wrap"):
@@ -333,7 +346,7 @@ def _wish(wish: contract.WishRow, kept: contract.WishRow | None, board: contract
         if kept is None:
             why = _no_vote(wish, paused)
             with ui.element("div") as holder:  # a disabled button shows no tooltip of its own
-                up = ui.button("Upvote", icon="verified", on_click=vote).mark("wishes-upvote")
+                up = fill(ui.button("Upvote", icon="verified", on_click=vote).mark("wishes-upvote"), TRUST)
                 up.set_enabled(not why)
             if why:
                 holder.tooltip(why)
@@ -515,7 +528,7 @@ def top_widget(options: TopOptions) -> None:
                     .classes("w-full items-center gap-2 no-wrap cursor-pointer")
                     .on("click", lambda _e, i=wish.id: ui.navigate.to(wish_url(i)))
                 ):
-                    ui.label(number(wish.trust)).classes("text-primary font-bold min-w-10 text-right")
+                    trust_label(wish).classes("min-w-10 text-right").mark(f"wishes-top-trust-{wish.id}")
                     ui.label(wish.title).classes("ellipsis")
 
     ui.timer(0, draw, once=True)

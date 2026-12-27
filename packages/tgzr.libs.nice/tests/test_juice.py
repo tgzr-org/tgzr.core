@@ -56,6 +56,10 @@ async def test_effects_send_element_ids_and_check_their_arguments(simulate, call
             ("hop", (a.id, 0.6)),
             ("squash", (a.id, 1.0)),
         ]
+        fx.burst(box, "sparks", 1.0, ["#ff00ff", "#00ffff"])
+        assert calls[-1] == ("burst", (box.id, "sparks", 1.0, ["#ff00ff", "#00ffff"]))
+        with pytest.raises(ValueError):
+            fx.burst(box, colors=["magenta"])
         with pytest.raises(ValueError):
             fx.fireworks(0)
         with pytest.raises(ValueError):
