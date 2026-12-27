@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-org = ["tgzr.orgs.org"]
+org = ["tgzr.orgs.org", "tgzr.orgs.modules.messages[org]", "tgzr.orgs.modules.talky[org]"]
 
 [project.entry-points."tgzr.orgs.modules"]
 community_module = "tgzr.orgs.modules.community.server:module"
