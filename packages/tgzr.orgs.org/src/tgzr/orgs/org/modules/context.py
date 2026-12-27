@@ -136,10 +136,11 @@ class ModuleContext:
 
     def actor_names(self, actors: Iterable[str]) -> dict[str, str]:
         """Display names of the members behind event actors (``<issuer>|<subject>``), module API
-        3.1. An actor who is not a member of this org is left out."""
-        by_actor = {a: rec.id for a in set(actors) if (rec := self._by_actor(a)) is not None}
-        names = self.member_names(by_actor.values())
-        return {a: names[i] for a, i in by_actor.items() if i in names}
+        3.1. Left out: an actor who is not a member of this org, and one whose identity
+        provider gives no name (the org then keeps their email as their name)."""
+        records = {a: rec for a in set(actors) if (rec := self._by_actor(a)) is not None}
+        names = self.member_names(rec.id for rec in records.values())
+        return {a: names[r.id] for a, r in records.items() if names.get(r.id) not in (None, r.email)}
 
     def _by_actor(self, actor: str) -> Any:
         # The issuer is a URL (no '|'); a subject may hold any character.

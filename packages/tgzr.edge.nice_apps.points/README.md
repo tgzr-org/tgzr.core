@@ -22,9 +22,12 @@ from tgzr.edge.nice_apps.points.service import PointsService
 points = app.require(PointsService)
 
 paid = await points.get().pay(
-    "trust", app="shop", what="Buy a hat", minimum=10,
-    prepare=start_sale,    # blocking: amount -> the id of what is bought, kept by your module
-    cancel=cancel_sale,    # blocking: the payment was refused
+    "trust",
+    app="shop",
+    what="Buy a hat",
+    minimum=10,
+    prepare=start_sale,  # blocking: amount -> the id of what is bought, kept by your module
+    cancel=cancel_sale,  # blocking: the payment was refused
 )
 if paid is not None and paid.receipt is not None:
     ...  # send paid.receipt to your module, which checks it

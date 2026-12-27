@@ -179,11 +179,17 @@ def test_a_wish_from_idea_to_done(world):
     [msg] = ask(studio, "talky.timeline", {"entity_id": row["entity_id"]})
     assert msg["body"] == "Snow too?"
     [named] = [e for e in ask(studio, "entities.children", {"parent_id": root}) if e["id"] == row["entity_id"]]
-    assert named["name"] == "Weather app"  # follows the title
+    assert (named["name"], named["code"]) == ("Weather app", f"weather-app-{wid[:4]}")  # both follow the title
 
     run(studio, "wishes.Wish.set_status", {"status": "done"}, wid, sub=studio.admin)
     assert refused(studio, "wishes.Vote.prepare", {"wish_id": wid, "amount": 10})["reason"] == "voting_closed"
     assert "why" in refused(studio, "wishes.Wish.set_status", {"status": "declined"}, wid, sub=studio.admin)["detail"]
+
+
+def test_entity_codes():
+    code = wishes_server._entity_code
+    assert code("Météo / l'été", "61e21f96") == "meteo-l-ete-61e2"
+    assert code("日本語", "61e21f96") == "wish-61e2" and len(code("a word " * 20, "61e21f96")) <= 45
 
 
 def test_what_a_vote_refuses(world):

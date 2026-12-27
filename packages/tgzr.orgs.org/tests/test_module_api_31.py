@@ -4,7 +4,7 @@ identities, and entity types a module declares and fills."""
 from __future__ import annotations
 
 import pytest
-from org_conftest import ISSUER, add_member
+from org_conftest import ISSUER, add_member, sync_members
 from tgzr.orgs.contract.builtins import entities
 from tgzr.orgs.contract.events import DomainEvent
 from tgzr.orgs.contract.refs import CommandRef
@@ -112,6 +112,12 @@ def test_people_by_actor(org):
     assert ctx.member_actors([mia, "nobody"]) == {mia: f"{ISSUER}|mia"}
     names = ctx.actor_names([f"{ISSUER}|mia", f"{ISSUER}|stranger", "org|reaction:x"])
     assert list(names) == [f"{ISSUER}|mia"] and names[f"{ISSUER}|mia"]
+    # No name from the identity provider: the org keeps the email as the name, which is not told.
+    who = system_principal("members")
+    nameless = {"name": "mia@test.example", "email": "mia@test.example"}
+    org.commands.execute(who, "org.Member", "refresh_profile", nameless, mia)
+    sync_members(org)
+    assert ctx.actor_names([f"{ISSUER}|mia"]) == {}
 
 
 @pytest.fixture

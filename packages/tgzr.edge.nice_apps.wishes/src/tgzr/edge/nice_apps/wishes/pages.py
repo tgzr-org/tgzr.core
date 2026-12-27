@@ -94,7 +94,7 @@ async def _ready() -> tuple[contract.Board, str] | None:
 
 
 def _status_chip(wish: contract.WishRow) -> None:
-    ui.badge(contract.STATUSES.get(wish.status, wish.status), color=COLORS.get(wish.status, "grey"))
+    ui.badge(contract.STATUSES.get(wish.status, wish.status), color=COLORS.get(wish.status, "grey"), outline=True)
 
 
 # -- the list -----------------------------------------------------------------------------------------

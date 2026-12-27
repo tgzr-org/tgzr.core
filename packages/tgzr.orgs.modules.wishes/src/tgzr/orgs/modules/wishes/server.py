@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any
@@ -210,6 +212,13 @@ def _wishlist(ctx: ModuleContext) -> Wishlist | None:
         return None
 
 
+def _entity_code(title: str, wish_id: str) -> str:
+    """What paths and conversations show: the title in short, and enough of the id to be unique."""
+    plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower()
+    words = "-".join(re.findall(r"[a-z0-9]+", plain))
+    return f"{words[:40].strip('-') or 'wish'}-{wish_id[:4]}"
+
+
 def _entity_name(title: str) -> str:
     return title.replace("/", "-")  # an entity's name cannot hold the path's separator
 
@@ -257,7 +266,7 @@ def make_wish_entity(ctx: ReactionCtx, ev: StoredEvent) -> None:
         entities.create_entity,
         {
             "type": WISH_TYPE,
-            "code": f"wish-{ev.stream_id[:8]}",
+            "code": _entity_code(ev.data["title"], ev.stream_id),
             "name": _entity_name(ev.data["title"]),
             "parent_id": parent,
         },
@@ -286,7 +295,7 @@ def rename_wish_entity(ctx: ReactionCtx, ev: StoredEvent) -> None:
         raise TimeoutError("the wish has no entity yet")  # retried
     ctx.dispatch_entity(
         entities.rename_entity,
-        {"code": f"wish-{ev.stream_id[:8]}", "name": _entity_name(ev.data["title"])},
+        {"code": _entity_code(ev.data["title"], ev.stream_id), "name": _entity_name(ev.data["title"])},
         wish.entity_id,
     )
 
