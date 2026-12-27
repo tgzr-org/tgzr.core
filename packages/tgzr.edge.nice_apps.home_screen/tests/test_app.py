@@ -217,6 +217,31 @@ async def test_the_preferences_switch_shows_the_welcome_again(user: User, manage
     await user.should_see("1 of 5 done")
 
 
+async def test_the_picker_searches_the_apps_and_the_widgets(user: User, manager):
+    await user.open("/apps/home_screen")
+    user.find(marker="home-menu-edit").click()
+    await user.should_see(marker="home-toolbar")
+    user.find(marker="home-cell-screen-3-0").click()
+    await user.should_see(marker="home-pick-app-example")
+    await user.should_see(marker=f"home-pick-{CLOCK}")
+    await user.should_not_see(marker="home-picker-nothing")
+    [search] = user.find(marker="home-picker-search").elements
+
+    search.value = "CLOCK example"  # the title and the app, in any case and order
+    await user.should_see(marker=f"home-pick-{CLOCK}")
+    await user.should_not_see(marker="home-pick-widget:home_screen:clock")
+    await user.should_not_see(marker="home-pick-app-example")
+    search.value = "no such thing"
+    await user.should_see(marker="home-picker-nothing")
+    await user.should_not_see(marker=f"home-pick-{CLOCK}")
+    search.value = None  # cleared
+    await user.should_see(marker="home-pick-app-example")
+
+    user.find(marker="home-picker-close").click()
+    await user.should_not_see(marker="home-picker")
+    assert not home_screens.exists()  # nothing was added
+
+
 async def test_edit_mode_add_edit_move_delete_undo(user: User, manager):
     await user.open("/apps/home_screen")
     user.find(marker="home-menu-edit").click()

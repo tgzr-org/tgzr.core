@@ -26,6 +26,7 @@ async def test_layout_follows_arguments_and_setters(simulate):
 
     def root():
         made["s"] = Sortable(vertical=False, wrap=True, align_items="end", group="g", animation=0.3)
+        made["held"] = Sortable(touch_delay=0.15)
 
     async with simulate(root) as user:
         await user.open("/")
@@ -37,6 +38,9 @@ async def test_layout_follows_arguments_and_setters(simulate):
             "flex-end",
         )
         assert s.options == {"animation": 300, "ghostClass": "opacity-50", "group": "g", "disabled": False}
+
+        held = made["held"].options
+        assert (held["delay"], held["delayOnTouchOnly"]) == (150, True)
 
         s.vertical, s.wrap, s.align_items = True, False, None
         assert (s._style["flex-direction"], s._style["flex-wrap"], s._style["align-items"]) == (

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from tgzr.edge.nice_apps.home_screen.app import app, current_layout
 from tgzr.edge.nice_apps.home_screen.help import help_dialog
 from tgzr.edge.nice_apps.home_screen.welcome import welcome_tile, welcome_widget
+from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.libs.nice.controls.pydantic_ui import ColorField
 
 TILE = "no-underline text-inherit w-full h-full flex flex-col items-center justify-center gap-1"
@@ -25,7 +26,16 @@ class AppShortcut(BaseModel):
     )
 
 
-@app.widget("app", title="App shortcut", icon="apps", description="Opens an app.", options=AppShortcut)
+@app.widget(
+    "app",
+    title="App shortcut",
+    icon="apps",
+    description="Opens an app.",
+    options=AppShortcut,
+    item=NiceApp,  # Add to Home Screen on an app, where another app lists them
+    offered_in=["apps_drawer.app_menu"],
+    options_for=lambda target: AppShortcut(app=target.name),
+)
 def app_shortcut(options: AppShortcut) -> None:
     try:
         target = app.context.manager.get_app(options.app)

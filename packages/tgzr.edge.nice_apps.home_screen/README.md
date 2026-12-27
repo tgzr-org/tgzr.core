@@ -40,7 +40,8 @@ the app makes itself the client's **launcher** (its `/`), in place of the builti
 A right click (or a long tap) on free space, or **Edit home screen** in the header's
 ⋮ menu, enters the edit mode. While editing, the widgets do not get any event:
 
-- click a free cell (**+**) to add a widget, or an app shortcut;
+- click a free cell (**+**) to add a widget, or an app shortcut: a large window lists them
+  all, with a search on their names, descriptions and apps;
 - drag a widget to a free spot, on the screen or in the dock;
 - a right click, a long tap or the widget's ⋮ opens **Edit** (the widget, its
   columns and rows, its options), **Move to…** (the dock or another screen) and
@@ -60,6 +61,12 @@ theme's chrome color (with its pattern; the dock's corners follow the theme's
 radius), whether app shortcuts show a tooltip (the app's description; on by
 default), and the screens: add, rename, recolor, reorder by dragging, delete (asks first if the
 screen holds widgets; the last one stays). **Revert to default** drops your layout.
+
+## Adding from other apps
+
+**Add to Home Screen** shows where another app offers a widget for an item (an entity, a
+folder...), and in the [App Drawer](../tgzr.edge.nice_apps.apps_drawer) on every app and widget:
+it adds a tile to the current screen, in the first free place.
 
 ## Storage
 

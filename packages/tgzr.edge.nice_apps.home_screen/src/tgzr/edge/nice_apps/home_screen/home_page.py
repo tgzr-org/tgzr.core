@@ -34,6 +34,7 @@ from tgzr.edge.nice_apps.home_screen.app import (
 )
 from tgzr.edge.nice_apps.home_screen.help import help_dialog
 from tgzr.edge.nice_apps.home_screen.model import DOCK, HomeScreens, LayoutError, Placement
+from tgzr.edge.nice_apps.home_screen.picker import choices, pick_widget
 from tgzr.edge.nice_client.apps import WidgetInfo, WidgetNotFound
 from tgzr.libs.nice.controls.pydantic_ui import PydanticForm
 
@@ -435,68 +436,17 @@ class HomePage:
 
     async def pick(self, grid: str, col: int, row: int) -> None:
         """Add a widget at a free cell: an app shortcut, or any app's widget."""
-        choices: list[tuple[str, dict[str, Any], tuple[int, int]]] = []
-        with self.dialogs, ui.dialog() as dialog, ui.card().classes("w-[36rem] max-w-full"):
-            ui.label("Add a widget").classes("text-lg")
-            with ui.scroll_area().classes("h-96"):
-                with ui.list().props("dense separator").classes("w-full"):
-                    ui.item_label("Apps").props("header")
-                    for name in launchable_apps():
-                        target = app.context.manager.get_app(name)
-                        self._pick_item(
-                            dialog,
-                            choices,
-                            target.icon,
-                            target.title,
-                            target.description,
-                            (SHORTCUT, {"app": name}, (1, 1)),
-                            f"home-pick-app-{name}",
-                        )
-                    ui.item_label("Widgets").props("header")
-                    for widget_id, info in app.context.manager.all_widgets():
-                        if widget_id == SHORTCUT:
-                            continue
-                        size = (info.size[0], 1) if grid == DOCK else info.size
-                        span = model.fit_span(self.doc, grid, col, row, size, info.min_size)
-                        self._pick_item(
-                            dialog,
-                            choices,
-                            info.icon,
-                            info.title,
-                            info.description or widget_id,
-                            (widget_id, {}, span) if span else None,
-                            f"home-pick-{widget_id}",
-                        )
-            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
-        index = await dialog
-        dialog.delete()
-        if index is None:
-            return
-        widget_id, options, span = choices[index]
-        self.apply(lambda doc: model.place(doc, grid, widget_id, col, row, span, options, **_limits(widget_id))[0])
 
-    @staticmethod
-    def _pick_item(
-        dialog: ui.dialog,
-        choices: list[Any],
-        icon: str,
-        title: str,
-        caption: str,
-        choice: tuple[str, dict[str, Any], tuple[int, int]] | None,
-        mark: str,
-    ) -> None:
-        index = len(choices)
-        choices.append(choice)
-        item = ui.item(on_click=lambda: dialog.submit(index)).mark(mark)
-        if choice is None:
-            item.props("disable")
-            caption = f"{caption} (no room here)"
-        with item:
-            with ui.item_section().props("avatar"):
-                ui.icon(icon)
-            with ui.item_section():
-                ui.item_label(title)
-                ui.item_label(caption).props("caption")
+        def fit(info: WidgetInfo) -> tuple[int, int] | None:
+            size = (info.size[0], 1) if grid == DOCK else info.size
+            return model.fit_span(self.doc, grid, col, row, size, info.min_size)
+
+        with self.dialogs:
+            choice = await pick_widget(choices(fit))
+        if choice is None or choice.span is None:
+            return
+        widget_id, span, options = choice.widget_id, choice.span, choice.options
+        self.apply(lambda doc: model.place(doc, grid, widget_id, col, row, span, options, **_limits(widget_id))[0])
 
     async def edit(self, placement_id: str) -> None:
         """The widget, its span and its options."""

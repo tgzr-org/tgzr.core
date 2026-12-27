@@ -11,6 +11,7 @@ NICE_CLIENT = "tgzr.edge.nice_client"
 # lockstep with the client (V3-D3), so each is asked at the asking client's exact
 # version (server.edge_requirements): no version is written here.
 NICE_APPS: tuple[str, ...] = (
+    "tgzr.edge.nice_apps.apps_drawer",
     "tgzr.edge.nice_apps.example_motd_widget",
     "tgzr.edge.nice_apps.home_screen",
     "tgzr.edge.nice_apps.orgs_connections",

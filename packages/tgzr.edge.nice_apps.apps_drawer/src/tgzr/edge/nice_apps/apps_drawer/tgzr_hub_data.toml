@@ -1,0 +1,35 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "App Drawer"
+tagline = "Every app and widget at hand, with your favorites first"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["customization", "productivity"]
+provides = [
+    "A tab in the right drawer listing your apps and widgets, with a search",
+    "Your favorite apps and widgets in a grid you arrange by dragging",
+    "An App Drawer widget that opens your favorites from the home screen",
+]
+description = """
+Find any app or widget from any page: open the right drawer and type a few letters.
+Right click (or long press) the ones you use most to keep them in your favorites.
+"""
+
+[actions."apps_drawer.add_favorite"]
+title = "Add to favorites"
+contexts = ["apps_drawer.app_menu", "apps_drawer.widget_menu"]
+
+[actions."apps_drawer.remove_favorite"]
+title = "Remove from favorites"
+contexts = ["apps_drawer.app_menu", "apps_drawer.widget_menu"]
+
+[action_contexts."apps_drawer.app_menu"]
+title = "An app of the App Drawer"
+kind = "menu"
+item = "NiceApp"
+selection = "none"
+
+[action_contexts."apps_drawer.widget_menu"]
+title = "A widget of the App Drawer"
+kind = "menu"
+item = "str"
+selection = "none"

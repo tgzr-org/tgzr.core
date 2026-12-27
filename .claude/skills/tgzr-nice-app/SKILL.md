@@ -199,7 +199,8 @@ def open_count(options: OpenCountOptions) -> None:
               offered_in=["storage.folder_menu"],
               options_for=lambda ref: FolderTile(storage=ref.storage, path=ref.path))
   ```
-  No `offered_in`: the widget is only added by hand, from the home screen. A shortcut tile may
+  No `offered_in`: the widget is only added by hand, from the home screen or the App Drawer.
+  With `item=`, the App Drawer does not list it: it needs settings to show something. A shortcut tile may
   offer a `color` option (a CSS color, `Annotated[str, ColorField.Options()]`) for its icon.
 - Widget metadata (since client API 2.4): a home screen
   (`tgzr.edge.nice_apps.home_screen`, the client's launcher when installed)
@@ -467,7 +468,9 @@ refuse with `enabled=lambda ctx: "Save first" if ctx.item.has_changes else True`
   `NiceAppManager(report, action_packages=[package])` binds a package without an entry point.
 - Contexts the client offers: `manage.context` (the Context page), `manage.entity_path` (every
   entity path's codes, in every app: list it to act on any entity shown; client API 3.5),
-  `entity_browser.detail_pane`, `entity_browser.entity_menu`. Not actions: Messages' remote UI actions (V3-D45).
+  `entity_browser.detail_pane`, `entity_browser.entity_menu`. The App Drawer
+  (`tgzr.edge.nice_apps.apps_drawer`) offers `apps_drawer.app_menu` (item: the `NiceApp`) and
+  `apps_drawer.widget_menu` (item: a widget's id, a `str`). Not actions: Messages' remote UI actions (V3-D45).
 - Talky (`tgzr.edge.nice_apps.talky`, V3-D76) adds "Talk about this" to every context whose item is
   an `EntityRef`, and offers `talky.composer` (a toolbar beside the message box, item:
   `tgzr.edge.nice_apps.talky.ConversationRef` with `entity_id` and `asked_entity_id`), `talky.conversation` (the menu beside a conversation's title, item: its `ConversationRef`, so not every entity action), `talky.entity` (the menu of an entity named in a message, item: `EntityRef`: entity actions list there; it drops from the chip). Talky offers a `conversation` home screen widget for `ConversationRef` in `talky.conversation` (Add to Home Screen) and `talky.message` (a message's menu, item:

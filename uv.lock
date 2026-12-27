@@ -14,6 +14,7 @@ members = [
     "tgzr-edge-native-apps-blender-appui",
     "tgzr-edge-native-apps-blender-example",
     "tgzr-edge-native-apps-blender-ui",
+    "tgzr-edge-nice-apps-apps-drawer",
     "tgzr-edge-nice-apps-demo-data",
     "tgzr-edge-nice-apps-discover",
     "tgzr-edge-nice-apps-entity-browser",
@@ -3516,6 +3517,16 @@ requires-dist = [
     { name = "tgzr-edge-native-apps-blender-appui", editable = "packages/tgzr.edge.native_apps.blender_appui" },
     { name = "tgzr-libs-services", editable = "packages/tgzr.libs.services" },
 ]
+
+[[package]]
+name = "tgzr-edge-nice-apps-apps-drawer"
+source = { editable = "packages/tgzr.edge.nice_apps.apps_drawer" }
+dependencies = [
+    { name = "tgzr-libs-nice" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tgzr-libs-nice", editable = "packages/tgzr.libs.nice" }]
 
 [[package]]
 name = "tgzr-edge-nice-apps-demo-data"

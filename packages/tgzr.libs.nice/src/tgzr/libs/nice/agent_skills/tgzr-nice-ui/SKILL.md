@@ -457,7 +457,10 @@ with Sortable(on_change=lambda e: print(e.old_index, e.new_index), group="shots"
 Each direct child can be dragged to another position, or into another
 `Sortable` with the same `group`. The item is moved on the server side first,
 then `on_change` runs (on a move between two containers, the source and then
-the target are notified).
+the target are notified). On a touch screen, `touch_delay=0.15` asks for a short
+hold before a drag, so a swipe over the items scrolls and a longer hold opens
+their context menu. For a grid, style it `display: grid` with
+`align_items="stretch"`.
 
 ## juice: festive effects
 

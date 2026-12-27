@@ -29,6 +29,8 @@ class Sortable(ui.element, component="tgzr_sortable.js", esm={"tgzr.libs.nice-so
     :param align_items: cross-axis alignment of the children: "start", "center", "end", "stretch"
         or "baseline" (default: ``None``, "start" for a column and "center" for a row)
     :param animation: animation duration in seconds (default: 0.15)
+    :param touch_delay: on a touch screen, seconds to hold an item before it can be dragged, so that
+        a swipe over the items still scrolls (default: ``None``, dragged at once)
     """
 
     def __init__(
@@ -40,6 +42,7 @@ class Sortable(ui.element, component="tgzr_sortable.js", esm={"tgzr.libs.nice-so
         wrap: bool = False,
         align_items: AlignItems | None = None,
         animation: float = 0.15,
+        touch_delay: float | None = None,
     ) -> None:
         super().__init__()
         self._change_handlers: list[Handler[SortableEventArguments]] = []
@@ -52,6 +55,12 @@ class Sortable(ui.element, component="tgzr_sortable.js", esm={"tgzr.libs.nice-so
             "group": group,
             "disabled": False,
         }
+        if touch_delay is not None:
+            self._props["options"] |= {
+                "delay": int(touch_delay * 1000),
+                "delayOnTouchOnly": True,
+                "touchStartThreshold": 5,  # pixels: a finger is never perfectly still
+            }
         self._style["display"] = "flex"
         self._style["gap"] = "var(--nicegui-default-gap)"
         self.align_items = align_items  # also applies vertical and wrap
