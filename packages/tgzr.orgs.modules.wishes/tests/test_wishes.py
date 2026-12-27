@@ -23,7 +23,8 @@ BANK = [points_server.module, boosts_server.module]
 def world(tmp_path, issuer):
     """A studio with a wishlist, a points org, and another org with points of its own."""
     started = {}
-    for name, modules in (("studio", STUDIO), ("bank", BANK), ("rogue", BANK)):
+    # The studio last: the access index's model is per process, the last org started sets it.
+    for name, modules in (("bank", BANK), ("rogue", BANK), ("studio", STUDIO)):
         live = started[name] = start_org(tmp_path, issuer, name, modules)
         live.org.seed_entity_types()
         live.org.seed_access()
