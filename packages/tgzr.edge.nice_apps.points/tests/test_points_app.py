@@ -246,6 +246,7 @@ async def test_the_widget_celebrates_what_goes_up(user: User, started, monkeypat
         await user.should_see(marker="points-gauge-boost", retries=60)
         gauge = {k: next(iter(user.find(marker=f"points-gauge-{k}").elements)) for k in ("streak", "boost", "trust")}
         await until(lambda: [g.text for g in gauge.values()] == ["1", "110", "0"], timeout=10)
+        await until(lambda: state.greet == "" and "burst" in played, timeout=10)  # the sign-in's own
         played.clear()
         side.grant("trust", 7)
         await run.io_bound(points_app.refresh)
@@ -272,10 +273,12 @@ async def test_the_ring_is_in_the_header_unless_one_says_no(user: User, started,
     await until(lambda: one("points-ring-streak").text == "1", timeout=10)
     assert one("points-arc-boost").props["stroke-dasharray"] == "94.0 360"  # all are left to give
     assert one("points-arc-streak").props["stroke-dasharray"] == "4.7 360"  # 1 of 20
+    greeting = [("hop", 1.0), ("burst", "stars", 1.5, ["#ff4cff", "#ffff4c", "#4cffff"])]
+    await until(lambda: played == greeting, timeout=10)  # signing in, once
     played.clear()
     side.grant("trust", 1)
     await run.io_bound(points_app.refresh)
-    await until(lambda: played == [("hop", 1.0), ("burst", "stars", 1.5, ["#00ffff"])], timeout=10)
+    await until(lambda: played == [("hop", 1.0), ("burst", "stars", 1.5, ["#4cffff"])], timeout=10)
     user.find(marker="points-ring").click()
     await user.should_see(marker="points-details", retries=60)
 
@@ -285,6 +288,35 @@ async def test_the_ring_is_in_the_header_unless_one_says_no(user: User, started,
     switch.set_value(False)
     assert points_app.current_preferences().in_header is False
     await user.should_not_see(marker="points-ring", retries=20)
+
+
+async def test_signing_in_again_reads_and_celebrates_at_once(user: User, started, monkeypatch):
+    rt, side = started
+    side.choose(HERE)
+    played = []
+    monkeypatch.setattr(Juice, "run_method", lambda self, name, *a, **k: played.append(name))
+    monkeypatch.setattr(points_app, "ARRIVE", (0, 0.1, 0.1, 0.1))
+    real, failing = points_app.points_org, []
+
+    def points_org():
+        if failing:
+            raise ConnectionError(failing.pop())
+        return real()
+
+    monkeypatch.setattr(points_app, "points_org", points_org)
+    await user.open("/apps/shop")
+    await until(lambda: played == ["hop", "burst"], timeout=10)
+    await user.open("/apps/shop")  # another page of the same sign-in
+    await until(lambda: state.wallet is not None)
+    assert await points_app.arrive() is False and state.greet == ""
+
+    played.clear()
+    rt.session._set_signed_in(False), rt.session._set_signed_in(True)
+    failing += ["not yet", "nor now"]  # the points org takes a moment
+    assert await points_app.arrive() is True
+    assert state.wallet is None  # not what the one before had
+    await until(lambda: played == ["hop", "burst"], timeout=10)
+    assert state.wallet is not None and failing == []
 
 
 async def test_paying_asks_first_and_gives_a_receipt(user: User, started):

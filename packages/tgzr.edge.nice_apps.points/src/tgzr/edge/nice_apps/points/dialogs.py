@@ -20,7 +20,7 @@ from tgzr.orgs.modules.points_client import contract as client
 
 log = logging.getLogger("tgzr.edge.nice_apps.points")
 
-CELEBRATE = 1.6  # seconds the dialog stays for its button to be seen
+CELEBRATE = 0.5  # seconds the dialog stays for its button to be seen
 
 
 def give(kind: str, amount: int, member: str) -> None:

@@ -29,8 +29,10 @@ CSS = """
   font-size: calc(3rem + 3.5rem * var(--share, 0)); transition: font-size .15s;
   text-shadow: 0 0 calc(2.5rem * var(--share, 0)) color-mix(in srgb, var(--light) calc(90% * var(--share, 0)), transparent);
 }
-/* A dark ground for the lights, whatever the theme. */
-.points-ground { background: #10131f; border-radius: 50%; }
+/* The rest of a gauge: its own color, faint. No ground: what is behind the widget shows. */
+.points-gauge .q-circular-progress__track { color: inherit !important; opacity: .22; }
+.points-gauge-text { color: rgba(0, 0, 0, .87); }
+body.body--dark .points-gauge-text { color: white; }
 .points-ring circle { fill: none; stroke-width: 10; stroke-linecap: round; transform-origin: 50px 50px; }
 .points-ring .points-level { transition: stroke-dasharray .8s cubic-bezier(.2,.9,.3,1.2), opacity .3s; }
 """

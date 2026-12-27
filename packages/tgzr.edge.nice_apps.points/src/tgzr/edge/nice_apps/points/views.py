@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from nicegui import run, ui
@@ -11,6 +12,7 @@ from tgzr.edge.nice_apps.points.app import (
     HEADER_READ_EVERY,
     READ_EVERY,
     app,
+    arrive,
     claim,
     current_preferences,
     in_words,
@@ -19,7 +21,7 @@ from tgzr.edge.nice_apps.points.app import (
     set_preferences,
     state,
 )
-from tgzr.edge.nice_apps.points.colors import BOOST, LIGHTS, STREAK, TRUST, color, fill, ink, lights
+from tgzr.edge.nice_apps.points.colors import BOOST, STREAK, TRUST, color, fill, ink, lights
 from tgzr.edge.nice_apps.points.dialogs import give_dialog
 from tgzr.edge.nice_apps.points.look import (
     Rises,
@@ -363,12 +365,12 @@ class _Gauge:
 
     def __init__(self, name: str, icon: str) -> None:
         size = "min(76cqh, 29cqw)"
-        self.ring = ui.circular_progress(0.0, min=0, max=1, show_value=False, size=size, color=color(name))
-        self.ring.props('show-value track-color="grey-9" thickness="0.14"').classes("shrink-0 points-ground")
+        self.ring = ui.circular_progress(0.0, min=0, max=1, show_value=False, size=size, color=ink(name))
+        self.ring.props('show-value thickness="0.14"').classes("shrink-0 points-gauge")
         with self.ring, ui.column().classes("items-center justify-center gap-0"):
-            ui.icon(icon, color=color(name)).style("font-size: min(27cqh, 10cqw)")
+            ui.icon(icon, color=ink(name)).style("font-size: min(27cqh, 10cqw)")
             self.text = ui.label().style("font-size: min(20cqh, 7.5cqw); line-height: 1.1; font-weight: 700")
-            self.text.classes("text-white").mark(f"points-gauge-{name}")
+            self.text.classes("points-gauge-text").mark(f"points-gauge-{name}")
             self.tip = ui.tooltip("")
 
     def show(self, value: int, level: float, tip: str) -> None:
@@ -392,15 +394,17 @@ def ring_widget() -> None:
 
 
 @app.header
-def in_header(shown: NiceApp, path: str) -> None:
-    """The ring, while there is a wallet to show and the user wants it."""
+async def in_header(shown: NiceApp, path: str) -> None:
+    """The ring, while there is a wallet to show and the user wants it. It celebrates a sign-in."""
+    await arrive()
     box = ui.element("div").mark("points-header")
 
     def follow_preference() -> None:
         box.set_visibility(current_preferences().in_header and state.wallet is not None)
 
     with box:
-        _ring("36px", HEADER_READ_EVERY)
+        # The header has a color of its own in light mode too: the lights, not their dark shades.
+        _ring("36px", HEADER_READ_EVERY, paint=color, header=True)
         follow_preference()
         follow(follow_preference, HEADER_READ_EVERY)
 
@@ -408,25 +412,25 @@ def in_header(shown: NiceApp, path: str) -> None:
 ARC, GAP = 94, 26  # degrees: three arcs, with room for their round ends
 
 
-def _ring(size: str, every: float) -> None:
+def _ring(size: str, every: float, *, paint: Callable[[str], str] = ink, header: bool = False) -> None:
     """One gauge for all: the streak in the middle, and an arc each for the streak (on top), the
-    boosts (right) and the trust (left)."""
+    boosts (right) and the trust (left). The one in the ``header`` also celebrates a sign-in."""
     ensure_css()
     names, rises = (STREAK, BOOST, TRUST), Rises()
     levels: dict[str, ui.element] = {}
-    ring = ui.element("div").classes("points-ring points-ground relative cursor-pointer shrink-0")
+    ring = ui.element("div").classes("points-ring relative cursor-pointer shrink-0")
     ring.style(f"width: {size}; height: {size}; container-type: size").mark("points-ring").on("click", details)
     with ring:
         with ui.element("svg").props('viewBox="0 0 100 100"').classes("w-full h-full block"):
             for i, name in enumerate(names):
-                turn = f"transform: rotate({-90 - ARC / 2 + i * (ARC + GAP):g}deg); stroke: {LIGHTS[name]}"
+                turn = f"transform: rotate({-90 - ARC / 2 + i * (ARC + GAP):g}deg); stroke: {paint(name)}"
                 for full in (True, False):
                     arc = ui.element("circle").props('cx="50" cy="50" r="42" pathLength="360"').style(turn)
                     if full:
                         arc.props(f'stroke-dasharray="{ARC} 360"').style("opacity: .22")
                     else:
                         levels[name] = arc.classes("points-level").mark(f"points-arc-{name}")
-        text = ui.label().classes("absolute inset-0 flex items-center justify-center text-white font-bold")
+        text = ui.label().classes("absolute inset-0 flex items-center justify-center font-bold")
         text.style("font-size: 40cqh; line-height: 1").mark("points-ring-streak")
         with ui.tooltip().classes("text-sm"):
             tips = {name: ui.label() for name in names}
@@ -441,8 +445,18 @@ def _ring(size: str, every: float) -> None:
             tips[name].set_text(tip)
         if not found:
             tips[STREAK].set_text(state.error or "Boost & Trust")
-        if risen := rises.risen():
+        risen = rises.risen()
+        if header and not current_preferences().in_header:
+            return  # hidden: nothing to celebrate from
+        if header and (state.greet == "now" or (state.greet and risen)):
+            ui.timer(0.6, greet, once=True)  # once the ring shows; what came in is part of it
+        elif risen:
             _cheer(ring, *risen)
+
+    def greet() -> None:
+        if state.greet:
+            state.greet = ""
+            _cheer(ring, *names)
 
     draw()
     follow(draw, every)

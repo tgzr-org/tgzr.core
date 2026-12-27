@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any
+from typing import Any, Literal
 
 from nicegui import background_tasks, run
 from pydantic import BaseModel
@@ -24,6 +24,7 @@ log = logging.getLogger("tgzr.edge.nice_apps.points")
 
 READ_EVERY = 60.0  # seconds: the points org tells nothing when someone boosts the user, so it is asked
 HEADER_READ_EVERY = 300.0  # seconds: the header is always there, for everybody: it asks less often
+ARRIVE = (0, 3, 5, 8, 10)  # seconds before each try to reach the points org after a sign-in
 CLAIM_EVERY = 1800.0  # seconds: a client that stays open gets the next day's points too
 
 
@@ -58,6 +59,9 @@ class State:
         self.error = ""
         self.read_at = 0.0  # monotonic
         self.opened: tuple[str, Any] | None = None  # the points org's url, its session
+        self.me: dict[str, Any] | None = None  # who signed in: another object at each sign-in
+        # The header celebrates each sign-in once: "soon" until the wallet is there, then "now".
+        self.greet: Literal["", "soon", "now"] = ""
 
     def changed(self) -> None:
         self.version += 1
@@ -166,6 +170,9 @@ async def claim() -> None:
     except Exception as e:  # noqa: BLE001 - tried again later
         log.info("points: nothing claimed: %s", e)
         return
+    if state.greet == "soon" and state.wallet is not None:
+        state.greet = "now"
+        state.changed()
     if not earned or not current_preferences().notify:
         return
     for rule, kind in earned:
@@ -175,9 +182,38 @@ async def claim() -> None:
             log.info("points: no notification: %s", e)
 
 
+async def arrive() -> bool:
+    """Read and claim right after a sign-in, and not at the next regular time; False: nobody signed
+    in since the last call. Signing in does not load the page again, so ``@app.connect`` alone would
+    miss it: the header asks too."""
+    try:
+        me = await run.io_bound(lambda: session().me_cached())
+    except Exception as e:  # noqa: BLE001 - not signed in, or the org is down
+        log.info("points: %s", e)
+        return False
+    if me is state.me:
+        return False
+    state.me, state.greet = me, "soon"
+    state.wallet, state.status, state.opened, state.error = None, None, None, ""  # of who was there before
+    state.changed()
+
+    async def tries() -> None:
+        for wait in ARRIVE:
+            await asyncio.sleep(wait)
+            if state.me is not me:
+                return
+            await claim()
+            if state.greet != "soon" or (state.status is not None and state.status.state == "not_chosen"):
+                return
+
+    background_tasks.create(tries(), name="points after a sign-in")
+    return True
+
+
 @app.connect
 async def _connected() -> None:
-    await claim()
+    if not await arrive():
+        await claim()
 
 
 @app.startup
