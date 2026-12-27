@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from functools import wraps
 from inspect import isawaitable
 from typing import Any
 
@@ -49,9 +50,16 @@ def balance(kind: str) -> points.Balance:
     return held or points.Balance(kind=kind, amount=0, earned=0)
 
 
-def on_page() -> Any:
-    """Where a dialog is built: in the page, not in what is redrawn when the wallet changes."""
-    return ui.context.client.content
+def in_page(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Run an async handler in the page itself: the button that started it, the dialog it opens
+    and what it notifies outlive a redraw of what the button is in."""
+
+    @wraps(fn)
+    async def run_there(*args: Any, **kwargs: Any) -> Any:
+        with ui.context.client.content:
+            return await fn(*args, **kwargs)
+
+    return run_there
 
 
 def follow(redraw: Callable[[], Any]) -> None:
@@ -210,6 +218,7 @@ def give(kind: str, amount: int, member: str) -> None:
     org.command(points.give, {"kind": kind, "amount": amount, "to": actor})
 
 
+@in_page
 async def give_dialog(member: str = "", kind: str = "") -> None:
     if state.wallet is None:
         await run.io_bound(refresh)
@@ -220,7 +229,7 @@ async def give_dialog(member: str = "", kind: str = "") -> None:
     got, has = state.kinds[given.gives or given.name], balance(given.name).amount
     s = session()
     chosen = await org_resolve(s, [f"member:{member}"]) if member else []
-    with on_page(), ui.dialog() as dialog, ui.card().classes("w-96 max-w-full gap-2").mark("points-give-dialog"):
+    with ui.dialog() as dialog, ui.card().classes("w-96 max-w-full gap-2").mark("points-give-dialog"):
         ui.label(f"Give {given.title.lower()}").classes("text-h6")
         to = MentionPicker(org_suggest(s), kinds={"member"}, label="To", value=chosen, multiple=False)
         to.classes("w-full").mark("points-give-to")
@@ -264,6 +273,7 @@ async def give_dialog(member: str = "", kind: str = "") -> None:
 # -- paying ------------------------------------------------------------------------------------------------
 
 
+@in_page
 async def pay_dialog(
     kind: str,
     *,
@@ -306,7 +316,7 @@ async def pay_dialog(
             token = None
         return Paid(reference, amount, token)
 
-    with on_page(), ui.dialog() as dialog, ui.card().classes("w-96 max-w-full gap-2").mark("points-pay-dialog"):
+    with ui.dialog() as dialog, ui.card().classes("w-96 max-w-full gap-2").mark("points-pay-dialog"):
         ui.label(what).classes("text-h6")
         if has < minimum:
             ui.label(f"This takes at least {number(minimum)} {title}, and you have {number(has)}.").mark(

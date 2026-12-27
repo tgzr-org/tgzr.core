@@ -15,3 +15,9 @@ You earn boosts by using TGZR, and give them to people. What people give you bec
 spend it on what matters to you, or keep it. Your org decides which org keeps the points.
 """
 org_modules = ["points_client"]
+
+[services.provides]
+"tgzr.edge.nice_apps.points.service.PointsService" = "The user's points, and paying with them"
+
+[services.requires]
+"tgzr.edge.nice_client.host.Host" = "The contract. ``kind`` tells which implementation answers"

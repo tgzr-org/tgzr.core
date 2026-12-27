@@ -1,0 +1,32 @@
+# What the hub shows for this package (D70); see `tgzr.tools.devops hub-data check`.
+title = "Wishes"
+tagline = "Tell your org what you wish for, and back the best ideas"
+publisher = "TGZR"
+icon = "hub_assets/icon.svg"
+topics = ["community", "productivity"]
+provides = [
+    "A wishlist for your org: apps, features, anything people would like",
+    "Upvotes paid with your trust: the ideas people really want come first",
+    "A conversation about each wish",
+    "A status for each wish, from proposed to done, and a word when yours changes",
+    "A widget with the top wishes",
+]
+description = """
+Anyone proposes a wish and discusses it. Moderators accept it, then people back it with the trust
+others gave them. Your org decides which org keeps the trust.
+"""
+org_modules = ["wishes"]
+
+[permissions]
+"wishes:use" = "Propose wishes and upvote them"
+"wishes:moderate" = "Accept, follow up and merge wishes"
+
+[services.requires]
+"tgzr.edge.nice_apps.points.service.PointsService" = "The user's points, and paying with them"
+"tgzr.edge.nice_client.host.Host" = "The contract. ``kind`` tells which implementation answers"
+
+[action_contexts."wishes.wish"]
+title = "A wish"
+kind = "toolbar"
+item = "EntityRef"
+selection = "none"
