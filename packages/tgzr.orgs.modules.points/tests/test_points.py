@@ -12,7 +12,7 @@ import tgzr.orgs.modules.points.server as points_server
 from org_conftest import *  # noqa: F403 - the org fixtures (org, issuer...)
 from org_conftest import ISSUER, add_service, make_org_settings, member_token, service_token
 from tgzr.orgs.modules.boosts.contract import BoostRules, rules_key
-from tgzr.orgs.modules.boosts.server import earn_daily
+from tgzr.orgs.modules.boosts.server import daily_bonus, earn_daily
 from tgzr.orgs.org.auth import Forbidden, system_principal
 from tgzr.orgs.org.modules import CommandRejected
 
@@ -70,6 +70,7 @@ def test_a_day_of_use_gives_boosts_once(people):
     assert ada.has("boost") == 110
     [rule] = ada.q("wallet").rules
     assert rule.available == 0 and rule.state["streak"] == 1
+    assert (rule.base, rule.times, rule.times_title) == (10, 1, "streak bonus")
     with pytest.raises(CommandRejected) as e:
         ada.do("claim", rule="boosts.daily")
     assert e.value.reason == "nothing_to_earn"
@@ -87,6 +88,9 @@ def test_the_streak(org):
         state = earned.state
     assert got[:3] == [110, 20, 30] and got[19:] == [200, 200, 200]  # up to 20 days
     assert earn_daily(ctx, state, day + timedelta(days=21, seconds=30)) is None  # the same day
+    assert daily_bonus(ctx, state, day + timedelta(days=21)).times == 20  # no more than what counts
+    assert daily_bonus(ctx, {"day": "2027-01-01", "streak": 2}, day + timedelta(days=1)).times == 3  # not claimed yet
+    assert daily_bonus(ctx, {"day": "2027-01-01", "streak": 2}, day + timedelta(days=2)).times == 1  # a day missed
     assert earn_daily(ctx, state, day + timedelta(days=5)) is None  # a clock that went back
     back = earn_daily(ctx, state, day + timedelta(days=23))  # a day missed
     assert back.amount == 10 and back.state["streak"] == 1
@@ -106,7 +110,11 @@ def test_boosts_become_the_receivers_trust(org, people):
         ("received", "trust", 1, ada.actor),
         ("received", "trust", 2, ada.actor),
     ]
-    assert moves[0].other_name
+    assert moves[0].other_name and [m.given for m in moves] == [3, 12]
+    assert {k.name: (k.verb, k.past) for k in ben.q("kinds")} == {
+        "boost": ("Boost", "Boosted"),
+        "trust": ("Trust", "Trusted"),
+    }
     assert [(m.what, m.amount) for m in ada.q("history").moves] == [("gave", -3), ("gave", -12), ("granted", 100)]
     assert cy.q("history").moves == []
 
@@ -157,6 +165,8 @@ def test_spending_is_paid_once_and_receipted(org, people):
     assert ada.q("receipt", org=SHOP, reference="vote-1").token
     assert ben.q("receipt", org=SHOP, reference="vote-1").token is None  # one's own only
     assert ada.q("wallet").balances["trust"].earned == 25
+    move = ada.q("history").moves[0]
+    assert (move.what, move.org, move.app, move.reference) == ("spent", SHOP, "wishes", "vote-1")
 
 
 def test_scores_are_public_kinds_only(org, people):
@@ -195,6 +205,19 @@ def test_history_pages(org, people):
     last = ada.q("history", limit=2, before=second.next)
     assert [[m.amount for m in p.moves] for p in (first, second, last)] == [[5, 4], [3, 2], [1]]
     assert last.next is None
+
+
+def test_history_by_period(org, people):
+    ada, *_ = people
+    before = datetime.now(UTC)
+    give_boosts(org, ada, 1), give_boosts(org, ada, 2)
+    [second, first] = ada.q("history").moves
+    assert first.at.tzinfo is not None and before <= first.at <= second.at
+    page = ada.q("history", since=second.at)
+    assert [m.amount for m in page.moves] == [2] and page.older == first.at
+    page = ada.q("history", since=before, until=second.at)
+    assert [m.amount for m in page.moves] == [1] and page.older is None
+    assert ada.q("history", since=datetime.now(UTC) + timedelta(days=1)).older == second.at
 
 
 @pytest.mark.parametrize("name", ["points", "boosts"])

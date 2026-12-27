@@ -25,8 +25,8 @@ conversations about entities** (V3-D76), deployed to every member by the module.
 - **Action contexts** other packages add to: `talky.composer` (a toolbar beside the message box,
   item: `ConversationRef`), `talky.conversation` (the menu beside the title, item:
   `ConversationRef`; Talky puts "Show in Entity Browser" there), `talky.entity` (the menu of an
-  entity named in a message, item: `EntityRef`) and `talky.message` (a message's menu, item:
-  `MessageRef`).
+  entity named in a message, item: `EntityRef`), `talky.message` (a message's menu, item: `MessageRef`) and `talky.message_hover`
+  (the icons beside a message under the pointer, same item).
 
 ## Avatars, presence and tiles
 

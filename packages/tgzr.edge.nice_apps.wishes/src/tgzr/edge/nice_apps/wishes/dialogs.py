@@ -8,6 +8,7 @@ from typing import Any
 
 from nicegui import run, ui
 from tgzr.edge.nice_apps.wishes.app import c, q, similar
+from tgzr.edge.nice_apps.wishes.look import status_select
 from tgzr.orgs.modules.wishes import contract
 
 
@@ -23,9 +24,11 @@ def in_page(fn: Callable[..., Any]) -> Callable[..., Any]:
     return run_there
 
 
-async def _ask(title: str, marker: str, build: Callable[[], Callable[[], Any]], ok: str) -> str | None:
+async def _ask(
+    title: str, marker: str, build: Callable[[], Callable[[], Any]], ok: str, width: str = "w-[36rem]"
+) -> str | None:
     """A dialog with an error line: ``build`` draws the fields and returns the blocking call."""
-    with ui.dialog() as dialog, ui.card().classes("w-[36rem] max-w-full gap-2").mark(marker):
+    with ui.dialog() as dialog, ui.card().classes(f"{width} max-w-full gap-2").mark(marker):
         ui.label(title).classes("text-h6")
         call = build()
         error = ui.label().classes("text-negative text-sm").mark(f"{marker}-error")
@@ -58,8 +61,21 @@ async def write(wish: contract.WishRow | None = None, on_similar: Callable[[str]
         title = ui.input("Your wish, in a few words", value=wish.title if wish else "")
         title.props(f"autofocus maxlength={contract.MAX_TITLE}").classes("w-full").mark("wishes-title")
         same = ui.column().classes("w-full gap-0").mark("wishes-similar")
-        body = ui.textarea("Tell more (markdown)", value=wish.body if wish else "").props("autogrow")
-        body.classes("w-full").mark("wishes-body")
+        with ui.row().classes("w-full items-center"):
+            ui.label("Pitch").classes("text-sm opacity-70")
+            ui.space()
+            show = ui.toggle({False: "Write", True: "Preview"}, value=False).props("dense flat no-caps")
+            show.mark("wishes-preview")
+        body = ui.textarea(
+            placeholder="Why it matters, how it would work... (markdown)", value=wish.body if wish else ""
+        )
+        body.props('outlined input-style="min-height: 40vh"').classes("w-full").mark("wishes-body")
+        preview = ui.scroll_area().classes("w-full border rounded").style("height: calc(40vh + 24px)")
+        with preview:
+            shown = ui.markdown().classes("w-full").mark("wishes-body-preview")  # sanitized: NiceGUI's default
+        body.bind_visibility_from(show, "value", value=False)
+        preview.bind_visibility_from(show, "value", value=True)
+        show.on_value_change(lambda e: shown.set_content((body.value or "*Nothing yet.*") if e.value else ""))
 
         def look() -> None:
             same.clear()
@@ -81,14 +97,19 @@ async def write(wish: contract.WishRow | None = None, on_similar: Callable[[str]
 
         return call
 
-    return await _ask("Edit the wish" if wish else "Make a wish", "wishes-write", build, "Save" if wish else "Propose")
+    title, ok = ("Edit the wish", "Save") if wish else ("Make a wish", "Propose")
+    return await _ask(title, "wishes-write", build, ok, width="w-[48rem]")
 
 
 @in_page
-async def change_status(wish: contract.WishRow) -> str | None:
+async def change_status(wish: contract.WishRow, to: str | None = None) -> str | None:
+    """Its status and the reason; ``to``: the one chosen already."""
+
     def build() -> Callable[[], Any]:
-        status = ui.select(contract.STATUSES, label="Status", value=wish.status).classes("w-full").mark("wishes-status")
-        reason = ui.textarea("Why (its author and supporters read it)", value=wish.reason).props("autogrow")
+        status = status_select(contract.STATUSES, to or wish.status, label="Status").classes("w-full")
+        status.mark("wishes-status")
+        reason = ui.textarea("Why (its author and supporters read it)", value="" if to else wish.reason)
+        reason.props("autogrow autofocus")
         reason.classes("w-full").mark("wishes-reason")
         return lambda: c(contract.set_status, {"status": status.value, "reason": reason.value or ""}, wish.id)
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from nicegui import background_tasks, run
@@ -21,6 +22,7 @@ from tgzr.orgs.modules.points_client import contract as client
 
 log = logging.getLogger("tgzr.edge.nice_apps.points")
 
+READ_EVERY = 60.0  # seconds: the points org tells nothing when someone boosts the user, so it is asked
 CLAIM_EVERY = 1800.0  # seconds: a client that stays open gets the next day's points too
 
 
@@ -52,6 +54,7 @@ class State:
         self.wallet: points.WalletInfo | None = None
         self.kinds: dict[str, points.KindInfo] = {}
         self.error = ""
+        self.read_at = 0.0  # monotonic
         self.opened: tuple[str, Any] | None = None  # the points org's url, its session
 
     def changed(self) -> None:
@@ -105,6 +108,8 @@ def points_org() -> tuple[Any, client.Status]:
 
 def refresh() -> None:
     """Read the wallet again; what went wrong is in ``state.error``."""
+    before = (state.wallet, state.kinds, state.error)
+    state.read_at = time.monotonic()
     try:
         org, _status = points_org()
         kinds, wallet = org.query(points.kinds, {}), org.query(points.wallet, {})
@@ -112,7 +117,14 @@ def refresh() -> None:
     except Exception as e:  # noqa: BLE001 - shown on the page and the widget
         log.info("points: %s", e)
         state.wallet, state.error = None, in_words(e)
-    state.changed()
+    if (state.wallet, state.kinds, state.error) != before:
+        state.changed()
+
+
+def refresh_now_and_then() -> None:
+    """:func:`refresh`, at most every :data:`READ_EVERY` seconds for all the pages of this client."""
+    if time.monotonic() - state.read_at >= READ_EVERY * 0.9:
+        refresh()
 
 
 def claim_all() -> list[tuple[points.RuleInfo, points.KindInfo]]:

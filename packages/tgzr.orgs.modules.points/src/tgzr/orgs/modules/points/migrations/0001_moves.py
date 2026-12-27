@@ -24,7 +24,9 @@ def upgrade() -> None:
         sa.Column("what", sa.String(16), nullable=False),
         sa.Column("other", sa.String(500), nullable=False),
         sa.Column("org", sa.String(500), nullable=False),
+        sa.Column("given", sa.Integer, nullable=False),
         sa.Column("app", sa.String(100), nullable=False),
+        sa.Column("reference", sa.String(200), nullable=False),
         sa.Column("rule", sa.String(100), nullable=False),
         sa.Column("reason", sa.String(200), nullable=False),
     )

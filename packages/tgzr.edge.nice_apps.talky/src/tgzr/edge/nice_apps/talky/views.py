@@ -4,7 +4,6 @@ reply quote, reactions and the thread link; its menu is the ``talky.message`` co
 from __future__ import annotations
 
 import base64
-import hashlib
 import re
 from collections.abc import Callable, Iterable
 from datetime import datetime
@@ -15,6 +14,7 @@ from tgzr.edge.nice_apps.talky.app import (
     Conversation,
     MessageRef,
     entity_context,
+    hover_context,
     inbox,
     message_context,
     names,
@@ -22,10 +22,11 @@ from tgzr.edge.nice_apps.talky.app import (
     presence_of,
     session,
 )
-from tgzr.edge.nice_client.actions import ActionMenu
+from tgzr.edge.nice_client.actions import ActionBar, ActionMenu, has_candidates
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.libs.nice.controls.file_preview import show_file_preview
 from tgzr.libs.nice.controls.mentions import mentions, render_mentions, to_display
+from tgzr.libs.nice.controls.person_avatar import person_avatar
 from tgzr.orgs.contract.builtins.entities import PATH_SEPARATOR
 from tgzr.orgs.modules.talky.contract import Attachment, MessageRow
 
@@ -57,6 +58,11 @@ CSS = """
   from { background: color-mix(in srgb, var(--q-primary) 35%, transparent); }
   to { background: transparent; }
 }
+/* Other apps' actions among the quick buttons: their icon only. */
+.talky-hover-actions .q-btn { padding: 0 6px; min-height: 0; }
+.talky-hover-actions .q-btn::before { border: 0; }
+.talky-hover-actions .q-btn__content > :not(.q-icon) { display: none; }
+.talky-hover-actions .q-icon { margin: 0; font-size: 1.4em; }
 .talky-flash { animation: talky-flash 1.6s ease-out; }
 /* The composer: the buttons beside the message box when there is room, under it otherwise. */
 .talky-composer { container-type: inline-size; width: 100%; }
@@ -199,35 +205,10 @@ def grouped(row: MessageRow, previous: MessageRow | None) -> bool:
     return 0 <= (row.posted_at - previous.posted_at).total_seconds() < GROUP_SECONDS
 
 
-def avatar_color(member: str) -> str:
-    colors = [
-        "red-7",
-        "pink-7",
-        "purple-7",
-        "deep-purple-7",
-        "indigo-7",
-        "blue-8",
-        "cyan-8",
-        "teal-7",
-        "green-8",
-        "orange-9",
-        "brown-6",
-        "blue-grey-7",
-    ]
-    return colors[int(hashlib.sha1(member.encode()).hexdigest(), 16) % len(colors)]
-
-
 def avatar(member: str, name: str) -> None:
     """The member's initial on their color, with the presence dot."""
     with ui.element("div").classes("relative shrink-0").mark(f"talky-avatar-{member}"):
-        picture = pictures.get(member)
-        with ui.avatar(
-            color=None if picture else avatar_color(member), text_color="white", size="32px", font_size="15px"
-        ):
-            if picture:
-                ui.image(picture).classes("rounded-full").mark("talky-avatar-picture")
-            else:
-                ui.label((name[:1] or "?").upper()).classes("font-bold")
+        person_avatar(member, name, picture=pictures.get(member))
         with ui.element("span").classes("absolute bottom-0 right-0"):
             presence_dot(member)
 
@@ -303,7 +284,14 @@ def message(
                 if quick and not compact and not row.deleted:
                     # Beside the time when there is room; else over it, from the right (mr-auto is 0 then).
                     with ui.element("div").classes("flex flex-row-reverse flex-nowrap grow basis-0 min-w-0"):
-                        quick_buttons(row, on_react=on_react, on_reply=on_reply, on_thread=on_open, compact=False)
+                        quick_buttons(
+                            row,
+                            on_react=on_react,
+                            on_reply=on_reply,
+                            on_thread=on_open,
+                            compact=False,
+                            item=ref(row, conv),
+                        )
                 elif not compact:
                     ui.space()
                 if not row.deleted and message_context is not None:
@@ -315,7 +303,9 @@ def message(
                     ):
                         ActionMenu(message_context, item=ref(row, conv))
             if quick and compact and not row.deleted:
-                quick_buttons(row, on_react=on_react, on_reply=on_reply, on_thread=on_open, compact=True)
+                quick_buttons(
+                    row, on_react=on_react, on_reply=on_reply, on_thread=on_open, compact=True, item=ref(row, conv)
+                )
             if row.reply_to is not None:
                 quote = row.reply_to
                 text = quote.excerpt if quote.excerpt is not None else "(message removed)"
@@ -376,8 +366,10 @@ def quick_buttons(
     on_reply: Callable[[MessageRow], Any] | None,
     on_thread: Callable[[MessageRow], Any] | None,
     compact: bool,
+    item: MessageRef | None = None,
 ) -> None:
-    """Shown while the message is hovered: a few reactions, reply and open thread (icons only).
+    """Shown while the message is hovered: a few reactions, reply and open thread (icons only), then
+    what other apps offer for the message ``item`` (the ``talky.message_hover`` context).
     Plain ``title`` tooltips: a tooltip element per button of every message is a lot of them."""
     if on_reply is None and on_thread is None:
         return
@@ -405,6 +397,8 @@ def quick_buttons(
             ui.button(icon="forum", on_click=lambda: on_thread(row)).props(
                 'flat dense size=sm title="Open thread" aria-label="Open thread"'
             ).mark(f"talky-quick-thread-{row.id}")
+        if item is not None and hover_context is not None and has_candidates(hover_context):
+            ActionBar(hover_context, item=item).classes("talky-hover-actions flex-nowrap gap-0")
 
 
 def entity_menu(holder: ui.element, body: ui.element, entity_id: str, path: str) -> None:

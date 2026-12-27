@@ -29,7 +29,7 @@ def message_url(entity_id: str, message_id: str | None = None, thread_root: str 
 
 
 def _when(row_time: Any) -> str:
-    return row_time.strftime("%d %b %H:%M") if row_time is not None else ""
+    return views.local(row_time).strftime("%d %b %H:%M") if row_time is not None else ""
 
 
 def _tabs(current: str) -> None:
@@ -96,12 +96,13 @@ async def conversations_page() -> None:
                         .mark(f"talky-conversation-{row.entity_id}")
                     ):
                         with ui.item_section().props("avatar"):
-                            ui.icon(LEVEL_ICONS.get(row.level or "", "alternate_email"))
+                            ui.icon(row.entity_icon or "forum").mark(f"talky-conversation-icon-{row.entity_id}")
                         with ui.item_section():
                             ui.item_label(row.entity_name or row.entity_id).classes("font-bold" if row.unread else "")
-                            ui.item_label(_when(row.last_message_at)).props("caption")
+                            about = " · ".join(t for t in (row.entity_type, _when(row.last_message_at)) if t)
+                            ui.item_label(about).props("caption")
                         with ui.item_section().props("side"):
-                            with ui.row().classes("gap-1"):
+                            with ui.row().classes("gap-1 items-center"):
                                 if row.unread_mentions:
                                     ui.badge(f"@{row.unread_mentions}", color="negative").mark(
                                         f"talky-conversation-mentions-{row.entity_id}"
@@ -110,6 +111,7 @@ async def conversations_page() -> None:
                                     ui.badge(str(row.unread), color="primary").mark(
                                         f"talky-conversation-unread-{row.entity_id}"
                                     )
+                                ui.icon(LEVEL_ICONS.get(row.level or "", "alternate_email")).classes("opacity-60")
 
     _follow_inbox(lambda: session().q(contract.conversations, {}), draw)
 

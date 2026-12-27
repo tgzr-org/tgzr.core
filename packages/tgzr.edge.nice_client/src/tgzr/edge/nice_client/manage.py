@@ -431,14 +431,18 @@ def build_app() -> NiceApp:
                         "attention-none"
                     )
                 for ns, count in sorted(answer.by_module.items(), key=lambda kv: (-kv[1], kv[0])):
+                    detail = answer.details.get(ns)
                     with ui.row().classes("items-center gap-3").mark(f"attention-row-{ns}"):
                         ui.badge(str(count), color="accent" if count else "grey").mark(f"attention-count-{ns}")
                         with ui.column().classes("gap-0"):
                             ui.label(ns).classes("font-medium")
-                            if descriptions.get(ns):
-                                ui.label(descriptions[ns]).classes("text-sm opacity-70")
+                            if (detail and detail.count and detail.text) or descriptions.get(ns):
+                                ui.label(
+                                    detail.text if detail and detail.count and detail.text else descriptions[ns]
+                                ).classes("text-sm opacity-70")
                         if ns in apps:
-                            ui.link(f"Open {apps[ns].title}", apps[ns].url("/")).mark(f"attention-open-{ns}")
+                            page = detail.page if detail and detail.page else "/"
+                            ui.link(f"Open {apps[ns].title}", apps[ns].url(page)).mark(f"attention-open-{ns}")
                 ui.label(
                     "Modules not listed count nothing. The badge is asked again shortly after something happens "
                     "in the org; while this client runs, an app may also set it itself."

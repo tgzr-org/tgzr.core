@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from tgzr.orgs.modules.points.server import Earned, EarningRule, PointKind
+from tgzr.orgs.modules.points.server import Bonus, Earned, EarningRule, PointKind
 from tgzr.orgs.org.modules import Module, ModuleContext, SettingsKey
 
 from . import contract
@@ -21,13 +21,31 @@ def _rules(ctx: ModuleContext) -> BoostRules:
     return ctx.settings(contract.rules_key, None)
 
 
+def _last_day(state: dict[str, Any]) -> date | None:
+    return date.fromisoformat(str(state["day"])) if state.get("day") else None
+
+
+def _streak(state: dict[str, Any], today: date) -> int:
+    """The days in a row, today included."""
+    last, streak = _last_day(state), int(state.get("streak", 0))
+    if last is not None and last >= today:
+        return streak
+    return streak + 1 if last == today - timedelta(days=1) else 1
+
+
+def daily_bonus(ctx: ModuleContext, state: dict[str, Any], now: datetime) -> Bonus:
+    rules = _rules(ctx)
+    days = min(_streak(state, now.date()), rules.longest_streak)
+    return Bonus(rules.daily, days, "streak bonus", most=rules.longest_streak)
+
+
 def earn_daily(ctx: ModuleContext, state: dict[str, Any], now: datetime) -> Earned | None:
     """Once a day (UTC): the daily boosts times the days in a row, more on the first day ever."""
     rules, today = _rules(ctx), now.date()
-    last = date.fromisoformat(str(state["day"])) if state.get("day") else None
+    last = _last_day(state)
     if last is not None and last >= today:
         return None
-    streak = int(state.get("streak", 0)) + 1 if last == today - timedelta(days=1) else 1
+    streak = _streak(state, today)
     amount = rules.daily * min(streak, rules.longest_streak) + (rules.welcome if last is None else 0)
     return Earned(amount, {"day": today.isoformat(), "streak": streak})
 
@@ -59,6 +77,8 @@ module = Module(
                 description="Earned by using TGZR. Give them to people you want to support: they become their trust.",
                 gives=TRUST,
                 per=lambda ctx: _rules(ctx).boosts_per_trust,
+                verb="Boost",
+                past="Boosted",
             ),
             PointKind(
                 TRUST,
@@ -66,6 +86,8 @@ module = Module(
                 icon="verified",
                 description="What the boosts people gave you became. Spend it on what matters to you, or keep it.",
                 public=True,
+                verb="Trust",
+                past="Trusted",
             ),
         ],
         "points.rules": [
@@ -75,6 +97,7 @@ module = Module(
                 kind=BOOST,
                 description="Each day you use TGZR, more with each day in a row.",
                 earn=earn_daily,
+                bonus=daily_bonus,
             )
         ],
     },

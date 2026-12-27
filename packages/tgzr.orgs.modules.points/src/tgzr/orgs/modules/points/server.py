@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import BigInteger, Column, DateTime, Integer, MetaData, String, Table, insert, select
+from sqlalchemy import BigInteger, Column, DateTime, Integer, MetaData, String, Table, func, insert, select
 from tgzr.orgs.contract import NoParams
 from tgzr.orgs.eventstore import AggregateNotFound
 from tgzr.orgs.org.modules import (
@@ -75,7 +75,7 @@ _NS = uuid.UUID("5d0b7c52-0f0c-4b43-9a53-0e1c1f6f2a89")
 class PointKind:
     """A kind of points, contributed to ``points.kinds``. ``gives``: the kind a person gets when
     this one is given to them, ``per(ctx)`` of it for one (None: it cannot be given). ``public``:
-    anyone may read how many a person has."""
+    anyone may read how many a person has. ``verb`` and ``past``: using them, as people say it."""
 
     name: str
     title: str
@@ -84,6 +84,19 @@ class PointKind:
     gives: str | None = None
     per: Callable[[ModuleContext], int] = lambda ctx: 1
     public: bool = False
+    verb: str = ""
+    past: str = ""
+
+
+@dataclass(frozen=True)
+class Bonus:
+    """What a rule gives now, taken apart for people: ``base``, times ``times`` (``title``), which
+    can grow up to ``most``."""
+
+    base: int
+    times: int
+    title: str
+    most: int = 0
 
 
 @dataclass(frozen=True)
@@ -96,13 +109,15 @@ class Earned:
 class EarningRule:
     """How people earn points by themselves, contributed to ``points.rules``.
     ``earn(ctx, state, now)`` gives what claiming it at ``now`` brings (None: nothing yet), from
-    the ``state`` it returned last time (empty: never claimed)."""
+    the ``state`` it returned last time (empty: never claimed). ``bonus(ctx, state, now)`` says how
+    the amount is made, for people to see."""
 
     name: str  # "<namespace>.<name>"
     title: str
     kind: str
     earn: Callable[[ModuleContext, dict[str, Any], datetime], Earned | None]
     description: str = ""
+    bonus: Callable[[ModuleContext, dict[str, Any], datetime], Bonus | None] | None = None
 
 
 def edge_requirements(edge: EdgeInfo) -> list[str]:
@@ -130,6 +145,11 @@ module = Module(
 
 def wallet_id(owner: str) -> str:
     return str(uuid.uuid5(_NS, f"wallet/{owner}"))
+
+
+def _utc(when: datetime) -> datetime:
+    """SQLite gives times back without their zone: they are in UTC."""
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
 
 
 def _url(value: str) -> str:
@@ -341,7 +361,9 @@ moves = Table(
     Column("what", String(16), nullable=False),
     Column("other", String(500), nullable=False),
     Column("org", String(500), nullable=False),
+    Column("given", Integer, nullable=False),
     Column("app", String(100), nullable=False),
+    Column("reference", String(200), nullable=False),
     Column("rule", String(100), nullable=False),
     Column("reason", String(200), nullable=False),
 )
@@ -359,15 +381,16 @@ class Moves(Projection):
 
     def handle(self, conn: Any, ev: StoredEvent) -> None:
         d, what = ev.data, ev.event_type.rsplit(".", 1)[1]
-        row: dict[str, Any] = {"kind": d["kind"], "amount": d["amount"], "other": "", "org": "", "app": ""}
+        row: dict[str, Any] = {"kind": d["kind"], "amount": d["amount"], "given": 0}
+        row |= {"other": "", "org": "", "app": "", "reference": ""}
         if what == "Granted":
             row["what"] = "earned" if d.get("rule") else "granted"
         elif what == "Gave":
             row.update(what="gave", amount=-d["amount"], other=d["to"])
         elif what == "Received":
-            row.update(what="received", kind=d["got_kind"], amount=d["got"], other=d["sender"])
+            row.update(what="received", kind=d["got_kind"], amount=d["got"], given=d["amount"], other=d["sender"])
         else:
-            row.update(what="spent", amount=-d["amount"], org=d["org"], app=d["app"])
+            row.update(what="spent", amount=-d["amount"], org=d["org"], app=d["app"], reference=d["reference"])
         conn.execute(
             insert(moves).values(
                 position=ev.position,
@@ -396,6 +419,8 @@ def kinds(ctx: QueryCtx, params: NoParams) -> list[KindInfo]:
             description=k.description,
             gives=k.gives,
             per=max(1, k.per(ctx.module)),
+            verb=k.verb or k.title,
+            past=k.past or k.title,
             public=k.public,
         )
         for k in _kinds(ctx.module).values()
@@ -420,10 +445,11 @@ def wallet(ctx: QueryCtx, params: NoParams) -> WalletInfo:
     """The caller's wallet, always up to date (read from its events)."""
     owner = _person(ctx)
     found = _wallet(ctx.module, owner)
-    rules = []
+    rules, now = [], datetime.now(UTC)
     for rule in ctx.module.contributions("rules"):
         state = dict(found.rules.get(rule.name, {}))
-        earned = rule.earn(ctx.module, state, datetime.now(UTC))
+        earned = rule.earn(ctx.module, state, now)
+        bonus = rule.bonus(ctx.module, state, now) if rule.bonus is not None else None
         rules.append(
             RuleInfo(
                 name=rule.name,
@@ -432,6 +458,10 @@ def wallet(ctx: QueryCtx, params: NoParams) -> WalletInfo:
                 kind=rule.kind,
                 available=earned.amount if earned else 0,
                 state=state,
+                base=bonus.base if bonus else 0,
+                times=bonus.times if bonus else 1,
+                most_times=bonus.most if bonus else 0,
+                times_title=bonus.title if bonus else "",
             )
         )
     return WalletInfo(owner=owner, balances=_balances(ctx.module, found), rules=rules)
@@ -439,7 +469,14 @@ def wallet(ctx: QueryCtx, params: NoParams) -> WalletInfo:
 
 @module.query(contract.history, permission=PERM_USE)
 def history(ctx: QueryCtx, params: HistoryParams) -> HistoryPage:
-    stmt = select(moves).where(moves.c.wallet == wallet_id(_person(ctx)))
+    mine = moves.c.wallet == wallet_id(_person(ctx))
+    stmt, older = select(moves).where(mine), None
+    if params.since is not None:
+        since = _utc(params.since)
+        stmt = stmt.where(moves.c.at >= since)
+        older = ctx.conn.execute(select(func.max(moves.c.at)).where(mine, moves.c.at < since)).scalar_one()
+    if params.until is not None:
+        stmt = stmt.where(moves.c.at < _utc(params.until))
     if params.before is not None:
         stmt = stmt.where(moves.c.position < params.before)
     rows = ctx.conn.execute(stmt.order_by(moves.c.position.desc()).limit(params.limit + 1)).all()
@@ -448,20 +485,23 @@ def history(ctx: QueryCtx, params: HistoryParams) -> HistoryPage:
     return HistoryPage(
         moves=[
             Move(
-                at=r.at,
+                at=_utc(r.at),
                 kind=r.kind,
                 amount=r.amount,
                 what=r.what,
                 other=r.other,
                 other_name=names.get(r.other, ""),
+                given=r.given,
                 org=r.org,
                 app=r.app,
+                reference=r.reference,
                 rule=r.rule,
                 reason=r.reason,
             )
             for r in page
         ],
         next=page[-1].position if more else None,
+        older=_utc(older) if older is not None else None,
     )
 
 
@@ -479,4 +519,4 @@ def scores(ctx: QueryCtx, params: ScoresParams) -> dict[str, dict[str, Balance]]
     return {p: _balances(ctx.module, _wallet(ctx.module, p), public_only=True) for p in params.people}
 
 
-__all__ = ["EarningRule", "Earned", "PointKind", "module", "wallet_id"]
+__all__ = ["Bonus", "EarningRule", "Earned", "PointKind", "module", "wallet_id"]

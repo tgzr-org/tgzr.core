@@ -138,6 +138,8 @@ class KindInfo(BaseModel):
     description: str = ""
     gives: str | None = Field(default=None, description="The kind a person gets from this one, given to them")
     per: int = Field(default=1, description="How many of this one give one of those")
+    verb: str = Field(default="", description="Using them, as people say it: Boost, Trust")
+    past: str = Field(default="", description="The same, done: Boosted, Trusted")
     public: bool = Field(default=False, description="Anyone may read how many a person has")
 
 
@@ -150,6 +152,10 @@ class RuleInfo(BaseModel):
     available: int = Field(description="What claiming it now would give; 0: nothing for now")
     kind: str
     state: dict[str, int | str] = Field(default_factory=dict)
+    base: int = Field(default=0, description="What it gives, before what multiplies it; 0: not said")
+    times: int = Field(default=1, description="What multiplies ``base`` for the caller")
+    most_times: int = Field(default=0, description="The most ``times`` can be; 0: not said")
+    times_title: str = Field(default="", description="What ``times`` is, for people")
 
 
 class Balance(BaseModel):
@@ -172,8 +178,10 @@ class Move(BaseModel):
     what: str  # earned, granted, gave, received, spent
     other: str = Field(default="", description="The person given to or received from: <issuer>|<subject>")
     other_name: str = Field(default="", description="Their name in this org, if they are a member")
+    given: int = Field(default=0, description="received: how many were given, of the kind that turned into this one")
     org: str = ""
     app: str = ""
+    reference: str = Field(default="", description="spent: what it was for, as ``app`` in ``org`` names it")
     rule: str = ""
     reason: str = ""
 
@@ -181,11 +189,14 @@ class Move(BaseModel):
 class HistoryParams(BaseModel):
     limit: int = Field(default=50, ge=1, le=200)
     before: int | None = Field(default=None, description="Older than this position (HistoryPage.next)")
+    since: datetime | None = Field(default=None, description="From then on (a week, a month...)")
+    until: datetime | None = Field(default=None, description="Before then")
 
 
 class HistoryPage(BaseModel):
     moves: list[Move]
-    next: int | None = None
+    next: int | None = Field(default=None, description="More in the asked period: ask again with ``before``")
+    older: datetime | None = Field(default=None, description="The last move before ``since``, if any")
 
 
 class ReceiptParams(BaseModel):

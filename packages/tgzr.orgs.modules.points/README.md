@@ -8,7 +8,9 @@ linked to it, through [points_client](../tgzr.orgs.modules.points_client).
   spends their own points only.
 - The module knows no kind of points and no way to earn them. Other modules contribute them:
   `points.kinds` (`PointKind`) and `points.rules` (`EarningRule`). The first-party ones are in
-  [boosts](../tgzr.orgs.modules.boosts); a points org may have others.
+  [boosts](../tgzr.orgs.modules.boosts); a points org may have others. A kind says its own words
+  (`verb="Boost"`, `past="Boosted"`), and a rule may show how an amount is made (`bonus`: a base,
+  times a streak).
 - **Giving** takes the points at once; they reach the other wallet a moment later, exactly once.
   A kind may become another one when it is given (`gives`, `per`); what is too little for one
   waits for the next gift.

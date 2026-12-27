@@ -350,6 +350,8 @@ class ConversationInfo(BaseModel):
     asked_entity_name: str = ""
     entity_id: str | None  # where the conversation shown lives: the entity, a visible ancestor, or None
     entity_name: str = ""  # the conversation's entity's name
+    entity_type: str = ""  # the title of its type, for people ("Shot")
+    entity_icon: str = ""
     exists: bool  # the asked entity has its own conversation
     is_ancestor: bool  # the conversation shown is an ancestor's
     can_post: bool  # in the conversation shown (or the asked entity when there is none)
@@ -406,6 +408,8 @@ class MessageRow(BaseModel):
 class ConversationRow(BaseModel):
     entity_id: str
     entity_name: str
+    entity_type: str = Field(default="", description="The entity's type: its title, for people ('Shot')")
+    entity_icon: str = Field(default="", description="The icon of its type")
     last_message_at: datetime | None
     unread: int
     unread_mentions: int

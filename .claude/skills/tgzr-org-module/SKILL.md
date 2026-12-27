@@ -422,7 +422,9 @@ follows one pattern; `tgzr.orgs.modules.messages` is the reference.
   another member's id, as for an id that does not exist).
 - **Lists, counts, search:** projections keyed by member, filtered with
   `ctx.member_id` in the queries; `module.attention = fn` (a `QueryCtx -> int`) gives the desktop's
-  badge from the same tables.
+  badge from the same tables. Since module API 3.1, `fn` may return
+  `Attention(count=2, text="2 tickets to answer", page="/inbox")` (from `tgzr.orgs.org.modules`):
+  the bell then says what it is about and opens that page of the app of your module's name.
 
 ## Pages (UI shipped to clients)
 
@@ -627,7 +629,8 @@ def make_entity(ctx: ReactionCtx, ev: StoredEvent) -> None:
 
 **Who people are in every org.** A person has the same `<issuer>|<subject>` everywhere, and a
 different member id in each org. `ctx.module.member_actors(member_ids)` gives the former,
-`ctx.module.actor_names(actors)` the names of those who are members here.
+`ctx.module.actor_names(actors)` the names of those who are members here, and
+`ctx.module.actor_members(actors)` their member ids.
 
 **Other orgs.** `ctx.module.org_url` is this org's public URL (empty without `PUBLIC_URL`), `issuer`
 its identity provider, `linked_orgs()` the linked ones (URL to name), and `org_modules(url)` the

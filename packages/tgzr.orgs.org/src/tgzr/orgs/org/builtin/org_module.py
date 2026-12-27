@@ -54,17 +54,22 @@ def attention(ctx: QueryCtx, params: NoParams) -> contract.AttentionResult:
     """The sum of every module's ``Module(attention=fn)`` for the caller (desktop badges).
     A failing module counts 0 (logged): a badge never breaks the client."""
     by_module: dict[str, int] = {}
+    details: dict[str, contract.Attention] = {}
     for ns, lm in ctx.module.org.registry.modules.items():
         fn = lm.module.attention
         if fn is None:
             continue
         mctx = QueryCtx(ctx.module.org.commands.module_context(ns), ctx.principal, ctx.conn)
         try:
-            by_module[ns] = max(0, int(fn(mctx)))
+            found = fn(mctx)
+            if isinstance(found, contract.Attention):
+                details[ns] = found
+                found = found.count
+            by_module[ns] = max(0, int(found))
         except Exception:  # noqa: BLE001 - one module must not break the badge
             logging.getLogger(__name__).exception("attention of module %s failed", ns)
             by_module[ns] = 0
-    return contract.AttentionResult(count=sum(by_module.values()), by_module=by_module)
+    return contract.AttentionResult(count=sum(by_module.values()), by_module=by_module, details=details)
 
 
 # -- the log's first event (V3-D85) --------------------------------------------------------------

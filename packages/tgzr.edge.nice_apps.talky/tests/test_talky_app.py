@@ -259,6 +259,20 @@ async def test_the_title_has_the_path_and_a_menu_and_a_name_click_mentions(user:
     assert f"(member:{side.bob})" in box.text  # type: ignore[attr-defined]
 
 
+async def test_the_title_and_the_list_say_the_names_and_the_type(user: User, started):
+    rt, side = started
+    px = side.ids["PX"]
+    side.org.commands.execute(A, "entities.Entity", "rename", {"code": "PX", "name": "Project X"}, px)
+    side.org.commands.execute(
+        side.bob_principal, "talky.Message", "post", {"entity_id": px, "body": f"@[alice](member:{side.alice}) hi"}
+    )
+    await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
+    await until(lambda: any("Project X" in (e.text or "") for e in user.find(kind=ui.label).elements), timeout=10)
+    await user.open("/apps/talky/")
+    await user.should_see(marker=f"talky-conversation-{px}", retries=100)
+    await user.should_see("Project ·", retries=60)
+
+
 async def test_an_entity_named_in_a_message_opens_its_actions(user: User, started):
     rt, side = started
     px, t1 = side.ids["PX"], side.ids["T1"]
@@ -525,7 +539,7 @@ async def test_authors_pictures_come_from_the_avatar_module(user: User, started)
     side.post(px, "With a face")
     await _talk_about(user, EntityRef(id=px, type="project", code="PX"))
     await user.should_see("With a face", retries=60)
-    await user.should_see(marker="talky-avatar-picture", retries=60)
+    await user.should_see(marker="avatar-picture", retries=60)
     assert pictures[side.bob] == "https://id.example/bob.png"
 
 

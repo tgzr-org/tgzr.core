@@ -1,17 +1,13 @@
-"""The Boost & Trust page, its dialogs (give, pay) and the balance widget."""
+"""The Boost & Trust page and its widget."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from datetime import datetime
-from functools import wraps
-from inspect import isawaitable
-from typing import Any
+from datetime import datetime, timedelta
 
 from nicegui import run, ui
+from tgzr.edge.nice_apps.points import people
 from tgzr.edge.nice_apps.points.app import (
-    PointsError,
     app,
     claim,
     current_preferences,
@@ -19,61 +15,34 @@ from tgzr.edge.nice_apps.points.app import (
     points_org,
     preferences,
     refresh,
-    session,
     state,
 )
-from tgzr.edge.nice_apps.points.service import Paid
-from tgzr.edge.nice_client.mentions import org_resolve, org_suggest
-from tgzr.libs.nice.controls.mentions import MentionPicker
-from tgzr.orgs.contract import ProblemError
+from tgzr.edge.nice_apps.points.dialogs import give_dialog
+from tgzr.edge.nice_apps.points.look import (
+    Rises,
+    balance,
+    bonus,
+    ensure_css,
+    follow,
+    giver_of,
+    next_one,
+    number,
+    when,
+)
+from tgzr.edge.nice_apps.points.service import Spending, explain_spending
+from tgzr.libs.nice.tools.juice import juice
 from tgzr.orgs.modules.points import contract as points
-from tgzr.orgs.modules.points_client import contract as client
 
 log = logging.getLogger("tgzr.edge.nice_apps.points")
 
 NEEDS = ["points_client"]
+FLAME = "local_fire_department"
 
 
-def number(n: int) -> str:
-    return f"{n:,}".replace(",", " ")  # a narrow space: 1 250
-
-
-def when(t: datetime) -> str:
-    local, now = t.astimezone(), datetime.now().astimezone()
-    if local.date() == now.date():
-        return local.strftime("%H:%M")
-    return local.strftime("%b %d" if local.year == now.year else "%Y-%m-%d")
-
-
-def balance(kind: str) -> points.Balance:
-    held = state.wallet.balances.get(kind) if state.wallet else None
-    return held or points.Balance(kind=kind, amount=0, earned=0)
-
-
-def in_page(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Run an async handler in the page itself: the button that started it, the dialog it opens
-    and what it notifies outlive a redraw of what the button is in."""
-
-    @wraps(fn)
-    async def run_there(*args: Any, **kwargs: Any) -> Any:
-        with ui.context.client.content:
-            return await fn(*args, **kwargs)
-
-    return run_there
-
-
-def follow(redraw: Callable[[], Any]) -> None:
-    """Call ``redraw`` when the wallet changed, while the page or the tile shows."""
-    seen = {"version": state.version}
-
-    async def check() -> None:
-        if seen["version"] != state.version:
-            seen["version"] = state.version
-            result = redraw()
-            if isawaitable(result):
-                await result
-
-    ui.timer(0.5, check)
+def streak() -> int:
+    """The days in a row of the rule that counts some."""
+    rules = state.wallet.rules if state.wallet else []
+    return next((int(r.state["streak"]) for r in rules if r.state.get("streak")), 0)
 
 
 # -- the page ------------------------------------------------------------------------------------------
@@ -85,19 +54,31 @@ async def index() -> None:
         return
     with ui.column().classes("w-full max-w-3xl mx-auto gap-4 p-4"):
         body = ui.column().classes("w-full gap-4")
+        rises = Rises()
 
         def draw() -> None:
             body.clear()
             with body:
-                _wallet()
+                cards = _wallet()
+                risen = [cards[k] for k in rises.risen() if k in cards]
+                if risen:  # once the new cards are there
+                    ui.timer(0.3, lambda: [_cheer(c) for c in risen], once=True)
 
         draw()
         follow(draw)
-        History().build()
+        history = History()
+        history.build()
     await run.io_bound(refresh)
+    await history.reload()
 
 
-def _wallet() -> None:
+def _cheer(element: ui.element) -> None:
+    juice().hop(element)
+    juice().burst(element, "stars", 1.5)
+
+
+def _wallet() -> dict[str, ui.element]:
+    """The cards; those of the kinds, by name."""
     if state.wallet is None:
         if state.error:
             with ui.card().classes("w-full items-center gap-2 p-6").mark("points-unavailable"):
@@ -106,261 +87,177 @@ def _wallet() -> None:
                 ui.button("Try again", on_click=lambda: run.io_bound(refresh)).props("flat")
         else:
             ui.spinner().classes("self-center")
-        return
+        return {}
+    cards = {}
     with ui.row().classes("w-full gap-4 items-stretch"):
         for kind in state.kinds.values():
-            held = balance(kind.name)
-            with ui.card().classes("grow basis-64 gap-1").mark(f"points-kind-{kind.name}"):
-                with ui.row().classes("items-center gap-2 no-wrap"):
-                    ui.icon(kind.icon or "toll", size="md", color="primary")
-                    ui.label(number(held.amount)).classes("text-h4").mark(f"points-amount-{kind.name}")
-                    ui.label(kind.title).classes("text-lg opacity-80")
-                ui.label(kind.description).classes("text-sm opacity-70")
-                if kind.gives and (got := state.kinds.get(kind.gives)):
-                    each = f"{kind.per} {kind.title.lower()} give 1 {got.title.lower()}"
-                    waiting = f" ({held.rest} received, waiting for the next)" if held.rest else ""
-                    ui.label(each + waiting).classes("text-sm opacity-70")
-                    ui.space()
-                    ui.button(
-                        "Give", icon="volunteer_activism", on_click=lambda _e, k=kind.name: give_dialog(kind=k)
-                    ).mark(f"points-give-{kind.name}").set_enabled(held.amount > 0)
-                elif held.earned:
-                    ui.label(f"{number(held.earned)} received in total").classes("text-sm opacity-70")
+            with ui.card().classes("grow basis-64 gap-1").mark(f"points-kind-{kind.name}") as cards[kind.name]:
+                _kind(kind)
     for rule in state.wallet.rules:
         with ui.card().classes("w-full gap-1").mark(f"points-rule-{rule.name}"):
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                ui.icon("local_fire_department", size="sm", color="primary")
+                ui.icon(FLAME, size="sm", color="primary")
                 ui.label(rule.title).classes("text-lg")
                 ui.space()
                 if rule.available > 0:
                     ui.button(f"Get {number(rule.available)}", on_click=claim).mark(f"points-claim-{rule.name}")
-                elif streak := rule.state.get("streak"):
-                    ui.label(f"{streak} {'day' if streak == 1 else 'days'} in a row").mark("points-streak")
-            ui.label(rule.description).classes("text-sm opacity-70")
+            if rule.base:
+                bonus(rule)
+            else:
+                ui.label(rule.description).classes("text-sm opacity-70")
     notify = ui.switch("Tell me when I earn points", value=current_preferences().notify).mark("points-notify")
     notify.on_value_change(lambda e: preferences.save(current_preferences().model_copy(update={"notify": e.value})))
+    return cards
+
+
+def _kind(kind: points.KindInfo) -> None:
+    held = balance(kind.name)
+    with ui.row().classes("items-center gap-2 no-wrap"):
+        ui.icon(kind.icon or "toll", size="md", color="primary")
+        ui.label(number(held.amount)).classes("text-h4").mark(f"points-amount-{kind.name}")
+        ui.label(kind.title).classes("text-lg opacity-80")
+    ui.label(kind.description).classes("text-sm opacity-70")
+    if kind.gives and (got := state.kinds.get(kind.gives)):
+        ui.label(f"{kind.per} {kind.title.lower()} give 1 {got.title.lower()}").classes("text-sm opacity-70")
+        ui.space()
+        button = ui.button(f"{kind.verb} someone", icon=kind.icon or None, on_click=lambda: give_dialog(kind=kind.name))
+        button.classes("self-center my-1").mark(f"points-give-{kind.name}").set_enabled(held.amount > 0)
+    elif held.earned:
+        ui.label(f"{number(held.earned)} received in total").classes("text-sm opacity-70")
+    if giver_of(kind.name):
+        ui.space()
+        next_one(kind)
+
+
+# -- the history -----------------------------------------------------------------------------------------
+
+
+def monday(t: datetime) -> datetime:
+    """The start of ``t``'s week, in the user's time."""
+    local = t.astimezone()
+    day = (local - timedelta(days=local.weekday())).date()
+    return datetime(day.year, day.month, day.day).astimezone()
 
 
 class History:
-    """What came in and went out, newest first; follows the wallet."""
+    """What came in and went out, a week at a time, newest first; follows the wallet."""
 
     def __init__(self) -> None:
+        self.weeks: list[datetime] = []  # the weeks left on the way to the one shown
+        self.week = monday(datetime.now())
         self.moves: list[points.Move] = []
+        self.spent: dict[tuple[str, str], Spending] = {}
         self.next: int | None = None
+        self.older: datetime | None = None
 
     def build(self) -> None:
-        self.box = ui.column().classes("w-full gap-0")
+        self.box = ui.column().classes("w-full gap-0").mark("points-history")
         follow(self.reload)
 
     async def reload(self) -> None:
         self.moves, self.next = [], None
+        if not self.weeks:
+            self.week = monday(datetime.now())  # a new one may have started
         if state.wallet is None:
             self.box.clear()
             return
         await self.more()
 
+    async def go_older(self) -> None:
+        if self.older is not None:
+            self.weeks.append(self.week)
+            self.week = monday(self.older)
+            await self.reload()
+
+    async def go_newer(self) -> None:
+        if self.weeks:
+            self.week = self.weeks.pop()
+            await self.reload()
+
+    def _read(self) -> points.HistoryPage:
+        org, status = points_org()
+        until = monday(self.week + timedelta(days=8))  # eight: a week may have a day of 25 hours
+        page = org.query(points.history, {"limit": 100, "before": self.next, "since": self.week, "until": until})
+        people.look_up(m.other for m in page.moves)
+        self.spent.update(explain_spending(status.org_url, page.moves))
+        return page
+
     async def more(self) -> None:
         try:
-            org, _status = await run.io_bound(points_org)
-            page = await run.io_bound(org.query, points.history, {"limit": 30, "before": self.next})
+            page = await run.io_bound(self._read)
         except Exception as e:  # noqa: BLE001 - said where the history would be
             self.box.clear()
             with self.box:
                 ui.label(in_words(e)).classes("text-negative")
             return
-        self.moves += page.moves
-        self.next = page.next
+        if page is None or self.box.is_deleted:  # the page was left meanwhile
+            return
+        self.moves = [*self.moves, *page.moves] if self.next is not None else page.moves
+        self.next, self.older = page.next, page.older
         self.draw()
+
+    def title(self) -> str:
+        if not self.weeks:
+            return "This week"
+        last = self.week + timedelta(days=6)
+        return f"{self.week:%b %d} – {last:%b %d}" + (f", {last:%Y}" if last.year != datetime.now().year else "")
 
     def draw(self) -> None:
         self.box.clear()
         with self.box:
-            ui.label("History").classes("text-lg")
+            with ui.row().classes("w-full items-center gap-1 no-wrap"):
+                ui.label("History").classes("text-lg")
+                ui.space()
+                older = ui.button(icon="chevron_left", on_click=self.go_older).props("flat round dense")
+                older.tooltip("Older").mark("points-older").set_enabled(self.older is not None)
+                ui.label(self.title()).classes("text-sm min-w-28 text-center").mark("points-week")
+                newer = ui.button(icon="chevron_right", on_click=self.go_newer).props("flat round dense")
+                newer.tooltip("Newer").mark("points-newer").set_enabled(bool(self.weeks))
             if not self.moves:
-                ui.label("Nothing yet.").classes("opacity-60")
-            with ui.list().classes("w-full").props("dense"):
+                ui.label("Nothing this week.").classes("opacity-60 py-2")
+            with ui.list().classes("w-full"):
                 for move in self.moves:
-                    _move(move)
+                    _move(move, self.spent.get((move.app, move.reference)))
             if self.next is not None:
-                ui.button("Older", on_click=self.more).props("flat").mark("points-older")
+                ui.button("More", on_click=self.more).props("flat").mark("points-more")
 
 
-def _move(move: points.Move) -> None:
+def _move(move: points.Move, spending: Spending | None) -> None:
     kind = state.kinds.get(move.kind)
-    rules = {r.name: r.title for r in state.wallet.rules} if state.wallet else {}
-    who = move.other_name or "someone"
-    text = {
-        "earned": rules.get(move.rule, move.rule),
-        "granted": move.reason or "Granted",
-        "gave": f"Given to {who}",
-        "received": f"From {who}",
-        "spent": f"Spent in {move.app}",
-    }.get(move.what, move.what)
-    with ui.item().mark("points-move"):
+    past = kind.past if kind else "Used"
+    with ui.item().classes("px-1").mark("points-move"):
         with ui.item_section().props("avatar"):
             ui.icon((kind.icon if kind else "") or "toll", color="primary" if move.amount > 0 else None)
         with ui.item_section():
-            ui.item_label(text)
+            with ui.row().classes("items-center gap-2 min-w-0"):
+                if move.what in ("gave", "received"):
+                    who = people.name_of(move.other, move.other_name)
+                    giver = giver_of(move.kind) if move.what == "received" else kind
+                    if move.what == "gave":
+                        ui.label(past)
+                    people.face(move.other, who)
+                    ui.label(who).classes("font-medium")
+                    if move.what == "received":
+                        with_ = f" with {number(move.given)}" if move.given else ""
+                        ui.label(f"{(giver.past if giver else 'gave').lower()} you{with_}")
+                elif move.what == "spent" and spending is not None:
+                    ui.label(past)
+                    if spending.url:
+                        ui.link(spending.title, spending.url).classes("font-medium").mark("points-move-link")
+                    else:
+                        ui.label(spending.title).classes("font-medium")
+                else:
+                    rules = {r.name: r.title for r in state.wallet.rules} if state.wallet else {}
+                    text = {
+                        "earned": rules.get(move.rule, move.rule),
+                        "granted": move.reason or "Granted",
+                        "spent": f"{past} in {move.app}",
+                    }
+                    ui.label(text.get(move.what, move.what))
             ui.item_label(when(move.at)).props("caption")
         with ui.item_section().props("side"):
-            ui.label(f"{'+' if move.amount > 0 else '−'}{number(abs(move.amount))}")
-
-
-# -- giving ------------------------------------------------------------------------------------------------
-
-
-def give(kind: str, amount: int, member: str) -> None:
-    """Blocking. ``member``: a member id of this org."""
-    org, _status = points_org()
-    actor = session().query(client.people, {"members": [member]}).get(member)
-    if actor is None:
-        raise PointsError("They have not signed in to this org yet: they cannot receive anything.")
-    org.command(points.give, {"kind": kind, "amount": amount, "to": actor})
-
-
-@in_page
-async def give_dialog(member: str = "", kind: str = "") -> None:
-    if state.wallet is None:
-        await run.io_bound(refresh)
-    given = state.kinds.get(kind) or next((k for k in state.kinds.values() if k.gives), None)
-    if state.wallet is None or given is None:
-        ui.notify(state.error or "There is nothing to give in your points org.", type="warning")
-        return
-    got, has = state.kinds[given.gives or given.name], balance(given.name).amount
-    s = session()
-    chosen = await org_resolve(s, [f"member:{member}"]) if member else []
-    with ui.dialog() as dialog, ui.card().classes("w-96 max-w-full gap-2").mark("points-give-dialog"):
-        ui.label(f"Give {given.title.lower()}").classes("text-h6")
-        to = MentionPicker(org_suggest(s), kinds={"member"}, label="To", value=chosen, multiple=False)
-        to.classes("w-full").mark("points-give-to")
-        amount = ui.number("How many", value=min(has, max(10, given.per)), min=1, max=has, precision=0)
-        amount.classes("w-full").mark("points-give-amount")
-        hint = ui.label().classes("text-sm opacity-70")
-        error = ui.label().classes("text-negative text-sm").mark("points-give-error")
-
-        def check() -> None:
-            n = int(amount.value or 0)
-            hint.set_text(
-                f"You have {number(has)}. {given.per} {given.title.lower()} give them 1 {got.title.lower()}"
-                + (f": about {number(n // given.per)}." if n else ".")
-            )
-            send.set_enabled(bool(to.picked) and 1 <= n <= has)
-
-        async def go() -> None:
-            send.disable()
-            try:
-                await run.io_bound(give, given.name, int(amount.value), to.picked[0].id.removeprefix("member:"))
-            except Exception as e:  # noqa: BLE001 - said in the dialog
-                error.set_text(in_words(e))
-                check()
-                return
-            dialog.submit(True)
-
-        with ui.row().classes("w-full justify-end"):
-            ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
-            send = ui.button("Give", icon=given.icon or None, on_click=go).mark("points-give-send")
-        to.on_value_change(lambda _e: check())
-        amount.on_value_change(lambda _e: check())
-        check()
-    done = await dialog
-    if not dialog.is_deleted:
-        dialog.delete()
-    if done:
-        ui.notify("Given. Thank you!", type="positive")
-        await run.io_bound(refresh)
-
-
-# -- paying ------------------------------------------------------------------------------------------------
-
-
-@in_page
-async def pay_dialog(
-    kind: str,
-    *,
-    app: str,
-    what: str,
-    minimum: int,
-    prepare: Callable[[int], str],
-    cancel: Callable[[str], None] | None,
-) -> Paid | None:
-    await run.io_bound(refresh)
-    spent = state.kinds.get(kind)
-    if state.wallet is None or spent is None:
-        ui.notify(state.error or f"Your points org has no {kind}.", type="warning")
-        return None
-    title, has = spent.title.lower(), balance(kind).amount
-    asked: dict[str, str] = {}  # the reference of a payment whose end is not known yet
-
-    def pay(amount: int) -> Paid:
-        org, status = points_org()
-        if "reference" not in asked:
-            asked["reference"] = prepare(amount)
-        reference = asked["reference"]
-        try:
-            org.command(
-                points.spend,
-                {"kind": kind, "amount": amount, "org": status.org_url, "app": app, "reference": reference},
-            )
-        except ProblemError as e:
-            if 400 <= e.status < 500:  # refused for sure: nothing was spent
-                asked.clear()
-                if cancel is not None:
-                    try:
-                        cancel(reference)
-                    except Exception as undo:  # noqa: BLE001 - the refusal is what to say
-                        log.info("points: %s not cancelled: %s", reference, undo)
-            raise
-        try:
-            token = org.query(points.receipt, {"org": status.org_url, "reference": reference}).token
-        except Exception:  # noqa: BLE001 - paid: the app asks for the receipt again
-            token = None
-        return Paid(reference, amount, token)
-
-    with ui.dialog() as dialog, ui.card().classes("w-96 max-w-full gap-2").mark("points-pay-dialog"):
-        ui.label(what).classes("text-h6")
-        if has < minimum:
-            ui.label(f"This takes at least {number(minimum)} {title}, and you have {number(has)}.").mark(
-                "points-pay-short"
-            )
-            if giver := next((k for k in state.kinds.values() if k.gives == kind), None):
-                ui.label(f"People give you {title} by giving you {giver.title.lower()}.").classes("text-sm opacity-70")
-            with ui.row().classes("w-full justify-end"):
-                ui.button("Close", on_click=lambda: dialog.submit(None)).props("flat")
-        else:
-            amount = ui.number(f"How much {title}", value=minimum, min=minimum, max=has, precision=0)
-            amount.classes("w-full").mark("points-pay-amount")
-            with ui.row().classes("gap-1"):
-                for n in sorted({minimum, minimum * 2, minimum * 5, minimum * 10}):
-                    if n <= has:
-                        ui.button(number(n), on_click=lambda _e, n=n: amount.set_value(n)).props("flat dense")
-            ui.label(f"You have {number(has)}. What you spend does not come back.").classes("text-sm opacity-70")
-            error = ui.label().classes("text-negative text-sm").mark("points-pay-error")
-
-            def check() -> None:
-                send.set_enabled(minimum <= int(amount.value or 0) <= has)
-
-            async def go() -> None:
-                send.disable()
-                try:
-                    paid = await run.io_bound(pay, int(amount.value))
-                except Exception as e:  # noqa: BLE001 - said in the dialog
-                    error.set_text(str(e) if not asked else f"{in_words(e)} Try again: you will not pay twice.")
-                    amount.set_enabled(not asked)
-                    check()
-                    return
-                dialog.submit(paid)
-
-            with ui.row().classes("w-full justify-end"):
-                ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
-                send = ui.button("Spend", icon=spent.icon or None, on_click=go).mark("points-pay-send")
-            amount.on_value_change(lambda _e: check())
-            check()
-    paid = await dialog
-    if not dialog.is_deleted:
-        dialog.delete()
-    if paid is not None:
-        await run.io_bound(refresh)
-    return paid
+            sign = "+" if move.amount > 0 else "−" if move.amount else ""
+            ui.label(f"{sign}{number(abs(move.amount))}")
 
 
 # -- the widget --------------------------------------------------------------------------------------------
@@ -370,24 +267,100 @@ async def pay_dialog(
     "balance",
     title="Boost & Trust",
     icon="rocket_launch",
-    description="How many boosts and how much trust you have.",
+    description="Your streak, your boosts and your trust. It celebrates when they go up.",
     size=(2, 1),
 )
 def balance_widget() -> None:
-    root = ui.row().classes("w-full h-full items-center justify-evenly no-wrap cursor-pointer overflow-hidden")
-    root.style("container-type: size;").mark("points-widget").on("click", lambda: ui.navigate.to(app.url("/")))
+    root = ui.row().classes("w-full h-full items-center justify-evenly no-wrap cursor-pointer overflow-hidden gap-0")
+    root.style("container-type: size;").mark("points-widget").on("click", details)
+    rises, drawn = Rises(), {"kinds": None}
+    gauges: dict[str, _Gauge] = {}
 
     def draw() -> None:
-        root.clear()
-        with root:
-            if state.wallet is None:
-                ui.icon("rocket_launch", size="sm").classes("opacity-50").tooltip(state.error or "Boost & Trust")
-                return
-            for kind in state.kinds.values():
-                with ui.row().classes("items-center gap-1 no-wrap").tooltip(kind.title):
-                    size = "font-size: max(min(14cqw, 60cqh), min(14cqw, 1.5rem));"
-                    ui.icon(kind.icon or "toll", color="primary").style(size)
-                    ui.label(number(balance(kind.name).amount)).style(size + "line-height: 1;")
+        kinds = list(state.kinds) if state.wallet is not None else []
+        if drawn["kinds"] != kinds:  # else the gauges only move
+            drawn["kinds"] = kinds
+            root.clear(), gauges.clear()
+            with root:
+                if not kinds:
+                    ui.icon("rocket_launch", size="sm").classes("opacity-50").tooltip(state.error or "Boost & Trust")
+                    return
+                gauges["streak"] = _Gauge("streak", FLAME, "deep-orange")
+                for kind in state.kinds.values():
+                    gauges[kind.name] = _Gauge(kind.name, kind.icon or "toll", "primary")
+        if not kinds:
+            return
+        days = streak()
+        level, text = _bonus_level(), f"{days} {'day' if days == 1 else 'days'} in a row"
+        gauges["streak"].show(days, level, text)
+        for kind in state.kinds.values():
+            held = balance(kind.name)
+            gauges[kind.name].show(held.amount, *_level(kind, held))
+        for name in rises.risen():
+            _cheer(gauges[name].ring)
 
     draw()
     follow(draw)
+
+
+def _bonus_level() -> float:
+    """How far the streak's bonus is on the way to its best."""
+    rule = next((r for r in state.wallet.rules if r.most_times), None) if state.wallet else None
+    return rule.times / rule.most_times if rule is not None else 0.0
+
+
+def _level(kind: points.KindInfo, held: points.Balance) -> tuple[float, str]:
+    """A gauge's level and what it says: on the way to the next one for what others give, else
+    what is left to give of all that was earned."""
+    giver = giver_of(kind.name)
+    if giver is not None:
+        rest = balance(giver.name).rest
+        return rest / giver.per, f"{kind.title}. {rest} of the {giver.per} {giver.title.lower()} of the next one"
+    left = held.amount / held.earned if held.earned else 0.0
+    return left, f"{kind.title}. {left:.0%} of all you earned is left to give"
+
+
+class _Gauge:
+    """A ring around an icon and its number."""
+
+    def __init__(self, name: str, icon: str, color: str) -> None:
+        size = "min(76cqh, 29cqw)"
+        self.ring = ui.circular_progress(0.0, min=0, max=1, show_value=False, size=size, color=color)
+        self.ring.props('show-value track-color="grey-7" thickness="0.14"').classes("shrink-0")
+        with self.ring, ui.column().classes("items-center justify-center gap-0"):
+            ui.icon(icon, color=color).style("font-size: min(27cqh, 10cqw)")
+            self.text = ui.label().style("font-size: min(20cqh, 7.5cqw); line-height: 1.1; font-weight: 700")
+            self.text.mark(f"points-gauge-{name}")
+            self.tip = ui.tooltip("")
+
+    def show(self, value: int, level: float, tip: str) -> None:
+        self.text.set_text(number(value))
+        self.ring.set_value(round(level, 3))
+        self.tip.set_text(tip)
+
+
+def details() -> None:
+    """The widget's card: everything at a glance, and the way to the app."""
+    ensure_css()
+    with ui.context.client.content, ui.dialog() as dialog:
+        dialog.on("hide", dialog.delete)
+        with ui.card().classes("w-[26rem] max-w-full gap-3").mark("points-details"):
+            with ui.row().classes("w-full items-center no-wrap"):
+                ui.label("Boost & Trust").classes("text-h6")
+                ui.space()
+                ui.button(icon="open_in_new", on_click=lambda: ui.navigate.to(app.url("/"))).props(
+                    "flat round dense"
+                ).tooltip("Open Boost & Trust").mark("points-details-open")
+            if state.wallet is None:
+                ui.label(state.error or "Your points are not read yet.")
+            else:
+                for rule in state.wallet.rules:
+                    with ui.row().classes("items-center gap-2"):
+                        ui.icon(FLAME, size="sm", color="deep-orange")
+                        ui.label(rule.title)
+                    if rule.base:
+                        bonus(rule)
+                for kind in state.kinds.values():
+                    _kind(kind)
+                    ui.separator()
+    dialog.open()

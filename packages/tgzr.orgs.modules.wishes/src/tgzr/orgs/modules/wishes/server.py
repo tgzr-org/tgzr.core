@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from tgzr.orgs.eventstore import AggregateNotFound
 from tgzr.orgs.modules.points_client.contract import BAD_RECEIPT
 from tgzr.orgs.modules.points_client.server import check_receipt
 from tgzr.orgs.org.modules import (
+    Attention,
     CommandCtx,
     CommandRejected,
     DefineEntityType,
@@ -59,6 +61,11 @@ from .contract import (
     Place,
     PrepareVote,
     SetStatus,
+    Voted,
+    VotedParams,
+    VoteRow,
+    VotesPage,
+    VotesParams,
     WishParams,
     WishRow,
     WishText,
@@ -71,6 +78,7 @@ PERM_USE = "wishes:use"
 PERM_MODERATE = "wishes:moderate"
 PERM_ADMIN = "wishes:admin"
 PERM_SYSTEM = "wishes:system"  # the module's own reactions
+SUPPORTERS = 10  # the names a wish's row carries
 WISHLIST_ID = str(uuid.UUID("b6d1f2f4-1f0b-4c56-8a35-6d2f0f9a7e10"))  # one wishlist per org
 
 
@@ -203,6 +211,11 @@ def _member(ctx: CommandCtx | QueryCtx) -> str:
     if member is None:
         raise CommandRejected("wishes are for org members, and this caller is not one")
     return member
+
+
+def _utc(when: datetime) -> datetime:
+    """SQLite gives times back without their zone: they are in UTC."""
+    return when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
 
 
 def _wishlist(ctx: ModuleContext) -> Wishlist | None:
@@ -518,6 +531,22 @@ def board(ctx: QueryCtx, params: NoParams) -> Board:
     )
 
 
+def _supporters(ctx: QueryCtx, wish_ids: list[str]) -> dict[str, list[str]]:
+    """The members who spent trust on each wish last, the latest first."""
+    last = func.max(votes.c.prepared_at)
+    found: dict[str, list[str]] = {}
+    for r in ctx.conn.execute(
+        select(votes.c.wish_id, votes.c.member)
+        .where(votes.c.confirmed, votes.c.wish_id.in_(wish_ids))
+        .group_by(votes.c.wish_id, votes.c.member)
+        .order_by(last.desc(), votes.c.member)
+    ):
+        members = found.setdefault(r.wish_id, [])
+        if len(members) < SUPPORTERS:
+            members.append(r.member)
+    return found
+
+
 def _rows(ctx: QueryCtx, *where: Any, sort: str = "top", limit: int = 500) -> list[WishRow]:
     me, moderator = ctx.member_id, ctx.module.allows(ctx.principal, PERM_MODERATE)
     counted = (
@@ -539,7 +568,8 @@ def _rows(ctx: QueryCtx, *where: Any, sort: str = "top", limit: int = 500) -> li
         .order_by(*order, wishes.c.id)
         .limit(limit)
     ).all()
-    names = ctx.module.member_names(r.author for r in rows)
+    supporters = _supporters(ctx, [r.id for r in rows if r.people])
+    names = ctx.module.member_names([*(r.author for r in rows), *(m for ms in supporters.values() for m in ms)])
     mine = {
         r.wish_id: r.trust
         for r in ctx.conn.execute(
@@ -560,13 +590,14 @@ def _rows(ctx: QueryCtx, *where: Any, sort: str = "top", limit: int = 500) -> li
             reason=r.reason,
             trust=r.trust,
             people=r.people,
+            supporters=[names[m] for m in supporters.get(r.id, []) if m in names],
             my_trust=mine.get(r.id, 0),
             can_vote=r.status in VOTING and r.merged_into is None,
             can_edit=moderator or (r.author == me and r.status == "proposed"),
             merged_into=r.merged_into,
             entity_id=r.entity_id,
-            created_at=r.created_at,
-            changed_at=r.changed_at,
+            created_at=_utc(r.created_at),
+            changed_at=_utc(r.changed_at),
         )
         for r in rows
     ]
@@ -592,6 +623,38 @@ def get_wish(ctx: QueryCtx, params: WishParams) -> WishRow:
     return found[0]
 
 
+@module.query(contract.votes, permission=PERM_READ)
+def list_votes(ctx: QueryCtx, params: VotesParams) -> VotesPage:
+    """Who spent trust on a wish, the latest first (its merged duplicates' votes too)."""
+    rows = ctx.conn.execute(
+        select(votes)
+        .where(votes.c.confirmed, votes.c.wish_id == params.wish_id)
+        .order_by(votes.c.prepared_at.desc(), votes.c.id)
+        .offset(params.skip)
+        .limit(params.limit + 1)
+    ).all()
+    page = rows[: params.limit]
+    names = ctx.module.member_names(r.member for r in page)
+    return VotesPage(
+        votes=[
+            VoteRow(id=r.id, member=r.member, name=names.get(r.member, ""), amount=r.amount, at=_utc(r.prepared_at))
+            for r in page
+        ],
+        more=len(rows) > params.limit,
+    )
+
+
+@module.query(contract.voted, permission=PERM_USE)
+def voted(ctx: QueryCtx, params: VotedParams) -> dict[str, Voted]:
+    """The wishes behind the caller's own votes: what their payments were for."""
+    stmt = (
+        select(votes.c.id, votes.c.wish_id, wishes.c.title)
+        .join(wishes, wishes.c.id == votes.c.wish_id)
+        .where(votes.c.member == (ctx.member_id or ""), votes.c.id.in_(params.votes))
+    )
+    return {r.id: Voted(wish_id=r.wish_id, title=r.title) for r in ctx.conn.execute(stmt)}
+
+
 @module.query(contract.pending_votes, permission=PERM_USE)
 def pending_votes(ctx: QueryCtx, params: NoParams) -> list[PendingVote]:
     """The caller's votes not confirmed yet: paid ones only need their receipt."""
@@ -604,9 +667,11 @@ def pending_votes(ctx: QueryCtx, params: NoParams) -> list[PendingVote]:
     return [PendingVote(id=r.id, wish_id=r.wish_id, title=r.title, amount=r.amount) for r in ctx.conn.execute(stmt)]
 
 
-def attention(ctx: QueryCtx) -> int:
-    """The desktop badge: for moderators, the wishes waiting to be accepted."""
-    return _proposed(ctx) if ctx.module.allows(ctx.principal, PERM_MODERATE) else 0
+def attention(ctx: QueryCtx) -> Attention:
+    """The bell and the desktop badge: for moderators, the wishes waiting to be accepted."""
+    n = _proposed(ctx) if ctx.module.allows(ctx.principal, PERM_MODERATE) else 0
+    text = f"{n} new {'wish' if n == 1 else 'wishes'} to accept or decline" if n else ""
+    return Attention(count=n, text=text, page="/moderation")
 
 
 module.attention = attention

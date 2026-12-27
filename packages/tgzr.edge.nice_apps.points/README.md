@@ -4,11 +4,14 @@
 wherever their org keeps them (V3-D89). The
 [points_client](../tgzr.orgs.modules.points_client) module deploys it.
 
-- The page shows what the user has, how many days in a row they came, and what came in and went
-  out. **Give** gives boosts to a member of the org.
+- The page shows what the user has, the boosts received on the way to their next trust, the day's
+  boosts times their streak bonus, and week by week what came in and went out: from whom, to whom,
+  and for what. **Boost someone** gives boosts to a member of the org.
+- **Boost** on a message of [Talky](../tgzr.edge.nice_apps.talky) opens the same dialog for its author.
 - The day's boosts come by themselves when the client connects, and each half hour it checks for a
   new day. A notification says so (a switch on the page turns it off).
-- A widget, `widget:points:balance`, shows the balances.
+- A widget, `widget:points:balance`, shows the streak, the boosts and the trust as gauges, and
+  celebrates when one goes up. A click opens the details.
 
 When the org has no points org, or it does not answer, the page says so and what to do.
 
@@ -37,3 +40,7 @@ The person always agrees in this app's own dialog, which chooses the amount. If 
 drops half way, trying again does not pay twice, and `receipt(reference)` gives the receipt of a
 past payment: look for unfinished ones when your app connects. The service also has `status()`,
 `give(member)` and `scores(members)`.
+
+In the history, a payment says only the app it was made in, unless that app explains its own:
+`points.get().explain("shop", fn)` in an `@app.startup` handler, where `fn` (blocking) gets the
+references and returns a `Spending(title, url)` for those it knows.

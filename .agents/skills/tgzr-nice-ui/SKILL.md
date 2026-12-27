@@ -462,6 +462,18 @@ hold before a drag, so a swipe over the items scrolls and a longer hold opens
 their context menu. For a grid, style it `display: grid` with
 `align_items="stretch"`.
 
+## person_avatar: someone's face
+
+```python
+from tgzr.libs.nice.controls.person_avatar import person_avatar
+
+person_avatar(member_id, "Ada")  # the initial, on a color of their own
+person_avatar(member_id, "Ada", picture=url, size=24)
+```
+
+The color comes from the key: give the same key everywhere (the member id) and a person has the same
+color in every app.
+
 ## juice: festive effects
 
 For a moment worth celebrating (a first sign-in, a finished checklist), not for

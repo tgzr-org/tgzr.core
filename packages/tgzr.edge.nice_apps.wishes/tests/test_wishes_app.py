@@ -123,7 +123,7 @@ def element(user: User, marker: str):
 def test_the_entry_point_is_declared():
     [ep] = [e for e in entry_points(group=ENTRY_POINT_GROUP) if e.name == "wishes"]
     assert ep.load() is WishesPlugin and WishesPlugin().get_app() is app
-    assert list(app.pages) == ["/", "/w/{wish_id}"] and list(app.widgets) == ["top"]
+    assert list(app.pages) == ["/", "/w/{wish_id}", "/moderation"] and list(app.widgets) == ["top"]
 
 
 def test_similar_wishes():
@@ -177,9 +177,12 @@ async def test_proposing_shows_the_wishes_that_look_the_same(user: User, started
     user.find(marker="wishes-write-send").click()
     await user.should_see("3 characters", retries=60)  # the org's refusal, in the dialog
     element(user, "wishes-title").set_value("Bill split")
+    element(user, "wishes-body").set_value("Who owes **what**")
+    element(user, "wishes-preview").set_value(True)
+    assert element(user, "wishes-body-preview").content == "Who owes **what**"
     user.find(marker="wishes-write-send").click()
     await user.should_see(marker="wishes-page-title", retries=100)
-    await user.should_see("It can be upvoted once a moderator accepts it.")
+    await user.should_not_see(marker="wishes-moderation-open")
     assert not element(user, "wishes-upvote").enabled
     [new] = [w for w in side.q(side.bob, "list") if w.title == "Bill split"]
     assert new.mine and new.status == "proposed"
@@ -200,6 +203,10 @@ async def test_an_upvote_spends_trust_and_moves_the_wish_up(user: User, started)
     await until(lambda: side.q(side.bob, "get", id=first).trust == 30, timeout=10)
     await user.should_see("Thank you, your trust counts.", retries=60)
     await user.should_see("30 trust from 1 person, 30 of it yours.", retries=60)  # the page follows
+    await user.should_see("Trusted by")
+    assert len(user.find(marker="wishes-vote").elements) == 1
+    paid = await run.io_bound(wishes_app._what_was_paid, [v.id for v in side.q(side.bob, "votes", wish_id=first).votes])
+    assert [(p.title, p.url) for p in paid.values()] == [("Weather", f"/apps/wishes/w/{first}")]
     assert [w.id for w in side.q(side.bob, "list")] == [first, second]
 
 
@@ -217,7 +224,27 @@ async def test_a_vote_paid_and_never_confirmed_counts_at_the_next_connection(use
     assert [v.id for v in side.q(side.bob, "pending_votes")] == [unpaid]
 
 
-async def test_moderation_from_the_page_and_the_news(user: User, started, monkeypatch):
+async def test_the_history_of_votes_and_the_names_in_the_list(user: User, started):
+    _rt, side = started
+    side.open()
+    wid = side.wish("Weather")
+    pages = sys.modules["tgzr.edge.nice_apps.wishes.pages"]
+    side.trust(500)
+    for _ in range(pages.Votes.PAGE + 2):
+        vote = side.do(side.bob, "wishes.Vote.prepare", {"wish_id": wid, "amount": 10})
+        side.do(side.bob, "points.Wallet.spend", {"kind": "trust", "amount": 10, "org": HERE, "app": "wishes", "reference": vote})  # fmt: skip  # noqa: E501
+    await user.open(f"/apps/wishes/w/{wid}")  # paid, confirmed at the connection
+    await user.should_see(marker="wishes-votes-older", retries=100)
+    assert len(user.find(marker="wishes-vote").elements) == pages.Votes.PAGE
+    user.find(marker="wishes-votes-older").click()
+    await until(lambda: len(user.find(marker="wishes-vote").elements) == pages.Votes.PAGE + 2, timeout=10)
+    await user.open("/apps/wishes")
+    await user.should_see(marker=f"wishes-people-{wid}", retries=60)
+    await user.should_see("1 person")
+    assert side.q(side.bob, "get", id=wid).supporters == ["bob"]
+
+
+async def test_moderation_from_its_page_and_the_news(user: User, started, monkeypatch):
     _rt, side = started
     side.open()
     said = []
@@ -227,27 +254,46 @@ async def test_moderation_from_the_page_and_the_news(user: User, started, monkey
     other = side.wish("Weather")
     await user.open(f"/apps/wishes/w/{mine}")
     await user.should_see(marker="wishes-edit", retries=60)
-    await user.should_not_see(marker="wishes-set-status")  # not a moderator
+    await user.open("/apps/wishes/moderation")
+    await user.should_see(marker="wishes-not-moderator", retries=60)
+    await user.open(f"/apps/wishes/w/{mine}")
+    await user.should_see(marker="wishes-edit", retries=60)
     side.status(mine, "declined", "The system has them")
     await until(lambda: said == [("Media controls", "Declined: The system has them")], timeout=10)
     await user.should_see("The system has them", retries=60)
     side.status(other, "planned")  # neither proposed nor upvoted by bob
     side.admin("bob")
-    await user.open(f"/apps/wishes/w/{mine}")
-    await user.should_see(marker="wishes-set-status", retries=60)
-    user.find(marker="wishes-set-status").click()
+    new = side.wish("A new idea", accept=False)
+    await user.open("/apps/wishes")
+    await user.should_see(marker="wishes-moderation-count", retries=60)
+    assert element(user, "wishes-moderation-count").text == "1"
+    user.find(marker="wishes-moderation-open").click()
+    await user.should_see(marker=f"wishes-status-{new}", retries=60)  # the proposed ones first
+    await user.should_not_see(marker=f"wishes-status-{mine}")
+    element(user, f"wishes-status-{new}").set_value("planned")  # at once, from the table
+    await until(lambda: side.q(side.bob, "get", id=new).status == "planned", timeout=10)
+    await user.should_see(marker="wishes-moderation-empty", retries=60)
+
+    element(user, "wishes-moderation-show").set_value("all")
+    await user.should_see(marker=f"wishes-status-{other}", retries=60)
+    element(user, f"wishes-status-{other}").set_value("declined")  # only with a reason
+    await user.should_see(marker="wishes-reason", retries=60)
+    user.find("Cancel").click()
+    await until(lambda: element(user, f"wishes-status-{other}").value == "planned", timeout=10)
+    assert side.q(side.bob, "get", id=other).status == "planned"
+    user.find(marker=f"wishes-reason-{mine}").click()
     await user.should_see(marker="wishes-status", retries=60)
     element(user, "wishes-status").set_value("accepted")
     element(user, "wishes-reason").set_value("After all")
     user.find(marker="wishes-moderate-send").click()
     await until(lambda: side.q(side.bob, "get", id=mine).status == "accepted", timeout=10)
     await user.should_see("After all", retries=60)
-    user.find(marker="wishes-merge-open").click()
+    user.find(marker=f"wishes-merge-{mine}").click()
     await user.should_see(marker="wishes-kept", retries=60)
     element(user, "wishes-kept").set_value(other)
     user.find(marker="wishes-merge-send").click()
     await until(lambda: side.q(side.bob, "get", id=mine).merged_into == other, timeout=10)
-    await user.should_see("Weather", retries=60)
+    await user.should_not_see(marker=f"wishes-status-{mine}", retries=60)
     assert len(said) == 1  # not one's own changes, not other people's wishes
 
 
@@ -267,4 +313,4 @@ async def test_votes_pause_when_the_points_org_does_not_answer(user: User, start
 
 
 def test_statuses_all_have_a_color():
-    assert set(sys.modules["tgzr.edge.nice_apps.wishes.pages"].COLORS) == set(contract.STATUSES)
+    assert set(sys.modules["tgzr.edge.nice_apps.wishes.look"].COLORS) == set(contract.STATUSES)

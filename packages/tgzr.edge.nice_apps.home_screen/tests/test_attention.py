@@ -8,7 +8,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User
 from tgzr.edge.nice_apps.home_screen import attention as mod
-from tgzr.orgs.contract.builtins.org import AttentionResult
+from tgzr.orgs.contract.builtins.org import Attention, AttentionResult
 
 
 class FakeSession:
@@ -60,3 +60,21 @@ async def test_the_item_shows_the_count_and_each_apps_part(user: User, fake, mon
     await user.should_not_see(marker="attention-menu-tasks")  # nothing to count
     user.find(marker="attention-menu-talky").click()
     assert opened == ["/apps/talky/"]
+
+
+async def test_a_module_says_what_it_is_about(user: User, fake, monkeypatch):
+    opened: list[str] = []
+    monkeypatch.setattr(mod.ui.navigate, "to", opened.append)
+    detail = Attention(count=2, text="2 mentions of you", page="/mentions")
+    fake.answer = AttentionResult(count=2, by_module={"talky": 2}, details={"talky": detail})
+
+    @ui.page("/attention-details")
+    def page() -> None:
+        mod.attention_item(None, "/")  # type: ignore[arg-type]
+
+    mod.refresh(True)
+    await user.open("/attention-details")
+    user.find(marker="attention-item").click()
+    await user.should_see("2 mentions of you", retries=50)
+    user.find(marker="attention-menu-talky").click()
+    assert opened == ["/apps/talky/mentions"]

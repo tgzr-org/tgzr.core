@@ -73,6 +73,7 @@ from pydantic import BaseModel, TypeAdapter
 from tgzr.libs.package_management.resolve import Target
 from tgzr.orgs.contract import CommandRef, NoPayload, OrgRelationRef, QueryRef
 from tgzr.orgs.contract.builtins.entities import DefineEntityType
+from tgzr.orgs.contract.builtins.org import Attention
 from tgzr.orgs.eventstore import OrgAggregate, event_types
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.blob_links import BlobPurpose
@@ -299,8 +300,9 @@ class Module:
     edge_requirements: Callable[[EdgeInfo], Iterable[Requirement | str]] | None = None
     # What needs the caller's attention (desktop.md badges): called with a QueryCtx for
     # the member, returns a count (assigned tasks not done, unread notifications...).
-    # Summed by the built-in ``org.attention`` query.
-    attention: Callable[[Any], int] | None = None
+    # Summed by the built-in ``org.attention`` query. Since 3.1 it may return an
+    # ``Attention``: the count, what it is about and the page of the app that shows it.
+    attention: Callable[[Any], int | Attention] | None = None
     # Declared permission bindings (V3-D16): which relations grant each of the
     # module's permissions, per object type, e.g. ``{"tasks:read": {"entity":
     # "viewer", "org": "member"}}``. An org admin can override them

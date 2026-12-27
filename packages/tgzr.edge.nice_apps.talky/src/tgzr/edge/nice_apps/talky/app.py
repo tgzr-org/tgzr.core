@@ -117,6 +117,14 @@ message_context = app.action_context(
     description="A message's menu in a conversation",
 )
 
+hover_context = app.action_context(
+    "message_hover",
+    kind="toolbar",
+    item=MessageRef,
+    title="Talky message, hovered",
+    description="Beside the quick reactions while a message is hovered: icons only, so give a tooltip",
+)
+
 TYPING_SECONDS = 6.0  # someone is typing for this long after their last signal
 TYPING_EVERY = 3.0  # how often this client says it is typing, at most
 MARK_READ_EVERY = 3.0
@@ -144,6 +152,7 @@ class Conversation:
     last_read: datetime | None = None
     last_read_sent: float = 0.0
     refs: dict[str, EntityRef] = field(default_factory=dict)  # entity id -> with its path
+    labels: dict[str, str] = field(default_factory=dict)  # entity id -> its path, with names for people
     key: str = field(default_factory=lambda: uuid.uuid4().hex)  # names this view (MessageRef.view)
 
     def __post_init__(self) -> None:
@@ -195,13 +204,19 @@ class Conversation:
         ref = self.refs.get(entity_id or "")
         return ref.path if ref is not None else ""
 
+    def label_of(self, entity_id: str | None) -> str:
+        """The entity's path with the names people gave (``Project X / Shot 10``), once read."""
+        return self.labels.get(entity_id or "", "")
+
     def entity_ref(self, entity_id: str) -> EntityRef:
         return self.refs.get(entity_id) or EntityRef(id=entity_id)
 
     def _load_refs(self, s: Any, info: ConversationInfo) -> None:
         for entity_id in {info.asked_entity_id, info.entity_id} - {None, *self.refs}:
             try:
-                self.refs[entity_id] = EntityRef.from_path(s.q(entities.path, {"id": entity_id}))
+                chain = s.q(entities.path, {"id": entity_id})
+                self.refs[entity_id] = EntityRef.from_path(chain)
+                self.labels[entity_id] = entities.PATH_SEPARATOR.join(row.name or row.code for row in chain)
             except Exception as e:  # noqa: BLE001 - its name shows instead
                 log.info("talky: no path for %s: %s", entity_id, e)
 

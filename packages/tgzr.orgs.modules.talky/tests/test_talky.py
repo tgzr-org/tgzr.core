@@ -192,11 +192,14 @@ def test_mentions_notify_readers_only_and_feed_attention(org, place):
     assert row.mentions == [f"member:{ben.id}", f"member:{eve.id}"]
     [m] = ben.q("mentions")
     assert (m.message.id, m.entity_name, m.unread) == (mid, "PX", True)
+    assert m.message.posted_at.tzinfo is not None  # SQLite forgets the zone: a client would show another hour
     assert eve.q("mentions") == [] and cy.q("mentions") == []
     assert talky_server._attention(_qctx(org, ben)) == 1
     # mentioned: ben follows now
     [conv] = ben.q("conversations")
     assert (conv.entity_id, conv.level, conv.unread, conv.unread_mentions) == (px, "mentions", 1, 1)
+    assert conv.entity_type == "Project" and conv.entity_icon
+    assert conv.last_message_at is not None and conv.last_message_at.tzinfo is not None
     ben.cmd("ReadMarker", "mark_read", {"entity_id": px, "read_until": row.posted_at.isoformat()})
     assert talky_server._attention(_qctx(org, ben)) == 0
     [conv] = ben.q("conversations")

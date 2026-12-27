@@ -33,7 +33,7 @@ STATUSES: dict[str, str] = {
     "done": "Done",
     "declined": "Declined",
 }
-VOTING: tuple[str, ...] = ("accepted", "planned")  # the statuses in which a wish can be upvoted
+VOTING: tuple[str, ...] = ("accepted", "planned", "in_progress")  # the statuses in which a wish can be upvoted
 OVER: tuple[str, ...] = ("done", "declined")
 
 MAX_TITLE, MAX_BODY = 150, 10_000
@@ -196,6 +196,9 @@ class WishRow(BaseModel):
     reason: str = ""
     trust: int = Field(description="Spent on it by everyone: its rank")
     people: int = Field(description="How many people spent some")
+    supporters: list[str] = Field(
+        default_factory=list[str], description="The names of those who spent some last, the latest first (10 at most)"
+    )
     my_trust: int = 0
     can_vote: bool = False
     can_edit: bool = False
@@ -224,7 +227,37 @@ class PendingVote(BaseModel):
     amount: int
 
 
+class VotesParams(BaseModel):
+    wish_id: str
+    limit: int = Field(default=20, ge=1, le=200)
+    skip: int = Field(default=0, ge=0)
+
+
+class VoteRow(BaseModel):
+    id: str
+    member: str
+    name: str
+    amount: int
+    at: datetime
+
+
+class VotesPage(BaseModel):
+    votes: list[VoteRow] = Field(description="The latest first")
+    more: bool = False
+
+
+class VotedParams(BaseModel):
+    votes: list[str] = Field(max_length=200, description="Vote ids: the references of payments")
+
+
+class Voted(BaseModel):
+    wish_id: str
+    title: str
+
+
 board = QueryRef[NoParams, Board]("wishes.board")
 list_wishes = QueryRef[ListParams, list[WishRow]]("wishes.list")
 get_wish = QueryRef[WishParams, WishRow]("wishes.get")
+votes = QueryRef[VotesParams, VotesPage]("wishes.votes")
+voted = QueryRef[VotedParams, dict[str, Voted]]("wishes.voted")
 pending_votes = QueryRef[NoParams, list[PendingVote]]("wishes.pending_votes")

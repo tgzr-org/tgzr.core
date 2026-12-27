@@ -144,7 +144,12 @@ def read_marker_id(member: str, entity_id: str) -> uuid.UUID:
 
 
 def _utc(when: datetime) -> datetime:
+    """SQLite gives the times back without their zone: they are UTC."""
     return when.replace(tzinfo=UTC) if when.tzinfo is None else when.astimezone(UTC)
+
+
+def _maybe_utc(when: datetime | None) -> datetime | None:
+    return None if when is None else _utc(when)
 
 
 # -- aggregates ---------------------------------------------------------------------------
@@ -893,11 +898,14 @@ def conversation_for(ctx: QueryCtx, params: contract.EntityParams) -> Conversati
     )
     followers = int(ctx.conn.execute(select(func.count()).where(f.c.entity_id == here)).scalar_one()) if shown else 0
     names = _entity_names(ctx, [asked] + ([shown] if shown else []))
+    kind = _entity_kinds(ctx, [here]).get(here, ("", ""))
     return ConversationInfo(
         asked_entity_id=asked,
         asked_entity_name=names.get(asked, ""),
         entity_id=shown,
         entity_name=names.get(shown, "") if shown else "",
+        entity_type=kind[0],
+        entity_icon=kind[1],
         exists=shown == asked,
         is_ancestor=shown is not None and shown != asked,
         can_post=_may(ctx, PERM_POST, here),
@@ -910,7 +918,7 @@ def conversation_for(ctx: QueryCtx, params: contract.EntityParams) -> Conversati
         level=level,  # type: ignore[arg-type]
         followers=followers,
         unread=_unread(ctx, me, shown) if me is not None and shown is not None else 0,
-        read_until=_marker(ctx, me, shown) if me is not None and shown is not None else None,
+        read_until=_maybe_utc(_marker(ctx, me, shown)) if me is not None and shown is not None else None,
         me=me,
     )
 
@@ -969,11 +977,11 @@ def _rows(ctx: QueryCtx, found: list[Any]) -> list[MessageRow]:
                 reply_to=reply,
                 thread_root=row.thread_root,
                 thread_count=count,
-                last_thread_at=last,
+                last_thread_at=_maybe_utc(last),
                 reactions=reactions.get(row.id, {}),
                 asked_entity_id=row.asked_entity_id,
-                posted_at=row.posted_at,
-                edited_at=row.edited_at,
+                posted_at=_utc(row.posted_at),
+                edited_at=_maybe_utc(row.edited_at),
                 deleted=bool(row.deleted),
             )
         )
@@ -1018,6 +1026,21 @@ def _entity_names(ctx: QueryCtx, ids: Iterable[str]) -> dict[str, str]:
     return {r.id: r.name for r in ctx.conn.execute(select(tree.c.id, tree.c.name).where(tree.c.id.in_(wanted)))}
 
 
+def _entity_kinds(ctx: QueryCtx, ids: Iterable[str]) -> dict[str, tuple[str, str]]:
+    """What entities are, for people: the title and the icon of their type."""
+    from tgzr.orgs.org.builtin.entities import entity_types_table as types
+    from tgzr.orgs.org.builtin.entities import tree
+
+    wanted = list(set(ids))
+    if not wanted:
+        return {}
+    stmt = select(tree.c.id, tree.c.type, types.c.title, types.c.icon).select_from(
+        tree.outerjoin(types, types.c.name == tree.c.type)
+    )
+    found = ctx.conn.execute(stmt.where(tree.c.id.in_(wanted)))
+    return {r.id: (r.title or r.type, r.icon or "") for r in found}
+
+
 @module.query(contract.conversations, permission=PERM_READ, projections=_PROJECTIONS)
 def conversations(ctx: QueryCtx, params: NoParams) -> list[ConversationRow]:
     """The caller's conversations: those followed, and those with unread mentions; most recent first."""
@@ -1042,19 +1065,22 @@ def conversations(ctx: QueryCtx, params: NoParams) -> list[ConversationRow]:
         select(c.c.entity_id, c.c.last_message_at).where(c.c.entity_id.in_(ids), ctx.visible(c.c.entity_id, PERM_READ))
     ).all()
     names = _entity_names(ctx, [r.entity_id for r in rows])
+    kinds = _entity_kinds(ctx, [r.entity_id for r in rows])
     out = [
         ConversationRow(
             entity_id=r.entity_id,
             entity_name=names.get(r.entity_id, ""),
-            last_message_at=r.last_message_at,
+            entity_type=kinds.get(r.entity_id, ("", ""))[0],
+            entity_icon=kinds.get(r.entity_id, ("", ""))[1],
+            last_message_at=_maybe_utc(r.last_message_at),
             unread=_unread(ctx, me, r.entity_id),
             unread_mentions=unread_mentions.get(r.entity_id, 0),
             level=levels.get(r.entity_id),  # type: ignore[arg-type]
         )
         for r in rows
     ]
-    epoch = datetime.min
-    out.sort(key=lambda x: x.last_message_at.replace(tzinfo=None) if x.last_message_at else epoch, reverse=True)
+    epoch = datetime.min.replace(tzinfo=UTC)
+    out.sort(key=lambda x: x.last_message_at or epoch, reverse=True)
     return out
 
 
@@ -1081,7 +1107,7 @@ def mentions(ctx: QueryCtx, params: NoParams) -> list[MentionRow]:
         MentionRow(
             message=row,
             entity_name=names.get(row.entity_id, ""),
-            unread=markers.get(row.entity_id) is None or row.posted_at > markers[row.entity_id],
+            unread=markers.get(row.entity_id) is None or row.posted_at > _utc(markers[row.entity_id]),
         )
         for row in _rows(ctx, found)
     ]

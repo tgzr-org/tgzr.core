@@ -121,6 +121,10 @@ def test_choosing_the_points_org(world):
     }  # fmt: skip
     # Its own points org: possible for an org that has both.
     assert ask(studio, "points_client.people", {"members": []}) == {}
+    [ada] = [m["id"].removeprefix("member:") for m in ask(studio, "org.lookup", {"text": "ada", "kinds": ["member"]})]
+    actor = ask(studio, "points_client.people", {"members": [ada]})[ada]
+    found = ask(studio, "points_client.members", {"actors": [actor, "https://elsewhere|x"]})
+    assert list(found) == [actor] and found[actor]["member"] == ada
 
 
 def test_a_points_org_that_is_gone(world):
@@ -166,6 +170,18 @@ def test_a_wish_from_idea_to_done(world):
     row = ask(studio, "wishes.get", {"id": wid})
     assert (row["trust"], row["people"], row["my_trust"]) == (65, 2, 50)
     assert ask(bank, "points.wallet")["balances"]["trust"]["amount"] == 0
+    # Who trusted it, the latest first; each person once in the row's names.
+    page = ask(studio, "wishes.votes", {"wish_id": wid, "limit": 2}, sub="ben")
+    assert [v["amount"] for v in page["votes"]] == [15, 30] and page["more"]
+    assert [v["amount"] for v in ask(studio, "wishes.votes", {"wish_id": wid, "skip": 2})["votes"]] == [20]
+    names = [v["name"] for v in page["votes"]]
+    assert all(names) and row["supporters"] == names
+    # A payment's reference tells its owner what it was for.
+    mine = [m["reference"] for m in ask(bank, "points.history")["moves"] if m["what"] == "spent"]
+    assert ask(studio, "wishes.voted", {"votes": mine}) == dict.fromkeys(mine, {"wish_id": wid, "title": "Weather app"})
+    assert ask(studio, "wishes.voted", {"votes": mine}, sub="ben") == {}
+    run(studio, "wishes.Wish.set_status", {"status": "in_progress"}, wid, sub=studio.admin)
+    assert ask(studio, "wishes.get", {"id": wid})["can_vote"]  # until it is over
 
     # Its conversation is Talky's, on its entity, for every member once the admin lets them.
     r = studio.command(
@@ -178,6 +194,10 @@ def test_a_wish_from_idea_to_done(world):
     run(studio, "talky.Message.post", {"entity_id": row["entity_id"], "body": "Snow too?"}, sub="ben")
     [msg] = ask(studio, "talky.timeline", {"entity_id": row["entity_id"]})
     assert msg["body"] == "Snow too?"
+    info = ask(studio, "talky.conversation_for", {"entity_id": row["entity_id"]})
+    assert (info["entity_type"], info["entity_icon"]) == ("Wish", "star")
+    [talk] = ask(studio, "talky.conversations", sub="ben")
+    assert (talk["entity_name"], talk["entity_type"], talk["entity_icon"]) == ("Weather app", "Wish", "star")
     [named] = [e for e in ask(studio, "entities.children", {"parent_id": root}) if e["id"] == row["entity_id"]]
     assert (named["name"], named["code"]) == ("Weather app", f"weather-app-{wid[:4]}")  # both follow the title
 
@@ -258,6 +278,12 @@ def test_moderators_and_lists(world):
     wait_until(lambda: ask(studio, "wishes.board", sub="ben")["moderator"], what="ben as a moderator")
     board = ask(studio, "wishes.board", sub="ben")
     assert board["moderator"] and not board["can_open"] and board["proposed"] == 2
+    asked = ask(studio, "org.attention", sub="ben")
+    assert asked["by_module"]["wishes"] == 2
+    assert asked["details"]["wishes"] == {
+        "count": 2, "text": "2 new wishes to accept or decline", "page": "/moderation"
+    }  # fmt: skip
+    assert ask(studio, "org.attention")["by_module"]["wishes"] == 0
     run(studio, "wishes.Wish.set_status", {"status": "accepted"}, first, sub="ben")
     trust(bank, 10), upvote(studio, bank, first, 10)
 

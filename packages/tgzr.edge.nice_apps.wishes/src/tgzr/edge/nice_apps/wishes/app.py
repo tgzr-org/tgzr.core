@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 from nicegui import run
-from tgzr.edge.nice_apps.points.service import PointsService
+from tgzr.edge.nice_apps.points.service import PointsService, Spending
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.host import Host
@@ -136,6 +136,17 @@ def confirm_paid() -> int:
         except Exception as e:  # noqa: BLE001 - tried again at the next connection
             log.info("wishes: the vote %s is not confirmed yet: %s", vote.id, e)
     return done
+
+
+def _what_was_paid(references: list[str]) -> dict[str, Spending]:
+    """For the history of Boost & Trust: a vote's id is its payment's reference."""
+    found = q(contract.voted, {"votes": references[:200]})
+    return {vote: Spending(w.title, app.url(f"/w/{w.wish_id}")) for vote, w in found.items()}
+
+
+@app.startup
+def _explain() -> None:
+    points.get().explain(contract.APP, _what_was_paid)
 
 
 @app.connect

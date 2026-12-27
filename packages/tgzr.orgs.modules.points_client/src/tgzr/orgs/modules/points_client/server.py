@@ -22,7 +22,7 @@ from tgzr.orgs.org.modules import (
 
 from . import contract
 from ._version import __version__
-from .contract import BAD_RECEIPT, NOT_READY, Candidate, PeopleParams, Status
+from .contract import BAD_RECEIPT, NOT_READY, ActorsParams, Candidate, PeopleParams, Person, Status
 
 NICE_CLIENT = "tgzr.edge.nice_client"
 APP = "tgzr.edge.nice_apps.points"
@@ -140,6 +140,14 @@ def candidates(ctx: QueryCtx, params: NoParams) -> list[Candidate]:
 def people(ctx: QueryCtx, params: PeopleParams) -> dict[str, str]:
     """Who members are in the points org: member id -> ``<issuer>|<subject>`` (those who have signed in)."""
     return ctx.module.member_actors(params.members)
+
+
+@module.query(contract.members, permission=PERM_READ)
+def members(ctx: QueryCtx, params: ActorsParams) -> dict[str, Person]:
+    """The other way: which people of the points org are members here (the others are left out)."""
+    names = ctx.module.actor_names(params.actors)
+    found = ctx.module.actor_members(params.actors)
+    return {actor: Person(member=member, name=names.get(actor, "")) for actor, member in found.items()}
 
 
 __all__ = ["check_receipt", "chosen", "module", "points_status"]

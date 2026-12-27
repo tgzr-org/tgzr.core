@@ -48,6 +48,7 @@ __all__ = [
     "invite_member",
     "list_members",
     "attention",
+    "Attention",
     "AttentionResult",
     "reactivate_member",
     "refresh_profile",
@@ -195,11 +196,20 @@ set_membership_policy = CommandRef[SetMembershipPolicy]("org.Membership.set_poli
 membership_policy = QueryRef[NoParams, MembershipPolicyRow]("org.membership_policy")
 
 
+class Attention(BaseModel):
+    """What one module asks the caller to look at (module API 3.1)."""
+
+    count: int
+    text: str = Field(default="", description="What it is, for people: '2 wishes to accept or decline'")
+    page: str = Field(default="", description="Where to see it: a page of the app of the module's name ('/inbox')")
+
+
 class AttentionResult(BaseModel):
     """What needs the caller's attention (desktop.md badges)."""
 
     count: int
     by_module: dict[str, int] = {}
+    details: dict[str, Attention] = Field(default={}, description="Of the modules that say what it is about")
 
 
 attention = QueryRef[NoParams, AttentionResult]("org.attention")

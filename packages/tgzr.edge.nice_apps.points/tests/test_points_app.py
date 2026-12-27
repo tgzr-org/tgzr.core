@@ -4,6 +4,7 @@ one whose points are in a linked org (V3-D89)."""
 from __future__ import annotations
 
 import sys
+from datetime import timedelta
 from importlib.metadata import entry_points
 from types import SimpleNamespace
 
@@ -18,10 +19,11 @@ from nicegui.testing import User
 from org_conftest import ISSUER, make_org_settings
 from tgzr.edge.nice_apps.points import PointsPlugin
 from tgzr.edge.nice_apps.points.app import State, app, state
-from tgzr.edge.nice_apps.points.service import DefaultPoints, PointsService
+from tgzr.edge.nice_apps.points.service import DefaultPoints, PointsService, Spending
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
 from tgzr.edge.nice_client.ui import build_ui, prepare
+from tgzr.libs.nice.tools.juice import Juice
 from tgzr.orgs.connect import OrgSession, StaticToken
 from tgzr.orgs.modules.points_client import contract as client
 from tgzr.orgs.org.auth import system_principal
@@ -69,6 +71,7 @@ def org_settings(config, tmp_path):
 def fresh_state():
     for name, value in vars(State()).items():
         setattr(state, name, value)
+    sys.modules["tgzr.edge.nice_apps.points.people"]._known.clear()
     sales.clear(), prepared.clear(), cancelled.clear()
 
 
@@ -135,25 +138,117 @@ async def test_the_days_boosts_come_by_themselves_and_are_given(user: User, star
     await user.open("/apps/points")  # connecting claims
     await until(lambda: state.wallet is not None and state.wallet.balances["boost"].amount == 110, timeout=10)
     await until(lambda: said == [("+110 boosts", "Daily boosts")])
-    await user.should_see("1 day in a row", retries=60)
     await user.should_see("Daily boosts", retries=60)
+    await user.should_see(marker="points-bonus-base", retries=60)
+    await user.should_see(marker="points-bonus-times")
+    shown = {m: [e.text for e in user.find(marker=f"points-bonus-{m}").elements] for m in ("base", "times")}
+    assert shown == {"base": ["10"], "times": ["1"]}
+    await user.should_see("streak bonus")
+    await user.should_see("0 of the 5 boosts of your next trust")
     assert await run.io_bound(points_app.claim_all) == []  # once a day
 
     user.find(marker="points-give-boost").click()
     await user.should_see(marker="points-give-dialog", retries=60)
     [dialog_send] = user.find(marker="points-give-send").elements
     assert not dialog_send.enabled
-    from tgzr.edge.nice_apps.points.views import give
+    from tgzr.edge.nice_apps.points.dialogs import give
 
     await run.io_bound(give, "boost", 25, side.bob)
     await run.io_bound(points_app.refresh)
     assert state.wallet.balances["boost"].amount == 85
-    await user.should_see("Given to bob", retries=60)
+    await user.should_see("Boosted", retries=60)
+    await user.should_see("bob", retries=60)
     await user.should_see(marker="points-give-dialog")  # still open: the page was redrawn under it
     user.find("Cancel").click()
     await user.should_not_see(marker="points-give-dialog", retries=20)
     scores = await run.io_bound(DefaultPoints(app).scores, [side.bob])
     assert scores[side.bob]["trust"].amount == 5
+
+
+async def test_boosting_someone_from_the_dialog(user: User, started, monkeypatch):
+    _rt, side = started
+    side.choose(HERE)
+    side.grant("boost", 300)
+    played = []
+    monkeypatch.setattr(Juice, "run_method", lambda self, name, *a, **k: played.append(name))
+
+    @shop.page("/friend")
+    def friend() -> None:
+        ui.button("Boost bob", on_click=lambda: till.get().give(side.bob)).mark("shop-give")
+
+    try:
+        await user.open("/apps/shop/friend")
+        await user.should_see(marker="shop-give", retries=60)
+        user.find(marker="shop-give").click()
+        await user.should_see(marker="points-give-amount", retries=60)
+        [send] = user.find(marker="points-give-send").elements
+        assert send.enabled  # bob is chosen already
+        [amount] = user.find(marker="points-give-amount").elements
+        amount.set_value(120)
+        await user.should_see("about 24 for them", retries=20)
+        user.find(marker="points-give-send").click()
+        await user.should_see("Boosted bob with 120", retries=60)
+        assert {"bounce", "squash", "burst", "fireworks"} <= set(played)
+        await until(lambda: DefaultPoints(app).scores([side.bob])[side.bob]["trust"].amount == 24, timeout=10)
+    finally:
+        del shop.pages["/friend"]
+
+
+async def test_the_history_goes_by_week_and_says_what_was_paid(user: User, started, monkeypatch):
+    rt, side = started
+    side.choose(HERE)
+    side.grant("trust", 40)
+    body = {"kind": "trust", "amount": 15, "org": HERE, "app": "shop", "reference": "hat-1"}
+    await run.io_bound(rt.session.command, "points.Wallet.spend", body)
+    await run.io_bound(rt.session.command, "points.Wallet.spend", {**body, "app": "other", "reference": "x"})
+    DefaultPoints(app).explain("shop", lambda refs: {r: Spending("A red hat", "/apps/shop") for r in refs})
+    await user.open("/apps/points")
+    await user.should_see("A red hat", retries=60)
+    await user.should_see(marker="points-move-link")
+    await user.should_see("Trusted in other")
+    await user.should_see(marker="points-week")
+    [older] = user.find(marker="points-older").elements
+    assert not older.enabled  # nothing before
+
+    # A week later, seen from then.
+    views = sys.modules["tgzr.edge.nice_apps.points.views"]
+    real = views.monday
+    monkeypatch.setattr(views, "monday", lambda t: real(t if t.tzinfo else t + timedelta(days=7)))
+    await user.open("/apps/points")
+    await user.should_see("Nothing this week.", retries=60)
+    user.find(marker="points-older").click()
+    await user.should_see("A red hat", retries=60)
+    user.find(marker="points-newer").click()
+    await user.should_see("Nothing this week.", retries=60)
+
+
+async def test_the_widget_celebrates_what_goes_up(user: User, started, monkeypatch):
+    _rt, side = started
+    side.choose(HERE)
+    played = []
+    monkeypatch.setattr(Juice, "run_method", lambda self, name, *a, **k: played.append(name))
+
+    @shop.page("/home")
+    def home() -> None:
+        shop.render_widget("widget:points:balance")
+
+    try:
+        await user.open("/apps/shop/home")
+        await until(lambda: state.wallet is not None and state.wallet.balances["boost"].amount == 110, timeout=10)
+        await user.should_see(marker="points-gauge-boost", retries=60)
+        gauge = {k: next(iter(user.find(marker=f"points-gauge-{k}").elements)) for k in ("streak", "boost", "trust")}
+        await until(lambda: [g.text for g in gauge.values()] == ["1", "110", "0"], timeout=10)
+        played.clear()
+        side.grant("trust", 7)
+        await run.io_bound(points_app.refresh)
+        await until(lambda: played == ["hop", "burst"], timeout=10)
+        assert gauge["trust"].text == "7"
+        await run.io_bound(points_app.refresh)  # nothing new: nothing is drawn, nothing played
+        user.find(marker="points-widget").click()
+        await user.should_see(marker="points-details", retries=60)
+        await user.should_see(marker="points-details-open")
+    finally:
+        del shop.pages["/home"]
 
 
 async def test_paying_asks_first_and_gives_a_receipt(user: User, started):
@@ -228,7 +323,7 @@ async def test_too_little_to_pay_says_how_to_get_more(user: User, started):
     await user.should_see(marker="shop-buy", retries=60)
     user.find(marker="shop-buy").click()
     await user.should_see(marker="points-pay-short", retries=60)
-    await user.should_see("People give you trust by giving you boosts.")
+    await user.should_see("You get trust when people boost you.")
     user.find("Close").click()
     await until(lambda: sales == [None])
 
@@ -261,3 +356,11 @@ async def test_points_in_a_linked_org(tmp_path, issuer, monkeypatch):
         for live in (studio, bank):
             if live is not None:
                 live.stop()
+
+
+def test_a_message_offers_to_boost_its_author_but_never_oneself():
+    boost = app.actions["boost"]
+    assert set(boost.contexts) == {"talky.message", "talky.message_hover"} and boost.modules == ("points_client",)
+    offered = lambda **item: bool(boost.when(SimpleNamespace(item=SimpleNamespace(**item))))  # noqa: E731
+    assert offered(author="b0b", mine=False)
+    assert not offered(author="me", mine=True) and not offered(author="", mine=False)

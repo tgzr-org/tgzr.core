@@ -61,6 +61,16 @@ class PeopleParams(BaseModel):
     members: list[str] = Field(max_length=200, description="Member ids of this org")
 
 
+class ActorsParams(BaseModel):
+    actors: list[str] = Field(max_length=200, description="<issuer>|<subject> each")
+
+
+class Person(BaseModel):
+    member: str = Field(description="Their member id in this org")
+    name: str = Field(default="", description="Their name in this org; empty when it knows none")
+
+
 status = QueryRef[NoParams, Status]("points_client.status")
 candidates = QueryRef[NoParams, list[Candidate]]("points_client.candidates")
 people = QueryRef[PeopleParams, dict[str, str]]("points_client.people")
+members = QueryRef[ActorsParams, dict[str, Person]]("points_client.members")

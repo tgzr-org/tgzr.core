@@ -1,6 +1,6 @@
 """The attention item in the header, on every page: what needs the user's attention in this org
-(``org.attention``, the number on the org's badge), and each app's part in a menu; a part opens
-its app.
+(``org.attention``, the number on the org's badge), and each app's part in a menu, with what it is
+about when its module says so; a part opens its app, on the page that shows it.
 
 The org says nothing when the count changes: it is read when a window connects, when the menu
 opens, and every :data:`EVERY` seconds while a window is open (one query for all windows).
@@ -29,6 +29,7 @@ class Attention:
 
     count: int | None = None  # None: not read yet, or the org counts nothing
     by_module: dict[str, int] = field(default_factory=dict)
+    details: dict[str, org_contract.Attention] = field(default_factory=dict)
     version: int = 0
     read_at: float = 0.0
 
@@ -51,8 +52,13 @@ def refresh(force: bool = False) -> None:
     except Exception as e:  # noqa: BLE001 - offline, signed out: keep the last count
         log.debug("home screen: attention not read: %s", e)
         return
-    if (answer.count, answer.by_module) != (attention.count, attention.by_module):
+    if (answer.count, answer.by_module, answer.details) != (
+        attention.count,
+        attention.by_module,
+        attention.details,
+    ):
         attention.count, attention.by_module = answer.count, dict(answer.by_module)
+        attention.details = dict(answer.details)
         attention.changed()
 
 
@@ -83,12 +89,17 @@ def attention_item(shown: NiceApp, path: str) -> None:
                 continue
             target = apps.get(ns)
             title = target.title if target is not None else ns
-            item = ui.menu_item(
-                on_click=(lambda _e=None, a=target: ui.navigate.to(a.url("/"))) if target is not None else None
-            ).mark(f"attention-menu-{ns}")
+            detail = attention.details.get(ns)
+            url = target.url(detail.page if detail and detail.page else "/") if target is not None else ""
+            item = ui.menu_item(on_click=(lambda _e=None, u=url: ui.navigate.to(u)) if url else None).mark(
+                f"attention-menu-{ns}"
+            )
             with item, ui.row().classes("w-full items-center gap-3 no-wrap"):
                 ui.badge(str(count), color="negative")
-                ui.label(title)
+                with ui.column().classes("gap-0"):
+                    ui.label(title)
+                    if detail is not None and detail.text:
+                        ui.label(detail.text).classes("text-xs opacity-70").mark(f"attention-text-{ns}")
                 if target is not None:
                     ui.icon(target.icon or "apps").classes("opacity-60 ml-auto")
 

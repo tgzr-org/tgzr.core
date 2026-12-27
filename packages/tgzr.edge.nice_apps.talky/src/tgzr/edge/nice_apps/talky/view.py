@@ -168,13 +168,18 @@ def conversation_view(
                 ui.label("No conversation open.")
                 ui.label("Use “Talk about this” on an entity.").classes("text-xs")
             return
-        asked = conv.path_of(info.asked_entity_id) or info.asked_entity_name or info.asked_entity_id
-        found = conv.path_of(info.entity_id) or info.entity_name or info.entity_id or ""
+        asked = conv.label_of(info.asked_entity_id) or info.asked_entity_name or info.asked_entity_id
+        found = conv.label_of(info.entity_id) or info.entity_name or info.entity_id or ""
+        code = conv.path_of(info.asked_entity_id if conv.start_own or info.entity_id is None else info.entity_id)
         title = asked if (conv.start_own or info.entity_id is None) else found
         about = ConversationRef(conv.target, info.asked_entity_id) if conv.target else None
         with ui.row().classes("w-full items-center gap-1 no-wrap min-w-0"):
-            ui.icon("forum")
-            ui.label(title).classes("text-lg font-bold ellipsis min-w-0").mark("talky-title").tooltip(title)
+            icon = ui.icon(info.entity_icon or "forum").classes("text-xl").mark("talky-title-icon")
+            if info.entity_type:
+                icon.tooltip(info.entity_type)
+            ui.label(title).classes("text-lg font-bold ellipsis min-w-0").mark("talky-title").tooltip(
+                f"{title} ({code})" if code and code != title else title
+            )
             if about is not None:
                 with ui.button(icon="expand_more").props("flat dense round size=sm").mark("talky-title-menu"):
                     ActionMenu(conversation_context, item=about)

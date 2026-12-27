@@ -142,6 +142,11 @@ class ModuleContext:
         names = self.member_names(rec.id for rec in records.values())
         return {a: names[r.id] for a, r in records.items() if names.get(r.id) not in (None, r.email)}
 
+    def actor_members(self, actors: Iterable[str]) -> dict[str, str]:
+        """The member ids behind event actors (``<issuer>|<subject>``), module API 3.1: the other way
+        of :meth:`member_actors`. An actor who is not a member of this org is left out."""
+        return {a: rec.id for a in set(actors) if (rec := self._by_actor(a)) is not None}
+
     def _by_actor(self, actor: str) -> Any:
         # The issuer is a URL (no '|'); a subject may hold any character.
         issuer, sep, subject = actor.partition("|")

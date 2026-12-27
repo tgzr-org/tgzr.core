@@ -4,11 +4,13 @@
 and upvote them with your trust (V3-D89). The [wishes](../tgzr.orgs.modules.wishes) module deploys it.
 
 - **The list** ranks the open wishes by the trust spent on them, with a search and a filter by
-  status. While you write a new wish, it shows the ones that look the same.
-- **A wish** shows its text, its status, who proposed it and how much trust they hold. **Upvote**
+  status; the number of people shows their names. A new wish has a title and a pitch in markdown;
+  while you write it, the ones that look the same are listed.
+- **A wish** shows its pitch, its status, who proposed it and who trusted it. **Upvote**
   spends trust ([Boost & Trust](../tgzr.edge.nice_apps.points) asks how much), and
   [Talky](../tgzr.edge.nice_apps.talky)'s **Talk about this** opens its conversation.
-- **Moderators** change its status and merge duplicates there.
+- **Moderation**, for the moderators only, is a table of the wishes of a status: change a status in
+  it, edit, or merge duplicates. The bell counts the new wishes and opens this page.
 - The author and the people who upvoted a wish are told when its status changes.
 - A widget, `widget:wishes:top`, shows the first wishes.
 
