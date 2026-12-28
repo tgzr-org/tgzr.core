@@ -166,7 +166,7 @@ def points(orgs):
         "studio": link(studio, svc, connections=["points_client"]),
         "shop": link(shop, svc),
     }
-    svc.run("points.Issuer", "set_quota", {"actor": f"{ISSUER}|org-studio", "quota": 100})
+    svc.run("goalpoints.Issuer", "set_quota", {"actor": f"{ISSUER}|org-studio", "quota": 100})
     return svc, studio, shop, pool, links
 
 
@@ -183,12 +183,12 @@ def org_command(org_live, target, name, payload, **headers):
 def test_goal2_issuer_quota_with_the_core_issuer_identity(points):
     svc, studio, _shop, pool, _ = points
     mia = f"{ISSUER}|mia"
-    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 60})
+    r = org_command(studio, svc, "goalpoints.Issuer.grant", {"pool": pool, "member": mia, "amount": 60})
     assert r.status_code == 200, r.text
-    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 50})
+    r = org_command(studio, svc, "goalpoints.Issuer.grant", {"pool": pool, "member": mia, "amount": 50})
     assert r.status_code == 400 and "quota exceeded" in r.text
     # The event records which org granted (the link principal's actor), and names the person.
-    events = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "points.Issuer.Granted"]
+    events = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "goalpoints.Issuer.Granted"]
     assert [(e.actor, e.data["member"]) for e in events] == [(f"{ISSUER}|org-studio", mia)]
 
 
@@ -197,24 +197,24 @@ def test_goal2_a_person_spends_their_own_points_once_per_idempotency_key(points)
     mia = f"{ISSUER}|mia"
     payload = {"pool": pool, "member": mia, "amount": 30}
     # Mia was never invited: open membership lets her in, with her own identity.
-    first = svc.command("points.Wallet.spend", payload, sub="mia", headers={"Idempotency-Key": "purchase-42"})
-    again = svc.command("points.Wallet.spend", payload, sub="mia", headers={"Idempotency-Key": "purchase-42"})
+    first = svc.command("goalpoints.Wallet.spend", payload, sub="mia", headers={"Idempotency-Key": "purchase-42"})
+    again = svc.command("goalpoints.Wallet.spend", payload, sub="mia", headers={"Idempotency-Key": "purchase-42"})
     assert first.status_code == again.status_code == 200, first.text
     assert again.headers.get("Idempotent-Replayed") == "true"
     assert again.json()["events"] == first.json()["events"]
-    spent = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "points.Wallet.Spent"]
+    spent = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "goalpoints.Wallet.Spent"]
     assert len(spent) == 1 and spent[0].data["charged_by"] == mia
     # She is an ordinary member now (the book follows the projection: wait for it).
     member = wait_until(lambda: svc.org.member_book.by_identity(ISSUER, "mia"), what="mia as a member")
     assert tuple(member.groups) == ("public",)
     # Balances may go negative; she reads hers with her own identity.
     wait_until(
-        lambda: svc.query("points.balance", {"member": mia}, sub="mia").json()["result"]["balance"] == -30,
+        lambda: svc.query("goalpoints.balance", {"member": mia}, sub="mia").json()["result"]["balance"] == -30,
         what="the balance",
     )
     # Nobody spends another person's points: not another person, not a linked org.
-    assert svc.command("points.Wallet.spend", payload, sub="tom").status_code == 400
-    assert org_command(shop, svc, "points.Wallet.spend", payload).status_code == 403
+    assert svc.command("goalpoints.Wallet.spend", payload, sub="tom").status_code == 400
+    assert org_command(shop, svc, "goalpoints.Wallet.spend", payload).status_code == 403
 
 
 def test_goal2_the_connection_is_declared_and_the_person_reads_their_balance(points):
@@ -230,7 +230,7 @@ def test_goal2_the_connection_is_declared_and_the_person_reads_their_balance(poi
     assert rb.get("result", rb)["connections"] == []
     # With the token the broker hands out (the person's own identity at the service org), the
     # app reads her balance: open membership lets her in without an invitation.
-    r = svc.query("points.balance", {"member": f"{ISSUER}|mia"}, sub="mia")
+    r = svc.query("goalpoints.balance", {"member": f"{ISSUER}|mia"}, sub="mia")
     assert r.status_code == 200, r.text
     assert r.json()["result"]["balance"] == 0
 
@@ -238,12 +238,12 @@ def test_goal2_the_connection_is_declared_and_the_person_reads_their_balance(poi
 def test_goal2_unlinking_stops_grants_at_once(points):
     svc, studio, _shop, pool, links = points
     mia = f"{ISSUER}|mia"
-    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 10})
+    r = org_command(studio, svc, "goalpoints.Issuer.grant", {"pool": pool, "member": mia, "amount": 10})
     assert r.status_code == 200, r.text
     r = studio.post(f"/links/{links['studio']}/revoke", {"reason": "left"})
     assert r.status_code == 200, r.text
     wait_until(lambda: svc.org.link_book.get(links["studio"]).state == "revoked", what="revoked in the service org")
-    r = org_command(studio, svc, "points.Issuer.grant", {"pool": pool, "member": mia, "amount": 10})
+    r = org_command(studio, svc, "goalpoints.Issuer.grant", {"pool": pool, "member": mia, "amount": 10})
     assert r.status_code == 403, r.text
     # The connection is no longer declared either.
     r = studio.http.get(studio.url + "/queries/edge_requirements/edge_requirements" + EDGE, headers=studio.headers())

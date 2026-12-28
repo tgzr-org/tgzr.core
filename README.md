@@ -33,8 +33,10 @@ describes the package.
 | [`tgzr.edge.nice_apps.example`](packages/tgzr.edge.nice_apps.example) and the MOTD examples | Example NiceApps |
 | [`tgzr.edge.nice_brandings.example`](packages/tgzr.edge.nice_brandings.example) | Example branding plugin |
 
-Later milestones add the event store, the org, the contracts, the agent, the
-desktop, native apps (see `WORKLOG.md` in `tgzr-org/tgzr.pm.claude`).
+These are only a few of them. The `tgzr-overview`
+[skill](packages/tgzr.tools.devops/src/tgzr/tools/devops/agent_skills/tgzr-overview/SKILL.md)
+lists them all: the event store, the org and its modules, the contracts, the agent, the desktop,
+the apps and the native apps.
 
 ## License
 

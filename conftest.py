@@ -9,6 +9,7 @@ plain name: each package's ``tests/`` folder is put on ``sys.path`` here, and
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -33,3 +34,13 @@ def _restore_popped_modules():
     for name, mod in before.items():
         if name not in sys.modules:
             sys.modules[name] = mod
+
+
+@pytest.fixture(autouse=True)
+def _restore_log_level():
+    """An agent started in a test sets the level of the ``tgzr`` logger, for its whole process
+    (``log_to_file``): later tests that read INFO records would find none."""
+    logger = logging.getLogger("tgzr")
+    level = logger.level
+    yield
+    logger.setLevel(level)
