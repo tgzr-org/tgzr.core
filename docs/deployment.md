@@ -26,7 +26,7 @@ by the `image` workflow:
 docker volume create acme-org
 docker run -d --name acme-org --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v acme-org:/org \
-  -e TGZR_ORG_NAME="Acme" -e TGZR_ORG_INIT_ARGS="--admin-ui" ghcr.io/tgzr-org/tgzr-org:0.401.2
+  -e TGZR_ORG_NAME="Acme" -e TGZR_ORG_INIT_ARGS="--admin-ui" ghcr.io/tgzr-org/tgzr-org:0.401.3
 ```
 
 **Building it yourself.** `deploy/Dockerfile` installs a released `tgzr.orgs.org` from
@@ -39,14 +39,14 @@ comes from PyPI). Build it with `deploy/` as the context. Build arguments:
 The org project the image creates uses that index as its only index, and is
 pinned to the image's version (`init --org-index … --org-version …`).
 
-From a tgzr.core checkout, `tgzr.tools.devops image build --version 0.401.2` does this build
+From a tgzr.core checkout, `tgzr.tools.devops image build --version 0.401.3` does this build
 with the release's tags and labels (`--latest`, `--push` to publish to ghcr.io after
 `docker login ghcr.io`), and `tgzr.tools.devops image smoke --image <name> --module-from-index`
 checks an image: init, a module install, migrate, run and `/health` in a fresh volume.
 By hand:
 
 ```sh
-docker build -t tgzr.orgs.org --build-arg TGZR_ORG_VERSION=0.401.2 deploy/
+docker build -t tgzr.orgs.org --build-arg TGZR_ORG_VERSION=0.401.3 deploy/
 docker volume create acme-org
 docker run -d --name acme-org --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v acme-org:/org \
@@ -101,7 +101,7 @@ Deploy the published image: nothing is built on the CapRover server.
 4. **Deploy** the image of the version you want:
 
    ```sh
-   caprover deploy -i ghcr.io/tgzr-org/tgzr-org:0.401.2      # asks for the server and the app, or use -u/-a/-p
+   caprover deploy -i ghcr.io/tgzr-org/tgzr-org:0.401.3      # asks for the server and the app, or use -u/-a/-p
    ```
 
    Or, in the app's **Deployment** tab, "Deploy via ImageName" with the same name. The first start installs the org's environment into the volume before it answers, so it takes a minute or two.
@@ -130,7 +130,7 @@ and `tgzr.orgs.connect`; add modules with `tgzr.orgs.org modules install`.
 
 ```sh
 uvx --index-url https://pi.public.tgzr.net/tgzr/beta tgzr.orgs.org init /srv/acme-org \
-  --organization "Acme" --org-index https://pi.public.tgzr.net/tgzr/beta --org-version 0.401.2
+  --organization "Acme" --org-index https://pi.public.tgzr.net/tgzr/beta --org-version 0.401.3
 cd /srv/acme-org
 uv run tgzr.orgs.org migrate
 uv run tgzr.orgs.org run            # put it under systemd, see below
