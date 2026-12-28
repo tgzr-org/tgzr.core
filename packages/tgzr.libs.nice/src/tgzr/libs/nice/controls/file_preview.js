@@ -3,7 +3,8 @@
 // in, download, close)
 // over a stage where an image pans (drag) and zooms (wheel, around the pointer). A pixel image
 // starts at its own size, or smaller to fit: never enlarged. An SVG starts fitted to the stage.
-// Other files show a card.
+// A video plays with the browser's own controls, at its own size or smaller to fit. When the
+// browser cannot play it (a codec it does not have), a card says so. Other files show a card.
 //
 // Annotations (when Python passes on_save_annotated): pen and highlighter strokes (an eraser removes whole strokes) kept in the
 // image's own pixels, drawn on an SVG over the image, so they follow pan and zoom. Save annotated
@@ -129,10 +130,17 @@ export default {
                   :stroke-width="s.width" fill="none" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </div>
+        <div v-else-if="isVideo && !unplayable" :style="videoBoxStyle">
+          <video :src="src" :key="src" controls playsinline preload="metadata" class="tgzr-fp-video"
+                 style="max-width:100%; max-height:100%; pointer-events:auto"
+                 @loadedmetadata="videoLoaded" @error="unplayable = true" @pointerdown.stop @wheel.stop></video>
+        </div>
         <div v-else class="tgzr-fp-other" :style="otherStyle">
-          <q-icon name="description" size="64px" />
+          <q-icon :name="isVideo ? 'videocam_off' : 'description'" size="64px" />
           <div>{{ name || "File" }}</div>
-          <div style="opacity: 0.6; font-size: 0.8em">{{ contentType || "No preview for this file" }}</div>
+          <div v-if="isVideo" class="tgzr-fp-unplayable" style="opacity: 0.6; font-size: 0.8em">
+            This video cannot be played here: download it to watch it</div>
+          <div v-else style="opacity: 0.6; font-size: 0.8em">{{ contentType || "No preview for this file" }}</div>
         </div>
         <div v-if="eraserCircle" class="tgzr-fp-eraser-circle" :style="eraserCircle"></div>
         <div v-if="confirm" class="tgzr-fp-confirm" :style="confirmStyle" @pointerdown.stop>
@@ -160,6 +168,7 @@ export default {
     return {
       scale: 1, x: 0, y: 0, nw: 0, nh: 0, ready: false, press: null, checker: false,
       readable: true, annotating: false, tool: stored("tgzr-fp-tool", "pen"), color: stored("tgzr-fp-color", COLORS[0]),
+      unplayable: false,
       strokes: [], history: [], current: null, erasing: null, hover: null, confirm: null, space: false, saving: false,
       STEP, TOOLS, TOOL_NAMES: Object.keys(TOOLS), COLORS, HIGHLIGHT_ALPHA,
     };
@@ -170,6 +179,9 @@ export default {
     },
     isImage() {
       return (this.contentType || "").startsWith("image/");
+    },
+    isVideo() {
+      return (this.contentType || "").startsWith("video/");
     },
     isSvg() {
       return this.contentType === "image/svg+xml";
@@ -217,6 +229,10 @@ export default {
           : "",
       ].join(" ");
     },
+    videoBoxStyle() {
+      // clicks beside the video reach the stage: they close a closable preview
+      return `position:absolute; inset:${MARGIN}px; display:flex; align-items:center; justify-content:center; pointer-events:none;`;
+    },
     otherStyle() {
       return "position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;";
     },
@@ -240,6 +256,7 @@ export default {
   watch: {
     src() {
       this.ready = false;
+      this.unplayable = false;
       this.strokes = [];
       this.history = [];
     },
@@ -267,6 +284,10 @@ export default {
       this.readable = this.canRead(img);
       this.ready = true;
       this.reset();
+    },
+    videoLoaded(e) {
+      // Sound without a picture: the browser has the container's codecs but not the video's.
+      if (!e.target.videoWidth) this.unplayable = true;
     },
     canRead(img) {
       // An image from another site (no CORS) taints a canvas: it could not be saved annotated.

@@ -1,6 +1,6 @@
 ---
 name: tgzr-nice-ui
-description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon), Sortable (drag-and-drop lists), FilePreview (a file or image with pan, zoom, annotations and download, inline or full window), FollowBottom (a scroll area that stays at its bottom, like a chat) and juice (festive effects such as fireworks, poppers, a wave through tiles, bursts and bounces). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
+description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon), Sortable (drag-and-drop lists), FilePreview (a file, video or image with pan, zoom, annotations and download, inline or full window), FollowBottom (a scroll area that stays at its bottom, like a chat) and juice (festive effects such as fireworks, poppers, a wave through tiles, bursts and bounces). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
 ---
 
 # tgzr.libs.nice: NiceGUI elements and tools
@@ -408,9 +408,12 @@ A toolbar (name; in the middle a checkered background toggle that shows an
 image's transparent parts, and the annotate toggle when annotations are on; zoom out / reset / zoom in, download, and close when
 it can close) over the file. Images pan with a drag and zoom with the wheel. A pixel
 image is never enlarged to fit: it starts at its own size, or smaller when it
-does not fit. An SVG (`image/svg+xml`) starts fitted. Other types show a card.
+does not fit. An SVG (`image/svg+xml`) starts fitted. A video (`video/...`) plays with the
+browser's controls (no zoom, no annotations), at its own size or smaller to fit; when the browser has
+no codec for it, a card says so. The desktop (Qt WebEngine) plays WebM (VP8, VP9) and AV1, **not
+H.264**: convert such files first. Serve video files with `app.add_media_file`. Other types show a card.
 `show_file_preview` is a full-window dialog that Escape, the close button or a
-click beside the image closes. `src` is a URL the page loads or a `data:` URL.
+click beside the image or video closes. `src` is a URL the page loads or a `data:` URL.
 Download goes through `ui.download` (`download_src`; a `data:` URL is sent as
 bytes) unless you pass `on_download`; the desktop asks where to save it.
 
