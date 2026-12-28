@@ -416,7 +416,7 @@ The org refuses to start while migrations are pending.
 
 ## 9. Operations
 
-- `GET /health` returns `{"status": "ok"|"degraded", "errors": {...}}`. It reports degraded when a projection or reaction is failing (it keeps retrying). It needs no token, so wire it to your monitoring.
+- `GET /health` returns `{"status": "ok"|"degraded", "errors": {...}}`. It reports degraded when a projection, a reaction or a module's background task is failing (it keeps retrying). It needs no token, so wire it to your monitoring.
 - `GET /info` returns the org version, the installed modules and the auth configuration. It is public.
 - The optional admin UI at `/adminui` shows the same status, and the event log, in a browser (see Admin UI).
 - Logs go to stdout, and start with the version of the org and of each module; use `tgzr.orgs.org -v run` for more detail. Tokens and secrets are never logged.

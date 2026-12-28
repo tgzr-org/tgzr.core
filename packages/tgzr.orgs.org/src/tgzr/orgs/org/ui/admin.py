@@ -2172,5 +2172,7 @@ def _module_details(lm: Any, d: dict[str, Any]) -> None:
             ui.label(f"Page {pg['name']} ({pg['permission']})").tooltip(pg["description"] or "")
         for r in d["reactions"]:
             ui.label(f"Reaction {r['name']}: {', '.join(r['event_types'])}")
+        if d["background_tasks"]:
+            ui.label(f"Background tasks: {', '.join(d['background_tasks'])}")
         if d["projections"]:
             ui.label(f"Projections: {', '.join(d['projections'])}")

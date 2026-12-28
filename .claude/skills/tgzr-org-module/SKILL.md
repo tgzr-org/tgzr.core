@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 3,
-`MODULE_API_VERSION = "3.1"`):
+`MODULE_API_VERSION = "3.2"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=3,<4",  # org module API versions you support (this org provides 3.1)
+    org_api=">=3,<4",  # org module API versions you support (this org provides 3.2)
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -357,6 +357,34 @@ Error messages of projections, reactions and commands are stored and shown to
 admins (logs, `/health`, dead letters). **Never put a personal value in an
 exception message**: name ids and event types only. Code that must run outside the org, or that crosses several modules'
 commands, belongs in a reactor (`tgzr-org-reactor` skill), not here.
+
+## Background tasks (module API 3.2)
+
+Declare `org_api=">=3.2,<4"` to use them. A background task runs in its own thread while the
+org is up, for a module that must hear from another system: it keeps a connection open, and
+records what arrives with its module's own commands.
+
+```python no-check
+@module.background()
+def listen(ctx: BackgroundCtx) -> None:
+    with connect(ctx.config["url"], ctx.module.secret("tracker")) as tracker:
+        while not ctx.stopping.is_set():
+            for change in tracker.receive(timeout=1):
+                ctx.command(record_change, {"status": change.status}, change.ticket_id, idempotency_key=change.id)
+```
+
+- It starts with the server, never for the command line or an org a test did not start.
+- **Return soon after `ctx.stopping` is set** (the org waits 5 s in all): give every blocking call
+  a timeout, and use `ctx.stopping.wait(seconds)` instead of `time.sleep`.
+- `ctx.command(ref, payload, aggregate_id, idempotency_key=...)` runs **your module's** commands
+  only, as the module; each one is saved at once.
+- When it raises, it is logged and started again after a delay (1 s, 2 s... up to a minute), and `/health` is
+  degraded meanwhile. When it returns, it is done until the org starts again.
+- Several org processes each run it. Ids of the other system as idempotency keys, or a command that
+  ignores what it has, keep the result right.
+- What was missed while the org was down is yours to ask for: record how far you got.
+- It shares the org's process: wait, do not compute. Heavy work, or work to deploy and watch on its own,
+  belongs in a reactor.
 
 ## Per-member data (inboxes, personal lists)
 

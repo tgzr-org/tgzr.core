@@ -99,6 +99,12 @@ class FollowerHealth(BaseModel):
     last_error: str | None = None
 
 
+class BackgroundHealth(BaseModel):
+    status: str  # running, retrying, finished or stopped
+    attempts: int  # failures in a row
+    last_error: str | None = None  # the exception's type
+
+
 class HealthResponse(BaseModel):
     """``/health`` (D16, observability.md): unauthenticated, no personal data."""
 
@@ -106,6 +112,7 @@ class HealthResponse(BaseModel):
     database: str  # ok or the error
     followers: dict[str, FollowerHealth]
     dead_letters: int
+    background: dict[str, BackgroundHealth]  # the modules' background tasks
     errors: dict[str, str]
 
 
@@ -201,6 +208,7 @@ class ModuleDetail(ModuleInfo):
     queries: list[QueryDetail]
     pages: list[PageDetail]
     reactions: list[ReactionDetail]
+    background_tasks: list[str]
     projections: list[str]
 
 

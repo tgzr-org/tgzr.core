@@ -18,12 +18,13 @@ from tgzr.orgs.org.modules.api import (
     SettingsKey,
     StatusCheck,
 )
-from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, QueryCtx, ReactionCtx
+from tgzr.orgs.org.modules.context import BackgroundCtx, CommandCtx, ModuleContext, QueryCtx, ReactionCtx
 from tgzr.orgs.org.peers import OrgUnreachable
 from tgzr.orgs.org.projections import Projection
 
 __all__ = [
     "Attention",
+    "BackgroundCtx",
     "BlobPurpose",
     "CommandCtx",
     "CommandRejected",

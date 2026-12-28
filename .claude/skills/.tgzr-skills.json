@@ -40,8 +40,8 @@
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",
-      "version": "0.400.3.dev14+g0f237ee35.d20261227",
-      "digest": "eb27724e0dcba1707e82af8545b9a72ce7f5dbe26b971d04ff759fa3152ffb09"
+      "version": "0.401.4.dev1+g4cca02559.d20261228",
+      "digest": "2bbaf570ce9a70882802c22f306177842db4165cbb57e50bab23b2e9589cf08c"
     },
     "tgzr-org-reactor": {
       "distribution": "tgzr.orgs.reactors.sdk",

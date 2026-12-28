@@ -2,12 +2,13 @@
 
 Modules reach the org only through these, scoped to their namespace:
 loading their own aggregates, reading the public event log, their own
-configuration, a read-only connection for queries, and (in reactions)
-dispatching commands to their own aggregates.
+configuration, a read-only connection for queries, and (in reactions and
+background tasks) running commands on their own aggregates.
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -17,7 +18,7 @@ from tgzr.orgs.eventstore import EventFilter, StoredEvent, Unchanged
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.auth import Principal
-    from tgzr.orgs.org.bus import CommandBus
+    from tgzr.orgs.org.bus import CommandBus, CommandResult
 
 A = TypeVar("A")
 
@@ -364,6 +365,39 @@ class QueryCtx:
         view = self._access
         return org.access_index.visible_filter(
             col, object_type, permission, view.subject_sets, view.bindings, admin=view.admin
+        )
+
+
+class BackgroundCtx:
+    """What a background task gets (module API 3.2, ``@module.background()``)."""
+
+    def __init__(self, module: ModuleContext, principal: Principal, stopping: threading.Event):
+        self.module = module
+        self.principal = principal
+        #: Set when the org stops: wait on it instead of sleeping, and return.
+        self.stopping = stopping
+
+    @property
+    def config(self) -> dict[str, Any]:
+        return self.module.config
+
+    def load(self, aggregate_cls: type[A], aggregate_id: str) -> A:
+        return self.module.load(aggregate_cls, aggregate_id)
+
+    def command(
+        self, ref: Any, payload: Any = None, aggregate_id: str | None = None, *, idempotency_key: str | None = None
+    ) -> CommandResult:
+        """Run one of this module's commands, as the module itself, and save it at once. Several org
+        processes each run the task: give what comes from outside an ``idempotency_key`` made
+        from its own id, or let the command ignore what it already has."""
+        return self.module._bus.execute(
+            self.principal,
+            ref.stream_type,
+            ref.command_name,
+            payload if payload is not None else {},
+            aggregate_id,
+            issuer_module=self.module.namespace,
+            idempotency_key=idempotency_key,
         )
 
 
