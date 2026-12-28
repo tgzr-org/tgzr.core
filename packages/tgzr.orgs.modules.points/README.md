@@ -38,3 +38,15 @@ token = session.query(points.receipt, {"org": shop_url, "reference": vote_id}).t
    accept them.
 
 Every org concerned must use the same identity provider.
+
+### Linking an org to it
+
+1. The other org needs its own address too: set `TGZR_ORG_PUBLIC_URL` in its `.env` and restart it.
+   There is nothing to create at the identity provider.
+2. In its admin UI, Links, its admin types the address of the points org and `points_client` under
+   "Apps asking for service connections", then sends the request.
+3. The points org accepts it, in its admin UI or by its policy.
+
+If the points org cannot reach the other org (it is on a laptop, or behind a firewall), its admin ticks
+"That org cannot reach this one: confirm with a code". They get a code to tell the admin of the points
+org, who types it to accept.

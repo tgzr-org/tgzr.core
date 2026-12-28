@@ -1473,6 +1473,13 @@ async def links_page() -> None:
         "A link lets an org act as an org in another org, with the relations and service connections the "
         "target grants. People are never linked: invite them, or use open membership (Members page)."
     ).classes("opacity-70")
+    if n.links.own_url:
+        ui.label(f"Other orgs know this org by its address: {n.links.own_url}").mark("links-address")
+    else:
+        ui.label(
+            "This org has no public address, by which other orgs would know it: set PUBLIC_URL in its settings, "
+            "then restart it."
+        ).classes("text-orange-9").mark("links-no-address")
     error = ui.label("").classes("text-negative").mark("links-error")
 
     async def fresh_principal() -> Principal | None:
@@ -1521,8 +1528,27 @@ async def links_page() -> None:
                         ui.label(f"Message: {r.message}").classes("text-sm opacity-70")
                     if r.reason:
                         ui.label(f"Reason: {r.reason}").classes("text-sm opacity-70")
+                    if r.code:
+                        with ui.row().classes("items-center gap-3"):
+                            ui.label(r.code).classes("text-xl font-mono").mark(f"link-code-{r.id}")
+                            ui.label(
+                                f"Tell this code to an admin of {r.peer_name or r.peer_url}, by phone or in a chat "
+                                "you trust. They need it to accept."
+                            ).classes("text-sm opacity-70")
+                    waiting = r.direction == "incoming" and r.state == "pending"
+                    if waiting and r.by_code:
+                        ui.label(
+                            f"Nothing proves yet that {r.peer_url} sent this request: that org cannot be reached from "
+                            "here. Call one of its admins yourself and type the code they read to you. If they did "
+                            "not ask, refuse."
+                        ).classes("text-sm text-orange-9").mark(f"link-unproven-{r.id}")
                     with ui.row().classes("items-end gap-2"):
-                        if r.direction == "incoming" and r.state == "pending":
+                        if waiting:
+                            code = (
+                                ui.input("Their code").classes("w-40").mark(f"accept-code-{r.id}")
+                                if r.by_code
+                                else None
+                            )
                             rel = (
                                 ui.input("Relations to grant (object#relation, ...)")
                                 .classes("w-96")
@@ -1536,8 +1562,11 @@ async def links_page() -> None:
                                 .mark(f"accept-connections-{r.id}")
                             )
 
-                            def accept(q: Principal, r: Any = r, rel: Any = rel, con: Any = con) -> Any:
+                            def accept(
+                                q: Principal, r: Any = r, rel: Any = rel, con: Any = con, code: Any = code
+                            ) -> Any:
                                 grants = AcceptLink(
+                                    code=(code.value or "") if code is not None else "",
                                     relations=_parse_grants(rel.value),
                                     connections=[{"for_app": a} for a in con.value or []],
                                 )
@@ -1550,13 +1579,12 @@ async def links_page() -> None:
                                 "Refuse",
                                 on_click=lambda r=r: act(lambda q: n.links.refuse(q, r.id, ""), done="Request refused"),
                             ).props("flat color=negative").mark(f"refuse-{r.id}")
-                        if r.state in ("pending", "established") and not (
-                            r.direction == "incoming" and r.state == "pending"
-                        ):
-                            ui.button(
-                                "Ask the peer",
-                                on_click=lambda r=r: act(lambda q: n.links.refresh(r.id), done="Link refreshed"),
-                            ).props("flat").tooltip("After a lost notification").mark(f"refresh-{r.id}")
+                        if r.state in ("pending", "established") and not waiting:
+                            if not (r.direction == "incoming" and r.by_code):  # that one cannot be called
+                                ui.button(
+                                    "Ask the peer",
+                                    on_click=lambda r=r: act(lambda q: n.links.refresh(r.id), done="Link refreshed"),
+                                ).props("flat").tooltip("After a lost notification").mark(f"refresh-{r.id}")
                             ui.button(
                                 "Revoke" if r.state == "established" else "Cancel",
                                 on_click=lambda r=r: act(lambda q: n.links.revoke(q, r.id, ""), done="Link revoked"),
@@ -1567,16 +1595,21 @@ async def links_page() -> None:
         target = ui.input("Target org URL").classes("w-80").mark("link-target")
         message = ui.input("Message").classes("w-64").mark("link-message")
         connections = ui.input("Apps asking for service connections").classes("w-64").mark("link-connections")
+        by_code = (
+            ui.checkbox("That org cannot reach this one: confirm with a code")
+            .tooltip("For an org behind a firewall. You get a code to tell their admin.")
+            .mark("link-by-code")
+        )
 
         def request(q: Principal) -> Any:
             body = RequestLink(target_url=target.value or "", message=message.value or "",
-                               connections=_names(connections.value))  # fmt: skip
+                               connections=_names(connections.value), by_code=bool(by_code.value))  # fmt: skip
             return n.links.request(q, body)
 
         async def do_request() -> None:
             await act(request, done="Link requested")
             if not error.text:
-                target.value, message.value, connections.value = "", "", ""
+                target.value, message.value, connections.value, by_code.value = "", "", "", False
 
         ui.button("Request", on_click=do_request).mark("link-request")
 
@@ -1586,8 +1619,9 @@ async def links_page() -> None:
         with ui.card().classes("w-full").mark("links-policy"):
             ui.label("Auto-accept policy").classes("text-lg")
             ui.label(
-                "Requests from these orgs (URLs, client subjects, or * for any org) are accepted at once with "
-                "the default grants: a service org uses * so that any studio org can link with no manual action."
+                "Requests from these orgs (URLs, or * for any org) are accepted at once with the default grants: a "
+                "service org uses * so that any studio org can link with no manual action. A request to confirm "
+                "with a code always waits for you."
             ).classes("opacity-70")
             auto = ui.input("Accept at once", value=", ".join(pol.auto_accept)).classes("w-full").mark("policy-auto")
             rel = (

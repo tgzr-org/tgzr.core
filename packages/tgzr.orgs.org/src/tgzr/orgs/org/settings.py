@@ -128,15 +128,12 @@ class OrgSettings(BaseSettings):
     # Idempotency keys are kept this long (V3-D7).
     idempotency_retention_days: int = 7
     # External base URL (e.g. https://org.acme.example) when behind a reverse
-    # proxy; used for the admin UI's OIDC redirect. Default: from the request.
+    # proxy; used for the admin UI's OIDC redirect (default there: from the request). Other
+    # orgs know this org by it: links need it.
     public_url: str | None = None
-    # Org identity (identity.md "Org identity (for links)", cross-org.md): this org's own
-    # confidential client at the issuer (client credentials), used to call linked orgs.
-    org_client_id: str | None = None
-    org_client_subject: str | None = None  # the tokens' 'sub' (default: org_client_id)
-    org_client_secret: SecretStr | None = None  # secrets/org_client_secret
-    # Service tokens (V3-D55): the Ed25519 key (secrets/service_signing_key; generated there
-    # when unset) and how long a token lives.
+    # What this org signs: service tokens (V3-D55), its calls to linked orgs (V3-D90) and its
+    # modules' statements. The Ed25519 key (secrets/service_signing_key; generated there when
+    # unset), and how long a service token lives.
     service_signing_key: SecretStr | None = None
     service_token_minutes: float = 15.0
 

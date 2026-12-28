@@ -243,9 +243,9 @@ class ModuleUpdate(BaseModel):
 
 
 class LinksInfo(BaseModel):
-    # The subject this org's own client authenticates as when it calls a linked org
-    # (None: the org has no org identity, so it cannot link).
-    org_subject: str | None = None
+    # The address this org links with: how other orgs name it (None: it has no PUBLIC_URL, so it
+    # cannot link).
+    url: str | None = None
 
 
 class InfoResponse(BaseModel):
@@ -431,7 +431,8 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
 
     @app.get("/.well-known/jwks.json", tags=["org"], operation_id="token_keys")
     def token_keys() -> dict[str, Any]:
-        """The public key of this org's service tokens (V3-D55). No authentication."""
+        """The public key of what this org signs: its service tokens (V3-D55), its calls to linked
+        orgs (V3-D90) and its modules' statements. No authentication."""
         return {"keys": [org.service_tokens.jwk()]}
 
     # -- operational ----------------------------------------------------

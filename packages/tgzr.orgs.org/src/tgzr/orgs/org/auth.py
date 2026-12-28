@@ -168,12 +168,12 @@ class Authenticator:
         userinfo_fetch: Callable[[str], dict] | None = None,
         services: Any = None,
         members: Membership | None = None,
-        links: Any = None,
+        linked_org: Callable[[str], Principal] | None = None,
     ):
         self.settings = settings
         self.services = services  # ServiceBook: active service principals (V3-D12)
         self.members = members  # None: no org database, nobody is a member
-        self.links = links  # LinkBook: linked orgs' principals (cross-org.md)
+        self.linked_org = linked_org  # the principal of a linked org's token (LinkService.principal)
         self.service_tokens: Any = None  # ServiceTokens (V3-D55), set by the Org
         # Checks a service token's reactor/host claims (V3-D55), set by the Org: raises AuthError.
         self.service_claim_check: Callable[[dict[str, Any]], None] | None = None
@@ -245,9 +245,12 @@ class Authenticator:
     # -- validation ------------------------------------------------------
 
     def authenticate(self, token: str) -> Principal:
-        """The principal of ``token``: an org-signed service token, or an identity provider's."""
-        from tgzr.orgs.org.service_tokens import ServiceTokenError, is_service_token
+        """The principal of ``token``: a linked org's own token (V3-D90), a service token this org
+        signed, or an identity provider's."""
+        from tgzr.orgs.org.service_tokens import ServiceTokenError, is_org_token, is_service_token
 
+        if isinstance(token, str) and self.linked_org is not None and is_org_token(token):
+            return self.linked_org(token)
         if isinstance(token, str) and self.service_tokens is not None and is_service_token(token):
             try:
                 claims = self.service_tokens.verify(token)
@@ -270,8 +273,7 @@ class Authenticator:
 
     def verify(self, token: str) -> dict[str, Any]:
         """The validated claims of ``token`` (signature, ``iss``, ``aud``, ``exp``),
-        without resolving a principal: an org asking for a link is nobody here yet.
-        A token of another issuer says so (linking orgs with different issuers is refused)."""
+        without resolving a principal. A token of another issuer says so."""
         if not isinstance(token, str):
             raise AuthError("malformed token")
         try:
@@ -341,17 +343,10 @@ class Authenticator:
     def principal_from_claims(
         self, claims: dict[str, Any], profile: Callable[[], dict[str, Any]] | None = None
     ) -> Principal:
-        """An identity provider's token: a linked org, or a member. Raises
-        :class:`NotAMember` otherwise. (Services authenticate with org-signed
-        service tokens only, V3-D55.)"""
+        """The member of an identity provider's token. Raises :class:`NotAMember` otherwise.
+        (Services and linked orgs authenticate with tokens an org signed, V3-D55, V3-D90.)"""
         issuer, subject = claims["iss"], str(claims["sub"])
         app = str(claims.get("azp") or claims.get("client_id") or "")
-        link = self.links.by_peer(issuer, subject) if self.links is not None else None
-        if link is not None:
-            # A linked org acting as an org: only the relations its link was granted.
-            return Principal(issuer=issuer, subject=subject, app=app, claims=claims, kind="link", link_id=link)
-        if self.links is not None and self.links.is_former_peer(issuer, subject):
-            raise NotAMember("the link with this org was revoked")
         if self.members is None:
             raise NotAMember("this org has no membership store")
         # A person: an invited member, or one who joined through open membership (V3-D38).

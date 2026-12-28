@@ -166,7 +166,7 @@ def points(orgs):
         "studio": link(studio, svc, connections=["points_client"]),
         "shop": link(shop, svc),
     }
-    svc.run("goalpoints.Issuer", "set_quota", {"actor": f"{ISSUER}|org-studio", "quota": 100})
+    svc.run("goalpoints.Issuer", "set_quota", {"actor": f"tgzr-org|{studio.url}", "quota": 100})
     return svc, studio, shop, pool, links
 
 
@@ -189,7 +189,7 @@ def test_goal2_issuer_quota_with_the_core_issuer_identity(points):
     assert r.status_code == 400 and "quota exceeded" in r.text
     # The event records which org granted (the link principal's actor), and names the person.
     events = [e for e in svc.org.store.read(after=0, limit=1000) if e.event_type == "goalpoints.Issuer.Granted"]
-    assert [(e.actor, e.data["member"]) for e in events] == [(f"{ISSUER}|org-studio", mia)]
+    assert [(e.actor, e.data["member"]) for e in events] == [(f"tgzr-org|{studio.url}", mia)]
 
 
 def test_goal2_a_person_spends_their_own_points_once_per_idempotency_key(points):

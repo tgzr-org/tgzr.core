@@ -763,8 +763,8 @@ def links_slide(s: SlideContext) -> None:
             icon="building",
             sub="the requesting org",
             info="An admin asks for a link: POST /links {target_url, connections}. The org records "
-            "links.Link.Requested (outgoing) and calls the target with its own org identity "
-            "(ORG_CLIENT_ID, secrets/org_client_secret).",
+            "links.Link.Requested (outgoing) and calls the target with a token signed with its "
+            "own key.",
         ),
         Node(
             "target",
@@ -776,8 +776,9 @@ def links_slide(s: SlideContext) -> None:
             icon="building",
             sub="the target org",
             accent=True,
-            info="POST /links/requests: the target checks that both orgs use the same OIDC issuer and that the "
-            "requester's /info publishes this token's subject, then records the request as pending.",
+            info="POST /links/requests: the target checks that both orgs use the same OIDC issuer, and the "
+            "signature with the key it reads at the requester's address, then records the request as pending. "
+            "An org that cannot be reached sends its key, and the two admins confirm it with a code.",
         ),
         Node(
             "accept",
@@ -803,8 +804,8 @@ def links_slide(s: SlideContext) -> None:
             icon="link",
             sub="links.Link.Established",
             step=3,
-            info="The target calls back POST /links/{id}/accepted; the requester records the target's subject "
-            "only from the target's own token (proof). At most one established link per pair of orgs.",
+            info="The target calls back POST /links/{id}/accepted; the requester then asks the target, at "
+            "its address, what it granted. At most one established link per pair of orgs.",
         ),
         Node(
             "acts",
@@ -817,7 +818,7 @@ def links_slide(s: SlideContext) -> None:
             sub="its org token",
             step=4,
             info="The studio org's token resolves, in the vendor org, to a principal of kind link whose only "
-            "subject is org:link:<id>. Its events have the studio org's client as actor.",
+            "subject is org:link:<id>. Its events have the studio org's address as actor.",
         ),
         Node(
             "granted",
@@ -837,7 +838,7 @@ def links_slide(s: SlideContext) -> None:
     edges = [
         Edge("requester", "target", "1. request, with its own org token"),
         Edge("target", "accept", "2. admin or policy", step=2),
-        Edge("accept", "established", "3. accepted, with a proof token", step=3),
+        Edge("accept", "established", "3. accepted", step=3),
         Edge("acts", "granted", "4. commands and queries, checked like anyone's", step=4),
         Edge("established", "acts", "", step=4),
     ]
@@ -860,7 +861,7 @@ def collaboration(s: SlideContext) -> None:
             "Unlink, or remove a member: access ends at once",
         ],
         built=[
-            "The `links` builtin: handshake bound to tokens both ways",
+            "The `links` builtin: each org signs with its own key, found at its address or confirmed with a code",
             "Same OIDC issuer required; other issuers are refused",
             "Grants: relations to `org:link:<id>`, service connections",
             "Service connections: an app of one org gets the other org's "
@@ -1165,16 +1166,17 @@ SLIDES = [
         render=links_slide,
         steps=4,
         notes="Links connect **orgs**, never people (V3-D25, V3-D38). Both orgs must use the same OIDC issuer, "
-        "and each has an **org identity**: client credentials at that issuer (`ORG_CLIENT_ID`, "
-        "`secrets/org_client_secret`), whose subject its `/info` publishes.\n\n"
+        "to know people the same way. An org itself has no account there: it **is its public address** "
+        "(`PUBLIC_URL`) and signs its calls with its own key (V3-D90).\n\n"
         "1. An admin of the requesting org sends `POST /links {target_url, connections}` (or uses the admin "
         "UI's Links page). The org records `links.Link.Requested` and calls the target's "
-        "`POST /links/requests` with its own org token. The target accepts it only from the client the "
-        "requester publishes, and never from one of its own members or services.\n"
+        "`POST /links/requests` with its own org token. The target checks the signature with the key it "
+        "reads at the requester's address. When that org cannot be reached, its admin asks **with a code**: "
+        "the key comes with the request, and the target's admin types the code the other admin tells them.\n"
         "2. The target's admin accepts (`POST /links/{id}/accept {relations, connections}`) or refuses; an "
         "auto-accept policy (`links.Policy.set {auto_accept, default_grants}`) can accept at once.\n"
-        "3. The target tells the requester, which records `links.Link.Established` only after verifying the "
-        "target's own `proof` token. Two orgs have at most one established link.\n"
+        "3. The target tells the requester, which asks it what was granted and records "
+        "`links.Link.Established` (an org linked with a code cannot be told: it asks by itself). Two orgs have at most one established link.\n"
         "4. From then on, the requesting org's token resolves in the target to a principal of kind `link`, "
         "whose only subject is `org:link:<id>`: it can do exactly what the granted tuples allow, checked like "
         "anyone else's calls. `POST /links/{id}/revoke`, from either side, removes the tuples and the service "
@@ -1186,7 +1188,7 @@ SLIDES = [
         steps=3,
         notes="How two organizations work on one project today, with what is built.\n\n"
         "**The org acts as an org.** The vendor org accepts the studio org's link with grants such as "
-        "`contributor` on one project entity. Calls made with the studio's org identity then act in that "
+        "`contributor` on one project entity. Calls the studio org signs then act in that "
         "project, and only there; their events record the studio org as actor. When it acts for a person, the linked org names them by `<issuer>|<subject>`, "
         "trusted for org-level actions only.\n\n"
         "**People work as themselves.** A person is never linked (V3-D38): an org invites a partner's artist by "

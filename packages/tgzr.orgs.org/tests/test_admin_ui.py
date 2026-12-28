@@ -682,14 +682,17 @@ async def test_links_page_accepts_an_incoming_request_and_saves_the_policy(env):
         "link_id": INCOMING,
         "requester_url": "http://127.0.0.1:9",  # nobody there: the requester is told later (refresh)
         "requester_name": "Studio",
-        "peer_issuer": "https://issuer.test",
-        "peer_subject": "org-studio",
+        "issuer": "https://issuer.test",
         "connections": ["points_client"],
     }
     env.org.commands.execute(system_principal("links", ("links:*",)), "links.Link", "record_incoming", record)
     await env.sign_in()
     await env.user.should_see(marker="nav-links")
     await env.user.open("/adminui/links")
+    await env.user.should_see(marker="links-no-address", retries=20)
+    env.org.settings.public_url = "http://127.0.0.1:1"
+    await env.user.open("/adminui/links")
+    await env.user.should_see(marker="links-address", retries=20)
     await env.user.should_see(marker=f"link-{INCOMING}", retries=20)
     env.user.find(marker=f"accept-relations-{INCOMING}").type(f"entity:{project}#viewer")
     env.user.find(marker=f"accept-{INCOMING}").click()
@@ -704,7 +707,7 @@ async def test_links_page_accepts_an_incoming_request_and_saves_the_policy(env):
     assert [(g.object, g.relation) for g in grants.relations] == [(f"entity:{project}", "viewer")]
     assert [c.for_app for c in grants.connections] == ["points_client"]
     # Asking an org that is not there shows why.
-    env.user.find(marker="link-target").type("http://127.0.0.1:9")
+    env.user.find(marker="link-target").type("http://127.0.0.1:11")
     env.user.find(marker="link-request").click()
     await _until(lambda: "cannot be reached" in (env.user.find(marker="links-error").elements.pop().text), timeout=10)
     # The auto-accept policy: any org, with a default relation.
@@ -718,6 +721,52 @@ async def test_links_page_accepts_an_incoming_request_and_saves_the_policy(env):
         return pol.auto_accept == ["*"] and len(pol.default_grants.relations) == 1
 
     await _until(saved, timeout=5)
+
+
+async def test_links_page_confirms_a_request_with_a_code(env):
+    """Both sides on one page: the code to tell, and the request that needs one."""
+    from tgzr.orgs.org.builtin.links import hash_code
+
+    system = system_principal("links", ("links:*",))
+    out = "c0ffee00-0000-4000-8000-000000000002"
+    asked = {"link_id": out, "target_url": "https://b.test", "peer_issuer": "https://issuer.test", "by_code": True}
+    env.org.commands.execute(system, "links.Link", "record_outgoing", asked)
+    env.org.commands.execute(system, "links.Link", "record_code", {"code": "K7MR-42PX"}, out)
+    record = {
+        "link_id": INCOMING,
+        "requester_url": "https://studio.test",
+        "requester_name": "Studio",
+        "issuer": "https://issuer.test",
+        "key": env.org.service_tokens.public_key,
+        "code_hash": hash_code(INCOMING, "ABCD-EFGH"),
+    }
+    env.org.commands.execute(system, "links.Link", "record_incoming", record)
+    await env.sign_in()
+    await env.user.should_see(marker="nav-links")
+    await env.user.open("/adminui/links")
+    await env.user.should_see(marker=f"link-code-{out}", retries=20)
+    await env.user.should_see("K7MR-42PX")
+    await env.user.should_not_see(marker=f"accept-code-{out}")
+    await env.user.should_see(marker=f"link-unproven-{INCOMING}")
+    await env.user.should_not_see(marker=f"link-code-{INCOMING}")
+
+    def error() -> str:
+        return env.user.find(marker="links-error").elements.pop().text
+
+    env.user.find(marker=f"accept-{INCOMING}").click()
+    await _until(lambda: "needs the code" in error(), timeout=10)
+    env.user.find(marker=f"accept-code-{INCOMING}").type("K7MR-42PX")
+    env.user.find(marker=f"accept-{INCOMING}").click()
+    await _until(lambda: "not the code of this request" in error(), timeout=10)
+    (await _el(env, f"accept-code-{INCOMING}")).value = "abcd efgh"
+    env.user.find(marker=f"accept-{INCOMING}").click()
+
+    def established() -> bool:
+        env.org.link_book.refresh(blocking=True)
+        return env.org.link_book.get(INCOMING).state == "established"
+
+    await _until(established, timeout=10)
+    await env.user.should_not_see(marker=f"refresh-{INCOMING}")  # that org cannot be called
 
 
 async def test_publishers_page_sets_and_resets_the_policy(env):

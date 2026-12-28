@@ -74,13 +74,13 @@ SAMPLE_PAYLOADS = {
     ("links.Link", "record_incoming"): {
         "link_id": "link-0001",
         "requester_url": "https://a.test",
-        "peer_issuer": "https://issuer.test",
-        "peer_subject": "org-a",
+        "issuer": "https://issuer.test",
     },
+    ("links.Link", "record_code"): {"code": "ABCD-EFGH"},
     ("links.Link", "accept"): {},
     ("links.Link", "refuse"): {},
     ("links.Link", "revoke"): {},
-    ("links.Link", "record_established"): {"peer_subject": "org-b", "grants": {}},
+    ("links.Link", "record_established"): {"grants": {}},
     ("links.Link", "record_peer_revoked"): {},
     ("links.Policy", "set"): {},
     ("org.PublisherPolicy", "set"): {"accepted": {}},
@@ -153,7 +153,7 @@ def all_routes(org):
     counts = {
         kind: sum(label.startswith(kind + " ") for label, _, _ in routes) for kind in ("command", "query", "page")
     }
-    assert counts == {"command": 66, "query": 37, "page": 1}  # update when modules change
+    assert counts == {"command": 67, "query": 37, "page": 1}  # update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command avatar.Avatar.set_picture",  # each member sets their own picture (V3-D81)
         "command org.Member.set_display_name",  # only one's own (V3-D89)

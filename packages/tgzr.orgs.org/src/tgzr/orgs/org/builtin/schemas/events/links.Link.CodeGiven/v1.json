@@ -1,0 +1,17 @@
+{
+  "additionalProperties": false,
+  "description": "The target org's answer to a request with a code: the code this org's admin tells the\ntarget's admin.",
+  "properties": {
+    "code": {
+      "title": "Code",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "LinkCodeGiven",
+  "type": "object",
+  "x-tgzr-event-type": "links.Link.CodeGiven",
+  "x-tgzr-schema-version": 1
+}

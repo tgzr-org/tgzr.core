@@ -1,8 +1,8 @@
 """Several live orgs in one test (cross-org.md, M7 acceptance).
 
-Each org has its own SQLite database, its own audience and its own org identity
-(client ``org-<name>``), all on the same test issuer (the single OIDC). Each
-runs on a free port with uvicorn in a thread, so links make real HTTP calls.
+Each org has its own SQLite database, its own audience, its own address and signing
+key (V3-D90), all on the same test issuer (the single OIDC). Each runs on a free port
+with uvicorn in a thread, so links make real HTTP calls.
 """
 
 from __future__ import annotations
@@ -38,10 +38,6 @@ class LiveOrg:
     @property
     def audience(self) -> str:
         return self.org.settings.oidc_audience
-
-    @property
-    def client_id(self) -> str:
-        return f"org-{self.name}"
 
     @property
     def admin(self) -> str:
@@ -91,7 +87,8 @@ def start_org(
     oidc_issuer: str = ISSUER,
     **settings: Any,
 ) -> LiveOrg:
-    """A migrated org named ``name`` with admin ``<name>-admin``, served on a free port."""
+    """A migrated org named ``name`` with admin ``<name>-admin``, served on a free port. Its address
+    is that port's, unless ``public_url`` says another one (an org the others cannot reach)."""
     port = free_port()
     url = f"http://127.0.0.1:{port}"
     home = tmp_path / name
@@ -103,26 +100,13 @@ def start_org(
         name=name,
         oidc_issuer=oidc_issuer,
         oidc_audience=f"aud-{name}",
-        org_client_id=f"org-{name}",
-        public_url=url,
-        **settings,
+        **{"public_url": url, **settings},
     )
     org = Org(s, modules=list(modules), jwks_fetch=issuer.jwks)
     org.migrate()
     add_member(org, f"{name}-admin", "admin", iss=oidc_issuer)
     org.catch_up()
     live = LiveOrg(name, org, url, issuer)
-
-    def org_token(audience: str) -> str:
-        return issuer.token(
-            sub=live.client_id,
-            aud=audience,
-            azp=live.client_id,
-            iss=oidc_issuer,
-            extra={"email": None, "email_verified": None},
-        )
-
-    org.links.token = org_token
     server = uvicorn.Server(uvicorn.Config(create_app(org), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

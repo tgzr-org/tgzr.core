@@ -96,7 +96,7 @@ Deploy the published image: nothing is built on the CapRover server.
      - `TGZR_ORG_ADMIN_EMAIL=you@example.com`: invited as the first admin (§5). Without it, nobody can sign in.
      - The OIDC settings (§4, §5): `TGZR_ORG_OIDC_ISSUER`, `TGZR_ORG_OIDC_AUDIENCE`, `TGZR_ORG_OIDC_CLIENT_ID`…
      - For the admin UI: `TGZR_ORG_INIT_ARGS=--admin-ui` (read only on the first start; `init` then writes `TGZR_ORG_ADMIN_UI=true`).
-     - To link this org with other orgs (cross-org.md): its own identity, `TGZR_ORG_ORG_CLIENT_ID=<client id>` (a confidential client with client credentials at the same issuer), and the secret in `/org/secrets/org_client_secret`. The issuer must support resource indicators (RFC 8707): allow the client to request each linked org's `OIDC_AUDIENCE` as `resource`, and put the client id in the tokens' `sub`.
+     - To link this org with other orgs, `TGZR_ORG_PUBLIC_URL` is all it needs: other orgs know it by this address, and read the key it signs with there. Changing the address ends its links.
 3. **HTTP Settings.** Enable HTTPS (and **Force HTTPS**) and **Websocket Support**: the realtime API and the admin UI use WebSockets.
 4. **Deploy** the image of the version you want:
 

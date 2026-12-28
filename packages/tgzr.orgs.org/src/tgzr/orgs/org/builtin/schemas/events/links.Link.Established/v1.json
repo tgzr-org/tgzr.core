@@ -70,7 +70,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "The requesting org learned that the target accepted (its grants, its client subject).",
+  "description": "The requesting org learned that the target accepted, with these grants (``peer_subject``:\nits address).",
   "properties": {
     "grants": {
       "$ref": "#/$defs/Grants"

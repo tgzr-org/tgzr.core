@@ -217,7 +217,7 @@ class Org:
             userinfo_fetch=userinfo_fetch,
             services=self.service_book,
             members=self.members,
-            links=self.link_book,
+            linked_org=self.links.principal,
         )
         self.authenticator.service_tokens = self.service_tokens
         self.authenticator.service_claim_check = self._check_supervised
@@ -731,7 +731,6 @@ class Org:
                 "client_id": s.oidc_client_id,
                 "scopes": list(OIDC_SCOPES),
             },
-            # The subject this org's own client authenticates as when it calls a linked org: a
-            # target checks a link request's token against it (cross-org.md, the handshake).
-            "links": {"org_subject": s.org_client_subject or s.org_client_id or None},
+            # The address this org links with (V3-D90): the only one other orgs may use for it.
+            "links": {"url": self.links.own_url or None},
         }

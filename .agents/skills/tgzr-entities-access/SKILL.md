@@ -135,20 +135,23 @@ with different issuers is refused.
 - **Handshake:** an admin of the requesting org sends `POST /links {target_url,
   connections}`; the target's admin answers `POST /links/{id}/accept
   {relations, connections}` (or `/refuse`), or the target's `links.Policy.set
-  {auto_accept: [urls, client subjects or "*"], default_grants}` accepts at
-  once (a service org such as the Points org uses `"*"`: no manual action).
-  Each org calls the other with its org identity (`ORG_CLIENT_ID`,
-  `secrets/org_client_secret`), which its `/info` publishes
-  (`links.org_subject`): the target accepts a request only from the client
-  the requester publishes, and the requester records the target's subject
-  only from the target's own token (`proof`). A peer subject that is a member
-  or service is refused, and two orgs have at most one established link.
+  {auto_accept: [urls or "*"], default_grants}` accepts at once (a service
+  org uses `"*"`: no manual action). Two orgs have at most one established
+  link.
+- **An org is its public address** (V3-D90): set `PUBLIC_URL`, there is nothing
+  to create at the identity provider. It signs its calls with its own key, which
+  the other org reads at that address (`https`, except between orgs on one
+  computer).
+- **An org that cannot be reached** asks with `by_code: true`: `POST /links`
+  answers with a `code`, which its admin tells the target's admin, who sends it
+  as `code` with `/accept`. No policy accepts such a request. That org is never
+  called: it asks the target by itself.
 - **What the target grants**, written as tuples by `links.Link.Accepted`:
   `relations` to the link principal (`entity:<id>#contributor@org:link:<id>`),
   and service connections for the requester's apps.
 - **The link principal:** the requesting org's token resolves to a principal
   of kind `link` whose only subject is `org:link:<id>`; the events it writes
-  have that org's client as actor. When it acts for a person, it names them by
+  have `tgzr-org|<that org's address>` as actor. When it acts for a person, it names them by
   `<issuer>|<subject>` in the payload (trusted for org-level actions only).
 - **Unlinking** (`POST /links/{id}/revoke`, either side) removes the link's
   tuples and connections in one transaction; the linked org is refused at once.

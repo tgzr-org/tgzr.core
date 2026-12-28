@@ -1,19 +1,28 @@
-"""The ``links`` builtin's contract: links between orgs (cross-org.md, V3-D25, V3-D38).
+"""The ``links`` builtin's contract: links between orgs (cross-org.md, V3-D25, V3-D38, V3-D90).
 
 Orgs stay isolated and connect only through **links**, which let an org act **as an
 org** in another org. Both orgs use the same OIDC issuer (linking orgs with different
-issuers is refused); each calls the other with its own **org identity** (client
-credentials at that issuer), whose subject its ``/info`` publishes.
+issuers is refused: it is how a person is the same one in both).
+
+**An org is its public address.** It calls the other org with short tokens signed with its own
+key. The admin who asks for a link chooses how the target org recognizes them:
+
+- **by address** (the default): the target reads the key at the requesting org's address;
+- **with a code** (``by_code``), when the target cannot reach the requesting org: the request
+  carries the key, the target answers with a code, and the target's admin must type the code the
+  requesting org's admin tells them (:attr:`AcceptLink.code`). The key is then kept with the link.
 
 The handshake, the requesting org asking the target org for a link::
 
     requesting org -- own token -->  target org: POST /links/requests
-       Link.Requested (outgoing)          checks the same issuer and the requester's published subject
+       Link.Requested (outgoing)          checks the same issuer and the token's key
                                           Link.Requested (incoming, pending)
-                                       the target's admin accepts (or its auto-accept policy):
+       Link.CodeGiven (with a code)  <--  the code, in the answer
+                                       the target's admin accepts (or its auto-accept policy,
+                                       by address only):
                                           Link.Accepted {grants, tuples}
-                   <-- target's token --  POST /links/{id}/accepted
-       Link.Established
+                   <-- target's token --  POST /links/{id}/accepted (with a code: the
+       Link.Established                   requesting org asks by itself instead)
 
 - **The target decides what the requesting org gets** (:class:`Grants`): relations to
   the link principal ``org:link:<id>``, and service connections for its apps.
@@ -37,8 +46,9 @@ from __future__ import annotations
 
 import uuid
 from typing import Annotated
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, field_validator
 from tgzr.orgs.contract.builtins.access import OBJECT_PATTERN, RELATION_PATTERN
 from tgzr.orgs.contract.events import DomainEvent
 from tgzr.orgs.contract.refs import CommandRef, NoParams, QueryRef
@@ -52,6 +62,7 @@ __all__ = [
     "Grants",
     "IncomingRequest",
     "LinkAccepted",
+    "LinkCodeGiven",
     "LinkEstablished",
     "LinkGrant",
     "LinkRefused",
@@ -60,6 +71,7 @@ __all__ = [
     "LinkRow",
     "LinkStatus",
     "PolicySet",
+    "RecordCode",
     "RecordEstablished",
     "RecordIncoming",
     "RecordOutgoing",
@@ -72,6 +84,7 @@ __all__ = [
     "link_tuples",
     "links",
     "policy",
+    "record_code",
     "record_established",
     "record_incoming",
     "record_outgoing",
@@ -89,6 +102,23 @@ POLICY_STREAM_ID = str(uuid.uuid5(uuid.UUID("0b6f1f62-52a4-4f0e-8d55-6c1e2f3a4b5
 
 def _norm_url(value: object) -> object:
     return value.strip().rstrip("/") if isinstance(value, str) else value
+
+
+def _org_url(value: str) -> str:
+    try:
+        parts = urlsplit(value)
+        _ = parts.port  # raises when it is not a number
+        ok = parts.scheme in ("http", "https") and bool(parts.hostname) and parts.username is None
+        ok = ok and not parts.query and not parts.fragment and value.isprintable() and " " not in value
+    except ValueError:
+        ok = False
+    if not ok:
+        raise ValueError("an org's address looks like https://org.example")
+    return value
+
+
+OrgUrl = Annotated[str, Field(max_length=500), BeforeValidator(_norm_url), AfterValidator(_org_url)]
+OrgKey = Annotated[str, Field(pattern=r"^([A-Za-z0-9_-]{43})?$")]  # Ed25519 public key, base64url; or none
 
 
 # -- what a target org grants -------------------------------------------------------------
@@ -125,8 +155,10 @@ class LinkRequested(DomainEvent):
     """A link request: sent by this org (``outgoing``) or received (``incoming``).
 
     ``connections``: the requesting org's apps asking for service connections.
-    ``peer_subject``: for an incoming request, the requesting org's client subject
-    (from its token, checked against what its ``/info`` publishes)."""
+    ``peer_issuer``: where the people of both orgs sign in. ``peer_subject``: who the peer acts
+    as, its address. ``by_code``: the target cannot reach the requesting org, whose key came with
+    the request (``peer_key``, incoming only) and is trusted once the admin typed the code
+    (``code_hash``, incoming only)."""
 
     TOPIC = "links.Link.Requested"
     direction: str  # outgoing, incoming
@@ -137,6 +169,17 @@ class LinkRequested(DomainEvent):
     message: str = ""
     connections: list[str] = Field(default_factory=list[str])
     requested_by: str = ""
+    by_code: bool = False
+    peer_key: str = ""
+    code_hash: str = ""
+
+
+class LinkCodeGiven(DomainEvent):
+    """The target org's answer to a request with a code: the code this org's admin tells the
+    target's admin."""
+
+    TOPIC = "links.Link.CodeGiven"
+    code: str
 
 
 class LinkAccepted(DomainEvent):
@@ -149,7 +192,8 @@ class LinkAccepted(DomainEvent):
 
 
 class LinkEstablished(DomainEvent):
-    """The requesting org learned that the target accepted (its grants, its client subject)."""
+    """The requesting org learned that the target accepted, with these grants (``peer_subject``:
+    its address)."""
 
     TOPIC = "links.Link.Established"
     peer_subject: str
@@ -176,7 +220,7 @@ class PolicySet(DomainEvent):
     """Which incoming requests are accepted at once, and with what (cross-org.md "Auto-accept policy")."""
 
     TOPIC = "links.Policy.Set"
-    auto_accept: list[str]  # org URLs, client subjects, or "*"
+    auto_accept: list[str]  # org URLs, or "*"
     default_grants: Grants
 
 
@@ -190,13 +234,15 @@ LINK_UNTUPLE_EVENTS = frozenset({LinkRevoked.TOPIC})
 class RequestLink(BaseModel):
     """An admin of the requesting org asks ``target_url`` for a link."""
 
-    target_url: str = Field(min_length=8, max_length=500, examples=["https://p.tgzr.net"])
+    target_url: OrgUrl = Field(examples=["https://p.tgzr.net"])
     message: str = Field(default="", max_length=2000)
     connections: list[AppName] = Field(
         default_factory=list, max_length=100, description="Apps asking for service connections"
     )
-
-    _url = field_validator("target_url", mode="before")(_norm_url)
+    by_code: bool = Field(
+        default=False,
+        description="The target cannot reach this org: its admin confirms the request with a code",
+    )
 
     @field_validator("connections")
     @classmethod
@@ -216,21 +262,28 @@ class IncomingRequest(BaseModel):
     """The body of ``POST /links/requests`` (sent by the requesting org)."""
 
     link_id: str = Field(min_length=8, max_length=64, pattern=LINK_ID_PATTERN)
-    requester_url: str = Field(min_length=8, max_length=500)
+    requester_url: OrgUrl
     requester_name: str = Field(default="", max_length=200)
+    issuer: str = Field(max_length=500, description="Where the requesting org's people sign in")
+    key: OrgKey = Field(
+        default="", description="The requesting org's public key, to be confirmed with a code. Empty: by address"
+    )
     message: str = Field(default="", max_length=2000)
     connections: list[AppName] = Field(default_factory=list, max_length=100)
 
-    _url = field_validator("requester_url", mode="before")(_norm_url)
-
 
 class RecordIncoming(IncomingRequest):
-    peer_issuer: str
-    peer_subject: str
+    code_hash: str = ""
+
+
+class RecordCode(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
 
 
 class AcceptLink(Grants):
     """The target org's admin accepts with these grants."""
+
+    code: str = Field(default="", max_length=40, description="For a request with a code: what the other admin says")
 
 
 class RefuseLink(BaseModel):
@@ -242,7 +295,6 @@ class RevokeLink(BaseModel):
 
 
 class RecordEstablished(BaseModel):
-    peer_subject: str
     peer_name: str = ""
     grants: Grants
 
@@ -252,12 +304,13 @@ class RecordPeerRevoked(BaseModel):
 
 
 class SetLinkPolicy(BaseModel):
-    auto_accept: list[str] = Field(default_factory=list[str], description="Org URLs, client subjects, or '*'")
+    auto_accept: list[str] = Field(default_factory=list[str], description="Org URLs, or '*'")
     default_grants: Grants = Field(default_factory=Grants)
 
 
 record_outgoing = CommandRef[RecordOutgoing]("links.Link.record_outgoing", creates=True)
 record_incoming = CommandRef[RecordIncoming]("links.Link.record_incoming", creates=True)
+record_code = CommandRef[RecordCode]("links.Link.record_code")
 accept = CommandRef[AcceptLink]("links.Link.accept")
 refuse = CommandRef[RefuseLink]("links.Link.refuse")
 revoke = CommandRef[RevokeLink]("links.Link.revoke")
@@ -275,11 +328,12 @@ class LinkRow(BaseModel):
     peer_url: str
     peer_name: str
     peer_issuer: str
-    peer_subject: str | None = None
     message: str = ""
     connections: list[str] = Field(default_factory=list[str])
     grants: Grants = Field(default_factory=Grants)
     reason: str = ""
+    by_code: bool = False
+    code: str = ""  # a pending outgoing request's: to tell the target's admin
 
 
 class LinkStatus(BaseModel):
@@ -288,11 +342,8 @@ class LinkStatus(BaseModel):
     id: str
     state: str
     grants: Grants
-    org_subject: str  # this org's own client subject
     org_name: str = ""
-    # This org's own access token for the asking org's audience: it binds ``org_subject`` to a
-    # real client of the shared issuer (the asking org verifies it before trusting the subject).
-    proof: str | None = None
+    code: str = ""  # only in the answer to a request with a code
 
 
 links = QueryRef[NoParams, list[LinkRow]]("links.links")

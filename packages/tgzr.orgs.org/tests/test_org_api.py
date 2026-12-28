@@ -35,7 +35,7 @@ def test_health_and_info_are_public(client):
         "user_documents": "1.0.0",  # built in (D62)
         "entities": "1.0.0",  # built in (V3-D15)
         "access": "1.0.0",  # built in (V3-D16)
-        "links": "1.0.0",  # built in (V3-D25)
+        "links": "1.1.0",  # built in (V3-D25, V3-D90)
         "settings": "1.0.0",  # built in (V3-D49)
         "secrets": "1.0.0",  # built in (V3-D62)
         "terms": "1.0.0",  # built in (V3-D78)

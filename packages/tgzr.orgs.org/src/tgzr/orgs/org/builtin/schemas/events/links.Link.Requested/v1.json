@@ -1,7 +1,17 @@
 {
   "additionalProperties": false,
-  "description": "A link request: sent by this org (``outgoing``) or received (``incoming``).\n\n``connections``: the requesting org's apps asking for service connections.\n``peer_subject``: for an incoming request, the requesting org's client subject\n(from its token, checked against what its ``/info`` publishes).",
+  "description": "A link request: sent by this org (``outgoing``) or received (``incoming``).\n\n``connections``: the requesting org's apps asking for service connections.\n``peer_issuer``: where the people of both orgs sign in. ``peer_subject``: who the peer acts\nas, its address. ``by_code``: the target cannot reach the requesting org, whose key came with\nthe request (``peer_key``, incoming only) and is trusted once the admin typed the code\n(``code_hash``, incoming only).",
   "properties": {
+    "by_code": {
+      "default": false,
+      "title": "By Code",
+      "type": "boolean"
+    },
+    "code_hash": {
+      "default": "",
+      "title": "Code Hash",
+      "type": "string"
+    },
     "connections": {
       "items": {
         "type": "string"
@@ -20,6 +30,11 @@
     },
     "peer_issuer": {
       "title": "Peer Issuer",
+      "type": "string"
+    },
+    "peer_key": {
+      "default": "",
+      "title": "Peer Key",
       "type": "string"
     },
     "peer_name": {
