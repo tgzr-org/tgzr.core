@@ -29,13 +29,6 @@ Installed for every member with the organization's *Talky* module.
 "talky:read" = "Read an entity's conversation"
 "talky:post" = "Post, react and follow"
 
-
-
-
-
-
-
-
 [services.requires]
 "tgzr.edge.nice_client.host.Host" = "The desktop: notifications"
 
@@ -96,5 +89,11 @@ selection = "none"
 [action_contexts."talky.message"]
 title = "Talky message"
 kind = "menu"
+item = "MessageRef"
+selection = "none"
+
+[action_contexts."talky.message_hover"]
+title = "Talky message, hovered"
+kind = "toolbar"
 item = "MessageRef"
 selection = "none"

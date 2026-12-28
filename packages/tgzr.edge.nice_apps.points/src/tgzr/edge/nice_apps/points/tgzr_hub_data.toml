@@ -21,3 +21,7 @@ org_modules = ["points_client"]
 
 [services.requires]
 "tgzr.edge.nice_client.host.Host" = "The desktop: notifications"
+
+[actions."points.boost"]
+title = "Boost"
+contexts = ["talky.message", "talky.message_hover"]
