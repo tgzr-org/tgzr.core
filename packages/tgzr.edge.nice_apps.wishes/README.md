@@ -12,7 +12,7 @@ and upvote them with your trust (V3-D89). The [wishes](../tgzr.orgs.modules.wish
 - **A wish** shows its pitch, its status, who proposed it and who trusted it. **Upvote**
   spends trust ([Boost & Trust](../tgzr.edge.nice_apps.points) asks how much), and
   [Talky](../tgzr.edge.nice_apps.talky)'s **Talk about this** opens its conversation.
-- **Moderation**, for the moderators of a list, is a table of the wishes of a status: change a status in
+- **Moderation** (in the left drawer), for the moderators of a list, is a table of the wishes of a status: change a status in
   it, edit, or merge duplicates. The bell counts the new wishes and opens this page.
 - The author and the people who upvoted a wish are told when its status changes.
 - A widget, `widget:wishes:top`, shows the first wishes of all the lists, those the user trusted in color.

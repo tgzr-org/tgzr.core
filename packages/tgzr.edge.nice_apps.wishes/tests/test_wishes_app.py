@@ -204,7 +204,8 @@ async def test_proposing_shows_the_wishes_that_look_the_same(user: User, started
     await user.should_not_see(marker="wishes-moderation-open")
     assert not element(user, "wishes-upvote").enabled
     [new] = [w for w in side.q(side.bob, "list") if w.title == "Bill split"]
-    assert new.mine and new.status == "proposed"
+    assert new.mine and new.waiting
+    await until(lambda: side.q(side.bob, "get", id=new.id).status == "proposed", timeout=10)  # with its entity
 
 
 async def test_an_upvote_spends_trust_and_moves_the_wish_up(user: User, started):
@@ -292,6 +293,7 @@ async def test_moderation_from_its_page_and_the_news(user: User, started, monkey
     side.admin("bob")
     new = side.wish("A new idea", accept=False)
     await user.open("/apps/wishes")
+    await user.should_see(marker="nav-wishes/moderation", retries=60)  # in the left drawer too
     await user.should_see(marker="wishes-moderation-count", retries=60)
     assert element(user, "wishes-moderation-count").text == "1"
     user.find(marker="wishes-moderation-open").click()

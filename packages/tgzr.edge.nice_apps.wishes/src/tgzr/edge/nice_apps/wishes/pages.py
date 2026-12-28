@@ -429,7 +429,7 @@ class Votes:
 # -- moderation ---------------------------------------------------------------------------------------------
 
 
-@app.page("/moderation")
+@app.page("/moderation", title="Moderation")
 async def moderation_page() -> None:
     """For the moderators: every wish of a status, and changing it from the table."""
     ready = await _ready()
