@@ -59,10 +59,10 @@ module = Module(
         SettingsKey(
             contract.points_org_key,
             title="Points org",
-            description="Where the boosts and trust of this org's members are (read on the org root only)",
+            description="Where the boosts and trust of this org's members are",
             read=PERM_READ,
             write="points_client:configure",
-            levels="top_level",
+            levels="org",
             check=_check_choice,
         )
     ],

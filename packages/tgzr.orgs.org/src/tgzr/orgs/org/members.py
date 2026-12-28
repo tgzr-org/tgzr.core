@@ -25,8 +25,8 @@ belongs to an active member:
   member, or not verified, keeps the stored one. The identity stays
   (issuer, subject).
 
-The book reloads right after the projection applies a batch, and at most every
-``ttl`` seconds otherwise (a projection run by another process).
+* A member may choose a **display name** in this org (V3-D89): ``name`` is then what they chose,
+  and ``account_name`` stays the provider's. Names that are read everywhere follow at no cost.
 """
 
 from __future__ import annotations
@@ -34,14 +34,15 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import JSON, Column, Engine, Index, Integer, MetaData, String, Table, select
+from sqlalchemy import JSON, Column, Engine, Index, Integer, MetaData, Select, String, Table, case, select
 from sqlalchemy.exc import SQLAlchemyError
 from tgzr.orgs.eventstore import ConcurrencyError, EventFilter
-from tgzr.orgs.eventstore.schema import followers
+from tgzr.orgs.eventstore.schema import events, followers
 from tgzr.orgs.org.auth import NotAMember, system_principal
 
 if TYPE_CHECKING:
@@ -72,6 +73,14 @@ org_members = Table(
     Index("ix_org_members_identity", "issuer", "subject", unique=True),
     Index("ix_org_members_email", "email", unique=True),
 )
+# The members who chose a display name (``org_members.name``), with the name of their sign-in. A table
+# of its own: an org that exists gets it at the next upgrade, without a migration.
+org_member_names = Table(
+    "org_member_names",
+    members_md,
+    Column("id", String(64), primary_key=True),
+    Column("account_name", String(200), nullable=True),
+)
 
 
 def normalize_email(email: str) -> str:
@@ -89,89 +98,183 @@ class MemberRecord:
     email: str | None
     issuer: str | None
     subject: str | None
-    name: str | None
+    name: str | None  # what everyone sees: the display name when one was chosen, else the sign-in's
     groups: tuple[str, ...]
     state: MemberState
+    account_name: str | None  # the sign-in's
+    named: bool  # a display name was chosen
+
+
+def members_query() -> Select[Any]:
+    """Every member, with ``account_name`` and ``named`` beside the table's own columns."""
+    m, d = org_members, org_member_names
+    chosen = d.c.id.is_not(None)
+    account = case((chosen, d.c.account_name), else_=m.c.name)
+    return select(m, account.label("account_name"), chosen.label("named")).select_from(m.outerjoin(d, d.c.id == m.c.id))
+
+
+def _record(r: Any) -> MemberRecord:
+    return MemberRecord(
+        r.id, r.email, r.issuer, r.subject, r.name, tuple(r.groups or ()), r.state, r.account_name, bool(r.named)
+    )
 
 
 class MemberBook:
+    """The members, read one at a time as they are needed: an org may have very many.
+
+    Those who call are kept in memory (the last :data:`SIZE`), until their own record changes:
+    the book looks for new events of members right after the projection applied some, and at most
+    every ``ttl`` seconds otherwise (a projection run by another process). A record is read again
+    after :data:`FRESH` seconds in any case."""
+
+    SIZE = 10_000
+    FRESH = 60.0
+
     def __init__(self, engine: Engine | None = None, ttl: float = 1.0):
         self._engine = engine
         self._ttl = ttl
-        self._lock = threading.Lock()
+        self._refreshing = threading.Lock()
         self._position = -1
         self._checked_at = 0.0
-        self._by_identity: dict[tuple[str, str], MemberRecord] = {}
-        self._by_email: dict[str, MemberRecord] = {}
-        # Bumped when a member record changes (not on every projection move): open SSE
-        # streams re-check their principal at once (a removed member stops receiving).
-        self.epoch = 0
-
-    def changes(self) -> int:
-        """The current :attr:`epoch` (refreshed first, at most every ``ttl`` seconds)."""
-        self._maybe_refresh()
-        return self.epoch
+        self._rebuilding = False  # the projection starts over: a member it does not have yet is kept
+        self._lock = threading.Lock()  # what follows; never held while reading the database
+        self._kept: OrderedDict[tuple[str, str], tuple[MemberRecord, float]] = OrderedDict()
+        self._generation = 0  # moves when records are dropped: one read meanwhile may be the old one
 
     # -- reading ------------------------------------------------------------
 
     def by_identity(self, issuer: str, subject: str) -> MemberRecord | None:
         self._maybe_refresh()
-        return self._by_identity.get((issuer, subject))
+        key = (issuer, subject)
+        with self._lock:
+            kept, generation = self._kept.get(key), self._generation
+            if kept is not None and time.monotonic() - kept[1] < self.FRESH:
+                self._kept.move_to_end(key)
+                return kept[0]
+        try:
+            found = self._read(org_members.c.issuer == issuer, org_members.c.subject == subject)
+        except SQLAlchemyError as e:
+            log.debug("members: cannot read %s: %s", MEMBERS_PROJECTION, e)
+            return kept[0] if kept is not None else None
+        if not found:
+            if kept is not None and self._rebuilding:
+                return kept[0]
+            with self._lock:
+                self._kept.pop(key, None)
+            return None
+        with self._lock:
+            if generation == self._generation:
+                self._kept[key] = (found[0], time.monotonic())
+                self._kept.move_to_end(key)
+                while len(self._kept) > self.SIZE:
+                    self._kept.popitem(last=False)
+        return found[0]
 
     def by_email(self, email: str) -> MemberRecord | None:
-        self._maybe_refresh()
-        return self._by_email.get(normalize_email(email))
+        found = self._tried(org_members.c.email == normalize_email(email))
+        return found[0] if found else None
+
+    def by_ids(self, member_ids: Iterable[str]) -> list[MemberRecord]:
+        ids = sorted(set(member_ids))
+        found: list[MemberRecord] = []
+        for i in range(0, len(ids), 500):
+            found += self._tried(org_members.c.id.in_(ids[i : i + 500]))
+        return found
 
     def records(self) -> list[MemberRecord]:
-        """Every bound member (a snapshot)."""
-        self._maybe_refresh()
-        return list(self._by_identity.values())
+        """Every member who signed in once: the whole table, for an admin's page only."""
+        return self._tried(org_members.c.issuer.is_not(None))
+
+    def holder_of(self, email: str, read_events: Callable[..., list[Any]]) -> str | None:
+        """The id of the member who has ``email`` or is invited with it, and was not removed; from
+        the table, then from the events it has not seen (``read_events``: the store's ``read``).
+        The projection may lag, or not run at all (the CLI)."""
+        email = normalize_email(email)
+        holder: str | None = None
+        after = 0
+        if self._engine is not None:
+            try:  # the position first: an event applied in between is seen twice, never missed
+                after = max(0, self._projected() or 0)
+                found = self._read(org_members.c.email == email, org_members.c.state != "removed")
+                holder = found[0].id if found else None
+            except SQLAlchemyError as e:  # no tables yet
+                log.debug("members: cannot read %s: %s", MEMBERS_PROJECTION, e)
+                after = 0
+        invited, refreshed, removed = "org.Member.Invited", "org.Member.ProfileRefreshed", "org.Member.Removed"
+        flt = EventFilter(event_types=frozenset((invited, refreshed, removed)))
+        while batch := read_events(after=after, limit=500, filter=flt):
+            for ev in batch:
+                if ev.event_type != removed and ev.data.get("email") == email:
+                    holder = ev.stream_id
+                elif ev.stream_id == holder:  # removed, or its email changed
+                    holder = None
+            after = batch[-1].position
+        return holder
 
     @property
     def position(self) -> int:
-        """Log position the snapshot reflects (-1: never loaded)."""
+        """Log position of the last events of members seen here (-1: none)."""
         return self._position
 
-    # -- refreshing -----------------------------------------------------------
+    def _tried(self, *where: Any) -> list[MemberRecord]:
+        try:
+            return self._read(*where) if self._engine is not None else []
+        except SQLAlchemyError as e:
+            log.debug("members: cannot read %s: %s", MEMBERS_PROJECTION, e)
+            return []
+
+    def _read(self, *where: Any) -> list[MemberRecord]:
+        if self._engine is None:
+            return []
+        with self._engine.connect() as conn:
+            return [_record(r) for r in conn.execute(members_query().where(*where))]
+
+    # -- following the projection ---------------------------------------------------
 
     def _maybe_refresh(self) -> None:
         if self._engine is None or time.monotonic() - self._checked_at < self._ttl:
             return
         self.refresh()
 
+    def _projected(self) -> int | None:
+        assert self._engine is not None
+        with self._engine.connect() as conn:
+            stmt = select(followers.c.position).where(followers.c.name == MEMBERS_PROJECTION)
+            return conn.execute(stmt).scalar_one_or_none()
+
     def refresh(self, *_: object) -> None:
-        """Reload from the projection if it moved forward (also the
-        projection runner's ``on_advance`` listener)."""
-        if self._engine is None or not self._lock.acquire(blocking=False):
+        """Drop the records that changed since the last time (also the projection runner's
+        ``on_advance`` listener)."""
+        if self._engine is None or not self._refreshing.acquire(blocking=False):
             return
         try:
             self._checked_at = time.monotonic()
-            self._reload()
+            position = self._projected()
+            if position is None or position == self._position:
+                return
+            if position < self._position:
+                self._rebuilding = True
+                return
+            changed = None if self._rebuilding else self._changed(position)
+            with self._lock:
+                for key, (rec, _at) in list(self._kept.items()):
+                    # A removed member's row gives way when they are invited again: another id's events.
+                    if changed is None or rec.id in changed or rec.state == "removed":
+                        del self._kept[key]
+                self._generation += 1
+            self._position, self._rebuilding = position, False
         except SQLAlchemyError as e:
             log.debug("members: cannot read %s: %s", MEMBERS_PROJECTION, e)
         finally:
-            self._lock.release()
+            self._refreshing.release()
 
-    def _reload(self) -> None:
+    def _changed(self, position: int) -> set[str]:
         assert self._engine is not None
+        stmt = select(events.c.stream_id).where(
+            events.c.stream_type == MEMBER_TOPIC, events.c.position > self._position, events.c.position <= position
+        )
         with self._engine.connect() as conn:
-            pos = conn.execute(
-                select(followers.c.position).where(followers.c.name == MEMBERS_PROJECTION)
-            ).scalar_one_or_none()
-            if pos is None or pos == self._position or pos < self._position:
-                return  # unchanged, or rebuilding: keep the snapshot until it catches up
-            rows = conn.execute(select(org_members)).all()
-        by_identity, by_email = {}, {}
-        for r in rows:
-            rec = MemberRecord(r.id, r.email, r.issuer, r.subject, r.name, tuple(r.groups or ()), r.state)
-            if r.issuer is not None and r.subject is not None:
-                by_identity[(r.issuer, r.subject)] = rec
-            if r.email:
-                by_email[r.email] = rec
-        if by_identity != self._by_identity or by_email != self._by_email:
-            self.epoch += 1
-        self._by_identity, self._by_email = by_identity, by_email
-        self._position = pos
+            return set(conn.execute(stmt.distinct()).scalars())
 
 
 class Membership:
@@ -226,12 +329,12 @@ class Membership:
         from tgzr.orgs.org.modules.api import CommandRejected
 
         raw_name = info.get("name")
-        name = raw_name.strip()[:200] if isinstance(raw_name, str) and raw_name.strip() else rec.name
+        name = raw_name.strip()[:200] if isinstance(raw_name, str) and raw_name.strip() else rec.account_name
         raw_email = info.get("email")
         email = rec.email
         if isinstance(raw_email, str) and raw_email.strip() and is_verified(info.get("email_verified")):
             email = normalize_email(raw_email)
-        if not name or not email or (name, email) == (rec.name, rec.email):
+        if not name or not email or (name, email) == (rec.account_name, rec.email):
             return False
         who = system_principal(MEMBERS_ACTOR, (PERM_MEMBERS_ADMIN,))
         try:
@@ -240,7 +343,7 @@ class Membership:
             if email == rec.email:
                 raise
             log.warning("member %s: email %s not kept (%s); refreshing the name only", rec.id, email, e)
-            if name == rec.name:
+            if name == rec.account_name:
                 return False
             self._commands.execute(
                 who, MEMBER_TOPIC, "refresh_profile", RefreshProfile(name=name, email=rec.email), rec.id
@@ -354,30 +457,8 @@ class Membership:
         return str(res.aggregate_id)
 
     def _invitation(self, email: str) -> str | None:
-        """Id of the member invited with ``email`` (or bound already). From
-        the book; from the log itself when the book is behind it (the
-        projection lags, or does not run at all, e.g. in the CLI)."""
-        rec = self.book.by_email(email)
-        if rec is not None:
-            return None if rec.state == "removed" else rec.id
-        store = self._commands.store
-        if self.book.position >= store.max_position():
-            return None
-        topics = ("org.Member.Invited", "org.Member.ProfileRefreshed", "org.Member.Removed")
-        flt = EventFilter(event_types=frozenset(topics))
-        found: str | None = None
-        after = 0
-        while batch := store.read(after=after, limit=500, filter=flt):
-            for ev in batch:
-                if ev.event_type == topics[2]:
-                    if ev.stream_id == found:
-                        found = None
-                elif ev.data.get("email") == email:
-                    found = ev.stream_id
-                elif ev.stream_id == found:  # its email changed (refresh)
-                    found = None
-            after = batch[-1].position
-        return found
+        """Id of the member invited with ``email`` (or bound already)."""
+        return self.book.holder_of(email, self._commands.store.read)
 
 
 def group_member_ids(conn: Any, group: str) -> set[str]:

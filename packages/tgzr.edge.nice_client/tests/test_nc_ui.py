@@ -383,6 +383,24 @@ async def test_the_user_card_sets_the_presence_mode_and_silences_notifications(u
     assert sent == ["before", "after"]
 
 
+async def test_the_user_chooses_their_name_in_the_user_card(user: User, started):
+    rt, *_ = started
+    known = rt.session.me_cached()
+    before = known["display_name"]
+    await user.open("/apps/ctxapp")
+    for typed, shown in (("Alice in Paris", "Alice in Paris"), ("", before)):
+        await user.should_see(marker="display-name-edit", retries=60)
+        user.find(marker="display-name-edit").click()
+        await user.should_see(marker="display-name-input", retries=20)
+        [box] = user.find(marker="display-name-input").elements
+        box.set_value(typed)
+        user.find(marker="display-name-save").click()
+        await until(lambda s=shown: rt.session.profile().display_name == s, timeout=10)
+        await user.should_see(shown, marker="display-name", retries=60)
+        await user.should_not_see(marker="display-name-dialog", retries=20)
+    assert rt.session.me_cached() is known  # the same sign-in
+
+
 def test_sync_avatar_sets_the_oidc_picture_once():
     from tgzr.edge.nice_client.session import Profile
     from tgzr.edge.nice_client.ui import sync_avatar

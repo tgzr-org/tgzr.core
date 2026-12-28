@@ -7,7 +7,7 @@ from functools import wraps
 from typing import Any
 
 from nicegui import run, ui
-from tgzr.edge.nice_apps.wishes.app import c, q, similar
+from tgzr.edge.nice_apps.wishes.app import c, create_wishlist, q, similar
 from tgzr.edge.nice_apps.wishes.look import status_select
 from tgzr.orgs.modules.wishes import contract
 
@@ -53,11 +53,22 @@ async def _ask(
 
 
 @in_page
-async def write(wish: contract.WishRow | None = None, on_similar: Callable[[str], Any] | None = None) -> str | None:
-    """Propose a wish, or edit ``wish``; its id, or None."""
+async def write(
+    wish: contract.WishRow | None = None,
+    on_similar: Callable[[str], Any] | None = None,
+    wishlists: list[contract.Wishlist] | None = None,
+    wishlist: str = "",
+) -> str | None:
+    """Propose a wish in one of ``wishlists`` (``wishlist``: chosen already), or edit ``wish``; its
+    id, or None."""
+    choices = {w.id: w.title for w in wishlists or []}
     others = await run.io_bound(q, contract.list_wishes, {"limit": 500}) if wish is None else []
 
     def build() -> Callable[[], Any]:
+        into = ui.select(choices, label="Wishlist", value=wishlist if wishlist in choices else None)
+        into.classes("w-full").mark("wishes-into").set_visibility(len(choices) > 1)
+        if len(choices) == 1:
+            into.set_value(next(iter(choices)))
         title = ui.input("Your wish, in a few words", value=wish.title if wish else "")
         title.props(f"autofocus maxlength={contract.MAX_TITLE}").classes("w-full").mark("wishes-title")
         same = ui.column().classes("w-full gap-0").mark("wishes-similar")
@@ -93,7 +104,11 @@ async def write(wish: contract.WishRow | None = None, on_similar: Callable[[str]
 
         def call() -> str:
             payload = {"title": title.value or "", "body": body.value or ""}
-            return c(contract.edit, payload, wish.id) if wish else c(contract.propose, payload)
+            if wish:
+                return c(contract.edit, payload, wish.id)
+            if not into.value:
+                raise ValueError("Choose the wishlist.")
+            return c(contract.propose, {**payload, "wishlist": into.value})
 
         return call
 
@@ -102,11 +117,13 @@ async def write(wish: contract.WishRow | None = None, on_similar: Callable[[str]
 
 
 @in_page
-async def change_status(wish: contract.WishRow, to: str | None = None) -> str | None:
-    """Its status and the reason; ``to``: the one chosen already."""
+async def change_status(
+    wish: contract.WishRow, statuses: list[contract.WishStatus], to: str | None = None
+) -> str | None:
+    """Its status, among its wishlist's, and the reason; ``to``: the one chosen already."""
 
     def build() -> Callable[[], Any]:
-        status = status_select(contract.STATUSES, to or wish.status, label="Status").classes("w-full")
+        status = status_select(statuses, to or wish.status, label="Status").classes("w-full")
         status.mark("wishes-status")
         reason = ui.textarea("Why (its author and supporters read it)", value="" if to else wish.reason)
         reason.props("autogrow autofocus")
@@ -119,7 +136,7 @@ async def change_status(wish: contract.WishRow, to: str | None = None) -> str | 
 @in_page
 async def merge(wish: contract.WishRow) -> str | None:
     """``wish`` is a duplicate; the id of the wish that is kept, or None."""
-    others = await run.io_bound(q, contract.list_wishes, {"limit": 500})
+    others = await run.io_bound(q, contract.list_wishes, {"wishlist": wish.wishlist, "limit": 500})
     choices = {w.id: w.title for w in others if w.id != wish.id}
 
     def build() -> Callable[[], Any]:
@@ -135,3 +152,20 @@ async def merge(wish: contract.WishRow) -> str | None:
         return call
 
     return await _ask("Merge a duplicate", "wishes-merge", build, "Merge")
+
+
+@in_page
+async def new_wishlist() -> str | None:
+    """Its entity id, or None."""
+
+    def build() -> Callable[[], Any]:
+        name = ui.input("Its name", value="Wishes").props("autofocus").classes("w-full").mark("wishes-create-name")
+        everyone = ui.checkbox("Every member can make wishes in it and discuss them", value=True)
+        everyone.mark("wishes-create-everyone")
+        ui.label(
+            "Otherwise you choose who can, on its entity. Its editors moderate it, and its statuses and "
+            "the least trust of an upvote are among its settings."
+        ).classes("text-sm opacity-70")
+        return lambda: create_wishlist(name.value or "", bool(everyone.value))
+
+    return await _ask("New wishlist", "wishes-create-dialog", build, "Create")

@@ -11,6 +11,7 @@ import pytest
 import tgzr.orgs.modules.boosts.server as boosts_server
 import tgzr.orgs.modules.points.server as points_server
 import tgzr.orgs.modules.points_client.server as client_server
+import tgzr.orgs.modules.status.server as status_server
 import tgzr.orgs.modules.talky.server as talky_server
 import tgzr.orgs.modules.wishes.server as wishes_server
 from nc_helpers import FakeAgent, client_runtime, until, wait_until
@@ -26,7 +27,6 @@ from tgzr.edge.nice_apps.wishes import WishesPlugin
 from tgzr.edge.nice_apps.wishes.app import app, similar
 from tgzr.edge.nice_client.plugins import ENTRY_POINT_GROUP
 from tgzr.edge.nice_client.ui import build_ui, prepare
-from tgzr.orgs.modules.wishes import contract
 from tgzr.orgs.org.auth import system_principal
 
 wishes_app = sys.modules["tgzr.edge.nice_apps.wishes.app"]  # the package's `app` is the NiceApp
@@ -36,7 +36,14 @@ HERE = "https://here.test"
 
 @pytest.fixture
 def first_party_modules():
-    return [points_server.module, boosts_server.module, client_server.module, talky_server.module, wishes_server.module]
+    return [
+        points_server.module,
+        boosts_server.module,
+        client_server.module,
+        status_server.module,
+        talky_server.module,
+        wishes_server.module,
+    ]
 
 
 @pytest.fixture
@@ -70,16 +77,21 @@ class Side:
         grant(self.org, f"org:self#admin@user:{ISSUER}|{sub}")
         self.settle()
 
-    def open(self) -> None:
+    def open(self, title: str = "Our wishes") -> str:
         self.points_org()
-        self.do(A, "wishes.Wishlist.open", {"title": "Our wishes"})
-        wait_until(lambda: self.q(self.alice, "board").open, timeout=10)
-        entity = self.q(self.alice, "board").entity_id
+        code = title.lower().replace(" ", "-")
+        entity = self.do(A, "entities.Entity.create", {"type": "wishlist", "code": code, "name": title})
         grant(self.org, f"entity:{entity}#contributor@org:self#member")
         self.settle()
+        return entity
 
-    def wish(self, title: str, principal=None, accept: bool = True) -> str:
-        wid = self.do(principal or self.alice, "wishes.Wish.propose", {"title": title, "body": "Please"})
+    def lists(self, principal) -> dict:
+        return {w.title: w for w in self.q(principal, "wishlists").lists}
+
+    def wish(self, title: str, principal=None, accept: bool = True, wishlist: str | None = None) -> str:
+        who = principal or self.alice
+        wishlist = wishlist or next(iter(self.lists(who).values())).id
+        wid = self.do(who, "wishes.Wish.propose", {"wishlist": wishlist, "title": title, "body": "Please"})
         wait_until(lambda: self.q(self.alice, "get", id=wid).entity_id, timeout=10)
         self.settle()
         if accept:
@@ -88,6 +100,8 @@ class Side:
 
     def status(self, wid: str, status: str, reason: str = "") -> None:
         self.do(self.alice, "wishes.Wish.set_status", {"status": status, "reason": reason}, wid)
+        wait_until(lambda: self.q(self.alice, "get", id=wid).status == status, timeout=10)
+        self.settle()
 
     def q(self, principal, name: str, **params):
         return self.org.queries.run(principal, "wishes", name, params)
@@ -101,6 +115,8 @@ def started(nc_live, org, issuer):
     url, _ids = nc_live
     for name, value in vars(PointsState()).items():
         setattr(points_state, name, value)
+    for name, value in vars(wishes_app.State()).items():
+        setattr(wishes_app.state, name, value)
     side = Side(org, issuer)
     rt = client_runtime(url, issuer.token(sub="bob"), plugins=[points_nice_app, talky_app, app], agent=FakeAgent())
     prepare(rt)
@@ -146,12 +162,15 @@ async def test_an_admin_creates_the_wishlist_and_members_can_discuss(user: User,
     _rt, side = started
     side.points_org()
     await user.open("/apps/wishes")
-    await user.should_see(marker="wishes-not-open", retries=60)
+    await user.should_see(marker="wishes-none", retries=60)
     side.admin("bob")
     await user.open("/apps/wishes")
     await user.should_see(marker="wishes-create", retries=60)
     user.find(marker="wishes-create-send").click()
+    await user.should_see(marker="wishes-create-name", retries=60)
+    user.find(marker="wishes-create-dialog-send").click()
     await user.should_see(marker="wishes-list", retries=150)
+    assert list(side.lists(side.bob)) == ["Wishes"]
     wid = side.wish("Dark mode")
     entity = side.q(side.alice, "get", id=wid).entity_id
     from org_conftest import add_member
@@ -320,5 +339,43 @@ async def test_votes_pause_when_the_points_org_does_not_answer(user: User, start
     assert not element(user, "wishes-upvote").enabled
 
 
-def test_statuses_all_have_a_color():
-    assert set(sys.modules["tgzr.edge.nice_apps.wishes.look"].COLORS) == set(contract.STATUSES)
+async def test_several_wishlists(user: User, started):
+    _rt, side = started
+    first, second = side.open(), side.open("Tools")
+    side.do(
+        A, "settings.Value.set", {"entity_id": second, "key": "status.scheme", "values": {"by_type": {"wish": "basic"}}}
+    )
+    weather, hammer = side.wish("Weather", wishlist=first), side.wish("Hammer", accept=False, wishlist=second)
+    await user.open("/apps/wishes")  # all of them, each wish with its list
+    await user.should_see(marker=f"wishes-list-of-{weather}", retries=60)
+    assert element(user, f"wishes-list-of-{hammer}").text == "Tools"
+    await user.should_not_see(marker="wishes-new-list")  # not an admin
+    element(user, "wishes-choose-list").set_value(second)
+    await user.should_not_see(marker=f"wishes-row-{weather}", retries=60)
+    await user.should_see(marker=f"wishes-row-{hammer}", retries=60)
+    assert "todo" in element(user, "wishes-show").options and "declined" not in element(user, "wishes-show").options
+    await user.open("/apps/wishes")  # kept
+    await user.should_see(marker=f"wishes-row-{hammer}", retries=60)
+    await user.should_not_see(marker=f"wishes-row-{weather}")
+
+    element(user, "wishes-choose-list").set_value("")
+    await user.should_see(marker=f"wishes-row-{weather}", retries=60)
+    user.find(marker="wishes-new").click()
+    await user.should_see(marker="wishes-into", retries=60)
+    element(user, "wishes-title").set_value("A saw")
+    user.find(marker="wishes-write-send").click()
+    await user.should_see("Choose the wishlist.", retries=60)
+    element(user, "wishes-into").set_value(second)
+    user.find(marker="wishes-write-send").click()
+    await user.should_see(marker="wishes-page-title", retries=100)
+    [saw] = [w for w in side.q(side.bob, "list") if w.title == "A saw"]
+    assert saw.wishlist_title == "Tools"
+
+    side.admin("bob")
+    await user.open("/apps/wishes/moderation")
+    await user.should_see(marker=f"wishes-status-{hammer}", retries=60)
+    assert "cancel" in element(user, f"wishes-status-{hammer}").options
+    element(user, "wishes-moderation-list").set_value(first)
+    await user.should_see(marker="wishes-moderation-empty", retries=60)
+    await user.open("/apps/wishes")
+    await user.should_see(marker="wishes-new-list", retries=60)

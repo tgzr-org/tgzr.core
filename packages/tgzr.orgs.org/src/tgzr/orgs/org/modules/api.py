@@ -220,7 +220,7 @@ class ReactionSpec:
         return f"reaction:{self.module}.{self.name}"
 
 
-SETTINGS_LEVELS = ("all", "top_level")
+SETTINGS_LEVELS = ("all", "top_level", "org")
 
 
 @dataclass(frozen=True)
@@ -242,7 +242,8 @@ class SettingsKey:
     permissions of the module's namespace instead of ``settings:read`` / ``settings:write``.
 
     ``levels`` (module API 2.2): ``"all"``, or ``"top_level"`` to allow values on the org root
-    and top-level entities only (its direct children, whatever their type). ``check(ctx, values)`` (module API 2.2) gets the declaring
+    and top-level entities only (its direct children, whatever their type), or ``"org"`` (module
+    API 3.1) for a value of the whole org, on the org root only. ``check(ctx, values)`` (module API 2.2) gets the declaring
     module's context and the values a level holds after a ``set`` or an ``unset`` (when any
     remain), and raises ``CommandRejected`` to refuse them: what the model alone cannot say
     (a name that must be installed, fields that go together)."""

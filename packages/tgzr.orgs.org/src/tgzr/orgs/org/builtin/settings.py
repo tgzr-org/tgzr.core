@@ -163,6 +163,8 @@ def _check_level(ctx: CommandCtx, key: SettingsKey, entity_id: str | None) -> No
     a top-level entity (its parent from its events: always current, moves included)."""
     if entity_id is None:
         return
+    if key.levels == "org":
+        raise CommandRejected(f"{key.name} is set for the whole organization only")
     from tgzr.orgs.eventstore import EventFilter
 
     types = ["entities.Entity.Created"] + (["entities.Entity.Moved"] if key.levels == "top_level" else [])

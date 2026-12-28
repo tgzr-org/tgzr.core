@@ -1,5 +1,9 @@
 """wishes: contract (module API 3.1, V3-D89). Importable without the org.
 
+A wishlist is an entity of type ``wishlist`` at the top of the org's tree, and a wish is an entity
+under it: there may be several lists, each with its own access, settings (:data:`rules_key`) and
+statuses (the ``status`` module's scheme of the type ``wish``, :data:`SCHEME` unless one is chosen).
+
 Members propose wishes; moderators accept them, follow them up and merge duplicates. An accepted
 wish is upvoted by spending trust, in three steps so nobody pays for nothing::
 
@@ -24,17 +28,7 @@ VOTE_KIND = "trust"
 
 WISHLIST_TYPE, WISH_TYPE = "wishlist", "wish"  # entity types: a wish's entity holds its conversation
 
-Status = Literal["proposed", "accepted", "planned", "in_progress", "done", "declined"]
-STATUSES: dict[str, str] = {
-    "proposed": "Proposed",
-    "accepted": "Accepted",
-    "planned": "Planned",
-    "in_progress": "In progress",
-    "done": "Done",
-    "declined": "Declined",
-}
-VOTING: tuple[str, ...] = ("accepted", "planned", "in_progress")  # the statuses in which a wish can be upvoted
-OVER: tuple[str, ...] = ("done", "declined")
+SCHEME = "wishes"  # the status scheme this module brings: proposed, accepted, planned...
 
 MAX_TITLE, MAX_BODY = 150, 10_000
 
@@ -42,16 +36,23 @@ MODERATOR = OrgRelationRef(
     NAMESPACE,
     "moderator",
     title="Wishes moderators",
-    description="Accept, decline and follow up wishes, edit them, and merge duplicates.",
+    description="Accept, decline and follow up wishes, edit them, and merge duplicates, in every wishlist "
+    "(the editors of a wishlist moderate that one).",
 )
 
 # Reasons of refusals (CommandRejected(reason=...)).
-NOT_OPEN = "no_wishlist"
+NO_WISHLIST = "no_wishlist"
 NO_VOTING = "voting_closed"
 
 
 class WishRules(BaseModel):
-    min_vote: int = Field(default=10, ge=1, le=1_000_000, description="The least trust a vote can spend")
+    """Set on a wishlist, or on the org for all of them."""
+
+    min_vote: int = Field(default=10, ge=1, le=1_000_000, description="The least trust an upvote can spend")
+    voting: list[str] = Field(
+        default_factory=lambda: ["accepted", "planned", "in_progress"],
+        description="The statuses (their codes) in which a wish can be upvoted",
+    )
 
 
 rules_key = SettingsKeyRef[WishRules]("wishes.rules")
@@ -59,21 +60,12 @@ rules_key = SettingsKeyRef[WishRules]("wishes.rules")
 # -- events ---------------------------------------------------------------------------------
 
 
-class WishlistOpened(DomainEvent):
-    TOPIC = "wishes.Wishlist.Opened"
-    title: str
-
-
-class WishlistPlaced(DomainEvent):
-    TOPIC = "wishes.Wishlist.Placed"
-    entity_id: str
-
-
 class WishProposed(DomainEvent):
     TOPIC = "wishes.Wish.Proposed"
     title: str
     body: str
     author: str  # member id
+    wishlist: str  # the entity it was proposed in
 
 
 class WishPlaced(DomainEvent):
@@ -81,6 +73,7 @@ class WishPlaced(DomainEvent):
 
     TOPIC = "wishes.Wish.Placed"
     entity_id: str
+    status: str
 
 
 class WishEdited(DomainEvent):
@@ -90,11 +83,22 @@ class WishEdited(DomainEvent):
     by: str
 
 
-class WishStatusChanged(DomainEvent):
-    TOPIC = "wishes.Wish.StatusChanged"
+class WishStatusAsked(DomainEvent):
+    """A moderator gives the wish a status: its entity gets it next."""
+
+    TOPIC = "wishes.Wish.StatusAsked"
     status: str
     reason: str = ""
     by: str
+
+
+class WishStatusChanged(DomainEvent):
+    """The wish's entity has another status: asked here, or changed on the entity itself."""
+
+    TOPIC = "wishes.Wish.StatusChanged"
+    status: str
+    reason: str = ""
+    by: str = ""  # member id; empty: not a member (a service)
 
 
 class WishMerged(DomainEvent):
@@ -126,18 +130,18 @@ class VoteCancelled(DomainEvent):
 # -- commands -------------------------------------------------------------------------------
 
 
-class OpenWishlist(BaseModel):
-    title: str = Field(default="Wishes", min_length=1, max_length=100)
-
-
 class WishText(BaseModel):
     title: str = Field(min_length=3, max_length=MAX_TITLE)
     body: str = Field(default="", max_length=MAX_BODY, description="Markdown")
 
 
+class ProposeWish(WishText):
+    wishlist: str = Field(description="The wishlist's entity id")
+
+
 class SetStatus(BaseModel):
-    status: Status
-    reason: str = Field(default="", max_length=1000, description="Needed to decline a wish")
+    status: str = Field(max_length=50, description="A status of the wishlist's scheme")
+    reason: str = Field(default="", max_length=1000, description="Needed for a wish that will not be done")
 
 
 class Merge(BaseModel):
@@ -145,9 +149,17 @@ class Merge(BaseModel):
 
 
 class Place(BaseModel):
-    """The module's own: the entity made for a wish or the wishlist."""
+    """The module's own: the entity made for a wish."""
 
     entity_id: str
+    status: str
+
+
+class FollowStatus(BaseModel):
+    """The module's own: the status the wish's entity has now."""
+
+    status: str
+    actor: str = Field(description="Whose event it was")
 
 
 class PrepareVote(BaseModel):
@@ -159,12 +171,11 @@ class ConfirmVote(BaseModel):
     receipt: str = Field(max_length=10_000)
 
 
-open_wishlist = CommandRef[OpenWishlist]("wishes.Wishlist.open", creates=True)
-place_wishlist = CommandRef[Place]("wishes.Wishlist.place")
-propose = CommandRef[WishText]("wishes.Wish.propose", creates=True)
+propose = CommandRef[ProposeWish]("wishes.Wish.propose", creates=True)
 place_wish = CommandRef[Place]("wishes.Wish.place")
 edit = CommandRef[WishText]("wishes.Wish.edit")
 set_status = CommandRef[SetStatus]("wishes.Wish.set_status")
+follow_status = CommandRef[FollowStatus]("wishes.Wish.follow_status")
 merge = CommandRef[Merge]("wishes.Wish.merge")
 prepare_vote = CommandRef[PrepareVote]("wishes.Vote.prepare", creates=True)
 confirm_vote = CommandRef[ConfirmVote]("wishes.Vote.confirm")
@@ -173,16 +184,35 @@ cancel_vote = CommandRef[NoPayload]("wishes.Vote.cancel")
 # -- queries --------------------------------------------------------------------------------
 
 
-class Board(BaseModel):
-    """The wishlist, for the caller."""
+class WishStatus(BaseModel):
+    """A status of a wishlist's scheme. The first one is a new wish's."""
 
-    open: bool
-    title: str = ""
-    entity_id: str | None = None
-    can_open: bool = False
+    code: str
+    label: str
+    color: str = Field(description="A Quasar color name or #rrggbb")
+    over: bool = Field(description="Nothing more will happen: done, or not to be done")
+    needs_reason: bool = Field(description="It will not be done: say why")
+    votes: bool = Field(description="The wish can be upvoted")
+
+
+class Wishlist(BaseModel):
+    """A wishlist, for the caller."""
+
+    id: str = Field(description="Its entity")
+    title: str
+    can_wish: bool = Field(description="The caller may propose in it (contributor)")
     moderator: bool = False
     min_vote: int
-    proposed: int = Field(default=0, description="Wishes waiting to be accepted")
+    statuses: list[WishStatus]
+    waiting: int = Field(default=0, description="Wishes nobody accepted or declined yet: in the first status")
+
+    def status(self, code: str) -> WishStatus | None:
+        return next((s for s in self.statuses if s.code == code), None)
+
+
+class Wishlists(BaseModel):
+    lists: list[Wishlist] = Field(description="Those the caller may read, by title")
+    can_create: bool = Field(default=False, description="The caller may create one: a top-level entity")
 
 
 class WishRow(BaseModel):
@@ -192,7 +222,11 @@ class WishRow(BaseModel):
     author: str
     author_name: str
     mine: bool
+    wishlist: str = Field(description="The entity of the list it is in")
+    wishlist_title: str
     status: str
+    status_label: str
+    status_color: str
     reason: str = ""
     trust: int = Field(description="Spent on it by everyone: its rank")
     people: int = Field(description="How many people spent some")
@@ -201,6 +235,7 @@ class WishRow(BaseModel):
     )
     my_trust: int = 0
     can_vote: bool = False
+    waiting: bool = Field(default=False, description="Nobody accepted or declined it yet")
     can_edit: bool = False
     merged_into: str | None = None
     entity_id: str | None = None
@@ -209,7 +244,12 @@ class WishRow(BaseModel):
 
 
 class ListParams(BaseModel):
-    statuses: list[Status] = Field(default_factory=list[Status], description="Empty: all of them")
+    wishlist: str = Field(default="", description="A wishlist's entity id; empty: all that the caller may read")
+    moderated: bool = Field(default=False, description="Only in the wishlists the caller moderates")
+    show: Literal["all", "open", "waiting"] = Field(
+        default="all", description="open: not over; waiting: not accepted or declined yet"
+    )
+    statuses: list[str] = Field(default_factory=list[str], description="Their codes; empty: any")
     search: str = Field(default="", max_length=200, description="Every word must be in the title or the text")
     mine: bool = False
     sort: Literal["top", "new"] = "top"
@@ -255,7 +295,7 @@ class Voted(BaseModel):
     title: str
 
 
-board = QueryRef[NoParams, Board]("wishes.board")
+wishlists = QueryRef[NoParams, Wishlists]("wishes.wishlists")
 list_wishes = QueryRef[ListParams, list[WishRow]]("wishes.list")
 get_wish = QueryRef[WishParams, WishRow]("wishes.get")
 votes = QueryRef[VotesParams, VotesPage]("wishes.votes")

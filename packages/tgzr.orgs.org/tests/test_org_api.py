@@ -30,7 +30,7 @@ def test_health_and_info_are_public(client):
     assert info["module_api"] == "3.1" and info["client_api"] == "4.0"
     assert {m["namespace"]: m["version"] for m in info["modules"]} == {
         "directory": tgzr.orgs.modules.directory.__version__,
-        "org": "1.1.0",  # built in (D46; members D52)
+        "org": "1.2.0",  # built in (D46; members D52)
         "edge_requirements": "1.0.0",  # built in (D48)
         "user_documents": "1.0.0",  # built in (D62)
         "entities": "1.0.0",  # built in (V3-D15)

@@ -58,6 +58,7 @@ from tgzr.orgs.org.auth import (
 from tgzr.orgs.org.blobs import BlobRef, BlobStore, BlobStoreUnavailable, BlobTooLarge
 from tgzr.orgs.org.builtin.module_changes import PERM_MODULES_ADMIN
 from tgzr.orgs.org.bus import ProjectionLagging, UnknownCommand, UnknownPage, UnknownQuery
+from tgzr.orgs.org.members import MemberRecord
 from tgzr.orgs.org.module_ops import ModuleOps, supervisor_pid
 from tgzr.orgs.org.modules.api import CommandRejected
 from tgzr.orgs.org.modules.catalog import UpdateChecker
@@ -457,21 +458,21 @@ def create_app(org: Org, *, manage_lifecycle: bool = True) -> FastAPI:
     def me(p: Auth, creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> dict[str, Any]:
         """Who the token belongs to: groups, relations on org:self and what they grant there."""
         token = creds.credentials if creds is not None else ""
+        member = _member_of(p)
+        named = {"name": member.name, "display_name": member.name} if member is not None and member.named else {}
         return {
             **org.authenticator.display_profile(token, p.claims),
+            **named,  # what they chose to be called in this org
             "kind": p.kind,
             "issuer": p.issuer,
             "subject": p.subject,
             "app": p.app,
-            "member": _member_of(p),
+            "member": member.id if member is not None else None,
             **org.access_summary(p),
         }
 
-    def _member_of(p: Principal) -> str | None:
-        if p.kind != "user":
-            return None
-        found = org.member_book.by_identity(p.issuer, p.subject)
-        return found.id if found is not None else None
+    def _member_of(p: Principal) -> MemberRecord | None:
+        return org.member_book.by_identity(p.issuer, p.subject) if p.kind == "user" else None
 
     def _detail(p: Principal, namespace: str) -> dict[str, Any]:
         lm = org.registry.modules.get(namespace)

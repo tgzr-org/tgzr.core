@@ -339,11 +339,11 @@ def sync_members(org: Org, pos: int | None = None) -> None:
         assert runner.wait_for(pos, 5.0)
     else:
         runner.catch_up()
-    # A reload already running in another thread (on_advance, TTL) makes refresh() a no-op:
-    # retry until this snapshot has reached the position.
+    # A look already running in another thread (on_advance, TTL) makes refresh() a no-op: retry
+    # until the book has seen what the projection applied.
     for _ in range(250):
         org.member_book.refresh()
-        if org.member_book.position >= pos:
+        if org.member_book.position == org.store.follower_position("org.members"):
             return
         _time.sleep(0.02)
     raise AssertionError(f"member book stuck before position {pos}")

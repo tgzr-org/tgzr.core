@@ -127,11 +127,10 @@ class ModuleContext:
     def member_actors(self, member_ids: Iterable[str]) -> dict[str, str]:
         """Who members are in every org (module API 3.1, V3-D89): their ``<issuer>|<subject>``, the
         actor of their events. A member who has not signed in yet is left out."""
-        ids = set(member_ids)
         return {
             r.id: f"{r.issuer}|{r.subject}"
-            for r in self._org.member_book.records()
-            if r.id in ids and r.issuer is not None and r.subject is not None
+            for r in self._org.member_book.by_ids(member_ids)
+            if r.issuer is not None and r.subject is not None
         }
 
     def actor_names(self, actors: Iterable[str]) -> dict[str, str]:
@@ -163,7 +162,7 @@ class ModuleContext:
         """May the member ``member_id`` use ``permission`` on ``obj``, as if they called (their
         relations)? False for a member who is not active. For deciding who a mention may notify
         (V3-D76)."""
-        rec = next((r for r in self._org.member_book.records() if r.id == member_id), None)
+        rec = next(iter(self._org.member_book.by_ids([member_id])), None)
         if rec is None or rec.state != "active" or rec.issuer is None or rec.subject is None:
             return False
         from tgzr.orgs.org.auth import Principal
@@ -236,11 +235,12 @@ class ModuleContext:
 
     def contributions(self, point: str) -> list[Any]:
         """The items other modules (and this one) contributed to this module's extension
-        point ``point``, in load order."""
-        key = f"{self.namespace}.{point}"
+        point ``point``, in load order; or to another module's, by its full name
+        (``"status.schemes"``, module API 3.1), to call that module's helpers."""
+        key = point if "." in point else f"{self.namespace}.{point}"
         found = self._org.registry.contributions.get(key)
         if found is None:
-            raise KeyError(f"module {self.namespace!r} declares no extension point {point!r}")
+            raise KeyError(f"no extension point {key!r} (module {self.namespace!r} asked)")
         return list(found)
 
     def settings(self, ref: Any, entity_id: str | None, *, conn: Any = None) -> Any:

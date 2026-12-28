@@ -791,7 +791,11 @@ class ShellView:
         if org is not None:
             with self.user_card, ui.card().classes("gap-1 p-4 min-w-[16rem]"):
                 if profile is not None:
-                    ui.label(name).classes("text-lg").mark("display-name")
+                    with ui.row().classes("w-full items-center gap-1 no-wrap"):
+                        ui.label(name).classes("text-lg").mark("display-name")
+                        if profile.member and self.rt.session is not None:
+                            edit = ui.button(icon="edit", on_click=self.edit_name).props("flat round dense size=sm")
+                            edit.tooltip("Your name in this org").mark("display-name-edit")
                     ui.label(f"Groups: {', '.join(profile.groups) or 'none'}").classes("text-sm").mark("user-groups")
                 ui.label(f"{org['organization']} ({org['url']})").classes("text-sm opacity-70")
                 ui.separator()
@@ -803,6 +807,39 @@ class ShellView:
                     ).mark("sign-out")
             self.show_switcher()
         self.apply_panels()
+
+    async def edit_name(self) -> None:
+        """What everyone sees the user as in this org."""
+        s = self.rt.session
+        if s is None:
+            return
+        with ui.dialog() as dialog, ui.card().classes("w-96 max-w-full gap-2").mark("display-name-dialog"):
+            ui.label("Your name in this org").classes("text-h6")
+            box = ui.input(value=s.profile().display_name).props("autofocus maxlength=60").classes("w-full")
+            box.mark("display-name-input")
+            ui.label("Everyone in the org sees it. Leave it empty to use the name of your account.").classes(
+                "text-sm opacity-70"
+            )
+            error = ui.label().classes("text-negative text-sm")
+
+            async def save() -> None:
+                send.disable()
+                try:
+                    await io(s.set_display_name, box.value or "")
+                except Exception as e:  # noqa: BLE001 - said in the dialog
+                    error.set_text(str(e))
+                    send.enable()
+                    return
+                dialog.submit(True)
+
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=lambda: dialog.submit(None)).props("flat")
+                send = ui.button("Save", on_click=save).mark("display-name-save")
+        saved = await dialog
+        if not dialog.is_deleted:
+            dialog.delete()
+        if saved:
+            await self.refresh()
 
     # -- presence mode and silenced notifications (V3-D82) ------------------------------
 

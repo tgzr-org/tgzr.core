@@ -78,7 +78,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.orgs.modules.status` | entity statuses typed by schemes (V3-D75): the `status.schemes` extension point (`basic`, `production`), the `status.scheme` key (entity type -> scheme, cascading), the org refusing statuses outside the scheme, `status.choices` for GUIs |
 | `tgzr.orgs.modules.points`, `.boosts` | what a points org runs (V3-D89): a wallet per person and signed receipts (`points.kinds` and `points.rules` extension points); boosts, trust and how they are earned |
 | `tgzr.orgs.modules.points_client` | which linked org keeps this org's points (`points_client.points_org`), and `check_receipt` for modules paid in points |
-| `tgzr.orgs.modules.wishes` | the org's wishlist: wishes as entities, moderated, upvoted with trust |
+| `tgzr.orgs.modules.wishes` | the org's wishlists: wishes as entities with their own status scheme, moderated, upvoted with trust |
 | `tgzr.orgs.contract` | the light contract (pydantic only): `DomainEvent`, `CommandRef` / `QueryRef`, envelopes, problem documents; what module contracts import |
 | `tgzr.orgs.eventstore` | the event store and aggregates under the org |
 | `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream), a script's context (`script.current`) |

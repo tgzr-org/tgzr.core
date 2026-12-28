@@ -12,12 +12,17 @@
     "title": {
       "title": "Title",
       "type": "string"
+    },
+    "wishlist": {
+      "title": "Wishlist",
+      "type": "string"
     }
   },
   "required": [
     "title",
     "body",
-    "author"
+    "author",
+    "wishlist"
   ],
   "title": "WishProposed",
   "type": "object",

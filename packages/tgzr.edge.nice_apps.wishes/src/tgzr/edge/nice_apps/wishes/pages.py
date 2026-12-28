@@ -1,8 +1,7 @@
-"""The wishlist, a wish's page, and the widget."""
+"""The wishlists, a wish's page, and the widget."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable
 from datetime import datetime
@@ -18,26 +17,19 @@ from tgzr.edge.nice_apps.wishes.app import (
     NEEDS,
     app,
     c,
-    let_members_discuss,
+    lists,
     points_status,
     q,
     state,
     upvote,
     wish_context,
 )
-from tgzr.edge.nice_apps.wishes.look import face, read_pictures, status_chip, status_select
+from tgzr.edge.nice_apps.wishes.look import face, merged_statuses, read_pictures, status_chip, status_select
 from tgzr.edge.nice_client.actions import ActionBar
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.orgs.modules.wishes import contract
 
 log = logging.getLogger("tgzr.edge.nice_apps.wishes")
-
-SHOWN = {
-    "open": "Open",
-    **contract.STATUSES,
-    "all": "All",
-}
-OPEN = [s for s in contract.STATUSES if s not in contract.OVER]
 
 
 def wish_url(wish_id: str) -> str:
@@ -79,17 +71,17 @@ def _message(icon: str, text: str, marker: str) -> None:
         ui.label(text).classes("text-center")
 
 
-async def _ready() -> tuple[contract.Board, str] | None:
-    """The board, and why voting is paused ("": it is not); None when the page said why it stops."""
+async def _ready() -> tuple[contract.Wishlists, str] | None:
+    """The wishlists, and why voting is paused ("": it is not); None when the page said why it stops."""
     if not await app.modules_available(NEEDS):
         return None
     try:
         status = await run.io_bound(points_status)
-        board = await run.io_bound(q, contract.board)
+        found = await run.io_bound(lists)
     except Exception as e:  # noqa: BLE001 - said in the page
         _message("cloud_off", str(e), "wishes-error")
         return None
-    if status is None or board is None:  # the page was left meanwhile
+    if status is None or found is None:  # the page was left meanwhile
         return None
     if status.state in ("not_chosen", "unavailable"):
         _message(
@@ -98,7 +90,7 @@ async def _ready() -> tuple[contract.Board, str] | None:
             "wishes-no-points-org",
         )
         return None
-    return board, status.message
+    return found, status.message
 
 
 # -- the list -----------------------------------------------------------------------------------------
@@ -114,72 +106,85 @@ async def index() -> None:
             ready = await _ready()
             if ready is None:
                 return
-            board, paused = ready
-            if board.open:
-                await WishList(board, paused).build()
+            found, paused = ready
+            if found.lists:
+                await WishList(found, paused, draw).build()
             else:
-                _not_open(board, draw)
+                _no_list(found, draw)
 
     await draw()
 
 
-def _not_open(board: contract.Board, created: Callable[[], Any]) -> None:
-    if not board.can_open:
-        _message("auto_awesome", "This org has no wishlist yet. An org admin can create it here.", "wishes-not-open")
+async def _new_wishlist(redraw: Callable[[], Any]) -> None:
+    created = await dialogs.new_wishlist()
+    if created:
+        state.wishlist = created
+        await redraw()
+
+
+def _no_list(found: contract.Wishlists, redraw: Callable[[], Any]) -> None:
+    if not found.can_create:
+        _message("auto_awesome", "There is no wishlist for you here yet. An org admin can create one.", "wishes-none")
         return
     with ui.card().classes("w-full max-w-xl mx-auto mt-8 gap-2 p-6").mark("wishes-create"):
-        ui.label("Create your org's wishlist").classes("text-h6")
+        ui.label("Create a wishlist").classes("text-h6")
         ui.label("Members propose wishes and discuss them; you and the moderators accept them, then trust ranks them.")
-        name = ui.input("Its name", value="Wishes").classes("w-full").mark("wishes-create-name")
-        error = ui.label().classes("text-negative text-sm")
-
-        @dialogs.in_page
-        async def create() -> None:
-            button.disable()
-            try:
-                if not board.title:  # else: opened already, its entity is on its way
-                    await run.io_bound(c, contract.open_wishlist, {"title": name.value or "Wishes"})
-                for _ in range(50):
-                    found = await run.io_bound(q, contract.board)
-                    if found.open:
-                        break
-                    await asyncio.sleep(0.2)
-                else:
-                    raise TimeoutError("The org is slow to create it: come back in a moment.")
-                await run.io_bound(let_members_discuss, found.entity_id)
-            except Exception as e:  # noqa: BLE001 - said in the page
-                error.set_text(str(e))
-                button.enable()
-                return
-            await created()
-
-        button = ui.button("Create", icon="auto_awesome", on_click=create).mark("wishes-create-send")
+        ui.button("Create", icon="auto_awesome", on_click=lambda: _new_wishlist(redraw)).mark("wishes-create-send")
 
 
 class WishList:
-    def __init__(self, board: contract.Board, paused: str) -> None:
-        self.board, self.paused = board, paused
+    """One wishlist, or all of them together."""
+
+    def __init__(self, found: contract.Wishlists, paused: str, redraw: Callable[[], Any]) -> None:
+        self.found, self.paused, self.redraw = found, paused, redraw
         self.show, self.sort, self.search, self.mine = "open", "top", "", False
+
+    @property
+    def several(self) -> bool:
+        return len(self.found.lists) > 1
+
+    @property
+    def shown(self) -> list[contract.Wishlist]:
+        return [w for w in self.found.lists if state.wishlist in ("", w.id)]
 
     async def build(self) -> None:
         with ui.column().classes("w-full max-w-4xl mx-auto gap-3 p-4"):
             with ui.row().classes("w-full items-center gap-2"):
-                ui.label(self.board.title).classes("text-h5")
+                if self.several:
+                    choices = {"": "All wishlists", **{w.id: w.title for w in self.found.lists}}
+                    choose = ui.select(choices, value=state.wishlist, on_change=lambda e: self.choose(e.value))
+                    choose.props("dense borderless").classes("text-h5").mark("wishes-choose-list")
+                else:
+                    ui.label(self.found.lists[0].title).classes("text-h5")
+                if self.found.can_create:
+                    new = ui.button(icon="playlist_add", on_click=lambda: _new_wishlist(self.redraw))
+                    new.props("flat round dense").tooltip("New wishlist").mark("wishes-new-list")
                 ui.space()
-                if self.board.moderator:
-                    _moderation_button(self.board.proposed)
-                ui.button("Make a wish", icon="add", on_click=self.propose).mark("wishes-new")
+                if any(w.moderator for w in self.found.lists):
+                    _moderation_button(sum(w.waiting for w in self.found.lists if w.moderator))
+                make = ui.button("Make a wish", icon="add", on_click=self.propose).mark("wishes-new")
+                make.set_enabled(any(w.can_wish for w in self.shown))
             if self.paused:
                 ui.label(f"Upvotes are paused. {self.paused}").classes("text-warning").mark("wishes-paused")
             with ui.row().classes("w-full items-center gap-2"):
                 find = ui.input(placeholder="Search").props("dense clearable debounce=300").classes("grow")
                 find.mark("wishes-search").on_value_change(lambda e: self.set(search=e.value or ""))
-                status_select(SHOWN, self.show, lambda e: self.set(show=e.value)).props("dense").mark("wishes-show")
+                status_select(
+                    merged_statuses(self.shown),
+                    self.show,
+                    lambda e: self.set(show=e.value),
+                    before={"open": "Open"},
+                    after={"all": "All"},
+                ).props("dense").mark("wishes-show")
                 ui.toggle({"top": "Top", "new": "New"}, value=self.sort, on_change=lambda e: self.set(sort=e.value))
                 ui.checkbox("Mine", on_change=lambda e: self.set(mine=e.value)).mark("wishes-mine")
             self.rows = ui.list().props("separator").classes("w-full").mark("wishes-list")
         await self.draw()
         follow(self.draw)
+
+    async def choose(self, wishlist: str) -> None:
+        state.wishlist = wishlist
+        await self.redraw()
 
     async def set(self, **changes: Any) -> None:
         for k, v in changes.items():
@@ -187,8 +192,8 @@ class WishList:
         await self.draw()
 
     async def draw(self) -> None:
-        statuses = OPEN if self.show == "open" else [] if self.show == "all" else [self.show]
-        params = {"statuses": statuses, "search": self.search, "mine": self.mine, "sort": self.sort}
+        params = {"wishlist": state.wishlist, "search": self.search, "mine": self.mine, "sort": self.sort}
+        params |= {"show": self.show} if self.show in ("open", "all") else {"statuses": [self.show]}
         try:
             found = await run.io_bound(q, contract.list_wishes, params)
         except Exception as e:  # noqa: BLE001 - said in the list
@@ -203,10 +208,14 @@ class WishList:
             if not found:
                 ui.label("No wish here yet." if not self.search else "Nothing found.").classes("opacity-60 p-4")
             for wish in found:
-                _row(wish)
+                _row(wish, name_list=len(self.shown) > 1)
 
     async def propose(self) -> None:
-        wish = await dialogs.write(on_similar=lambda i: ui.navigate.to(wish_url(i)))
+        wish = await dialogs.write(
+            on_similar=lambda i: ui.navigate.to(wish_url(i)),
+            wishlists=[w for w in self.shown if w.can_wish],
+            wishlist=state.wishlist,
+        )
         if wish:
             ui.notify("Proposed. It can be upvoted once a moderator accepts it.", type="positive")
             ui.navigate.to(wish_url(wish))
@@ -240,7 +249,8 @@ def trust_label(wish: contract.WishRow) -> ui.label:
     return label
 
 
-def _row(wish: contract.WishRow) -> None:
+def _row(wish: contract.WishRow, *, name_list: bool) -> None:
+    """``name_list``: say which wishlist it is in."""
     with (
         ui.item(on_click=lambda: ui.navigate.to(wish_url(wish.id)))
         .props("clickable")
@@ -253,21 +263,26 @@ def _row(wish: contract.WishRow) -> None:
         with ui.item_section():
             ui.item_label(wish.title).classes("text-base")
             with ui.item_label().props("caption"), ui.row().classes("items-center gap-1"):
+                if name_list:
+                    ui.label(wish.wishlist_title).classes("font-medium").mark(f"wishes-list-of-{wish.id}")
+                    ui.label("·")
                 ui.label(wish.author_name or "Someone")
                 if wish.people:
                     ui.label("·")
                     _people(wish)
         with ui.item_section().props("side"):
-            status_chip(wish.status)
+            status_chip(wish)
 
 
 def _no_vote(wish: contract.WishRow, paused: str) -> str:
     """Why the wish cannot be upvoted now; empty when it can."""
     if paused:
         return f"Upvotes are paused. {paused}"
-    if wish.status == "proposed":
+    if wish.can_vote:
+        return ""
+    if wish.waiting:
         return "It can be upvoted once a moderator accepts it"
-    return "" if wish.can_vote else f"It is {contract.STATUSES[wish.status].lower()}: it can no longer be upvoted"
+    return f"It is {wish.status_label.lower()}: it cannot be upvoted"
 
 
 # -- a wish -------------------------------------------------------------------------------------------------
@@ -305,16 +320,22 @@ async def wish_page(wish_id: str) -> None:
     follow(draw)
 
 
-def _wish(wish: contract.WishRow, kept: contract.WishRow | None, board: contract.Board, paused: str) -> None:
+def _wish(wish: contract.WishRow, kept: contract.WishRow | None, found: contract.Wishlists, paused: str) -> None:
+    of_list = next((w for w in found.lists if w.id == wish.wishlist), None)
+
     @dialogs.in_page
     async def vote() -> None:
         try:
-            if await upvote(wish, board.min_vote):
+            if await upvote(wish, of_list.min_vote if of_list is not None else 1):
                 ui.notify("Thank you, your trust counts.", type="positive")
         except Exception as e:  # noqa: BLE001 - paid: it is confirmed at the next connection
             ui.notify(f"Your vote will be counted later: {e}", type="warning")
 
-    ui.button("All wishes", icon="arrow_back", on_click=lambda: ui.navigate.to(app.url("/"))).props("flat dense")
+    ui.button(
+        wish.wishlist_title if len(found.lists) > 1 else "All wishes",
+        icon="arrow_back",
+        on_click=lambda: ui.navigate.to(app.url("/")),
+    ).props("flat dense no-caps").mark("wishes-back")
     with ui.row().classes("w-full items-start gap-4 no-wrap"):
         with ui.column().classes("items-center gap-0 min-w-20"):
             trust_label(wish).classes("text-h4").mark("wishes-trust")
@@ -327,7 +348,7 @@ def _wish(wish: contract.WishRow, kept: contract.WishRow | None, board: contract
                         "wishes-edit"
                     ).tooltip("Edit")
             with ui.row().classes("items-center gap-2"):
-                status_chip(wish.status)
+                status_chip(wish)
                 face(wish.author, wish.author_name, size=24)
                 ui.label(f"{wish.author_name or 'Someone'}, {when(wish.created_at)}").classes("text-sm opacity-70")
             if wish.reason:
@@ -361,17 +382,20 @@ class Votes:
 
     def __init__(self, wish_id: str) -> None:
         self.wish_id = wish_id
+        self.wanted = self.PAGE
         self.votes: list[contract.VoteRow] = []
         self.more = False
 
     def read(self) -> None:
-        """Blocking: as many as were shown, or the first ones."""
-        self._add(0, max(self.PAGE, len(self.votes)))
-
-    def _add(self, skip: int, limit: int) -> None:
-        page = q(contract.votes, {"wish_id": self.wish_id, "skip": skip, "limit": min(limit, 200)})
-        read_pictures([v.member for v in page.votes])
-        self.votes, self.more = [*self.votes[:skip], *page.votes], page.more
+        """Blocking: the first ``wanted``. The page may be reading them too: the last asked wins."""
+        wanted, found, more = self.wanted, list[contract.VoteRow](), True
+        while more and len(found) < wanted:
+            limit = min(wanted - len(found), 200)
+            page = q(contract.votes, {"wish_id": self.wish_id, "skip": len(found), "limit": limit})
+            found, more = [*found, *page.votes], page.more
+        read_pictures([v.member for v in found])
+        if wanted == self.wanted:
+            self.votes, self.more = found, more
 
     def build(self) -> None:
         self.box = ui.column().classes("w-full gap-0").mark("wishes-votes")
@@ -397,7 +421,8 @@ class Votes:
                 ui.button("Older", on_click=self.older).props("flat").mark("wishes-votes-older")
 
     async def older(self) -> None:
-        await run.io_bound(self._add, len(self.votes), self.PAGE)
+        self.wanted += self.PAGE
+        await run.io_bound(self.read)
         self.draw()
 
 
@@ -410,23 +435,29 @@ async def moderation_page() -> None:
     ready = await _ready()
     if ready is None:
         return
-    board, _paused = ready
-    if not board.moderator:
-        _message("lock", "Only the moderators of the wishes and the org admins come here.", "wishes-not-moderator")
+    mine = [w for w in ready[0].lists if w.moderator]
+    if not mine:
+        _message("lock", "Only the moderators of a wishlist come here.", "wishes-not-moderator")
         return
     with ui.column().classes("w-full max-w-5xl mx-auto gap-3 p-4"):
         ui.button("All wishes", icon="arrow_back", on_click=lambda: ui.navigate.to(app.url("/"))).props("flat dense")
         with ui.row().classes("w-full items-center gap-4"):
             ui.label("Moderation").classes("text-h5")
             ui.space()
-            show = status_select({**contract.STATUSES, "all": "All"}, "proposed", label="Show")
+            if len(mine) > 1:
+                of_list = ui.select({"": "All", **{w.id: w.title for w in mine}}, value="", label="Wishlist")
+                of_list.classes("min-w-36").mark("wishes-moderation-list").on_value_change(lambda _e: draw())
+            show = status_select(
+                merged_statuses(mine), "waiting", label="Show", before={"waiting": "New"}, after={"all": "All"}
+            )
             show.classes("min-w-36").mark("wishes-moderation-show")
         box = ui.column().classes("w-full").mark("wishes-moderation")
 
     async def draw() -> None:
-        statuses = [] if show.value == "all" else [show.value]
+        params = {"moderated": True, "limit": 500, "wishlist": of_list.value if len(mine) > 1 else ""}
+        params |= {"show": show.value} if show.value in ("waiting", "all") else {"statuses": [show.value]}
         try:
-            found = await run.io_bound(q, contract.list_wishes, {"statuses": statuses, "limit": 500, "sort": "top"})
+            found = await run.io_bound(q, contract.list_wishes, params)
         except Exception as e:  # noqa: BLE001 - said in the page
             box.clear()
             with box:
@@ -437,21 +468,29 @@ async def moderation_page() -> None:
         box.clear()
         with box:
             if not found:
-                text = "Nothing waits for you." if show.value == "proposed" else "No wish here."
+                text = "Nothing waits for you." if show.value == "waiting" else "No wish here."
                 ui.label(text).classes("opacity-60 p-4").mark("wishes-moderation-empty")
                 return
-            _moderation_table(found, draw)
+            _moderation_table(found, {w.id: w for w in mine}, draw)
 
     show.on_value_change(draw)
     await draw()
     follow(draw)
 
 
-def _moderation_table(found: list[contract.WishRow], redraw: Callable[[], Any]) -> None:
+def _moderation_table(
+    found: list[contract.WishRow], lists: dict[str, contract.Wishlist], redraw: Callable[[], Any]
+) -> None:
+    def statuses(wish: contract.WishRow) -> list[contract.WishStatus]:
+        return lists[wish.wishlist].statuses if wish.wishlist in lists else []
+
     @dialogs.in_page
     async def change(wish: contract.WishRow, to: str) -> None:
-        if to == "declined":  # not without a reason
-            if await dialogs.change_status(wish, to) is None:
+        status = next((s for s in statuses(wish) if s.code == to), None)
+        if status is None:
+            return
+        if status.needs_reason:
+            if await dialogs.change_status(wish, statuses(wish), to) is None:
                 await redraw()  # the status it still has
             return
         try:
@@ -460,7 +499,7 @@ def _moderation_table(found: list[contract.WishRow], redraw: Callable[[], Any]) 
             ui.notify(str(e), type="negative")
             await redraw()
             return
-        ui.notify(f"{contract.STATUSES[to]}: {wish.title}", type="positive")
+        ui.notify(f"{status.label}: {wish.title}", type="positive")
 
     with ui.element("q-markup-table").props("flat wrap-cells").classes("w-full"):
         with ui.element("thead"), ui.element("tr"):
@@ -473,17 +512,18 @@ def _moderation_table(found: list[contract.WishRow], redraw: Callable[[], Any]) 
                     with ui.element("td"):
                         ui.link(wish.title, wish_url(wish.id)).classes("text-base")
                         note = f" · {wish.reason}" if wish.reason else ""
-                        ui.label(f"{wish.author_name or 'Someone'}, {when(wish.created_at)}{note}").classes(
+                        where = f"{wish.wishlist_title} · " if len(lists) > 1 else ""
+                        ui.label(f"{where}{wish.author_name or 'Someone'}, {when(wish.created_at)}{note}").classes(
                             "text-xs opacity-70"
                         )
                     with ui.element("td"):
                         ui.label(number(wish.trust))
                     with ui.element("td"):
-                        select = status_select(contract.STATUSES, wish.status, lambda e, w=wish: change(w, e.value))
+                        select = status_select(statuses(wish), wish.status, lambda e, w=wish: change(w, e.value))
                         select.props("dense borderless").classes("min-w-28").mark(f"wishes-status-{wish.id}")
                     with ui.element("td"), ui.row().classes("gap-0 no-wrap"):
                         for icon, tip, name, act in (
-                            ("comment", "Status and reason", "reason", dialogs.change_status),
+                            ("comment", "Status and reason", "reason", lambda w: dialogs.change_status(w, statuses(w))),
                             ("edit", "Edit", "edit", dialogs.write),
                             ("merge", "Merge into another", "merge", dialogs.merge),
                         ):
@@ -503,7 +543,7 @@ class TopOptions(BaseModel):
     "top",
     title="Top wishes",
     icon="auto_awesome",
-    description="The wishes with the most trust.",
+    description="The wishes with the most trust, in all your wishlists.",
     size=(2, 2),
     options=TopOptions,
 )
@@ -512,7 +552,7 @@ def top_widget(options: TopOptions) -> None:
 
     async def draw() -> None:
         try:
-            found = await run.io_bound(q, contract.list_wishes, {"statuses": OPEN, "limit": options.count})
+            found = await run.io_bound(q, contract.list_wishes, {"show": "open", "limit": options.count})
             text = "No wish yet."
         except Exception as e:  # noqa: BLE001 - said in the tile
             found, text = [], str(e)

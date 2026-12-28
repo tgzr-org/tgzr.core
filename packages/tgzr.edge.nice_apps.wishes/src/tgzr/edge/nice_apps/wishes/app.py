@@ -16,7 +16,7 @@ from tgzr.edge.nice_apps.points.service import PointsService, Spending
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.host import Host
-from tgzr.orgs.contract.builtins import access
+from tgzr.orgs.contract.builtins import access, entities
 from tgzr.orgs.modules.points_client.contract import Status
 from tgzr.orgs.modules.wishes import contract
 
@@ -48,8 +48,11 @@ class State:
 
     def __init__(self) -> None:
         self.version = 0  # moves when a wish or a vote changed: pages follow it
+        self.position = 0  # the last change known: what is read next includes it
+        self.wishlist = ""  # the list shown last, among several; empty: all of them
 
-    def changed(self) -> None:
+    def changed(self, position: int) -> None:
+        self.position = max(self.position, position)
         self.version += 1
 
 
@@ -60,7 +63,7 @@ def q(ref: Any, params: Any = None) -> Any:
     s = app.context.session
     if s is None:
         raise RuntimeError("Sign in to your org first.")
-    return s.q(ref, params or {})
+    return s.q(ref, params or {}, min_position=state.position or None)
 
 
 def c(ref: Any, payload: Any = None, aggregate_id: str | None = None) -> str:
@@ -68,7 +71,7 @@ def c(ref: Any, payload: Any = None, aggregate_id: str | None = None) -> str:
     if s is None:
         raise RuntimeError("Sign in to your org first.")
     done = s.c(ref, payload or {}, aggregate_id=aggregate_id) if aggregate_id else s.c(ref, payload or {})
-    state.changed()
+    state.changed(done.position)
     return done.aggregate_id
 
 
@@ -79,9 +82,23 @@ def points_status() -> Status:
 # -- the wishlist ---------------------------------------------------------------------------------
 
 
-def let_members_discuss(entity_id: str) -> None:
-    """Every member may write in the wishes' conversations (as the org admin who opens the list)."""
-    c(access.grant, {"object": f"entity:{entity_id}", "relation": "contributor", "subject": "org:self#member"})
+def create_wishlist(title: str, everyone: bool) -> str:
+    """A wishlist is an entity (as the org admin who creates it). ``everyone``: every member may
+    propose in it and write in its conversations; else its access is given in the Access app."""
+    title = " ".join(title.replace("/", "-").split()) or "Wishes"
+    code = "-".join(re.findall(r"[a-z0-9]+", title.lower()))[:40] or "wishes"
+    entity_id = c(entities.create_entity, {"type": contract.WISHLIST_TYPE, "code": code, "name": title})
+    if everyone:
+        c(access.grant, {"object": f"entity:{entity_id}", "relation": "contributor", "subject": "org:self#member"})
+    return entity_id
+
+
+def lists() -> contract.Wishlists:
+    """The wishlists the user may read. The one shown last may be gone, or not theirs to read."""
+    found = q(contract.wishlists)
+    if state.wishlist not in {w.id for w in found.lists}:
+        state.wishlist = ""
+    return found
 
 
 WORD = re.compile(r"\w{3,}")
@@ -170,14 +187,13 @@ def _news(events: list[Any]) -> list[tuple[str, str]]:
             continue
         wish = q(contract.get_wish, {"id": ev.stream_id})
         if wish.mine or wish.my_trust:
-            text = contract.STATUSES.get(wish.status, wish.status)
-            found.append((wish.title, text + (f": {wish.reason}" if wish.reason else "")))
+            found.append((wish.title, wish.status_label + (f": {wish.reason}" if wish.reason else "")))
     return found
 
 
-@app.on_org_events("wishes.Wish", "wishes.Vote", "wishes.Wishlist", debounce=0.3)
+@app.on_org_events("wishes.Wish", "wishes.Vote", debounce=0.3)
 async def _changed(events: list[Any]) -> None:
-    state.changed()
+    state.changed(max((ev.position for ev in events), default=0))
     try:
         for title, text in await run.io_bound(_news, events):
             host.get().notify(title, text)

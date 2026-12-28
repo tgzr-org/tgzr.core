@@ -39,7 +39,13 @@ class ShotSettings(BaseModel):
 
 
 shot_key = SettingsKeyRef[ShotSettings]("acme.shot")
-acme = Module(namespace="acme", version="1.0.0", publisher="platform", settings=[SettingsKey(shot_key, title="Shot")])
+bank_key = SettingsKeyRef[ShotSettings]("acme.bank")
+acme = Module(
+    namespace="acme",
+    version="1.0.0",
+    publisher="platform",
+    settings=[SettingsKey(shot_key, title="Shot"), SettingsKey(bank_key, title="Bank", levels="org")],
+)
 
 
 @pytest.fixture
@@ -221,6 +227,18 @@ async def test_naming_uses_its_hints_and_is_top_level_only(user: User, started, 
     # below the top level: read only, with a way to the top-level entity
     await user.open(f"{URL}/?entity={ids['T1']}&key=naming.scheme")
     await user.should_see(marker="se-goto-top", retries=60)
+
+
+async def test_a_key_of_the_whole_org_is_set_on_the_organization(user: User, started):
+    _rt, ids = started
+    await user.open(f"{URL}/?entity={ids['PX']}&key=acme.bank")
+    await user.should_see(marker="se-goto-org", retries=60)
+    await user.should_see("Bank is set on the organization only")
+    nodes = tree_nodes(user)
+    assert nodes[ids["PX"]]["dim"] and not nodes["org:self"].get("dim")
+    user.find(marker="se-goto-org").click()
+    await user.should_see(marker="se-set-fps", retries=60)
+    await user.should_not_see(marker="se-readonly")
 
 
 async def test_edit_settings_opens_the_page_on_the_entity(user: User, started):

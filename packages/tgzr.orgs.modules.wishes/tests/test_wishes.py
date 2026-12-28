@@ -9,13 +9,14 @@ import pytest
 import tgzr.orgs.modules.boosts.server as boosts_server
 import tgzr.orgs.modules.points.server as points_server
 import tgzr.orgs.modules.points_client.server as client_server
+import tgzr.orgs.modules.status.server as status_server
 import tgzr.orgs.modules.talky.server as talky_server
 import tgzr.orgs.modules.wishes.server as wishes_server
 from org_conftest import *  # noqa: F403 - the org fixtures (issuer...)
 from org_conftest import ISSUER, add_member
 from xorg_helpers import link, settle, start_org, user_subject, wait_until
 
-STUDIO = [talky_server.module, client_server.module, wishes_server.module]
+STUDIO = [status_server.module, talky_server.module, client_server.module, wishes_server.module]
 BANK = [points_server.module, boosts_server.module]
 
 
@@ -69,19 +70,39 @@ def choose(studio, bank) -> None:
     )
 
 
-def open_list(studio) -> str:
-    run(studio, "wishes.Wishlist.open", {"title": "Our wishes"}, sub=studio.admin)
-    found = wait_until(lambda: ask(studio, "wishes.board")["entity_id"], what="the wishlist's entity")
-    settle(studio)
+def open_list(studio, title="Our wishes", relation="contributor", subject="org:self#member") -> str:
+    """As the app does: an entity, and who may write in it."""
+    entity = {"type": "wishlist", "code": title.lower().replace(" ", "-"), "name": title}
+    found = run(studio, "entities.Entity.create", entity, sub=studio.admin)
+    run(
+        studio,
+        "access.Tuple.grant",
+        {"object": f"entity:{found}", "relation": relation, "subject": subject},
+        sub=studio.admin,
+    )
     return found
 
 
-def wish(studio, title="A QR code app", sub="ada", accept=True) -> str:
-    wid = run(studio, "wishes.Wish.propose", {"title": title, "body": "Please"}, sub=sub)
-    wait_until(lambda: ask(studio, "wishes.get", {"id": wid})["entity_id"], what="the wish's entity")
+def lists(studio, sub="ada") -> dict:
+    return {w["title"]: w for w in ask(studio, "wishes.wishlists", sub=sub)["lists"]}
+
+
+def wish(studio, title="A QR code app", sub="ada", accept=True, wishlist=None) -> str:
+    wishlist = wishlist or lists(studio, sub)["Our wishes"]["id"]
+    wid = run(studio, "wishes.Wish.propose", {"wishlist": wishlist, "title": title, "body": "Please"}, sub=sub)
+    wait_until(lambda: ask(studio, "wishes.get", {"id": wid}, sub=sub)["entity_id"], what="the wish's entity")
+    settle(studio)
     if accept:
-        run(studio, "wishes.Wish.set_status", {"status": "accepted"}, wid, sub=studio.admin)
+        give(studio, wid, "accepted")
     return wid
+
+
+def give(studio, wid, status, reason="", sub=None) -> None:
+    """A moderator's status, once the wish has it."""
+    who = sub or studio.admin
+    run(studio, "wishes.Wish.set_status", {"status": status, "reason": reason}, wid, sub=who)
+    wait_until(lambda: ask(studio, "wishes.get", {"id": wid}, sub=who)["status"] == status, what=status)
+    settle(studio)
 
 
 def trust(bank, amount, sub="ada") -> None:
@@ -142,17 +163,18 @@ def test_a_points_org_that_is_gone(world):
 
 def test_a_wish_from_idea_to_done(world):
     studio, bank = world["studio"], world["bank"]
-    body = refused(studio, "wishes.Wish.propose", {"title": "Too early", "body": ""})
-    assert body["reason"] == "no_wishlist"
-    refused(studio, "wishes.Wishlist.open", {})  # not an admin
-    assert ask(studio, "wishes.board", sub=studio.admin)["can_open"]
+    assert ask(studio, "wishes.wishlists") == {"lists": [], "can_create": False}
+    assert ask(studio, "wishes.wishlists", sub=studio.admin)["can_create"]
+    refused(studio, "entities.Entity.create", {"type": "wishlist", "code": "mine"})  # not an admin
     root = open_list(studio)
-    assert "already open" in refused(studio, "wishes.Wishlist.open", {}, sub=studio.admin)["detail"]
+    early = {"wishlist": "nowhere", "title": "Too early", "body": ""}
+    assert refused(studio, "wishes.Wish.propose", early, sub=studio.admin)["reason"] == "no_wishlist"
     choose(studio, bank)
 
     wid = wish(studio, "Weather / météo", accept=False)
     row = ask(studio, "wishes.get", {"id": wid})
     assert (row["status"], row["can_vote"], row["mine"], row["can_edit"]) == ("proposed", False, True, True)
+    assert (row["status_label"], row["waiting"], row["wishlist_title"]) == ("Proposed", True, "Our wishes")
     # Not accepted: no votes.
     body = refused(studio, "wishes.Vote.prepare", {"wish_id": wid, "amount": 10})
     assert body["reason"] == "voting_closed" and "accepted" in body["detail"]
@@ -160,7 +182,7 @@ def test_a_wish_from_idea_to_done(world):
     run(studio, "wishes.Wish.edit", {"title": "Weather app", "body": "With rain"}, wid)
     refused(studio, "wishes.Wish.edit", {"title": "Mine now", "body": ""}, wid, sub="ben")
     refused(studio, "wishes.Wish.set_status", {"status": "accepted"}, wid)
-    run(studio, "wishes.Wish.set_status", {"status": "accepted"}, wid, sub=studio.admin)
+    give(studio, wid, "accepted")
     refused(studio, "wishes.Wish.edit", {"title": "Something else", "body": ""}, wid)  # people upvote what they read
 
     # Upvoted by two people, twice by one.
@@ -180,17 +202,10 @@ def test_a_wish_from_idea_to_done(world):
     mine = [m["reference"] for m in ask(bank, "points.history")["moves"] if m["what"] == "spent"]
     assert ask(studio, "wishes.voted", {"votes": mine}) == dict.fromkeys(mine, {"wish_id": wid, "title": "Weather app"})
     assert ask(studio, "wishes.voted", {"votes": mine}, sub="ben") == {}
-    run(studio, "wishes.Wish.set_status", {"status": "in_progress"}, wid, sub=studio.admin)
+    give(studio, wid, "in_progress")
     assert ask(studio, "wishes.get", {"id": wid})["can_vote"]  # until it is over
 
-    # Its conversation is Talky's, on its entity, for every member once the admin lets them.
-    r = studio.command(
-        "access.Tuple.grant",
-        {"object": f"entity:{root}", "relation": "contributor", "subject": "org:self#member"},
-        sub=studio.admin,
-    )
-    assert r.status_code == 200, r.text
-    settle(studio)
+    # Its conversation is Talky's, on its entity, for those who may write in the wishlist.
     run(studio, "talky.Message.post", {"entity_id": row["entity_id"], "body": "Snow too?"}, sub="ben")
     [msg] = ask(studio, "talky.timeline", {"entity_id": row["entity_id"]})
     assert msg["body"] == "Snow too?"
@@ -201,9 +216,103 @@ def test_a_wish_from_idea_to_done(world):
     [named] = [e for e in ask(studio, "entities.children", {"parent_id": root}) if e["id"] == row["entity_id"]]
     assert (named["name"], named["code"]) == ("Weather app", f"weather-app-{wid[:4]}")  # both follow the title
 
-    run(studio, "wishes.Wish.set_status", {"status": "done"}, wid, sub=studio.admin)
+    assert named["status"] == "in_progress"  # and the status is the entity's
+    give(studio, wid, "done")
     assert refused(studio, "wishes.Vote.prepare", {"wish_id": wid, "amount": 10})["reason"] == "voting_closed"
     assert "why" in refused(studio, "wishes.Wish.set_status", {"status": "declined"}, wid, sub=studio.admin)["detail"]
+
+
+def test_the_status_is_the_entitys_and_each_list_may_have_its_own(world):
+    studio, bank = world["studio"], world["bank"]
+    first, second = open_list(studio), open_list(studio, "Tools")
+    choose(studio, bank)
+    wid = wish(studio)
+    entity = ask(studio, "wishes.get", {"id": wid})["entity_id"]
+
+    def on_entity(status):
+        run(studio, "entities.Entity.change_status", {"status": status}, entity, sub=studio.admin)
+        wait_until(lambda: ask(studio, "wishes.get", {"id": wid})["status"] == status, what=status)
+
+    [choices] = ask(studio, "status.choices", {"entity_ids": [entity]})
+    assert choices["scheme"] == "wishes" and len(choices["statuses"]) == 6
+    # Changed in another app: the wish follows, without the reason of the status it had.
+    give(studio, wid, "declined", "Not now")
+    assert ask(studio, "wishes.get", {"id": wid})["reason"] == "Not now"
+    on_entity("planned")
+    row = ask(studio, "wishes.get", {"id": wid})
+    assert (row["reason"], row["can_vote"], row["status_label"]) == ("", True, "Planned")
+    assert "not a status" in refused(
+        studio, "entities.Entity.change_status", {"status": "someday"}, entity, sub=studio.admin
+    )["detail"]  # fmt: skip
+    give(studio, wid, "accepted", "Good idea")  # the reason of a new one, then another reason for the same
+    run(studio, "wishes.Wish.set_status", {"status": "accepted", "reason": "Great"}, wid, sub=studio.admin)
+    wait_until(lambda: ask(studio, "wishes.get", {"id": wid})["reason"] == "Great", what="the new reason")
+
+    # Another wishlist with other statuses, and other rules: its settings.
+    def configure(key, values, at=second):
+        run(studio, "settings.Value.set", {"entity_id": at, "key": key, "values": values}, sub=studio.admin)
+
+    configure("status.scheme", {"by_type": {"wish": "basic"}})
+    configure("wishes.rules", {"min_vote": 50, "voting": ["todo"]})
+    refused(
+        studio,
+        "settings.Value.set",
+        {"entity_id": second, "key": "points_client.points_org", "values": {"url": bank.url}},
+        sub=studio.admin,
+    )  # the whole org has one points org
+    found = lists(studio)
+    assert [s["code"] for s in found["Tools"]["statuses"]] == ["todo", "in_progress", "done", "cancel"]
+    assert [s["code"] for s in found["Tools"]["statuses"] if s["votes"]] == ["todo"]
+    assert (found["Tools"]["min_vote"], found["Our wishes"]["min_vote"]) == (50, 10)
+    tool = wish(studio, "A better hammer", accept=False, wishlist=second)
+    row = ask(studio, "wishes.get", {"id": tool})
+    assert (row["status"], row["can_vote"], row["wishlist"], row["wishlist_title"]) == ("todo", True, second, "Tools")
+    assert "at least 50" in refused(studio, "wishes.Vote.prepare", {"wish_id": tool, "amount": 10})["detail"]
+    body = refused(studio, "wishes.Wish.set_status", {"status": "accepted"}, tool, sub=studio.admin)
+    assert "expected one of: todo" in body["detail"]
+    assert "why" in refused(studio, "wishes.Wish.set_status", {"status": "cancel"}, tool, sub=studio.admin)["detail"]
+
+    def titles(**params):
+        return [(r["title"], r["wishlist_title"]) for r in ask(studio, "wishes.list", params)]
+
+    assert titles(sort="new") == [("A better hammer", "Tools"), ("A QR code app", "Our wishes")]
+    assert titles(wishlist=second) == [("A better hammer", "Tools")]
+    assert titles(show="waiting") == [("A better hammer", "Tools")]
+    give(studio, tool, "done")
+    assert titles(show="open") == [("A QR code app", "Our wishes")]
+    # Merging stays in a list; a wish moves to another one like any entity.
+    assert "another wishlist" in refused(studio, "wishes.Wish.merge", {"into": wid}, tool, sub=studio.admin)["detail"]
+    run(studio, "entities.Entity.move", {"parent_id": first}, row["entity_id"], sub=studio.admin)
+    assert ask(studio, "wishes.get", {"id": tool})["wishlist_title"] == "Our wishes"
+    run(studio, "entities.Entity.archive", {}, entity, sub=studio.admin)
+    assert ("A QR code app", "Our wishes") not in titles()
+    assert refused(studio, "wishes.Vote.prepare", {"wish_id": wid, "amount": 10})["reason"] == "voting_closed"
+
+
+def test_a_list_for_some_with_its_own_moderators(world):
+    studio, bank = world["studio"], world["bank"]
+    choose(studio, bank)
+    open_list(studio)
+    private = open_list(studio, "The team", subject=user_subject("ben"), relation="editor")
+    assert set(lists(studio)) == {"Our wishes"} and set(lists(studio, "ben")) == {"Our wishes", "The team"}
+    found = lists(studio, "ben")
+    assert found["The team"]["moderator"] and not found["Our wishes"]["moderator"]
+    refused(studio, "wishes.Wish.propose", {"wishlist": private, "title": "Let me in", "body": ""})
+    wid = wish(studio, "A quiet room", "ben", accept=False, wishlist=private)
+    assert ask(studio, "org.attention", sub="ben")["by_module"]["wishes"] == 1
+    for query, params in (("wishes.get", {"id": wid}), ("wishes.votes", {"wish_id": wid})):
+        assert studio.query(query, params, sub="ada").status_code == 404
+    assert ask(studio, "wishes.list") == [] and len(ask(studio, "wishes.list", {"moderated": True}, sub="ben")) == 1
+    give(studio, wid, "accepted", sub="ben")
+    assert "does not exist" in refused(studio, "wishes.Vote.prepare", {"wish_id": wid, "amount": 10})["detail"]
+    public = wish(studio, "A louder one", accept=False)
+    refused(studio, "wishes.Wish.set_status", {"status": "accepted"}, public, sub="ben")
+    # A wish entity made by hand is nobody's wish: the rest goes on.
+    made = {"type": "wish", "code": "by-hand", "parent_id": private}
+    by_hand = run(studio, "entities.Entity.create", made, sub="ben")
+    run(studio, "entities.Entity.change_status", {"status": "done"}, by_hand, sub="ben")
+    give(studio, wid, "planned", sub="ben")
+    assert [w["title"] for w in ask(studio, "wishes.list", {"wishlist": private}, sub="ben")] == ["A quiet room"]
 
 
 def test_entity_codes():
@@ -270,21 +379,21 @@ def test_moderators_and_lists(world):
     open_list(studio), choose(studio, bank)
     first = wish(studio, "QR codes", accept=False)
     second = wish(studio, "Bill split", "ben", accept=False)
-    assert not ask(studio, "wishes.board", sub="ben")["moderator"]
+    board = lambda: lists(studio, "ben")["Our wishes"]  # noqa: E731
+    assert not board()["moderator"]
     studio.run(
         "access.Tuple", "grant", {"object": "org:self", "relation": "wishes:moderator", "subject": user_subject("ben")}
     )
     settle(studio)
-    wait_until(lambda: ask(studio, "wishes.board", sub="ben")["moderator"], what="ben as a moderator")
-    board = ask(studio, "wishes.board", sub="ben")
-    assert board["moderator"] and not board["can_open"] and board["proposed"] == 2
+    wait_until(lambda: board()["moderator"], what="ben as a moderator")
+    assert board()["waiting"] == 2 and not ask(studio, "wishes.wishlists", sub="ben")["can_create"]
     asked = ask(studio, "org.attention", sub="ben")
     assert asked["by_module"]["wishes"] == 2
     assert asked["details"]["wishes"] == {
         "count": 2, "text": "2 new wishes to accept or decline", "page": "/moderation"
     }  # fmt: skip
     assert ask(studio, "org.attention")["by_module"]["wishes"] == 0
-    run(studio, "wishes.Wish.set_status", {"status": "accepted"}, first, sub="ben")
+    give(studio, first, "accepted", sub="ben")
     trust(bank, 10), upvote(studio, bank, first, 10)
 
     def titles(**params):

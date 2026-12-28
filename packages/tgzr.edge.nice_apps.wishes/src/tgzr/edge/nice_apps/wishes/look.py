@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from nicegui import ui
@@ -12,29 +12,48 @@ from tgzr.libs.nice.controls.person_avatar import person_avatar
 from tgzr.orgs.contract.builtins import avatar
 from tgzr.orgs.modules.wishes import contract
 
-COLORS = {
-    "proposed": "grey",
-    "accepted": "info",
-    "planned": "secondary",
-    "in_progress": "warning",
-    "done": "positive",
-    "declined": "negative",
-}
+
+def _hex(color: str) -> bool:
+    return color.startswith("#")
 
 
-def status_chip(status: str) -> ui.badge:
-    return ui.badge(contract.STATUSES.get(status, status), color=COLORS.get(status, "grey"), outline=True)
+def status_chip(wish: contract.WishRow) -> ui.badge:
+    """Its status, in the color it has in its wishlist's scheme."""
+    color = wish.status_color
+    chip = ui.badge(wish.status_label or "New", color=None if _hex(color) else color, outline=True)
+    return chip.style(f"color: {color}") if _hex(color) else chip
+
+
+def merged_statuses(lists: Iterable[contract.Wishlist]) -> list[contract.WishStatus]:
+    """The statuses of several wishlists, each code once."""
+    found: dict[str, contract.WishStatus] = {}
+    for w in lists:
+        for s in w.statuses:
+            found.setdefault(s.code, s)
+    return list(found.values())
 
 
 def status_select(
-    options: dict[str, str], value: str, on_change: Callable[[Any], Any] | None = None, *, label: str | None = None
+    statuses: Iterable[contract.WishStatus],
+    value: str,
+    on_change: Callable[[Any], Any] | None = None,
+    *,
+    label: str | None = None,
+    before: dict[str, str] | None = None,
+    after: dict[str, str] | None = None,
 ) -> ui.select:
-    """A list to choose a status from, each in its color; other choices ("All") stay plain."""
+    """A list to choose a status from, each in its color; the choices around them ("All") stay plain."""
+    statuses = list(statuses)
+    options = {**(before or {}), **{s.code: s.label for s in statuses}, **(after or {})}
+    if value not in options:  # its scheme changed since
+        options = {value: value or "New", **options}
     select = ui.select(options, value=value, label=label, on_change=on_change)
-    colors = json.dumps({contract.STATUSES[s]: c for s, c in COLORS.items()}).replace('"', "'")
+    colors = json.dumps({s.label: s.color for s in statuses}).replace("'", "\\u0027").replace('"', "'")
+    color = f"({colors})[props.opt.label]"
     one = (
-        f'<q-badge v-if="({colors})[props.opt.label]" outline :color="({colors})[props.opt.label]"'
-        ' :label="props.opt.label" /><span v-else>{{ props.opt.label }}</span>'
+        f'<q-badge v-if="{color}" outline :color="{color}[0] === \'#\' ? undefined : {color}"'
+        f' :style="{color}[0] === \'#\' ? {{color: {color}}} : {{}}" :label="props.opt.label" />'
+        "<span v-else>{{ props.opt.label }}</span>"
     )
     select.add_slot(
         "option", f'<q-item v-bind="props.itemProps"><q-item-section><div>{one}</div></q-item-section></q-item>'

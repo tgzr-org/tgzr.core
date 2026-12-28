@@ -1,7 +1,9 @@
 {
   "additionalProperties": false,
+  "description": "The wish's entity has another status: asked here, or changed on the entity itself.",
   "properties": {
     "by": {
+      "default": "",
       "title": "By",
       "type": "string"
     },
@@ -16,8 +18,7 @@
     }
   },
   "required": [
-    "status",
-    "by"
+    "status"
   ],
   "title": "WishStatusChanged",
   "type": "object",

@@ -707,7 +707,9 @@ def _close(ticket_id: str) -> None:
 Errors are `tgzr.orgs.contract.ProblemError` (`session.q` / `session.c` turn
 them into the client's `NotSignedIn`, `NotAMember`, `OrgUnavailable` and
 `QueryFailed`). Who the user is: `session.groups()` and `session.relations()` (their
-relations on `org:self`, client API 4.0; there are no roles). The org checks every
+relations on `org:self`, client API 4.0; there are no roles). They choose what everyone sees
+them as in this org in the user card (`session.set_display_name(name)`): show the names the org
+gives (`org.lookup`), never the sign-in's. The org checks every
 call's permission: show a clear message when it refuses one, and do not hide
 the UI based on guesses about permissions.
 

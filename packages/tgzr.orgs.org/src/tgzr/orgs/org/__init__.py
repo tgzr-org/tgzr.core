@@ -19,7 +19,8 @@ from ._version import __version__ as __version__  # written by hatch-vcs from th
 # (Module(org_relations=[OrgRelationRef(...)])), the environment hooks removed.
 # 3.1 (V3-D89): Module(entity_types=...) and ReactionCtx.dispatch_entity; statements signed for
 # other orgs (ModuleContext.sign_statement, verify_statement), linked_orgs, org_modules, org_url;
-# member_actors, actor_names.
+# member_actors, actor_names, actor_members; Attention; SettingsKey(levels="org");
+# contributions("other.point").
 MODULE_API_VERSION = "3.1"
 
 # Version of the contract org clients (NiceApps) are written against: checked

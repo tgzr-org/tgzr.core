@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "A moderator gives the wish a status: its entity gets it next.",
+  "properties": {
+    "by": {
+      "title": "By",
+      "type": "string"
+    },
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "by"
+  ],
+  "title": "WishStatusAsked",
+  "type": "object",
+  "x-tgzr-event-type": "wishes.Wish.StatusAsked",
+  "x-tgzr-schema-version": 1
+}

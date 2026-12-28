@@ -43,6 +43,8 @@ __all__ = [
     "MembersParams",
     "RefreshProfile",
     "RequestModuleChange",
+    "SetDisplayName",
+    "set_display_name",
     "activate_member",
     "complete_module_change",
     "invite_member",
@@ -93,10 +95,21 @@ class RefreshProfile(BaseModel):
     email: str = Field(min_length=3, max_length=320)
 
 
+class SetDisplayName(BaseModel):
+    name: str = Field(max_length=60, description="What everyone sees in this org; empty: the sign-in's name")
+
+    @field_validator("name")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        return " ".join("".join(c if c.isprintable() else " " for c in value).split())
+
+
 class MemberRow(BaseModel):
     id: str
     email: str | None
-    name: str | None
+    name: str | None  # what everyone sees
+    account_name: str | None = None  # the sign-in's
+    named: bool = False  # the member chose a display name
     issuer: str | None
     subject: str | None
     groups: list[str]  # the groups of the invitation (written as memberships at activation)
@@ -114,6 +127,7 @@ reactivate_member = CommandRef[NoPayload]("org.Member.reactivate")
 remove_member = CommandRef[NoPayload]("org.Member.remove")
 activate_member = CommandRef[ActivateMember]("org.Member.activate")  # the org itself only
 refresh_profile = CommandRef[RefreshProfile]("org.Member.refresh_profile")  # the org itself only
+set_display_name = CommandRef[SetDisplayName]("org.Member.set_display_name")  # the member themselves only
 list_members = QueryRef[MembersParams, list[MemberRow]]("org.members")
 
 

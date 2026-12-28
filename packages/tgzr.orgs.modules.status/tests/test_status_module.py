@@ -24,13 +24,20 @@ REVIEW = SchemeProvider(
     ),
 )
 
+TICKETS = SchemeProvider(
+    "tickets",
+    "Tickets",
+    (StatusDef(code="open", label="Open", color="blue", meaning="in_progress"),),
+    default_for=("ticket",),
+)
+
 extra = Module(
     namespace="status_review",
     version="1.0.0",
     publisher="platform",
     org_api=">=3,<4",
     requires=("status",),
-    contributes={"status.schemes": [REVIEW]},
+    contributes={"status.schemes": [REVIEW, TICKETS]},
 )
 
 
@@ -99,6 +106,21 @@ def test_statuses_follow_the_scheme_of_the_entity_type_where_it_is(org):
     assert scheme_key.name == "status.scheme"
 
 
+def test_a_module_brings_the_scheme_of_its_own_types(org):
+    px, _py = _tree(org)
+    org.commands.execute(
+        A, "entities.EntityType", "define", {"name": "ticket", "title": "Ticket", "allowed_parents": ["project"]}
+    )
+    org.catch_up()
+    ticket = _make(org, "ticket", "T1", px, status="open")
+    with pytest.raises(CommandRejected, match="scheme Tickets"):
+        _status(org, ticket, "done")
+    [row] = org.queries.run(A, "status", "choices", {"entity_ids": [ticket]})
+    assert (row.scheme, [s.code for s in row.statuses]) == ("tickets", ["open"])
+    _set(org, px, {"ticket": "basic"})  # chosen: this one instead
+    _status(org, ticket, "done")
+
+
 def test_a_scheme_must_be_installed(org):
     px, _py = _tree(org)
     with pytest.raises(CommandRejected, match="install the org module providing it"):
@@ -118,7 +140,7 @@ def test_members_read_the_schemes_and_their_choices(org, issuer):
     org.catch_up()
 
     rows = org.queries.run(ben, "status", "schemes", {})
-    assert [r.name for r in rows] == ["basic", "production", "review"]
+    assert [r.name for r in rows] == ["basic", "production", "review", "tickets"]
     assert schemes.name == "status.schemes"
 
     found = org.queries.run(ben, "status", "choices", {"entity_ids": [b, a, px, "missing"]})

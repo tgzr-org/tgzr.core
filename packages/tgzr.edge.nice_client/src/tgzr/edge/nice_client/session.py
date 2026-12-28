@@ -28,6 +28,7 @@ from typing import Any, TypeVar
 import httpx
 from tgzr.orgs.connect import OrgSession, TokenSource
 from tgzr.orgs.contract import ProblemError
+from tgzr.orgs.contract.builtins import org as org_contract
 
 __all__ = [
     "ClientSession",
@@ -195,6 +196,16 @@ class ClientSession(OrgSession):
 
     def profile(self) -> Profile:
         return Profile.from_me(self.me_cached())
+
+    def set_display_name(self, name: str) -> None:
+        """What everyone sees the user as in this org (V3-D89); empty: their sign-in's name."""
+        me = self.me_cached()
+        if not me.get("member"):
+            raise QueryFailed("only the members of the org have a name in it")
+        done = self.c(org_contract.set_display_name, {"name": name}, aggregate_id=me["member"])
+        # `/me` does not wait for the change: a query does.
+        self.q(org_contract.lookup, {"ids": [f"member:{me['member']}"]}, min_position=done.position)
+        me.update(self.call(self.me))  # in place: it is the same sign-in
 
     def subject(self) -> str:
         return str(self.me_cached().get("subject", ""))

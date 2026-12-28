@@ -647,6 +647,8 @@ async def entities_page() -> None:
         for name, key in sorted(keys.items()):
             if key.levels == "top_level" and below_top_level:
                 continue  # set on the org root and top-level entities only
+            if key.levels == "org" and level:
+                continue  # one value for the whole org
             params = {"entity_id": level, "key": name}
             try:
                 eff = await run.io_bound(n.queries.run, p, "settings", "effective", params, head)

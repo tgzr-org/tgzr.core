@@ -56,6 +56,7 @@ SAMPLE_PAYLOADS = {
     ("org.Member", "remove"): {},
     ("org.Member", "activate"): {"issuer": "https://issuer.test", "subject": "x", "name": "x", "email": "x@x.io"},
     ("org.Member", "refresh_profile"): {"name": "x", "email": "x@x.io"},
+    ("org.Member", "set_display_name"): {"name": "x"},
     ("org.Membership", "set_policy"): {"open": False},
     ("org.Log", "start"): {"format": 1, "version": "0.400"},
     ("user_documents.Document", "create"): {"app": "x", "name": "x", "content": {}},
@@ -152,9 +153,10 @@ def all_routes(org):
     counts = {
         kind: sum(label.startswith(kind + " ") for label, _, _ in routes) for kind in ("command", "query", "page")
     }
-    assert counts == {"command": 65, "query": 37, "page": 1}  # update when modules change
+    assert counts == {"command": 66, "query": 37, "page": 1}  # update when modules change
     assert [label for label, _, open_ in routes if open_] == [
         "command avatar.Avatar.set_picture",  # each member sets their own picture (V3-D81)
+        "command org.Member.set_display_name",  # only one's own (V3-D89)
         "command settings.Value.set",  # settings:write is checked on each level's object (V3-D49)
         "command settings.Value.unset",
         "command terms.Agreement.agree",  # each member agrees for themselves (V3-D78)

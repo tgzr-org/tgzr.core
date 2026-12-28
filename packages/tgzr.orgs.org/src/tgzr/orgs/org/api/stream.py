@@ -37,6 +37,7 @@ from tgzr.orgs.contract import ProblemCode, ProblemError
 from tgzr.orgs.eventstore import EventFilter, StoredEvent
 from tgzr.orgs.org.api.access import read_scope, split_csv
 from tgzr.orgs.org.auth import AuthError, Forbidden, Principal
+from tgzr.orgs.org.members import MemberRecord
 
 CHECKPOINT_EVERY = 15.0  # seconds between keep-alive checkpoints while idle
 RECHECK_EVERY = 30.0  # re-authenticate the token this often
@@ -95,6 +96,9 @@ def add_stream_route(app: FastAPI, org: Any, authenticate: Any) -> None:
         expires = float(principal.claims.get("exp", 0)) or None
         scope = read_scope(org, principal, requested)
 
+        def member_of(p: Principal) -> MemberRecord | None:
+            return org.member_book.by_identity(p.issuer, p.subject) if p.kind == "user" else None
+
         async def frames() -> AsyncIterator[str]:
             global _connections
             _connections += 1
@@ -104,7 +108,7 @@ def add_stream_route(app: FastAPI, org: Any, authenticate: Any) -> None:
             p = principal
             current = scope
             links_epoch = org.link_book.epoch
-            members_epoch = org.member_book.changes()
+            member = member_of(p)
             try:
                 yield f": stream from {position}\n\n"
                 while True:
@@ -113,12 +117,12 @@ def add_stream_route(app: FastAPI, org: Any, authenticate: Any) -> None:
                     if expires is not None and time.time() >= expires:
                         yield "event: tgzr.token_expired\ndata: {}\n\n"
                         return
-                    # A link change (a revocation) or a member change (a removal, a suspension)
+                    # A link change (a revocation) or a change of this member (a removal, a suspension)
                     # re-checks at once; anything else at least every RECHECK_EVERY seconds.
-                    members_now = org.member_book.changes()
-                    relinked = org.link_book.epoch != links_epoch or members_now != members_epoch
+                    member_now = member_of(p)
+                    relinked = org.link_book.epoch != links_epoch or member_now != member
                     if (relinked or time.monotonic() - last_check >= RECHECK_EVERY) and token:
-                        links_epoch, members_epoch = org.link_book.epoch, members_now
+                        links_epoch, member = org.link_book.epoch, member_now
                         try:
                             p = await anyio.to_thread.run_sync(org.authenticator.authenticate, token)
                         except (AuthError, Forbidden):

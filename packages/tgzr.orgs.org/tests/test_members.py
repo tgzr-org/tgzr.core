@@ -270,7 +270,7 @@ def test_authenticator_without_membership_store(org_settings, issuer):
 
 def _row(org, mid):
     sync_members(org)
-    rec = next(r for r in org.member_book._by_identity.values() if r.id == mid)
+    [rec] = org.member_book.by_ids([mid])
     return rec.name, rec.email
 
 
@@ -354,6 +354,120 @@ def test_only_the_org_refreshes_a_profile(client, org, issuer):
         headers=bearer(issuer.token()),
     )
     assert r.status_code == 400 and "only the org refreshes" in r.text
+
+
+# -- the display name, chosen by the member (V3-D89) --------------------------------------------
+
+
+def names(org, *ids):
+    return org.commands.module_context("org").member_names(ids)
+
+
+def test_a_member_chooses_their_display_name(client, org, issuer):
+    bob, alice = add_member(org, "bob", "reader"), org.member_book.by_identity(ISSUER, "alice").id
+    tok = issuer.token(sub="bob", extra={"name": "bob"})
+
+    def choose(name, member=bob):
+        r = post_path(client, cmd(member, "set_display_name"), json={"name": name}, headers=bearer(tok))
+        sync_members(org)
+        return r
+
+    assert choose("  Bob\nthe  Builder ").status_code == 200
+    shown = me(client, tok).json()
+    assert (shown["name"], shown["display_name"], shown["member"]) == ("Bob the Builder", "Bob the Builder", bob)
+    assert names(org, bob) == {bob: "Bob the Builder"}
+    found = client.get("/queries/org/lookup", params={"text": "builder"}, headers=bearer(issuer.token())).json()
+    assert [r["id"] for r in found] == [f"member:{bob}"]
+    rows = {m["id"]: m for m in client.get("/queries/org/members", headers=bearer(issuer.token())).json()}
+    assert (rows[bob]["name"], rows[bob]["account_name"], rows[bob]["named"]) == ("Bob the Builder", "bob", True)
+    # The sign-in's name changes behind it, and comes back when the choice is taken away.
+    _fresh(org)
+    me(client, issuer.token(sub="bob", extra={"name": "Robert"}))
+    sync_members(org)
+    assert names(org, bob) == {bob: "Bob the Builder"}
+    assert org.member_book.by_ids([bob])[0].account_name == "Robert"
+    _fresh(org)
+    me(client, issuer.token(sub="bob", extra={"name": "Robert"}))
+    assert len(events(org, "org.Member.ProfileRefreshed")) == 1  # nothing new: nothing recorded
+    assert choose("").status_code == 200 and names(org, bob) == {bob: "Robert"}
+    # Nobody else's, not even an admin's.
+    assert choose("Alice in chains", member=alice).status_code == 400
+    r = post_path(client, cmd(bob, "set_display_name"), json={"name": "Bobby"}, headers=bearer(issuer.token()))
+    assert r.status_code == 400 and "themselves" in r.text
+    # A rebuild gives the same names, and an erased member has none.
+    choose("Builder")
+    org.projections.get("org.members").rebuild()
+    assert names(org, bob) == {bob: "Builder"}
+    org.erase_subject(bob)
+    sync_members(org)
+    [rec] = org.member_book.by_ids([bob])
+    assert (rec.name, rec.account_name, rec.email) == (None, None, None)
+
+
+# -- the member book: one member at a time ---------------------------------------------------------
+
+
+def test_the_book_reads_only_who_calls_and_only_again_when_they_change(client, org, issuer):
+    from sqlalchemy import event as sa_event
+
+    ids = {sub: add_member(org, sub, "reader") for sub in ("bob", "carol", "dave")}
+    sync_members(org)
+    book, reads = org.member_book, []
+
+    def saw(_conn, _cursor, statement, params, *_):
+        if "FROM org_members" in statement:
+            reads.append(params)
+
+    sa_event.listen(org.read_engine, "before_cursor_execute", saw)
+    try:
+        for _ in range(3):
+            assert book.by_identity(ISSUER, "bob").id == ids["bob"]
+            assert book.by_identity(ISSUER, "carol").id == ids["carol"]
+        assert len(reads) == 2
+        reads.clear()
+        # Other things happen in the org, and to another member: nothing to read again.
+        org.commands.execute(SYSTEM, "org.Member", "suspend", {}, ids["dave"])
+        invite(client, issuer, "erin@test.example", "reader")
+        sync_members(org)
+        reads.clear()
+        assert book.by_identity(ISSUER, "bob").state == "active" and reads == []
+        org.commands.execute(SYSTEM, "org.Member", "suspend", {}, ids["bob"])
+        sync_members(org)
+        assert book.by_identity(ISSUER, "bob").state == "suspended" and len(reads) == 1
+        assert book.by_identity(ISSUER, "carol").state == "active" and len(reads) == 1
+    finally:
+        sa_event.remove(org.read_engine, "before_cursor_execute", saw)
+    assert book.by_identity(ISSUER, "nobody") is None and book.by_ids([]) == []
+
+
+def test_the_book_keeps_who_it_knows_during_a_rebuild(org):
+    from sqlalchemy import delete, update
+    from tgzr.orgs.eventstore.schema import followers
+    from tgzr.orgs.org.members import org_members
+
+    add_member(org, "bob", "reader"), sync_members(org)
+    book = org.member_book
+    book.FRESH = 0.0  # read again each time
+    assert book.by_identity(ISSUER, "bob") is not None
+    org.followers.stop()
+    with org.engine.begin() as conn:  # a rebuild that has just started
+        conn.execute(update(followers).where(followers.c.name == "org.members").values(position=0))
+        conn.execute(delete(org_members))
+    book.refresh()
+    assert book.by_identity(ISSUER, "bob").state == "active"
+
+
+def test_who_holds_an_email_when_the_projection_is_behind(org):
+    bob = add_member(org, "bob", "reader", email="bob@test.example")
+    sync_members(org)
+    book, read = org.member_book, org.store.read
+    assert book.holder_of("Bob@Test.example", read) == bob
+    org.followers.stop()
+    org.commands.execute(SYSTEM, "org.Member", "remove", {}, bob)
+    assert book.by_email("bob@test.example").state == "active"  # the table does not know yet
+    assert book.holder_of("bob@test.example", read) is None
+    again = org.commands.execute(SYSTEM, "org.Member", "invite", {"email": "bob@test.example", "groups": []})
+    assert book.holder_of("bob@test.example", read) == again.aggregate_id
 
 
 # -- open membership (V3-D38) -------------------------------------------------------------------

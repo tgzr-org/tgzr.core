@@ -72,10 +72,10 @@ module = Module(
         SettingsKey(
             contract.rules_key,
             title="Boosts and trust",
-            description="How boosts are earned and what they are worth (read on the org root only)",
+            description="How boosts are earned and what they are worth",
             read="boosts:read",
             write="boosts:configure",
-            levels="top_level",
+            levels="org",
         )
     ],
     contributes={

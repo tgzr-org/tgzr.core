@@ -7,8 +7,8 @@ modules, each status with a code, a label, a color and a meaning, and the settin
     rows = session.query(contract.choices, {"entity_ids": ids})   # list[EntityChoices]
     schemes = session.query(contract.schemes)                 # list[SchemeInfo]
 
-The rule, checked by the org on create and ``change_status``: a type without a scheme takes
-any status; with one, ``""`` (none yet) or one of the scheme's statuses.
+The rule, checked by the org on create and ``change_status``: a type without a scheme (chosen, or
+brought by its module) takes any status; with one, ``""`` (none yet) or one of the scheme's statuses.
 """
 
 from __future__ import annotations

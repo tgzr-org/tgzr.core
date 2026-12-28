@@ -34,7 +34,7 @@ SERVICES_MANAGER = OrgRelationRef(
 # The schema version of this module's projection, not the package version.
 module = Module(
     namespace="org",
-    version="1.1.0",
+    version="1.2.0",
     publisher="tgzr.orgs.org",
     description="Org members, services, join policy and module changes (built in)",
     org_relations=[MEMBERS_MANAGER, SERVICES_MANAGER],

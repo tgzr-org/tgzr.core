@@ -86,7 +86,7 @@ class KeyRow(BaseModel):
     schema_: dict[str, Any] = Field(alias="schema")
     read: str
     write: str
-    levels: str = "all"  # or "top_level": the org root and its direct children (any type) only
+    levels: str = "all"  # or "top_level": the org root and its direct children (any type) only; "org": the root
 
     model_config = {"populate_by_name": True}
 

@@ -1,7 +1,7 @@
 [project]
 name = "tgzr.orgs.modules.wishes"
 dynamic = ["version"]
-description = "First-party tgzr.orgs.org module. Wishes: the org's wishlist, ranked by the trust members spend on it"
+description = "First-party tgzr.orgs.org module. Wishes: the org's wishlists, ranked by the trust members spend on it"
 readme = "README.md"
 requires-python = ">=3.10"  # the contract runs inside native apps too (V3-D61); [org] needs 3.12
 license-files = ["LICENSE"]
@@ -9,7 +9,7 @@ license-files = ["LICENSE"]
 dependencies = ["tgzr.orgs.contract", "tgzr.orgs.modules.points_client"]
 
 [project.optional-dependencies]
-org = ["tgzr.orgs.org", "tgzr.orgs.modules.points_client[org]", "tgzr.orgs.modules.talky[org]"]
+org = ["tgzr.orgs.org", "tgzr.orgs.modules.points_client[org]", "tgzr.orgs.modules.status[org]", "tgzr.orgs.modules.talky[org]"]
 
 [project.urls]
 Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.orgs.modules.wishes/README.md"

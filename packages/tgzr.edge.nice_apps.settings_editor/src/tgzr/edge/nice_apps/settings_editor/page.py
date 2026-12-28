@@ -57,7 +57,7 @@ COMPARE_LIMIT = 1000
 VIEWS: dict[str, str] = {"form": "Form", "cascade": "Cascade", "compare": "Compare"}
 
 # The tree's header: the code, a badge counting the fields set there, a dot for levels below
-# that set some (on a collapsed node), dimmed where a top_level key cannot be set.
+# that set some (on a collapsed node), dimmed where the key cannot be set (its ``levels``).
 TREE_HEADER = """
 <div class="row items-center no-wrap q-gutter-x-xs" :class="props.node.dim ? 'opacity-40' : ''">
   <span>{{ props.node.label }}</span>
@@ -286,11 +286,11 @@ class SettingsPage:
             if r.level != ROOT:
                 below.update(r.ancestors)
                 below.add(ROOT)
-        top_only = self.key in self.keys and self.key_row.levels == "top_level"
+        levels = self.key_row.levels if self.key in self.keys else "all"
         for node_id, node in self.nodes.items():
             node["here"] = here.get(node_id, 0)
             node["below"] = node_id in below
-            node["dim"] = top_only and node_id != ROOT and not node.get("top")
+            node["dim"] = node_id != ROOT and (levels == "org" or (levels == "top_level" and not node.get("top")))
         self._push_tree()
 
     async def _refresh_marks(self, at: int | None = None) -> None:
@@ -560,6 +560,8 @@ class SettingsPage:
         self.writable = (bool(check.allowed), str(check.reason))
         if self.key_row.levels == "top_level" and len(self.chain) > 1:
             self.writable = (False, f"{self.key_row.title} is set on the organization or a top-level entity only")
+        if self.key_row.levels == "org" and self.level:
+            self.writable = (False, f"{self.key_row.title} is set on the organization only")
         self.hint_rows = {}
         for query in dict.fromkeys(q for info in self.fields for q in info.queries()):
             try:
@@ -624,6 +626,10 @@ class SettingsPage:
                     top = self.chain[0]
                     ui.button(f"Set on {top.code}", on_click=partial(self.select, top.id)).props("flat dense").mark(
                         "se-goto-top"
+                    )
+                if self.key_row.levels == "org" and self.level:
+                    ui.button("Set on the organization", on_click=partial(self.select, None)).props("flat dense").mark(
+                        "se-goto-org"
                     )
         if self.effective is not None:
             for ig in self.effective.ignored:

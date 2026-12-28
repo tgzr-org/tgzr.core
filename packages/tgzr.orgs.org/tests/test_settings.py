@@ -78,6 +78,7 @@ acme = Module(
         SettingsKey(tracker_key, title="Tracker", write="acme:configure"),
         SettingsKey(tools_key, title="Tools"),
         SettingsKey(layout_key, title="Layout", levels="top_level", check=check_layout),
+        SettingsKey(SettingsKeyRef[LayoutSettings]("acme.bank"), title="Bank", levels="org"),
     ],
 )
 
@@ -333,6 +334,14 @@ def test_a_top_level_only_key_and_its_check(tree):
     assert tree.effective(A, tree.sh030, key="acme.layout").values["scheme"] == "fancy"
     keys = {k.name: k for k in tree.org.queries.run(A, "settings", "keys", {})}
     assert keys["acme.layout"].levels == "top_level" and keys["acme.shot"].levels == "all"
+
+
+def test_an_org_only_key(tree):
+    tree.set(A, None, {"scheme": "fancy"}, key="acme.bank")
+    for entity in (tree.px, tree.ep03):
+        with pytest.raises(CommandRejected, match="organization"):
+            tree.set(A, entity, {"scheme": "fancy"}, key="acme.bank")
+    assert tree.effective(A, tree.sh030, key="acme.bank").values["scheme"] == "fancy"  # read anywhere
 
 
 def test_levels_must_be_known():

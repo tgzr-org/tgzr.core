@@ -13,6 +13,7 @@ authentication uses it.
 * ``activate`` and ``refresh_profile`` are refused to anyone but the org
   itself: the first sign-in binds the member, and later sign-ins keep the
   name and the (verified) email in step with the identity provider.
+* ``set_display_name`` (V3-D89): what a member is called in this org, chosen by themselves.
 * Emails and names are personal data (data subject: the member).
 * ``org.Membership`` (one stream): the open-membership policy (V3-D38). With it
   open, a person of the org's issuer who has no invitation becomes a member at
@@ -37,6 +38,7 @@ from tgzr.orgs.contract.builtins.org import (
     MembershipPolicyRow,
     MembersParams,
     RefreshProfile,
+    SetDisplayName,
     SetMembershipPolicy,
 )
 from tgzr.orgs.eventstore import AggregateNotFound
@@ -49,7 +51,9 @@ from tgzr.orgs.org.members import (
     PERM_MEMBERS_READ,
     group_member_ids,
     members_md,
+    members_query,
     normalize_email,
+    org_member_names,
     org_members,
 )
 from tgzr.orgs.org.modules import (
@@ -91,6 +95,13 @@ class Member(OrgAggregate):
         name: str
         email: str
 
+    class DisplayNameChosen(OrgAggregate.Event):
+        """What the member is called in this org; empty: their sign-in's name again."""
+
+        TOPIC = "org.Member.DisplayNameChosen"
+        PERSONAL_FIELDS = ("name",)
+        name: str
+
     class Suspended(OrgAggregate.Event):
         TOPIC = "org.Member.Suspended"
 
@@ -107,7 +118,8 @@ class Member(OrgAggregate):
         self.state = "invited"
         self.issuer: str | None = None
         self.subject: str | None = None
-        self.name: str | None = None
+        self.name: str | None = None  # the sign-in's
+        self.display_name = ""
 
     @event(Activated)
     def _activate(self, issuer: str, subject: str, name: str, email: str) -> None:
@@ -117,6 +129,10 @@ class Member(OrgAggregate):
     @event(ProfileRefreshed)
     def _refresh_profile(self, name: str, email: str) -> None:
         self.name, self.email = name, email
+
+    @event(DisplayNameChosen)
+    def _choose_display_name(self, name: str) -> None:
+        self.display_name = name
 
     @event(Suspended)
     def _suspend(self) -> None:
@@ -207,21 +223,9 @@ def _not_removed(member: Member) -> None:
         raise CommandRejected("this member was removed: invite them again")
 
 
-def live_emails(ctx: CommandCtx) -> dict[str, str]:
-    """Email -> member id of the members not removed, read from the log
-    (the projection may lag, or not run at all, e.g. in the CLI)."""
-    topics = {Member.Invited.TOPIC, Member.ProfileRefreshed.TOPIC, Member.Removed.TOPIC}
-    flt = EventFilter(event_types=frozenset(topics))
-    emails: dict[str, str] = {}
-    after = 0
-    while batch := ctx.module.read_events(after=after, limit=500, filter=flt):
-        for ev in batch:
-            if ev.event_type == Member.Removed.TOPIC:
-                emails.pop(ev.stream_id, None)
-            elif ev.data.get("email"):  # None once erased
-                emails[ev.stream_id] = ev.data["email"]
-        after = batch[-1].position
-    return {e: mid for mid, e in emails.items()}
+def _holder(ctx: CommandCtx, email: str) -> str | None:
+    """Who has this email already, or is invited with it."""
+    return ctx.module.org.member_book.holder_of(email, ctx.module.read_events)
 
 
 @module.command(contract.invite_member, aggregate=Member, permission=PERM_MEMBERS_ADMIN)
@@ -231,7 +235,7 @@ def invite(ctx: CommandCtx, payload: InviteMember) -> Member:
     if not EMAIL_RE.match(email):
         raise CommandRejected(f"invalid email: {payload.email!r}")
     groups = _check_groups(ctx, payload.groups)
-    if email in live_emails(ctx):
+    if _holder(ctx, email) is not None:
         raise CommandRejected(f"{email} is already a member (or invited)")
     return Member(email=email, groups=groups)
 
@@ -330,10 +334,20 @@ def refresh_profile(ctx: CommandCtx, member: Member, payload: RefreshProfile) ->
     if (payload.name, email) == (member.name, member.email):
         return
     if email != member.email:
-        holder = live_emails(ctx).get(email)
+        holder = _holder(ctx, email)
         if holder is not None and holder != str(member.id):
             raise CommandRejected(f"{email} belongs to another member")
     member._refresh_profile(payload.name, email)
+
+
+@module.command(contract.set_display_name, aggregate=Member, permission=AUTHENTICATED)
+def set_display_name(ctx: CommandCtx, member: Member, payload: SetDisplayName) -> None:
+    """What the caller is called in this org (V3-D89); empty: the name of their sign-in."""
+    p = ctx.principal
+    if p.kind != "user" or (member.issuer, member.subject) != (p.issuer, p.subject):
+        raise CommandRejected("only the member themselves chooses their display name")
+    if payload.name != member.display_name:
+        member._choose_display_name(payload.name)
 
 
 # -- projection -------------------------------------------------------------------
@@ -343,6 +357,18 @@ class MembersProjection(Projection):
     name = MEMBERS_PROJECTION
     metadata = members_md
     holds_personal_data = True
+    event_types = frozenset(
+        f"org.Member.{name}"
+        for name in (
+            "Invited", "Activated", "ProfileRefreshed", "DisplayNameChosen", "Suspended", "Reactivated", "Removed"
+        )
+    )  # fmt: skip
+
+    @staticmethod
+    def _named(conn, member_id: str, account_name: str | None) -> bool:
+        """The member chose a display name: only what is behind it changes."""
+        d = org_member_names
+        return bool(conn.execute(update(d).where(d.c.id == member_id).values(account_name=account_name)).rowcount)
 
     def handle(self, conn, ev: StoredEvent) -> None:
         t = org_members
@@ -377,7 +403,22 @@ class MembersProjection(Projection):
                 email = ev.data.get("email")
                 if email:  # a removed member's row gives way, as for an invitation
                     conn.execute(delete(t).where(t.c.email == email, t.c.state == "removed", t.c.id != ev.stream_id))
-                conn.execute(update(t).where(row).values(name=ev.data.get("name"), email=email, version=v))
+                values = {"email": email, "version": v}
+                if not self._named(conn, ev.stream_id, ev.data.get("name")):
+                    values["name"] = ev.data.get("name")
+                conn.execute(update(t).where(row).values(**values))
+            case "org.Member.DisplayNameChosen":
+                d, name = org_member_names, ev.data.get("name")
+                named = conn.execute(select(d.c.account_name).where(d.c.id == ev.stream_id)).first()
+                if name:
+                    if named is None:
+                        current = conn.execute(select(t.c.name).where(row)).scalar_one_or_none()
+                        conn.execute(insert(d).values(id=ev.stream_id, account_name=current))
+                elif named is not None:
+                    name = named.account_name
+                    conn.execute(delete(d).where(d.c.id == ev.stream_id))
+                if name or named is not None:  # else: nothing chosen, or erased
+                    conn.execute(update(t).where(row).values(name=name, version=v))
             case "org.Member.Suspended":
                 conn.execute(update(t).where(row).values(state="suspended", version=v))
             case "org.Member.Reactivated":
@@ -419,7 +460,7 @@ module.projection(MembershipPolicyProjection())
 
 
 def _member_rows(conn, include_removed: bool = False) -> list[MemberRow]:
-    q = select(org_members).order_by(org_members.c.email, org_members.c.id)
+    q = members_query().order_by(org_members.c.email, org_members.c.id)
     if not include_removed:
         q = q.where(org_members.c.state != "removed")
     return [MemberRow.model_validate(dict(r._mapping)) for r in conn.execute(q)]
@@ -521,7 +562,8 @@ def members_page(ctx: QueryCtx) -> dict[str, Any]:
                 with ui.column().classes("gap-0 min-w-48"):
                     ui.label(m.email or "(erased)").classes("font-medium")
                     if m.name and m.name != m.email:
-                        ui.label(m.name).classes("text-sm opacity-70")
+                        account = f" (signs in as {m.account_name})" if m.named and m.account_name else ""
+                        ui.label(m.name + account).classes("text-sm opacity-70")
                 color = {"active": "positive", "invited": "info", "suspended": "warning"}.get(m.state, "grey")
                 ui.chip(m.state, color=color).mark(f"state-{key}")
                 if m.state == "invited" and m.groups:

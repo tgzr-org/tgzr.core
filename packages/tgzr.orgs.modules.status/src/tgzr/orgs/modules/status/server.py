@@ -8,7 +8,9 @@
                       contributes={"status.schemes": [SchemeProvider("acme", "Acme", (...))]}, ...)
 
 - **The settings key** ``status.scheme`` (V3-D49): entity type -> scheme name, at any level,
-  each entry cascading on its own. Its check refuses a scheme that is not installed.
+  each entry cascading on its own. Its check refuses a scheme that is not installed. Where
+  nothing is chosen, a module's own entity types have the scheme it brings for them
+  (``SchemeProvider(default_for=("wish",))``).
 - **The rule**, contributed to the ``entities`` builtin's ``entities.status_checks`` (module
   API 2.4): a type without a scheme takes any status; with one, ``""`` or one of its
   statuses. Checked on create and ``change_status`` only.
@@ -38,7 +40,16 @@ from . import contract
 from ._version import __version__
 from .contract import ChoicesParams, EntityChoices, SchemeInfo, StatusDef, StatusMeaning, check_name
 
-__all__ = ["BASIC", "PRODUCTION", "SchemeProvider", "check_settings", "check_status", "module", "providers"]
+__all__ = [
+    "BASIC",
+    "PRODUCTION",
+    "SchemeProvider",
+    "check_settings",
+    "check_status",
+    "module",
+    "providers",
+    "scheme_of",
+]
 
 PERM_READ = "status:read"
 
@@ -51,6 +62,7 @@ class SchemeProvider:
     title: str
     statuses: tuple[StatusDef, ...]
     description: str = ""
+    default_for: tuple[str, ...] = ()  # entity types of the same module: their scheme until one is chosen
 
     def __post_init__(self) -> None:
         try:
@@ -108,11 +120,25 @@ PRODUCTION = SchemeProvider(
 def providers(ctx: ModuleContext) -> dict[str, SchemeProvider]:
     """The installed schemes by name; two modules giving one name are an error."""
     found: dict[str, SchemeProvider] = {}
-    for p in ctx.contributions("schemes"):
+    for p in ctx.contributions("status.schemes"):
         if p.name in found:
             raise CommandRejected(f"two installed modules provide the status scheme {p.name!r}: uninstall one")
         found[p.name] = p
     return found
+
+
+def scheme_name(ctx: ModuleContext, chosen: Mapping[str, str], entity_type: str) -> str | None:
+    """The scheme of a type: the one ``chosen`` in the settings, else its own module's, or None."""
+    if entity_type in chosen:
+        return chosen[entity_type]
+    return next((p.name for p in ctx.contributions("status.schemes") if entity_type in p.default_for), None)
+
+
+def scheme_of(ctx: ModuleContext, entity_type: str, at: str | None, *, conn: Any = None) -> SchemeProvider | None:
+    """The scheme of the entities of a type at a level, for any module's code (its own context);
+    None: any status, or a scheme that is not installed."""
+    name = scheme_name(ctx, ctx.settings(contract.scheme_key, at, conn=conn).by_type.root, entity_type)
+    return providers(ctx).get(name) if name is not None else None
 
 
 def check_settings(ctx: ModuleContext, values: Mapping[str, Any]) -> None:
@@ -130,7 +156,7 @@ def check_status(ctx: ModuleContext, entity_type: str, at: str | None, status: s
     """The rule (``entities.status_checks``): ``at`` is the entity, or its parent on create."""
     if status == "":
         return
-    name = ctx.settings(contract.scheme_key, at).by_type.root.get(entity_type)
+    name = scheme_name(ctx, ctx.settings(contract.scheme_key, at).by_type.root, entity_type)
     if name is None:
         return
     p = providers(ctx).get(name)
@@ -150,7 +176,7 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=3,<4",
+    org_api=">=3.1,<4",
     requires=("entities",),  # contributes its status check to the builtin
     description="Entity statuses typed by schemes from modules, one per entity type (V3-D75)",
     permissions={PERM_READ: {"entity": "viewer", "org": "member"}},  # like entities:read
@@ -213,7 +239,7 @@ def choices_query(ctx: QueryCtx, params: ChoicesParams) -> list[EntityChoices]:
         row = found_rows.get(entity_id)
         if row is None:
             continue
-        name = by_type(entity_id if entity_id in own else row.parent_id).get(row.type)
+        name = scheme_name(ctx.module, by_type(entity_id if entity_id in own else row.parent_id), row.type)
         p = found.get(name) if name is not None else None
         out.append(
             EntityChoices(

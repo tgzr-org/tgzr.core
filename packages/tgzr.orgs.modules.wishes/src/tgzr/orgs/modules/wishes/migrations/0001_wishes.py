@@ -21,7 +21,8 @@ def upgrade() -> None:
         sa.Column("body", sa.Text, nullable=False),
         sa.Column("search", sa.Text, nullable=False),
         sa.Column("author", sa.String(64), nullable=False),
-        sa.Column("status", sa.String(20), nullable=False),
+        sa.Column("wishlist", sa.String(36), nullable=False),
+        sa.Column("status", sa.String(50), nullable=False),
         sa.Column("reason", sa.Text, nullable=False),
         sa.Column("merged_into", sa.String(36), nullable=True),
         sa.Column("entity_id", sa.String(36), nullable=True),
@@ -29,6 +30,7 @@ def upgrade() -> None:
         sa.Column("changed_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_wishes_wishes_status", "wishes_wishes", ["status"])
+    op.create_index("ix_wishes_wishes_entity_id", "wishes_wishes", ["entity_id"])
     op.create_table(
         "wishes_votes",
         sa.Column("id", sa.String(36), primary_key=True),

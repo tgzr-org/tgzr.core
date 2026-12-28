@@ -5,10 +5,15 @@
     "entity_id": {
       "title": "Entity Id",
       "type": "string"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
     }
   },
   "required": [
-    "entity_id"
+    "entity_id",
+    "status"
   ],
   "title": "WishPlaced",
   "type": "object",

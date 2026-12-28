@@ -494,6 +494,7 @@ module = Module(
   their JSON Schemas.
 - Permissions: `settings:read` (entity viewer) and `settings:write` (entity manager, org admin),
   or the key's own `read=` / `write=` (permissions of your namespace).
+- **API 3.1:** `levels="org"` allows a value on the org root only (the whole org has one).
 - **API 2.2:** `levels="top_level"` allows values on the org root and top-level entities only
   (its direct children, whatever their type; a `set` lower
   is refused; the Entities page hides the key there). `check=fn(ctx, values)`
@@ -607,7 +608,10 @@ model, folded on the org without a permission check (trusted code). A module tha
 statuses requires `entities` and contributes to the builtin's `entities.status_checks`: `StatusCheck(namespace="mine", check=fn)`, where `fn(ctx, entity_type, at,
 status)` gets your module's context and raises `CommandRejected`; `at` is the entity, or its
 parent on create. The `status` module does this (`tgzr.orgs.modules.status`): to ship a
-scheme, require `status` and contribute a `SchemeProvider` to `status.schemes`.
+scheme, require `status` and contribute a `SchemeProvider` to `status.schemes`; with
+`default_for=("ticket",)`, your own type `ticket` has it until an admin chooses another. Your code
+reads the scheme in force with `scheme_of(ctx.module, "ticket", parent_id)`
+(`tgzr.orgs.modules.status.server`).
 
 ## Entities of your own, and other orgs (module API 3.1, V3-D89)
 
