@@ -12,7 +12,8 @@ wherever their org keeps them (V3-D89). The
   new day. A notification says so.
 - Two widgets celebrate when something goes up, and open the details on a click:
   `widget:points:balance` has a gauge each for the streak, the boosts and the trust, and
-  `widget:points:ring` has one for all three, with the streak in the middle.
+  `widget:points:ring` has one for all three, placed as in the TGZR logo, with the streak in
+  the middle.
 - The ring is also in the header, on every page. It celebrates each sign-in, once the points are
   read, then reads them every 5 minutes. **Preferences** turns it off, and the notification of the
   day's boosts too.
@@ -20,7 +21,10 @@ wherever their org keeps them (V3-D89). The
   app that shows them takes the colors from `tgzr.edge.nice_apps.points.colors` (`ink` for text and
   icons, `color` for fills, `fill(button, TRUST)`).
 
-When the org has no points org, or it does not answer, the page says so and what to do.
+When the org has no points org, or it does not answer, the page says so and what to do. The desktop signs
+the user in to the points org right after their own org. When it could not, or the org chose its points org
+since, the page has a **Connect** button. It has one too when somebody else is signed in to the points org
+on this desktop: a person only ever sees and spends their own points.
 
 ## Charging points from another app
 

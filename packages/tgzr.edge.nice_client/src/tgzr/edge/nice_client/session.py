@@ -175,6 +175,7 @@ class ClientSession(OrgSession):
         if self.agent is None:
             raise OrgUnavailable("signing in needs the TGZR agent: start TGZR, or run `tgzr signin <org>`")
         self.call(self.agent.sign_in)
+        self._me = None  # it may be somebody else
         self._set_signed_in(True)
 
     def cancel_sign_in(self) -> None:
@@ -192,6 +193,12 @@ class ClientSession(OrgSession):
     def me_cached(self) -> dict[str, Any]:
         if self._me is None:
             self._me = self.call(self.me)
+        return self._me
+
+    @property
+    def me_known(self) -> dict[str, Any] | None:
+        """:meth:`me_cached` without asking the org: None when it was not read since the sign-in.
+        Another object at each sign-in: what belongs to a person is kept with it."""
         return self._me
 
     def profile(self) -> Profile:

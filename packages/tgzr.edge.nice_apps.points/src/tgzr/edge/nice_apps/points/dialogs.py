@@ -50,13 +50,19 @@ async def sent(send: ui.button, kind: points.KindInfo, amount: int) -> None:
     await asyncio.sleep(CELEBRATE)
 
 
+def cannot(otherwise: str) -> None:
+    """Say why there is no wallet to take points from."""
+    how = " Open Boost & Trust to connect." if state.connect else ""
+    ui.notify((state.error or otherwise) + how, type="warning")
+
+
 @in_page
 async def give_dialog(member: str = "", kind: str = "") -> None:
     """``member``: chosen already (a member id of this org)."""
     await run.io_bound(refresh)
     given = state.kinds.get(kind) or next((k for k in state.kinds.values() if k.gives), None)
     if state.wallet is None or given is None:
-        ui.notify(state.error or "There is nothing to give in your points org.", type="warning")
+        cannot("There is nothing to give in your points org.")
         return
     has = balance(given.name).amount
     if not has:
@@ -126,7 +132,7 @@ async def pay_dialog(
     await run.io_bound(refresh)
     spent = state.kinds.get(kind)
     if state.wallet is None or spent is None:
-        ui.notify(state.error or f"Your points org has no {kind}.", type="warning")
+        cannot(f"Your points org has no {kind}.")
         return None
     title, has = spent.title.lower(), balance(kind).amount
     asked: dict[str, str] = {}  # the reference of a payment whose end is not known yet

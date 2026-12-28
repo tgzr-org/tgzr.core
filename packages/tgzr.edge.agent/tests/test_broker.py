@@ -7,11 +7,12 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from agent_fakes import FakeOrg, FileTokenStore
 from tgzr.edge.agent import NotSignedIn, TokenBroker
-from tgzr.orgs.connect import MemoryTokenStore, Tokens
+from tgzr.orgs.connect import LoginError, MemoryTokenStore, Tokens
 
 HERE = Path(__file__).parent
 
@@ -255,3 +256,62 @@ def test_cancel_sign_in_and_cancel_sign_ins_stop_the_wait(tmp_path):
     broker.cancel_sign_ins()  # the agent stops
     t.join(5)
     assert isinstance(errors[0], SignInCancelled)
+
+
+class _KnownUser:
+    """Connections of a user the provider knows; ``refuses``: the orgs where it does not work."""
+
+    def __init__(self, *refuses: str) -> None:
+        self.refuses = refuses
+        self.store: MemoryTokenStore | None = None
+        self.calls: list[tuple[str, bool]] = []
+        self.release = threading.Event()  # the orgs the apps use wait for it
+
+    def __call__(self, org: str):
+        def login(cancel, open_browser, timeout, tab=None, silent=False):
+            self.calls.append((org, silent))
+            if silent:
+                assert self.release.wait(10)
+            if org in self.refuses:
+                raise LoginError("login_required")
+            tokens = Tokens(access_token=f"token of {org}", expires_at=9e12)
+            if self.store is not None:  # as OrgConnection.login does
+                self.store.save(org, tokens)
+            return tokens
+
+        return SimpleNamespace(login=login)
+
+
+def test_the_orgs_the_apps_use_are_signed_in_to_as_well(tmp_path):
+    home, points, down, known = (f"https://{n}.test" for n in ("home", "points", "down", "known"))
+    user, store = _KnownUser(down), MemoryTokenStore()
+    user.store = store
+    broker = TokenBroker(tmp_path / "locks", store=store, connection_factory=user)
+    broker.connected_orgs = lambda org: [down, points + "/", known, points, home]
+    store.save(known, Tokens(access_token="already", expires_at=9e12))
+    broker.sign_in(home)
+    assert broker.access_token(home) == f"token of {home}"  # at once: the others come after
+    with pytest.raises(NotSignedIn):
+        broker.access_token(points)
+    user.release.set()
+    deadline = time.monotonic() + 10
+    while store.load(points) is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert broker.access_token(points) == f"token of {points}" and broker.access_token(known) == "already"
+    assert user.calls == [(home, False), (down, True), (points, True)]  # one that fails stops nothing
+    # Connecting to such an org goes no further.
+    user.calls.clear()
+    broker.sign_in(points, connected=False)
+    assert user.calls == [(points, False)]
+
+
+def test_a_home_org_that_does_not_tell_its_connections_is_signed_in_to_all_the_same(tmp_path):
+    user = _KnownUser()
+    broker = TokenBroker(tmp_path / "locks", store=MemoryTokenStore(), connection_factory=user)
+
+    def fails(_org: str) -> list[str]:
+        raise RuntimeError("the org is down")
+
+    broker.connected_orgs = fails
+    broker.sign_in("https://home.test")
+    assert broker.access_token("https://home.test") and user.calls == [("https://home.test", False)]

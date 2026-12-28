@@ -36,6 +36,7 @@ import platform
 import queue
 import time
 from collections.abc import AsyncIterator
+from functools import partial
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as dist_version
 from typing import Any
@@ -49,7 +50,7 @@ from tgzr.libs.localserver import Principal
 from tgzr.orgs.connect import SignInCancelled
 
 from .agent import Agent
-from .broker import NotSignedIn
+from .broker import NotSignedIn, SignedInAsAnother
 from .clients import NoDesktop
 from .org_api import OrgRefused, OrgUnreachable
 from .policy import PolicyRefused
@@ -68,6 +69,8 @@ def _error(e: Exception) -> JSONResponse:
         )
     if isinstance(e, PolicyRefused):
         return JSONResponse({"error": str(e)}, status_code=403)
+    if isinstance(e, SignedInAsAnother):
+        return JSONResponse({"error": str(e), "code": "signed_in_as_another"}, status_code=401)
     if isinstance(e, NotSignedIn):
         return JSONResponse({"error": str(e), "code": "not_signed_in"}, status_code=401)
     if isinstance(e, OrgUnreachable):
@@ -191,8 +194,11 @@ def create_app(agent: Agent) -> Starlette:
             refused = await _connection_refused(principal, org, request.query_params.get("for_app", ""))
             if refused is not None:
                 return refused
+            read = partial(agent.broker.connected_access_token, principal.attrs["org"], org)
+        else:
+            read = partial(agent.broker.access_token, org)
         try:
-            token = await run_in_threadpool(agent.broker.access_token, org)
+            token = await run_in_threadpool(read)
         except Exception as e:  # noqa: BLE001
             return _error(e)
         return JSONResponse({"access_token": token, "token_type": "Bearer"}, headers={"cache-control": "no-store"})
@@ -371,9 +377,11 @@ def create_app(agent: Agent) -> Starlette:
     async def signin(request: Request) -> Response:
         if denied := _user_or_client(request):
             return denied
-        org = str((await _body(request)).get("org") or "")
+        data = await _body(request)
+        org = str(data.get("org") or "")
+        how = {"connected": False} if data.get("connected") is False else {}
         try:
-            await run_in_threadpool(agent.broker.sign_in, org)
+            await run_in_threadpool(lambda: agent.broker.sign_in(org, **how))
         except SignInCancelled as e:  # a newer sign-in, POST /signin/cancel, or the agent stops
             return JSONResponse({"error": str(e), "cancelled": True}, status_code=409)
         except Exception as e:  # noqa: BLE001

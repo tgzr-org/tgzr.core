@@ -258,6 +258,7 @@ class Agent:
         self.store = store if store is not None else EnvStore(home / "envs", builder=builder, policy=policy)
         # Service connections declared by each org's edge requirements (cross-org.md).
         self.connections = Connections(lambda org: self.org_api.edge_requirements(org, self.clients.edge_params()))
+        self.broker.connected_orgs = lambda org: [c["org"] for c in self.connections.declared(org)]
         self.ui = UiEnvironments(self.agent_dir / "ui", self.store)
         self.secrets = secrets if secrets is not None else Secrets()
         self.url = url  # set by the server once it listens

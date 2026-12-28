@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from nicegui import background_tasks, run
 from pydantic import BaseModel
+from tgzr.edge.nice_client.agent import another_person, needs_connect
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.host import Host
 from tgzr.edge.nice_client.user_documents import DocumentInvalid
@@ -54,14 +55,27 @@ class State:
     def __init__(self) -> None:
         self.version = 0  # moves on every change: pages and widgets follow it
         self.status: client.Status | None = None
-        self.wallet: points.WalletInfo | None = None
+        self._wallet: tuple[points.WalletInfo, dict[str, Any]] | None = None  # and who it was read for
         self.kinds: dict[str, points.KindInfo] = {}
         self.error = ""
+        self.connect = False  # the user has to sign in to the points org: see connect()
+        self.connecting = False  # their browser is open for it
         self.read_at = 0.0  # monotonic
         self.opened: tuple[str, Any] | None = None  # the points org's url, its session
         self.me: dict[str, Any] | None = None  # who signed in: another object at each sign-in
         # The header celebrates each sign-in once: "soon" until the wallet is there, then "now".
         self.greet: Literal["", "soon", "now"] = ""
+
+    @property
+    def wallet(self) -> points.WalletInfo | None:
+        """Only for the person it was read for: nothing once they signed out."""
+        found = app.context.session
+        if self._wallet is None or found is None or found.me_known is not self._wallet[1]:
+            return None
+        return self._wallet[0]
+
+    def keep(self, wallet: points.WalletInfo | None, me: dict[str, Any] | None = None) -> None:
+        self._wallet = (wallet, me) if wallet is not None and me is not None else None
 
     def changed(self) -> None:
         self.version += 1
@@ -96,6 +110,11 @@ def session() -> Any:
 
 
 def in_words(e: Exception) -> str:
+    if needs_connect(e):
+        name = (state.status.name or state.status.url) if state.status else "your points org"
+        if another_person(e):
+            return f"Someone else is signed in to {name} here. Connect with your own account to see your points."
+        return f"You are not connected to {name} yet: your boosts and your trust are there."
     return str(e) if isinstance(e, PointsError | ProblemError) else f"The points org did not answer: {e}"
 
 
@@ -124,17 +143,42 @@ def points_org() -> tuple[Any, client.Status]:
 
 def refresh() -> None:
     """Read the wallet again; what went wrong is in ``state.error``."""
-    before = (state.wallet, state.kinds, state.error)
+    before = (state.wallet, state.kinds, state.error, state.connect)
     state.read_at = time.monotonic()
     try:
+        me = session().me_cached()  # before the wallet: another person may sign in meanwhile
         org, _status = points_org()
         kinds, wallet = org.query(points.kinds, {}), org.query(points.wallet, {})
-        state.kinds, state.wallet, state.error = {k.name: k for k in kinds}, wallet, ""
+        state.kinds, state.error = {k.name: k for k in kinds}, ""
+        state.keep(wallet, me)
+        state.connect = state.connecting = False
     except Exception as e:  # noqa: BLE001 - shown on the page and the widget
         log.info("points: %s", e)
-        state.wallet, state.error = None, in_words(e)
-    if (state.wallet, state.kinds, state.error) != before:
+        state.keep(None)
+        state.error, state.connect = in_words(e), needs_connect(e)
+    if (state.wallet, state.kinds, state.error, state.connect) != before:
         state.changed()
+
+
+async def connect() -> None:
+    """Sign in to the points org (the browser opens), then read the wallet and claim the day's points.
+    A second click opens the browser again."""
+    agent, status = app.context.agent, state.status
+    if agent is None or status is None:
+        return
+    state.connecting = True
+    state.changed()
+    try:
+        await run.io_bound(agent.connect, status.url)
+    except Exception as e:  # noqa: BLE001 - shown where the button is
+        if getattr(e, "status", 0) == 409:  # another click took over
+            return
+        log.info("points: not connected to %s: %s", status.url, e)
+        state.error = f"The sign-in to {status.name or status.url} did not work: {e}"
+    else:
+        await claim()
+    state.connecting = False
+    state.changed()
 
 
 def refresh_now_and_then() -> None:
@@ -146,11 +190,12 @@ def refresh_now_and_then() -> None:
 def claim_all() -> list[tuple[points.RuleInfo, points.KindInfo]]:
     """Claim what every earning rule gives now; the rules that gave something."""
     refresh()
-    if state.wallet is None:
+    wallet = state.wallet
+    if wallet is None:
         return []
     org, _status = points_org()
     earned = []
-    for rule in state.wallet.rules:
+    for rule in wallet.rules:
         if rule.available <= 0:
             continue
         try:
@@ -194,7 +239,9 @@ async def arrive() -> bool:
     if me is state.me:
         return False
     state.me, state.greet = me, "soon"
-    state.wallet, state.status, state.opened, state.error = None, None, None, ""  # of who was there before
+    state.keep(None)
+    state.status, state.opened, state.error = None, None, ""  # of who was there before
+    state.connect = state.connecting = False
     state.changed()
 
     async def tries() -> None:

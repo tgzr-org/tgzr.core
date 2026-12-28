@@ -14,6 +14,7 @@ from tgzr.edge.nice_apps.points.app import (
     app,
     arrive,
     claim,
+    connect,
     current_preferences,
     in_words,
     points_org,
@@ -83,6 +84,14 @@ def _cheer(element: ui.element, *kinds: str) -> None:
     juice().burst(element, "stars", 1.5, lights(*kinds))
 
 
+def _connect() -> None:
+    """The way to the points org, when the user is not signed in to it."""
+    if state.connecting:
+        ui.label("Your browser is open: finish there.").classes("text-sm opacity-70").mark("points-connecting")
+    button = ui.button("Open the browser again" if state.connecting else "Connect", icon="login", on_click=connect)
+    button.mark("points-connect").props("flat" if state.connecting else "")
+
+
 def _wallet() -> dict[str, ui.element]:
     """The cards; those of the kinds, by name."""
     if state.wallet is None:
@@ -90,7 +99,10 @@ def _wallet() -> dict[str, ui.element]:
             with ui.card().classes("w-full items-center gap-2 p-6").mark("points-unavailable"):
                 ui.icon("link_off", size="lg").classes("opacity-60")
                 ui.label(state.error).classes("text-center")
-                ui.button("Try again", on_click=lambda: run.io_bound(refresh)).props("flat")
+                if state.connect:
+                    _connect()
+                else:
+                    ui.button("Try again", on_click=lambda: run.io_bound(refresh)).props("flat")
         else:
             ui.spinner().classes("self-center")
         return {}
@@ -410,11 +422,12 @@ async def in_header(shown: NiceApp, path: str) -> None:
 
 
 ARC, GAP = 94, 26  # degrees: three arcs, with room for their round ends
+AROUND = (TRUST, BOOST, STREAK)  # clockwise from the top, as the lights of the TGZR logo
 
 
 def _ring(size: str, every: float, *, paint: Callable[[str], str] = ink, header: bool = False) -> None:
-    """One gauge for all: the streak in the middle, and an arc each for the streak (on top), the
-    boosts (right) and the trust (left). The one in the ``header`` also celebrates a sign-in."""
+    """One gauge for all: the streak in the middle, and an arc each, placed as in the TGZR
+    logo: the trust on top, the boosts at the bottom right, the streak at the bottom left. The one in the ``header`` also celebrates a sign-in."""
     ensure_css()
     names, rises = (STREAK, BOOST, TRUST), Rises()
     levels: dict[str, ui.element] = {}
@@ -422,7 +435,7 @@ def _ring(size: str, every: float, *, paint: Callable[[str], str] = ink, header:
     ring.style(f"width: {size}; height: {size}; container-type: size").mark("points-ring").on("click", details)
     with ring:
         with ui.element("svg").props('viewBox="0 0 100 100"').classes("w-full h-full block"):
-            for i, name in enumerate(names):
+            for i, name in enumerate(AROUND):
                 turn = f"transform: rotate({-90 - ARC / 2 + i * (ARC + GAP):g}deg); stroke: {paint(name)}"
                 for full in (True, False):
                     arc = ui.element("circle").props('cx="50" cy="50" r="42" pathLength="360"').style(turn)
@@ -476,6 +489,10 @@ def details() -> None:
                 ).tooltip("Open Boost & Trust").mark("points-details-open")
             if state.wallet is None:
                 ui.label(state.error or "Your points are not read yet.")
+                if state.connect:
+                    ui.button("Connect", icon="login", on_click=lambda: (dialog.close(), connect())[1]).mark(
+                        "points-connect"
+                    )
             else:
                 for rule in state.wallet.rules:
                     with ui.row().classes("items-center gap-2"):

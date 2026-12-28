@@ -24,7 +24,7 @@ from tgzr.edge.nice_client.context import EntityRef
 if TYPE_CHECKING:
     from tgzr.edge.nice_client.session import ClientSession
 
-__all__ = ["AgentError", "AgentUnavailable", "ClientAgent", "host_target"]
+__all__ = ["AgentError", "AgentUnavailable", "ClientAgent", "another_person", "host_target", "needs_connect"]
 
 
 class AgentUnavailable(AgentError):
@@ -42,6 +42,18 @@ def _entity_id(entity: EntityRef | str | None) -> str | None:
     if entity is None:
         return None
     return entity if isinstance(entity, str) else entity.id
+
+
+def needs_connect(e: Exception) -> bool:
+    """Whether a call to another org failed because the user is not signed in to it, or somebody
+    else is (:func:`another_person`): see :meth:`ClientAgent.connect`."""
+    return isinstance(e, AgentError) and e.code in ("not_signed_in", "signed_in_as_another")
+
+
+def another_person(e: Exception) -> bool:
+    """Whether a call to another org failed because the sign-in to it, on this home, is not the one
+    of the person signed in to this org."""
+    return isinstance(e, AgentError) and e.code == "signed_in_as_another"
 
 
 class ClientAgent:
@@ -76,12 +88,21 @@ class ClientAgent:
     def connection(self, org_url: str, *, app: str) -> Any:
         """An ``OrgSession`` on another org through a service connection (cross-org.md): this
         org declares it for ``app`` (its ``edge_requirements`` answer) and has an established
-        link to ``org_url``. Calls use the user's own identity there, with no second sign-in.
+        link to ``org_url``. Calls use the user's own identity there, never
+        the one of somebody else who shares this home. They are signed in to it
+        right after this org; when they are not (a link made since, an expired session), a call
+        fails with :func:`needs_connect`: offer a button that calls :meth:`connect`.
         The agent refuses when the connection is not declared."""
         from tgzr.edge.agent.client import ServiceConnectionTokens
         from tgzr.orgs.connect import OrgSession
 
         return OrgSession(org_url, ServiceConnectionTokens(self.client, org_url, app))
+
+    def connect(self, org_url: str) -> None:
+        """Sign the user in to an org reached by :meth:`connection`. Blocking: it opens the
+        browser, which usually asks nothing. Only from a click: a browser that opens by itself
+        surprises."""
+        self.client.sign_in(org_url, connected=False)
 
     # -- the client's own calls ------------------------------------------------------
 

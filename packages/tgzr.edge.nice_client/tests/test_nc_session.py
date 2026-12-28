@@ -64,6 +64,18 @@ def test_sign_in_and_out_ask_the_agent():
     assert agent.ops("/signin") == [{"org": ORG}]
 
 
+def test_another_person_signing_in_is_not_taken_for_the_one_before():
+    ca = ClientAgent(FakeAgent().client(), ORG)
+    s = ClientSession(ORG, StaticToken("t"), httpx.Client(transport=org_transport([])), agent=ca)
+    assert s.me_known is None
+    first = s.me_cached()
+    assert s.me_known is first
+    s.sign_in()  # with no sign-out before
+    assert s.me_known is None and s.me_cached() is not first
+    s.sign_out()
+    assert s.me_known is None
+
+
 @pytest.mark.parametrize(
     ("status", "code", "exc"),
     [

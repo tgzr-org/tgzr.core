@@ -47,6 +47,9 @@ Every org concerned must use the same identity provider.
    "Apps asking for service connections", then sends the request.
 3. The points org accepts it, in its admin UI or by its policy.
 
+The members are signed in to the points org right after their own org. Those who were signed in before
+the link click **Connect** once, in Boost & Trust.
+
 If the points org cannot reach the other org (it is on a laptop, or behind a firewall), its admin ticks
 "That org cannot reach this one: confirm with a code". They get a code to tell the admin of the points
 org, who types it to accept.

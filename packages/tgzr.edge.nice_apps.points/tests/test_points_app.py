@@ -17,6 +17,7 @@ from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui import run, ui
 from nicegui.testing import User
 from org_conftest import ISSUER, make_org_settings
+from tgzr.edge.agent.client import AgentError
 from tgzr.edge.nice_apps.points import PointsPlugin
 from tgzr.edge.nice_apps.points.app import State, app, state
 from tgzr.edge.nice_apps.points.service import DefaultPoints, PointsService, Spending
@@ -424,6 +425,75 @@ async def test_points_in_a_linked_org(tmp_path, issuer, monkeypatch):
         for live in (studio, bank):
             if live is not None:
                 live.stop()
+
+
+async def test_connecting_to_the_points_org(user: User, started, monkeypatch):
+    """Not signed in to the points org: a button instead of an error, on the page and in the card."""
+    rt, side = started
+    side.choose(HERE)
+    bank = "https://bank.test"
+    signed_in, asked, refused = [False], [], [True]
+
+    def points_org():
+        status = client.Status(state="ready", url=bank, name="Bank")
+        state.status = status
+        if not signed_in[0]:
+            raise AgentError("not signed in to https://bank.test: run ...", 401, {"code": "not_signed_in"})
+        return rt.session, status
+
+    def connect(url: str) -> None:
+        asked.append(url)
+        if refused[0]:
+            raise AgentError("timed out", 400, {})
+        signed_in[0] = True
+
+    monkeypatch.setattr(points_app, "points_org", points_org)
+    monkeypatch.setattr(rt.agent, "connect", connect)
+    await user.open("/apps/points")
+    await user.should_see(marker="points-connect", retries=60)
+    await user.should_see("You are not connected to Bank yet", retries=20)
+    await user.should_not_see("tgzr signin")
+    user.find(marker="points-connect").click()
+    await user.should_see("The sign-in to Bank did not work: timed out", retries=40)
+    refused[0] = False
+    user.find(marker="points-connect").click()
+    await user.should_see(marker="points-kind-boost", retries=60)  # the wallet, and the day's boosts
+    await until(lambda: state.wallet is not None and state.wallet.balances["boost"].amount == 110, timeout=10)
+    await user.should_not_see(marker="points-connect")
+    assert asked == [bank, bank] and not state.connect and not state.connecting
+
+
+async def test_another_person_never_sees_the_points_of_the_one_before(user: User, started, monkeypatch):
+    rt, side = started
+    side.choose(HERE)
+    await user.open("/apps/points")
+    await user.should_see(marker="points-kind-boost", retries=60)
+    await until(lambda: state.wallet is not None, timeout=10)
+    # They sign out: gone at once, before anything is read again.
+    rt.session.sign_out()
+    assert state.wallet is None and state._wallet is not None
+
+    # Another person signs in here; the sign-in to the points org is not theirs.
+    def points_org():
+        state.status = client.Status(state="ready", url="https://bank.test", name="Bank")
+        raise AgentError("the sign-in is not the one of", 401, {"code": "signed_in_as_another"})
+
+    monkeypatch.setattr(points_app, "points_org", points_org)
+    rt.session.me_cached()
+    assert state.wallet is None
+    await user.open("/apps/points")
+    await user.should_see("Someone else is signed in to Bank here", retries=60)
+    await user.should_see(marker="points-connect", retries=20)
+    await user.should_not_see(marker="points-kind-boost")
+    assert state.wallet is None and state._wallet is None
+
+
+def test_the_ring_is_placed_as_the_tgzr_logo():
+    """Clockwise from the top: cyan, yellow, magenta."""
+    from tgzr.edge.nice_apps.points.colors import LIGHTS
+
+    views = sys.modules["tgzr.edge.nice_apps.points.views"]
+    assert [LIGHTS[name] for name in views.AROUND] == ["#00ffff", "#ffff00", "#ff00ff"]
 
 
 def test_a_message_offers_to_boost_its_author_but_never_oneself():

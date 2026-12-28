@@ -111,12 +111,16 @@ implementation). Pickers wait for the user (up to 600 s).
 
 ## 6. Agent API for the client (its `TGZR_AGENT_SECRET`)
 
+`GET /tokens/<other org>?for_app=<app>` answers for an org this one declares a service connection
+to, and only with the token of the person signed in to this org: 401 `not_signed_in` when nobody is
+signed in there, 401 `signed_in_as_another` when somebody else is.
+
 Besides `/clients/ready|failed|host` and `/tokens/...`, an org client may call
 (other spawned processes may not):
 
 | Endpoint | |
 |---|---|
-| `POST /signin`, `POST /signout` | `{"org": url}` (any org: the Sign in button, Orgs Connections) |
+| `POST /signin`, `POST /signout` | `{"org": url}` (any org: the Sign in button, Orgs Connections). `POST /signin` then signs in to the orgs its apps use (its service connections), in the same browser tab and without asking anything, after it answered; `"connected": false`: it does not (an app connecting to such an org) |
 | `POST /signin/cancel` | `{"org": url}`: stop waiting for the browser; the pending `POST /signin` answers 409 `{"cancelled": true}`, as does one replaced by a newer `POST /signin` for the same org |
 | `GET /clients` | the rows below (every org of the home) |
 | `POST /clients/{org}/start`, `/stop` | any org (Orgs Connections in `--single` / `--web`) |

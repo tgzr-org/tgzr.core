@@ -12,6 +12,9 @@ without a second sign-in, only because A declares the connection.
 
 from __future__ import annotations
 
+import base64
+import json
+
 import pytest
 from starlette.testclient import TestClient
 from tgzr.edge.agent import AgentClient, AgentError
@@ -137,16 +140,64 @@ def api(agent):
     return AgentClient("http://127.0.0.1:45998", USER, http=http), http
 
 
+def person_token(subject: str, org: str, issuer: str = "https://id.example") -> str:
+    """An access token as a provider makes them (the signature is the orgs' business)."""
+    claims = json.dumps({"iss": issuer, "sub": subject, "aud": org}).encode()
+    return f"h.{base64.urlsafe_b64encode(claims).rstrip(b'=').decode()}.s"
+
+
+def test_an_app_never_gets_the_sign_in_of_another_person(api, agent, fake_org):
+    """Two people, one home: Ada is signed in to both orgs, then Ben signs in to the studio."""
+    from tgzr.edge.agent.client import ServiceConnectionTokens
+
+    client, http = api
+    studio, points = fake_org.url, "https://points.example"
+    declared = {"connections": [{"org": points, "for_app": "points_client"}]}
+    agent.connections = Connections(lambda org: declared if org == studio else {})
+    proc = agent.secrets.add(Principal("process", "client:studio", {"org": studio, "client": "1"}))
+    tokens = ServiceConnectionTokens(AgentClient(client.url, proc, http=http), points, "points_client")
+
+    def signed_in(org: str, token: str) -> None:
+        agent.broker.sign_out(org)
+        agent.broker.store.save(org, Tokens(access_token=token, expires_at=9e12))
+
+    def refused() -> str:
+        with pytest.raises(AgentError) as e:
+            tokens.access_token()
+        assert e.value.status == 401
+        return e.value.code
+
+    ada = person_token("ada", points)
+    signed_in(studio, person_token("ada", studio))
+    signed_in(points, ada)
+    assert tokens.access_token() == ada
+    agent.broker.sign_out(studio)  # nobody uses the studio: its apps get nothing
+    assert refused() == "not_signed_in"
+    signed_in(studio, person_token("ben", studio))
+    assert refused() == "signed_in_as_another"
+    assert client.token(points) == ada  # Ada's own sign-in is still there, for the points org itself
+    signed_in(points, person_token("ben", points))  # Ben connects
+    assert tokens.access_token() == person_token("ben", points)
+    # The same id at another provider is someone else; a token that does not say whose it is, too.
+    for unknown in (person_token("ben", points, "https://other.example"), "opaque", "a.b.c", "h.e30.s"):
+        signed_in(points, unknown)
+        assert refused() == "signed_in_as_another"
+    signed_in(studio, "opaque"), signed_in(points, "opaque")
+    assert refused() == "signed_in_as_another"
+
+
 def test_goal2_service_connection_hands_the_other_org_token_to_the_declared_app(api, agent, fake_org):
     client, http = api
     studio, points = fake_org.url, "https://points.example"
-    agent.broker.store.save(points, Tokens(access_token="points-tok", expires_at=9e12))
+    points_tok = person_token("ada", points)
+    agent.broker.store.save(studio, Tokens(access_token=person_token("ada", studio), expires_at=9e12))
+    agent.broker.store.save(points, Tokens(access_token=points_tok, expires_at=9e12))
     declared = {"connections": [{"org": points + "/", "for_app": "points_client"}]}
     agent.connections = Connections(lambda org: declared if org == studio else {})
     proc = agent.secrets.add(Principal("process", "client:studio", {"org": studio, "client": "1"}))
     r = http.get(f"/tokens/{points}?for_app=points_client", headers={"authorization": f"Bearer {proc}"})
     assert r.status_code == 200, r.text
-    assert r.json()["access_token"] == "points-tok"  # the user's own sign-in at S: no second sign-in
+    assert r.json()["access_token"] == points_tok  # the user's own sign-in at S: no second sign-in
     for query in ("", "?for_app=other_app"):
         r = http.get(f"/tokens/{points}{query}", headers={"authorization": f"Bearer {proc}"})
         assert r.status_code == 403 and "declares no service connection" in r.json()["error"]
@@ -164,14 +215,22 @@ def test_goal2_service_connection_hands_the_other_org_token_to_the_declared_app(
     from tgzr.edge.agent.client import ServiceConnectionTokens
 
     tokens = ServiceConnectionTokens(AgentClient(client.url, proc, http=http), points, "points_client")
-    assert tokens.access_token() == "points-tok"
+    assert tokens.access_token() == points_tok
     tokens.invalidate()
+    # Signing in to the studio signs in to the orgs its apps use; an app may connect to one itself.
+    assert agent.broker.connected_orgs(studio) == [points]
+    asked = []
+    agent.broker.sign_in = lambda org, connected=True: asked.append((org, connected))
+    AgentClient(client.url, proc, http=http).sign_in(points, connected=False)
+    AgentClient(client.url, proc, http=http).sign_in(studio)
+    client.sign_in(points)  # the user, in the desktop: an org like another
+    assert asked == [(points, False), (studio, True), (points, True)]
     # Not signed in to the other org: refused by the broker.
     unknown = "https://unknown.example"
     declared["connections"].append({"org": unknown, "for_app": "points_client"})
     agent.connections = Connections(lambda org: declared if org == studio else {})
     r = http.get(f"/tokens/{unknown}?for_app=points_client", headers={"authorization": f"Bearer {proc}"})
-    assert r.status_code >= 400
+    assert (r.status_code, r.json()["code"]) == (401, "not_signed_in")
     # Unlinked: A no longer declares the connection, S's token is refused at once.
     agent.connections.remember(studio, {"connections": []})
     r = http.get(f"/tokens/{points}?for_app=points_client", headers={"authorization": f"Bearer {proc}"})

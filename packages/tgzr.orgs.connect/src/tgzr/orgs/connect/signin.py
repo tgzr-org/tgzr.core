@@ -7,6 +7,7 @@ Kept from V2 (identity.md: the agent and standalone tools reuse this code).
 * Token storage in the operating system's credential store (``keyring``),
   one entry per org URL, so a client can be connected to several orgs at once.
   A ``scope`` (the agent passes its home) gives each scope its own sign-ins.
+* :class:`SignInTab`: several sign-ins in one browser tab.
 * :meth:`OrgConnection.access_token` refreshes under one lock per org (per process).
 * :meth:`OrgConnection.userinfo`: the user's OIDC UserInfo claims.
 
@@ -27,7 +28,7 @@ import urllib.parse
 import webbrowser
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Protocol
 
 import httpx
@@ -37,6 +38,7 @@ __all__ = [
     "LoginError",
     "MemoryTokenStore",
     "OrgConnection",
+    "SignInTab",
     "TokenStore",
     "Tokens",
     "discover",
@@ -146,7 +148,7 @@ def pkce_pair() -> tuple[str, str]:
 _PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TGZR sign-in</title>
+<title>TGZR sign-in</title>{head}
 <link rel="icon" type="image/png" href="data:image/png;base64,{favicon}">
 <style>
 html, body {{ height: 100%; margin: 0; }}
@@ -160,34 +162,92 @@ p {{ margin: 0; opacity: 0.7; }}
 """
 
 
-def callback_page(error: str = "") -> bytes:
+def callback_page(error: str = "", more: bool = False) -> bytes:
     """The page the browser shows when the provider sends it back: dark, the TGZR logo
-    and favicon (inline: the loopback server answers one request only)."""
+    and favicon (inline: the loopback server answers one request only). ``more``: it goes on
+    to ``/next`` by itself (:class:`SignInTab`)."""
     import html
     from importlib.resources import files
 
     assets = files("tgzr.orgs.connect") / "signin_page"
     logo = (assets / "tgzr_logo.svg").read_text(encoding="utf-8")
     favicon = base64.b64encode((assets / "favicon-32x32.png").read_bytes()).decode("ascii")
-    if error:
+    head = '<meta http-equiv="refresh" content="0;url=/next">' if more else ""
+    if more:
+        title, text = "Signed in", "One moment: signing in to the orgs your apps use..."
+    elif error:
         title, text = "Sign-in failed", f"{html.escape(error)}. You can close this window and try again."
     else:
         title, text = "Signed in", "You can close this window."
-    return _PAGE.format(favicon=favicon, logo=logo, title=title, text=text).encode("utf-8")
+    return _PAGE.format(head=head, favicon=favicon, logo=logo, title=title, text=text).encode("utf-8")
+
+
+class SignInTab:
+    """The browser tab of a sign-in, kept for the next ones: one tab for several orgs::
+
+        tab = SignInTab()
+        first.login(tab=tab)
+        second.login(open_browser=tab.open, tab=tab, silent=True)
+        tab.finish()
+
+    Each sign-in's page stays a moment (at most ``wait`` seconds) and asks its loopback server
+    where to go: to the next sign-in (:meth:`open`), or nowhere, everything is done (:meth:`finish`)."""
+
+    def __init__(self, wait: float = 90) -> None:
+        self.wait = wait
+        self._moved = threading.Condition()
+        self._url: str | None = None
+        self._finished = False
+        self.error = ""
+
+    def open(self, url: str) -> None:
+        """Send the tab to ``url``."""
+        with self._moved:
+            self._url = url
+            self._moved.notify_all()
+
+    def finish(self, error: str = "") -> None:
+        """The page is the last one; ``error``: the sign-in failed after the browser came back."""
+        with self._moved:
+            self.error = error
+            self._finished = True
+            self._moved.notify_all()
+
+    def next(self) -> str | None:
+        """Where the waiting page goes, once known; None: it is the last one."""
+        with self._moved:
+            self._moved.wait_for(lambda: self._url is not None or self._finished, self.wait)
+            url, self._url = self._url, None
+            return url
 
 
 class _LoopbackReceiver:
-    """One-shot HTTP server on 127.0.0.1:<random port> receiving the redirect."""
+    """One-shot HTTP server on 127.0.0.1:<random port> receiving the redirect. With a ``tab``, it
+    also answers the ``/next`` its page then asks, and ends after that; ``silent``: a refusal is not
+    shown, the tab goes on."""
 
-    def __init__(self, port: int = 0) -> None:
+    def __init__(self, port: int = 0, tab: SignInTab | None = None, silent: bool = False) -> None:
         self.result: dict[str, str] = {}
+        self._left = threading.Event()  # nothing more to answer
+        self._tab_wait = tab.wait if tab is not None else 0.0
         self._done = threading.Event()
         receiver = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802
                 parsed = urllib.parse.urlparse(self.path)
-                if parsed.path != "/callback":
+                if parsed.path == "/next" and tab is not None and receiver._done.is_set():
+                    url = tab.next()
+                    if url is None:
+                        self._page(callback_page(tab.error))
+                    else:
+                        self.send_response(302)
+                        self.send_header("Location", url)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                    receiver._left.set()
+                    return
+                if parsed.path != "/callback" or receiver._done.is_set():  # one answer only
                     self.send_response(404)
                     self.end_headers()
                     return
@@ -196,25 +256,37 @@ class _LoopbackReceiver:
                 error = result.get("error", "")
                 if error and result.get("error_description"):
                     error = f"{error}: {result['error_description']}"
-                body = callback_page(error)
+                more = tab is not None and (silent or not error)
+                if not more:
+                    receiver._left.set()
+                receiver._done.set()  # before the page asks for /next
+                self._page(callback_page(error, more=more))
+
+            def _page(self, body: bytes) -> None:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-                receiver._done.set()
 
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - the base class's name
                 pass
 
-        self.server = HTTPServer(("127.0.0.1", port), Handler)
+        # Threads: a browser may open a connection it does not use yet.
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.server.daemon_threads = True
+        self.server.timeout = 0.2  # handle_request returns now and then: _serve sees the end
         self.redirect_uri = f"http://127.0.0.1:{self.server.server_port}/callback"
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
 
     def _serve(self) -> None:
-        while not self._done.is_set():
+        until: float | None = None
+        while not self._left.is_set() and (until is None or time.monotonic() < until):
             self.server.handle_request()
+            if until is None and self._tab_wait and self._done.is_set():
+                until = time.monotonic() + self._tab_wait  # the browser may have been closed
+        self.server.server_close()
 
     def wait(self, timeout: float, cancel: threading.Event | None = None) -> dict[str, str]:
         deadline = time.monotonic() + timeout
@@ -226,8 +298,10 @@ class _LoopbackReceiver:
         return self.result
 
     def close(self) -> None:
+        """Nobody waits for the redirect any more; a page that has to go on still can."""
+        if not self._done.is_set():
+            self._left.set()
         self._done.set()
-        self.server.server_close()
 
 
 def discover(issuer: str, http: httpx.Client) -> dict[str, Any]:
@@ -270,15 +344,19 @@ def native_login(
     redirect_port: int = 0,
     on_url: Callable[[str], Any] | None = None,
     cancel: threading.Event | None = None,
+    tab: SignInTab | None = None,
+    silent: bool = False,
 ) -> Tokens:
     """Authorization code + PKCE (S256) with a loopback redirect
     ``http://127.0.0.1:<port>/callback`` (RFC 8252). ``redirect_port=0`` picks
     a free port; set it for providers that only accept exact redirect URIs.
     ``cancel``: set it to stop waiting for the browser (:class:`SignInCancelled`); a
-    provider that refuses the redirect URI never comes back."""
+    provider that refuses the redirect URI never comes back.
+    ``tab``: keep the browser's tab for a next sign-in. ``silent``: the provider may show nothing
+    (``prompt=none``): it knows the user already, or it refuses (``login_required``)."""
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(24)
-    receiver = _LoopbackReceiver(redirect_port)
+    receiver = _LoopbackReceiver(redirect_port, tab, silent)
     try:
         params = {
             "response_type": "code",
@@ -293,6 +371,8 @@ def native_login(
         }
         if audience:
             params["audience"] = audience
+        if silent:
+            params["prompt"] = "none"
         url = f"{meta['authorization_endpoint']}?{urllib.parse.urlencode(params)}"
         if on_url:
             on_url(url)
@@ -376,8 +456,10 @@ class OrgConnection:
         timeout: float = 300,
         redirect_port: int = 0,
         cancel: threading.Event | None = None,
+        tab: SignInTab | None = None,
+        silent: bool = False,
     ) -> Tokens:
-        """Sign in (``cancel``: see :func:`native_login`). The org's /info and its issuer's discovery document are read again first:
+        """Sign in (``cancel``, ``tab``, ``silent``: see :func:`native_login`). The org's /info and its issuer's discovery document are read again first:
         a long-lived connection (the agent's) must follow an org that changed its identity
         provider, which a sign-in is the way to recover from."""
         self._info = None
@@ -392,6 +474,8 @@ class OrgConnection:
             timeout=timeout,
             redirect_port=redirect_port,
             cancel=cancel,
+            tab=tab,
+            silent=silent,
         )
         self.store.save(self.org_url, tokens)
         return tokens

@@ -259,3 +259,105 @@ def test_the_browser_gets_the_page_and_the_login_its_code():
         assert receiver.wait(5) == {"code": "c1", "state": "s1"}
     finally:
         receiver.close()
+
+
+class _Browser:
+    """One browser tab: it follows what the pages and the provider tell it."""
+
+    def __init__(self, refuse_silent: bool = False) -> None:
+        self.refuse_silent = refuse_silent
+        self.asked: list[dict[str, str]] = []  # what the provider got
+        self.pages: list[str] = []
+        self.opened = 0
+        self.closed = threading.Event()
+
+    def open(self, url: str) -> None:
+        self.opened += 1
+        threading.Thread(target=self._go, args=(url,), daemon=True).start()
+
+    def _go(self, url: str | None) -> None:
+        while url:
+            if url.startswith("https://id.test/authorize"):  # the provider: the user is known
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
+                self.asked.append(q)
+                refused = self.refuse_silent and q.get("prompt") == "none"
+                answer = "error=login_required" if refused else f"code=code-{q['client_id']}"
+                url = f"{q['redirect_uri']}?{answer}&state={q['state']}"
+                continue
+            r = httpx.get(url, timeout=10)
+            if r.status_code == 302:
+                url = r.headers["location"]
+                continue
+            self.pages.append(r.text)
+            url = str(httpx.URL(url).join("/next")) if "url=/next" in r.text else None
+        self.closed.set()
+
+
+def _login(name: str, **kw):
+    from tgzr.orgs.connect import native_login
+
+    def token(request: httpx.Request) -> httpx.Response:
+        form = urllib.parse.parse_qs(request.content.decode())
+        if name == "broken":
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(200, json={"access_token": f"{form['client_id'][0]}:{form['code'][0]}"})
+
+    return native_login(
+        meta={"authorization_endpoint": "https://id.test/authorize", "token_endpoint": "https://id.test/token"},
+        client_id=name,
+        scopes=[],
+        audience=None,
+        http=httpx.Client(transport=httpx.MockTransport(token)),
+        timeout=10,
+        **kw,
+    )
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_several_sign_ins_in_one_browser_tab(refused):
+    from tgzr.orgs.connect import LoginError, SignInTab
+
+    browser, tab = _Browser(refuse_silent=refused), SignInTab(wait=10)
+    assert _login("first", open_browser=browser.open, tab=tab).access_token == "first:code-first"
+    if refused:  # the provider would have to ask something: it does not, and the tab goes on
+        with pytest.raises(LoginError, match="login_required"):
+            _login("second", open_browser=tab.open, tab=tab, silent=True)
+    else:
+        assert _login("second", open_browser=tab.open, tab=tab, silent=True).access_token == "second:code-second"
+    tab.finish()
+    assert browser.closed.wait(10)
+    assert browser.opened == 1  # the browser was opened once
+    assert [q.get("prompt") for q in browser.asked] == [None, "none"]
+    assert ["One moment" in page for page in browser.pages] == [True, True, False]
+    assert "Signed in" in browser.pages[-1] and "You can close this window" in browser.pages[-1]
+
+
+def test_the_tab_says_when_the_sign_in_failed_after_the_browser_came_back():
+    from tgzr.orgs.connect import LoginError, SignInTab
+
+    browser, tab = _Browser(), SignInTab(wait=10)
+    with pytest.raises(LoginError, match="invalid_grant") as e:
+        _login("broken", open_browser=browser.open, tab=tab)
+    tab.finish(str(e.value))
+    assert browser.closed.wait(10)
+    assert "Sign-in failed" in browser.pages[-1] and "invalid_grant" in browser.pages[-1]
+
+
+def test_only_the_first_answer_of_the_provider_counts():
+    from tgzr.orgs.connect import SignInTab
+    from tgzr.orgs.connect.signin import _LoopbackReceiver
+
+    tab = SignInTab(wait=10)
+    receiver = _LoopbackReceiver(tab=tab)
+    assert "One moment" in httpx.get(receiver.redirect_uri + "?code=a&state=s").text
+    assert httpx.get(receiver.redirect_uri + "?code=b&state=s").status_code == 404
+    assert receiver.wait(5) == {"code": "a", "state": "s"}
+    tab.finish()
+
+
+def test_a_tab_nobody_continues_ends_by_itself():
+    from tgzr.orgs.connect import SignInTab
+
+    browser, tab = _Browser(), SignInTab(wait=0.3)
+    _login("first", open_browser=browser.open, tab=tab)
+    assert browser.closed.wait(5) and "You can close this window" in browser.pages[-1]

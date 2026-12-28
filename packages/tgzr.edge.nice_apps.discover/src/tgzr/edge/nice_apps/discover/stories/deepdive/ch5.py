@@ -1195,7 +1195,8 @@ SLIDES = [
         "email, and they are an ordinary member, in groups, with relations on the entities they work on, "
         "removed at once when the contract ends.\n\n"
         "**Service connections**: a link can let an app of the requesting org get the target org's token for "
-        "its user, through the agent's token broker, with no second sign-in.\n\n"
+        "its user, through the agent's token broker. The desktop signs the user in to that org right after their "
+        "own, in the same browser tab.\n\n"
         "**Publisher policy** (V3-D26): linking never implies trusting the partner's packages. The managing org "
         "of a home (`tgzr managed-by`) says which indexes its desktops accept; a build needing another one is "
         "refused, naming the org, the publisher and the index.",
