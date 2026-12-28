@@ -155,17 +155,32 @@ async def merge(wish: contract.WishRow) -> str | None:
 
 
 @in_page
-async def new_wishlist() -> str | None:
-    """Its entity id, or None."""
+async def new_wishlist(groups: list[contract.WishlistGroup]) -> str | None:
+    """Its entity id, or None. ``groups``: where the user may create it; none: with the first group."""
+    by_id = {g.id: g for g in groups}
 
     def build() -> Callable[[], Any]:
         name = ui.input("Its name", value="Wishes").props("autofocus").classes("w-full").mark("wishes-create-name")
+        into = ui.select({g.id: g.title for g in groups}, label="In", value=groups[0].id if len(groups) == 1 else None)
+        into.classes("w-full").mark("wishes-create-group").set_visibility(len(groups) > 1)
         everyone = ui.checkbox("Every member can make wishes in it and discuss them", value=True)
         everyone.mark("wishes-create-everyone")
+
+        def can_share() -> bool:
+            """Giving access takes more than creating: the first group is the user's own to share."""
+            return not groups or (into.value in by_id and by_id[into.value].can_share)
+
+        everyone.bind_visibility_from(into, "value", backward=lambda _v: can_share())
         ui.label(
-            "Otherwise you choose who can, on its entity. Its editors moderate it, and its statuses and "
-            "the least trust of an upvote are among its settings."
+            "Those who can write in the group of wishlists can too. The editors of a wishlist moderate it, and "
+            "its statuses and the least trust of an upvote are among its settings."
         ).classes("text-sm opacity-70")
-        return lambda: create_wishlist(name.value or "", bool(everyone.value))
+
+        def call() -> str:
+            if groups and not into.value:
+                raise ValueError("Choose where to create it.")
+            return create_wishlist(name.value or "", can_share() and bool(everyone.value), into.value)
+
+        return call
 
     return await _ask("New wishlist", "wishes-create-dialog", build, "Create")

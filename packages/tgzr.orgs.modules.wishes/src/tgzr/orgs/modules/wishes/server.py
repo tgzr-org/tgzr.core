@@ -1,7 +1,8 @@
 """wishes, org side (needs ``tgzr.orgs.modules.wishes[org]``), V3-D89, wishes.md.
 
-* A **wishlist** is an entity (type ``wishlist``, at the top of the tree) and nothing else: created
-  in the app or in the Entity Browser, with its own access, settings and statuses.
+* A **wishlist** is an entity (type ``wishlist``) and nothing else: created in the app or in the
+  Entity Browser, with its own access, settings and statuses. Wishlists are in a group (type
+  ``wishlists``, at the top of the tree), whose access and settings go for all of them.
 * ``wishes.Wish``: its text, its author, and why it has its status. It gets an entity under its
   wishlist, made by the module's reactions, so Talky's conversations, access and collections work
   on wishes like on any entity.
@@ -20,6 +21,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +49,7 @@ from tgzr.orgs.modules.points_client.contract import BAD_RECEIPT
 from tgzr.orgs.modules.points_client.server import check_receipt
 from tgzr.orgs.modules.status.contract import StatusDef, StatusMeaning
 from tgzr.orgs.modules.status.server import SchemeProvider, scheme_of
-from tgzr.orgs.org.builtin.entities import tree
+from tgzr.orgs.org.builtin.entities import ancestors, tree
 from tgzr.orgs.org.modules import (
     Attention,
     CommandCtx,
@@ -70,6 +72,7 @@ from . import contract
 from ._version import __version__
 from .contract import (
     APP,
+    GROUP_TYPE,
     NO_VOTING,
     NO_WISHLIST,
     VOTE_KIND,
@@ -90,6 +93,7 @@ from .contract import (
     VotesPage,
     VotesParams,
     Wishlist,
+    WishlistGroup,
     Wishlists,
     WishParams,
     WishRow,
@@ -151,17 +155,17 @@ module = Module(
         PERM_ADMIN: {"org": "admin"},
     },
     entity_types=[
-        DefineEntityType(name=WISHLIST_TYPE, title="Wishlist", icon="auto_awesome", allowed_parents=["org"]),
+        DefineEntityType(name=GROUP_TYPE, title="Wishlists", icon="auto_awesome_motion", allowed_parents=["org"]),
+        DefineEntityType(name=WISHLIST_TYPE, title="Wishlist", icon="auto_awesome", allowed_parents=[GROUP_TYPE]),
         DefineEntityType(name=WISH_TYPE, title="Wish", icon="star", allowed_parents=[WISHLIST_TYPE]),
     ],
     settings=[
         SettingsKey(
             contract.rules_key,
             title="Wishes",
-            description="How wishes are upvoted, for all the wishlists or for one",
+            description="How wishes are upvoted, in a wishlist or in all those of a group",
             read=PERM_READ,
             write=PERM_ADMIN,
-            levels="top_level",
         )
     ],
     contributes={"status.schemes": [STATUSES]},
@@ -257,11 +261,25 @@ def _object(entity_id: str) -> str:
     return f"entity:{entity_id}"
 
 
+def _archived(entity_id: Any) -> Any:
+    """An entity is archived, or something above it is."""
+    above = tree.alias("above")
+    return (
+        select(above.c.id)
+        .join(ancestors, ancestors.c.ancestor_id == above.c.id)
+        .where(ancestors.c.descendant_id == entity_id, above.c.archived)
+        .correlate(tree)
+        .exists()
+    )
+
+
 def _place_of(ctx: ModuleContext, wish: Wish) -> Any:
-    """Where the wish is now: ``wishlist`` and ``archived``."""
+    """Where the wish is now: ``wishlist`` and ``archived`` (it, its wishlist or their group)."""
     with ctx.read_connection() as conn:
         found = conn.execute(
-            select(tree.c.parent_id.label("wishlist"), tree.c.archived).where(tree.c.id == wish.entity_id)
+            select(tree.c.parent_id.label("wishlist"), _archived(tree.c.id).label("archived")).where(
+                tree.c.id == wish.entity_id
+            )
         ).first()
     if found is None:
         raise CommandRejected("this wish is being created: try again in a moment")
@@ -334,7 +352,9 @@ def _entity_name(title: str) -> str:
 )
 def propose(ctx: CommandCtx, payload: ProposeWish) -> Wish:
     with ctx.module.read_connection() as conn:
-        found = conn.execute(select(tree.c.type, tree.c.archived).where(tree.c.id == payload.wishlist)).first()
+        found = conn.execute(
+            select(tree.c.type, _archived(tree.c.id).label("archived")).where(tree.c.id == payload.wishlist)
+        ).first()
     if found is None or found.type != WISHLIST_TYPE:
         raise CommandRejected("this wishlist does not exist", reason=NO_WISHLIST)
     if found.archived:
@@ -654,7 +674,7 @@ def _wishlists(ctx: QueryCtx, *, moderated: bool = False) -> list[Wishlist]:
     t = tree
     rows = ctx.conn.execute(
         select(t.c.id, t.c.name)
-        .where(t.c.type == WISHLIST_TYPE, t.c.archived.is_(False), ctx.visible(t.c.id, "entities:read"))
+        .where(t.c.type == WISHLIST_TYPE, ~_archived(t.c.id), ctx.visible(t.c.id, "entities:read"))
         .order_by(func.lower(t.c.name), t.c.id)
     ).all()
     found = []
@@ -697,7 +717,19 @@ def _shown(lists: Iterable[Wishlist], show: str) -> Any:
 
 @module.query(contract.wishlists, permission=PERM_READ, projections=READS)
 def wishlists(ctx: QueryCtx, params: NoParams) -> Wishlists:
-    return Wishlists(lists=_wishlists(ctx), can_create=ctx.module.allows(ctx.principal, PERM_ADMIN))
+    t, may = tree, partial(ctx.module.allows, ctx.principal)
+    rows = ctx.conn.execute(
+        select(t.c.id, t.c.name)
+        .where(t.c.type == GROUP_TYPE, t.c.archived.is_(False))
+        .order_by(func.lower(t.c.name), t.c.id)
+    ).all()
+    groups = [
+        WishlistGroup(id=r.id, title=r.name, can_share=may("access:admin", _object(r.id)))
+        for r in rows
+        if may("entities:write", _object(r.id))
+    ]
+    first = not rows and may("entities:write")  # with its group
+    return Wishlists(lists=_wishlists(ctx), groups=groups, can_create=bool(groups) or first)
 
 
 def _supporters(ctx: QueryCtx, wish_ids: list[str]) -> dict[str, list[str]]:

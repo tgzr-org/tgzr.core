@@ -70,9 +70,17 @@ def choose(studio, bank) -> None:
     )
 
 
+def group_of(studio) -> str:
+    """The org's group of wishlists, created with the first one."""
+    groups = ask(studio, "wishes.wishlists", sub=studio.admin)["groups"]
+    group = {"type": "wishlists", "code": "wishlists", "name": "Wishlists"}
+    return groups[0]["id"] if groups else run(studio, "entities.Entity.create", group, sub=studio.admin)
+
+
 def open_list(studio, title="Our wishes", relation="contributor", subject="org:self#member") -> str:
     """As the app does: an entity, and who may write in it."""
-    entity = {"type": "wishlist", "code": title.lower().replace(" ", "-"), "name": title}
+    code = title.lower().replace(" ", "-")
+    entity = {"type": "wishlist", "code": code, "name": title, "parent_id": group_of(studio)}
     found = run(studio, "entities.Entity.create", entity, sub=studio.admin)
     run(
         studio,
@@ -163,7 +171,7 @@ def test_a_points_org_that_is_gone(world):
 
 def test_a_wish_from_idea_to_done(world):
     studio, bank = world["studio"], world["bank"]
-    assert ask(studio, "wishes.wishlists") == {"lists": [], "can_create": False}
+    assert ask(studio, "wishes.wishlists") == {"lists": [], "groups": [], "can_create": False}
     assert ask(studio, "wishes.wishlists", sub=studio.admin)["can_create"]
     refused(studio, "entities.Entity.create", {"type": "wishlist", "code": "mine"})  # not an admin
     root = open_list(studio)
@@ -313,6 +321,62 @@ def test_a_list_for_some_with_its_own_moderators(world):
     run(studio, "entities.Entity.change_status", {"status": "done"}, by_hand, sub="ben")
     give(studio, wid, "planned", sub="ben")
     assert [w["title"] for w in ask(studio, "wishes.list", {"wishlist": private}, sub="ben")] == ["A quiet room"]
+
+
+def test_the_group_of_wishlists_goes_for_all_of_them(world):
+    studio, bank = world["studio"], world["bank"]
+    choose(studio, bank)
+    top = {"type": "wishlist", "code": "alone"}
+    assert "top level" in refused(studio, "entities.Entity.create", top, sub=studio.admin)["detail"]
+    first, group = open_list(studio), group_of(studio)
+    assert ask(studio, "wishes.wishlists", sub=studio.admin)["groups"] == [
+        {"id": group, "title": "Wishlists", "can_share": True}
+    ]
+
+    def grant_group(relation, sub):
+        payload = {"object": f"entity:{group}", "relation": relation, "subject": user_subject(sub)}
+        run(studio, "access.Tuple.grant", payload, sub=studio.admin)
+
+    # An editor of the group, who is no org admin, creates lists and moderates them all.
+    assert not ask(studio, "wishes.wishlists", sub="ben")["can_create"]
+    grant_group("editor", "ben")
+    seen = ask(studio, "wishes.wishlists", sub="ben")
+    assert seen["can_create"] and [(g["id"], g["can_share"]) for g in seen["groups"]] == [(group, False)]
+    private = run(
+        studio,
+        "entities.Entity.create",
+        {"type": "wishlist", "code": "team", "name": "The team", "parent_id": group},
+        sub="ben",
+    )
+    assert {w["title"]: w["moderator"] for w in lists(studio, "ben").values()} == {"Our wishes": True, "The team": True}
+    assert set(lists(studio)) == {"Our wishes"}  # the group gives nothing to the others
+
+    # Its settings are those of its lists, unless one has its own.
+    def rules(at, values):
+        payload = {"entity_id": at, "key": "wishes.rules", "values": values}
+        run(studio, "settings.Value.set", payload, sub=studio.admin)
+
+    rules(group, {"min_vote": 30})
+    rules(private, {"min_vote": 50})
+    scheme = {"entity_id": group, "key": "status.scheme", "values": {"by_type": {"wish": "basic"}}}
+    run(studio, "settings.Value.set", scheme, sub=studio.admin)
+    found = lists(studio, "ben")
+    assert (found["Our wishes"]["min_vote"], found["The team"]["min_vote"]) == (30, 50)
+    assert found["Our wishes"]["statuses"][0]["code"] == "todo"
+
+    # Archiving a list, or the group, hides its wishes and stops the upvotes.
+    rules(first, {"voting": ["todo"]})
+    wid = wish(studio, accept=False, wishlist=first)
+    vote = {"wish_id": wid, "amount": 30}
+    run(studio, "wishes.Vote.prepare", vote)
+    for archived in (first, group):
+        run(studio, "entities.Entity.archive", {}, archived, sub=studio.admin)
+        assert ask(studio, "wishes.list") == [] and lists(studio) == {}
+        assert refused(studio, "wishes.Vote.prepare", vote)["reason"] == "voting_closed"
+        more = {"wishlist": first, "title": "One more", "body": ""}
+        assert refused(studio, "wishes.Wish.propose", more)["reason"] == "no_wishlist"
+        run(studio, "entities.Entity.restore", {}, archived, sub=studio.admin)
+    assert len(ask(studio, "wishes.list")) == 1
 
 
 def test_entity_codes():

@@ -3,8 +3,11 @@
 A first-party [tgzr.orgs.org](../tgzr.orgs.org) module: **the org's wishlists** (V3-D89), with its app
 `tgzr.edge.nice_apps.wishes`, deployed to every member.
 
-- A **wishlist** is an entity of type `wishlist`, at the top of the tree. There may be several, each
-  with its own access and settings; the app creates them, and so does the Entity Browser.
+- A **wishlist** is an entity of type `wishlist`. There may be several, each with its own access and
+  settings; the app creates them, and so does the Entity Browser.
+- They are in a **group**, an entity of type `wishlists` at the top of the tree, which the app creates
+  with the first one. What is granted or set on the group goes for all its lists: its editors
+  create wishlists and moderate them all. A wishlist can be more open than its group, never less.
 - Whoever may write in a wishlist (`contributor`) proposes wishes in it. **Moderators** (org admins,
   holders of `org:self#wishes:moderator`, and the `editor`s of that wishlist) accept a wish, follow it up, decline it with a reason, or merge a
   duplicate into the wish that is kept.
@@ -20,7 +23,7 @@ A first-party [tgzr.orgs.org](../tgzr.orgs.org) module: **the org's wishlists** 
   [Talky](../tgzr.orgs.modules.talky) conversation from the moment it is proposed, and moves to
   another wishlist like any entity.
 
-The settings key `wishes.rules`, on a wishlist or on the org for all of them: `min_vote`, the
+The settings key `wishes.rules`, on a wishlist, on their group, or on the org: `min_vote`, the
 smallest upvote (10 by default), and `voting`, the statuses in which a wish can be upvoted
 (accepted, planned and in progress by default).
 

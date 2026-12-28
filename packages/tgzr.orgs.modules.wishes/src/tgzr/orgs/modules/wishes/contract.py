@@ -1,8 +1,9 @@
 """wishes: contract (module API 3.1, V3-D89). Importable without the org.
 
-A wishlist is an entity of type ``wishlist`` at the top of the org's tree, and a wish is an entity
-under it: there may be several lists, each with its own access, settings (:data:`rules_key`) and
-statuses (the ``status`` module's scheme of the type ``wish``, :data:`SCHEME` unless one is chosen).
+A wishlist is an entity of type ``wishlist``, and a wish is an entity under it. There may be several
+lists, each with its own access, settings (:data:`rules_key`) and statuses (the ``status`` module's
+scheme of the type ``wish``, :data:`SCHEME` unless one is chosen). They are in a group, an entity of
+type ``wishlists`` at the top of the org's tree: what is granted or set on it goes for all its lists.
 
 Members propose wishes; moderators accept them, follow them up and merge duplicates. An accepted
 wish is upvoted by spending trust, in three steps so nobody pays for nothing::
@@ -26,7 +27,8 @@ NAMESPACE = "wishes"
 APP = "wishes"  # what a receipt for a vote names
 VOTE_KIND = "trust"
 
-WISHLIST_TYPE, WISH_TYPE = "wishlist", "wish"  # entity types: a wish's entity holds its conversation
+# Entity types, each under the one before. A wish's entity holds its conversation.
+GROUP_TYPE, WISHLIST_TYPE, WISH_TYPE = "wishlists", "wishlist", "wish"
 
 SCHEME = "wishes"  # the status scheme this module brings: proposed, accepted, planned...
 
@@ -46,7 +48,7 @@ NO_VOTING = "voting_closed"
 
 
 class WishRules(BaseModel):
-    """Set on a wishlist, or on the org for all of them."""
+    """Set on a wishlist, or on their group for all its lists."""
 
     min_vote: int = Field(default=10, ge=1, le=1_000_000, description="The least trust an upvote can spend")
     voting: list[str] = Field(
@@ -210,9 +212,22 @@ class Wishlist(BaseModel):
         return next((s for s in self.statuses if s.code == code), None)
 
 
+class WishlistGroup(BaseModel):
+    """An entity wishlists are created in."""
+
+    id: str
+    title: str
+    can_share: bool = Field(description="The caller may give others access to its lists (manager)")
+
+
 class Wishlists(BaseModel):
     lists: list[Wishlist] = Field(description="Those the caller may read, by title")
-    can_create: bool = Field(default=False, description="The caller may create one: a top-level entity")
+    groups: list[WishlistGroup] = Field(
+        default_factory=list["WishlistGroup"], description="Those the caller may create a wishlist in, by title"
+    )
+    can_create: bool = Field(
+        default=False, description="The caller may create a wishlist: in one of ``groups``, or the org's first group"
+    )
 
 
 class WishRow(BaseModel):

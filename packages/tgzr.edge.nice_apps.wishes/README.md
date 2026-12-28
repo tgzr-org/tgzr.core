@@ -4,8 +4,9 @@
 and upvote them with your trust (V3-D89). The [wishes](../tgzr.orgs.modules.wishes) module deploys it.
 
 - **Several wishlists** are possible: the page shows them all, each wish with the name of its list,
-  or the one chosen in its title. Org admins create them there; a wishlist is an entity, so its
-  access, statuses and settings are set like those of any other.
+  or the one chosen in its title. Org admins, and the editors of the group of wishlists, create
+  them there; a wishlist is an entity, so its access, statuses and settings are set like those of
+  any other. The group gives them all the same at once.
 - **The list** ranks the open wishes by the trust spent on them, with a search and a filter by
   status; the number of people shows their names. A new wish has a title and a pitch in markdown;
   while you write it, the ones that look the same are listed.

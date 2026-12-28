@@ -80,10 +80,18 @@ class Side:
     def open(self, title: str = "Our wishes") -> str:
         self.points_org()
         code = title.lower().replace(" ", "-")
-        entity = self.do(A, "entities.Entity.create", {"type": "wishlist", "code": code, "name": title})
+        group = self.group()
+        entity = {"type": "wishlist", "code": code, "name": title, "parent_id": group}
+        entity = self.do(A, "entities.Entity.create", entity)
         grant(self.org, f"entity:{entity}#contributor@org:self#member")
         self.settle()
         return entity
+
+    def group(self) -> str:
+        """The org's group of wishlists, created with the first one."""
+        found = self.org.queries.run(A, "entities", "children", {"parent_id": None, "type": "wishlists"})
+        group = {"type": "wishlists", "code": "wishlists", "name": "Wishlists"}
+        return found[0].id if found else self.do(A, "entities.Entity.create", group)
 
     def lists(self, principal) -> dict:
         return {w.title: w for w in self.q(principal, "wishlists").lists}
@@ -171,6 +179,9 @@ async def test_an_admin_creates_the_wishlist_and_members_can_discuss(user: User,
     user.find(marker="wishes-create-dialog-send").click()
     await user.should_see(marker="wishes-list", retries=150)
     assert list(side.lists(side.bob)) == ["Wishes"]
+    side.settle()
+    group = side.group()
+    assert side.org.queries.run(A, "entities", "get", {"id": side.lists(side.bob)["Wishes"].id}).parent_id == group
     wid = side.wish("Dark mode")
     entity = side.q(side.alice, "get", id=wid).entity_id
     from org_conftest import add_member
@@ -381,3 +392,41 @@ async def test_several_wishlists(user: User, started):
     await user.should_see(marker="wishes-moderation-empty", retries=60)
     await user.open("/apps/wishes")
     await user.should_see(marker="wishes-new-list", retries=60)
+    # The second list goes in the same group; with two groups, the user chooses.
+    group = side.group()
+    other = side.do(A, "entities.Entity.create", {"type": "wishlists", "code": "other", "name": "Other lists"})
+    await user.open("/apps/wishes")
+    await user.should_see(marker="wishes-new-list", retries=60)
+    user.find(marker="wishes-new-list").click()
+    await user.should_see(marker="wishes-create-group", retries=60)
+    element(user, "wishes-create-name").set_value("Ideas")
+    user.find(marker="wishes-create-dialog-send").click()
+    await user.should_see("Choose where to create it.", retries=60)
+    assert set(element(user, "wishes-create-group").options) == {group, other}
+    element(user, "wishes-create-group").set_value(other)
+    user.find(marker="wishes-create-dialog-send").click()
+    await until(lambda: "Ideas" in side.lists(side.alice), timeout=10)  # and every member may read it
+    entity = side.org.queries.run(A, "entities", "get", {"id": side.lists(side.alice)["Ideas"].id})
+    assert entity.parent_id == other
+
+
+async def test_an_editor_of_the_group_creates_lists(user: User, started):
+    _rt, side = started
+    side.open()
+    grant(side.org, f"entity:{side.group()}#editor@user:{ISSUER}|bob")
+    side.settle()
+    await user.open("/apps/wishes")
+    await user.should_see(marker="wishes-new-list", retries=60)
+    user.find(marker="wishes-new-list").click()
+    await user.should_see(marker="wishes-create-name", retries=60)
+    await user.should_not_see(marker="wishes-create-group")
+    await user.should_not_see(marker="wishes-create-everyone")  # only its managers give access
+    element(user, "wishes-create-name").set_value("Ideas")
+    user.find(marker="wishes-create-dialog-send").click()
+    await until(lambda: "Ideas" in side.lists(side.bob), timeout=10)
+    from org_conftest import add_member
+    from tgzr.orgs.org.auth import Principal
+
+    add_member(side.org, "cleo", "member")
+    side.settle()
+    assert list(side.lists(Principal(issuer=ISSUER, subject="cleo", app="x"))) == ["Our wishes"]  # theirs to share

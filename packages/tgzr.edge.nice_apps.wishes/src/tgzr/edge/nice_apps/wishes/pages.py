@@ -115,8 +115,8 @@ async def index() -> None:
     await draw()
 
 
-async def _new_wishlist(redraw: Callable[[], Any]) -> None:
-    created = await dialogs.new_wishlist()
+async def _new_wishlist(found: contract.Wishlists, redraw: Callable[[], Any]) -> None:
+    created = await dialogs.new_wishlist(found.groups)
     if created:
         state.wishlist = created
         await redraw()
@@ -129,7 +129,9 @@ def _no_list(found: contract.Wishlists, redraw: Callable[[], Any]) -> None:
     with ui.card().classes("w-full max-w-xl mx-auto mt-8 gap-2 p-6").mark("wishes-create"):
         ui.label("Create a wishlist").classes("text-h6")
         ui.label("Members propose wishes and discuss them; you and the moderators accept them, then trust ranks them.")
-        ui.button("Create", icon="auto_awesome", on_click=lambda: _new_wishlist(redraw)).mark("wishes-create-send")
+        ui.button("Create", icon="auto_awesome", on_click=lambda: _new_wishlist(found, redraw)).mark(
+            "wishes-create-send"
+        )
 
 
 class WishList:
@@ -157,7 +159,7 @@ class WishList:
                 else:
                     ui.label(self.found.lists[0].title).classes("text-h5")
                 if self.found.can_create:
-                    new = ui.button(icon="playlist_add", on_click=lambda: _new_wishlist(self.redraw))
+                    new = ui.button(icon="playlist_add", on_click=lambda: _new_wishlist(self.found, self.redraw))
                     new.props("flat round dense").tooltip("New wishlist").mark("wishes-new-list")
                 ui.space()
                 if any(w.moderator for w in self.found.lists):

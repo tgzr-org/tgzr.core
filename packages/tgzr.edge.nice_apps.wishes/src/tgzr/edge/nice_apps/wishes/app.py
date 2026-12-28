@@ -82,12 +82,16 @@ def points_status() -> Status:
 # -- the wishlist ---------------------------------------------------------------------------------
 
 
-def create_wishlist(title: str, everyone: bool) -> str:
-    """A wishlist is an entity (as the org admin who creates it). ``everyone``: every member may
-    propose in it and write in its conversations; else its access is given in the Access app."""
+def create_wishlist(title: str, everyone: bool, group: str | None) -> str:
+    """A wishlist is an entity in ``group`` (None: the org's first one, created here too).
+    ``everyone``: every member may propose in it and write in its conversations; else those who may
+    write in the group, and those who are given access to it in the Access app."""
     title = " ".join(title.replace("/", "-").split()) or "Wishes"
     code = "-".join(re.findall(r"[a-z0-9]+", title.lower()))[:40] or "wishes"
-    entity_id = c(entities.create_entity, {"type": contract.WISHLIST_TYPE, "code": code, "name": title})
+    if group is None:
+        group = c(entities.create_entity, {"type": contract.GROUP_TYPE, "code": "wishlists", "name": "Wishlists"})
+    entity = {"type": contract.WISHLIST_TYPE, "code": code, "name": title, "parent_id": group}
+    entity_id = c(entities.create_entity, entity)
     if everyone:
         c(access.grant, {"object": f"entity:{entity_id}", "relation": "contributor", "subject": "org:self#member"})
     return entity_id
