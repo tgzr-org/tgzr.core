@@ -636,7 +636,9 @@ def here() -> None:
 studio library can take one from any of them. `path` is readable (codes joined by
 `" / "`, root first); `EntityRef.from_row(row, path)` and `EntityRef.from_path(rows)`
 (an `entities.path` result) build one from the org's rows; `to_json` / `from_json`
-store it.
+store it. `attributes` holds the entity's attributes when the reference was built from the org's
+rows, `None` when they are not known (a stored context, an id alone): read the entity then. They
+do not count when two references are compared, and `to_json` leaves them out.
 
 `app.context.agent` is the local agent (`None` when the client was not
 started by TGZR): `agent.processes()` lists the runs it started (native apps start

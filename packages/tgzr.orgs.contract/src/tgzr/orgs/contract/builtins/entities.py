@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -444,6 +444,12 @@ class EntityRef:
     ``path`` is readable: the codes from the root to the entity, joined by
     :data:`PATH_SEPARATOR`. It is not :attr:`EntityRow.path` (ids). Fields the
     holder does not know yet are empty strings (a native app started with only the id).
+
+    ``attributes`` are the entity's when the reference was made from the org's rows
+    (:meth:`from_row`, :meth:`from_path`), ``None`` when they are not known (``{}``: known, and
+    there are none). They describe the entity, they do not say which one it is: two
+    references are equal whatever their attributes, and :meth:`to_json` leaves them out (a stored
+    reference would keep old ones).
     """
 
     id: str
@@ -451,6 +457,7 @@ class EntityRef:
     code: str = ""
     path: str = ""
     name: str = ""
+    attributes: Mapping[str, Any] | None = field(default=None, compare=False)
 
     @property
     def label(self) -> str:
@@ -475,7 +482,9 @@ class EntityRef:
     @classmethod
     def from_row(cls, row: EntityRow | Mapping[str, Any], path: str = "") -> EntityRef:
         """From an :class:`EntityRow` (or its dict), with a readable ``path`` if known."""
-        return cls.from_json({k: _field(row, k) for k in ("id", "type", "code", "name")} | {"path": path})
+        ref = cls.from_json({k: _field(row, k) for k in ("id", "type", "code", "name")} | {"path": path})
+        attributes = row.get("attributes") if isinstance(row, Mapping) else row.attributes
+        return ref if attributes is None else replace(ref, attributes=dict(attributes))
 
     @classmethod
     def from_path(cls, rows: Sequence[EntityRow | Mapping[str, Any]]) -> EntityRef:
