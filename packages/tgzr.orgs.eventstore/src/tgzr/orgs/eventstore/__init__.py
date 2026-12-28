@@ -23,6 +23,7 @@ from .errors import (
     ConcurrencyError,
     EventStoreError,
     IdempotencyKeyReused,
+    LogChanged,
     SubjectErased,
     UnknownFollower,
 )
@@ -47,6 +48,7 @@ from .types import (
     NewEvent,
     StreamAppend,
     Tracking,
+    Unchanged,
     new_id,
 )
 
@@ -66,6 +68,7 @@ __all__ = [
     "Idempotency",
     "IdempotencyKeyReused",
     "InternalFollower",
+    "LogChanged",
     "LogFollower",
     "NewEvent",
     "OrgAggregate",
@@ -77,6 +80,7 @@ __all__ = [
     "StreamAppend",
     "SubjectErased",
     "Tracking",
+    "Unchanged",
     "UnknownFollower",
     "__version__",
     "aggregate_class",

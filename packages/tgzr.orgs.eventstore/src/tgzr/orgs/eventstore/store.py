@@ -31,7 +31,7 @@ from tgzr.orgs.contract import DomainEvent, StoredEvent, upcast
 
 from .aggregate import OrgAggregate, event_class
 from .crypto import SqlKeyStore, decrypt_value, encrypt_value, is_marker
-from .errors import AggregateNotFound, ConcurrencyError, EventStoreError, IdempotencyKeyReused
+from .errors import AggregateNotFound, ConcurrencyError, EventStoreError, IdempotencyKeyReused, LogChanged
 from .notify import CHANNEL, Notifier, PgListener
 from .schema import events, followers, idempotency
 from .types import (
@@ -43,6 +43,7 @@ from .types import (
     NewEvent,
     StreamAppend,
     Tracking,
+    Unchanged,
     new_id,
 )
 
@@ -144,6 +145,12 @@ class EventStore:
 
         if batch.tracking is not None:
             self._move_tracking(conn, batch.tracking)
+
+        if batch.unchanged is not None:
+            stmt = select(events.c.position).where(events.c.position > batch.unchanged.position)
+            newer = conn.execute(self._filtered(stmt, batch.unchanged.filter).limit(1)).first()
+            if newer is not None:
+                raise LogChanged(f"the log changed after position {batch.unchanged.position}; decide again")
 
         rows: list[dict[str, Any]] = []
         now = datetime.now(UTC)
@@ -282,6 +289,7 @@ class EventStore:
         context: AppendContext,
         idempotency: Idempotency | None = None,
         tracking: Tracking | None = None,
+        unchanged: Unchanged | None = None,
     ) -> AppendResult:
         """Append the pending events of ``aggregates`` atomically (V2's ``save``)."""
         streams = tuple(
@@ -295,7 +303,7 @@ class EventStore:
             for agg in aggregates
             if agg.pending_events
         )
-        result = self.append(AppendBatch(streams, context, idempotency, tracking))
+        result = self.append(AppendBatch(streams, context, idempotency, tracking, unchanged))
         for agg in aggregates:
             agg._mark_saved()  # pyright: ignore[reportPrivateUsage]
         return result

@@ -56,6 +56,11 @@ PERM_MEMBERS_READ = "org:members:read"
 PERM_MEMBERS_ADMIN = "org:members:admin"
 MEMBERS_ACTOR = "members"  # system_principal subject that binds identities
 
+# What decides who holds an email.
+EMAIL_EVENTS = EventFilter(
+    event_types=frozenset(("org.Member.Invited", "org.Member.ProfileRefreshed", "org.Member.Removed"))
+)
+
 MemberState = Literal["invited", "active", "suspended", "removed"]
 
 members_md = MetaData()
@@ -189,6 +194,11 @@ class MemberBook:
         """The id of the member who has ``email`` or is invited with it, and was not removed; from
         the table, then from the events it has not seen (``read_events``: the store's ``read``).
         The projection may lag, or not run at all (the CLI)."""
+        return self.look_up(email, read_events)[0]
+
+    def look_up(self, email: str, read_events: Callable[..., list[Any]]) -> tuple[str | None, int]:
+        """:meth:`holder_of`, and the log position the answer stands for: it stays true as long as
+        the log holds no newer event of :data:`EMAIL_EVENTS`."""
         email = normalize_email(email)
         holder: str | None = None
         after = 0
@@ -200,16 +210,16 @@ class MemberBook:
             except SQLAlchemyError as e:  # no tables yet
                 log.debug("members: cannot read %s: %s", MEMBERS_PROJECTION, e)
                 after = 0
-        invited, refreshed, removed = "org.Member.Invited", "org.Member.ProfileRefreshed", "org.Member.Removed"
-        flt = EventFilter(event_types=frozenset((invited, refreshed, removed)))
-        while batch := read_events(after=after, limit=500, filter=flt):
+        while batch := read_events(after=after, limit=500, filter=EMAIL_EVENTS):
             for ev in batch:
-                if ev.event_type != removed and ev.data.get("email") == email:
-                    holder = ev.stream_id
+                if ev.event_type != "org.Member.Removed" and ev.data.get("email") == email:
+                    # The first one keeps it, as in the projection: up to 0.401.2 two invitations
+                    # made at the same moment could both be in the log.
+                    holder = holder or ev.stream_id
                 elif ev.stream_id == holder:  # removed, or its email changed
                     holder = None
             after = batch[-1].position
-        return holder
+        return holder, after
 
     @property
     def position(self) -> int:
@@ -447,7 +457,7 @@ class Membership:
         who = system_principal(MEMBERS_ACTOR, ("*",))  # the groups were checked when the policy was set
         try:
             res = self._commands.execute(who, MEMBER_TOPIC, "invite", InviteMember(email=email, groups=groups))
-        except CommandRejected:
+        except (ConcurrencyError, CommandRejected):
             # A concurrent first request invited them meanwhile: claim that invitation.
             found = self._invitation(email)
             if found is None:

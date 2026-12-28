@@ -21,6 +21,11 @@ class ConcurrencyError(EventStoreError):
     or a follower's checkpoint moved under us. Reload and retry (HTTP 409)."""
 
 
+class LogChanged(ConcurrencyError):
+    """What a command was decided from (``AppendBatch.unchanged``) is no longer the end of the log:
+    decide again."""
+
+
 class IdempotencyKeyReused(EventStoreError):
     """The idempotency key was already used by this principal for a different
     request. Use a new key for a new request."""

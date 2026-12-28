@@ -23,6 +23,7 @@ from tgzr.orgs.eventstore import (
     ConcurrencyError,
     EventStore,
     Idempotency,
+    LogChanged,
     OrgAggregate,
 )
 from tgzr.orgs.org.auth import Forbidden, Principal
@@ -35,6 +36,10 @@ _tracer = trace.get_tracer("tgzr.orgs.org")
 _command_duration = metrics.get_meter("tgzr.orgs.org").create_histogram(
     "tgzr.command.duration", unit="s", description="Command handling time, by command and outcome"
 )
+
+
+# How often a command is decided again when others keep changing what it was decided from.
+DECIDE_AGAIN = 20
 
 
 class UnknownCommand(Exception):
@@ -109,17 +114,23 @@ class CommandBus:
             span.set_attribute("tgzr.aggregate_type", aggregate_type)
             span.set_attribute("tgzr.principal.kind", "system" if principal.issuer == "org" else "token")
             try:
-                result = self._execute(
-                    principal,
-                    aggregate_type,
-                    command,
-                    payload,
-                    aggregate_id,
-                    issuer_module=issuer_module,
-                    buffer=buffer,
-                    idempotency_key=idempotency_key,
-                    expected_version=expected_version,
-                )
+                for attempt in range(DECIDE_AGAIN + 1):
+                    try:
+                        result = self._execute(
+                            principal,
+                            aggregate_type,
+                            command,
+                            payload,
+                            aggregate_id,
+                            issuer_module=issuer_module,
+                            buffer=buffer,
+                            idempotency_key=idempotency_key,
+                            expected_version=expected_version,
+                        )
+                        break
+                    except LogChanged:  # nothing was written: the handler decides from the log as it is now
+                        if attempt == DECIDE_AGAIN:
+                            raise
                 outcome = "replayed" if result.replayed else "ok"
                 return result
             finally:
@@ -194,13 +205,20 @@ class CommandBus:
             spec.handler(cctx, agg, data)
         self._check_owned(agg, spec.module)
         if buffer is not None:
+            if cctx._unchanged is not None:  # pyright: ignore[reportPrivateUsage]
+                raise RuntimeError(f"{aggregate_type}/{command} cannot run in a reaction's transaction")
             buffer.append(agg)
             return CommandResult(str(agg.id), 0)
         # Who acted is recorded in the event's columns (V3: no contextvar stamping).
         context = AppendContext(actor=principal.actor, module=spec.module, app=principal.app)
         if idem is not None:
             idem = Idempotency(idem.principal, idem.key, idem.request_hash, {"aggregate_id": str(agg.id)})
-        result = self.store.append_aggregates(agg, context=context, idempotency=idem)
+        result = self.store.append_aggregates(
+            agg,
+            context=context,
+            idempotency=idem,
+            unchanged=cctx._unchanged,  # pyright: ignore[reportPrivateUsage]
+        )
         return CommandResult(
             str(result.response.get("aggregate_id", agg.id)),
             result.position,

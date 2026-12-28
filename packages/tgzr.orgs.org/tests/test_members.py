@@ -557,3 +557,105 @@ def test_a_removed_member_keeps_no_relation_when_invited_again(client, org, issu
     sync_access(org)
     got = me(client, issuer.token(sub="boss", extra={**claims, "jti": "again"}))
     assert "admin" not in got.json()["relations"] and got.json()["groups"] == []
+
+
+# -- one member per email, whatever happens at the same moment --------------------------------------
+
+
+def _slow_look_up(org, monkeypatch, parties: int) -> None:
+    """Everyone looks before anyone writes: the first ``parties`` look-ups wait for each other."""
+    barrier, real, seen = threading.Barrier(parties), org.member_book.look_up, []
+
+    def look_up(email, read_events):
+        found = real(email, read_events)
+        seen.append(email)
+        if len(seen) <= parties:
+            barrier.wait(10)
+        return found
+
+    monkeypatch.setattr(org.member_book, "look_up", look_up)
+
+
+def _together(*calls) -> list[object]:
+    results: list[object] = []
+
+    def run(call):
+        try:
+            results.append(call())
+        except Exception as e:  # noqa: BLE001
+            results.append(e)
+
+    threads = [threading.Thread(target=run, args=(c,)) for c in calls]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+def test_first_requests_at_the_same_moment_make_one_member(client, org, issuer):
+    assert set_policy(client, issuer, open=True, groups=["reader"]).status_code == 200
+    for n in range(5):
+        token = issuer.token(sub=f"new{n}")
+        results = _together(*[lambda t=token: org.authenticator.authenticate(t).subject] * 6)
+        assert results == [f"new{n}"] * 6, results
+    invited = [e.data["email"] for e in events(org, "org.Member.Invited")]
+    assert sorted(invited) == sorted(set(invited)) and len(invited) == 6  # alice, and five newcomers
+    sync_members(org)
+    assert org.followers.status()["org.members"]["status"] == "running"
+
+
+def test_the_same_email_is_invited_once_when_everyone_looked_before_anyone_wrote(org, monkeypatch):
+    _slow_look_up(org, monkeypatch, 3)
+    body = {"email": "bob@test.example", "groups": []}
+    results = _together(*[lambda: org.commands.execute(SYSTEM, "org.Member", "invite", dict(body))] * 3)
+    refused = [r for r in results if isinstance(r, CommandRejected)]
+    assert len(refused) == 2 and all("already a member" in str(r) for r in refused), results
+    assert len([e for e in events(org, "org.Member.Invited") if e.data["email"] == "bob@test.example"]) == 1
+
+
+def test_different_people_invited_at_the_same_moment_are_all_invited(org, monkeypatch):
+    _slow_look_up(org, monkeypatch, 4)
+    calls = [
+        lambda n=n: org.commands.execute(SYSTEM, "org.Member", "invite", {"email": f"p{n}@test.example", "groups": []})
+        for n in range(4)
+    ]
+    results = _together(*calls)
+    assert not [r for r in results if isinstance(r, Exception)], results
+
+
+def test_a_log_with_the_same_person_twice_is_followed_and_rebuilt(client, org, issuer):
+    """What an org up to 0.401.2 may have in its log: the first invitation is the member."""
+    from tgzr.orgs.eventstore import AppendContext
+    from tgzr.orgs.org.builtin.members import Member
+
+    context, email = AppendContext(actor="org|members", module="org"), "zoe@test.example"
+    first, second = Member(email=email, groups=["reader"]), Member(email=email, groups=["reader"])
+    org.store.append_aggregates(first, context=context)
+    org.store.append_aggregates(second, context=context)
+    for m in (first, second):
+        m._activate(ISSUER, "zoe", "Zoe", email)
+        org.store.append_aggregates(m, context=context)
+
+    def check(state: str) -> None:
+        sync_members(org)
+        assert org.followers.status()["org.members"]["status"] == "running"
+        rec = org.member_book.by_identity(ISSUER, "zoe")
+        assert (rec.id, rec.state) == (str(first.id), state)
+        assert org.member_book.by_ids([str(second.id)]) == []
+
+    check("active")
+    assert org.member_book.look_up(email, org.store.read)[0] == str(first.id)
+    org.projections.get("org.members").rebuild()
+    check("active")
+    assert me(client, issuer.token(sub="zoe")).status_code == 200
+    # Removed means removed: the invitation left out lets nobody back in.
+    admin = bearer(issuer.token())
+    assert set_policy(client, issuer, open=True, groups=["reader"]).status_code == 200
+    assert post_path(client, cmd(str(first.id), "remove"), json={}, headers=admin).status_code == 200
+    check("removed")
+    r = me(client, issuer.token(sub="zoe", extra={"jti": "after"}))
+    assert r.status_code == 403 and "was removed" in r.json()["detail"]
+    org.projections.get("org.members").rebuild()
+    check("removed")
+    assert me(client, issuer.token(sub="zoe", extra={"jti": "rebuilt"})).status_code == 403

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 from sqlalchemy import Connection
-from tgzr.orgs.eventstore import EventFilter, StoredEvent
+from tgzr.orgs.eventstore import EventFilter, StoredEvent, Unchanged
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.auth import Principal
@@ -281,6 +281,8 @@ class CommandCtx:
     def __init__(self, module: ModuleContext, principal: Principal):
         self.module = module
         self.principal = principal
+        # Internal (the org's own commands): append only if the log still says what the handler read.
+        self._unchanged: Unchanged | None = None
 
     @property
     def actor(self) -> str:

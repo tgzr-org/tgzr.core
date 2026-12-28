@@ -121,11 +121,21 @@ class Tracking:
 
 
 @dataclass(frozen=True)
+class Unchanged:
+    """Append only if the log holds no event of ``filter`` after ``position``: what was decided from
+    those events (a name is free) is still true. Checked with the appends serialized."""
+
+    filter: EventFilter
+    position: int
+
+
+@dataclass(frozen=True)
 class AppendBatch:
     streams: tuple[StreamAppend, ...]
     context: AppendContext
     idempotency: Idempotency | None = None
     tracking: Tracking | None = None
+    unchanged: Unchanged | None = None
 
 
 @dataclass(frozen=True)

@@ -149,3 +149,17 @@ def test_registry() -> None:
     assert aggregate_type_of_event(Task.Renamed.TOPIC) == Task.TOPIC
     assert aggregate_type_of_event("gone.Thing.Happened") == "gone.Thing"
     assert event_types(Task) == [Task.Created.TOPIC, Task.Renamed.TOPIC]
+
+
+def test_append_only_while_the_log_is_unchanged(store):
+    from tgzr.orgs.eventstore import EventFilter, LogChanged, Unchanged
+
+    labels = EventFilter.of(stream_types=[Label.TOPIC])
+    seen = store.max_position()
+    store.append_aggregates(Task(title="another kind of event"), context=ctx())
+    store.append_aggregates(Label(name="a", color="red"), context=ctx(), unchanged=Unchanged(labels, seen))
+    late = Label(name="b", color="red")
+    with pytest.raises(LogChanged):
+        store.append_aggregates(late, context=ctx(), unchanged=Unchanged(labels, seen))
+    # Nothing was written, and the aggregate can still be saved.
+    store.append_aggregates(late, context=ctx(), unchanged=Unchanged(labels, store.max_position()))
