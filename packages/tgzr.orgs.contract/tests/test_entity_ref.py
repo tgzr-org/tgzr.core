@@ -80,3 +80,19 @@ def test_codes_and_names_refuse_a_slash():
     with pytest.raises(ValidationError, match="cannot contain '/'"):
         RenameEntity(code="SH1", name="a/b")
     assert CreateEntity(type="shot", code="SH1", name="Bob the builder").name == "Bob the builder"
+
+
+def test_attributes_come_with_the_orgs_rows_and_are_none_when_unknown():
+    row = _row("e3", "SH010").model_copy(update={"attributes": {"fps": 24}})
+    assert EntityRef.from_row(row).attributes == {"fps": 24}
+    assert EntityRef.from_path([_row("p", "PX", "project"), row.model_dump()]).attributes == {"fps": 24}
+    assert EntityRef.from_row(_row("e3", "SH010")).attributes == {}  # known: none
+    assert EntityRef("e3").attributes is None
+    assert EntityRef.from_row({"id": "e3", "code": "SH010"}).attributes is None
+
+
+def test_attributes_do_not_say_which_entity_it_is():
+    plain, full = EntityRef("e3", "shot"), EntityRef("e3", "shot", attributes={"fps": 24})
+    assert plain == full and len({plain, full}) == 1
+    assert "attributes" not in full.to_json()
+    assert EntityRef.from_json(full.to_json()).attributes is None
