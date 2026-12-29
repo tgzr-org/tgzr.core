@@ -135,6 +135,15 @@ async def test_the_url_opens_a_slide(user: User, manager):
     assert counter(user) == f"1 / {total}"
 
 
+async def test_the_client_knows_the_slide_shown(user: User, manager):
+    """The app switcher comes back to it."""
+    await user.open("/apps/discover/intro?slide=3")
+    await user.should_see(marker="deck-stage")
+    user.find(marker="deck-outline-5").click()
+    assert user.client is not None
+    assert user.client.sub_pages_router.current_path == "/apps/discover/intro?slide=5"
+
+
 async def test_an_unknown_story_says_so(user: User, manager):
     await user.open("/apps/discover/nope")
     await user.should_see(marker="unknown-story")

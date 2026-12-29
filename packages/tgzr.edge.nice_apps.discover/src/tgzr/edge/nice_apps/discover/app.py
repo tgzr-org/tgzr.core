@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from nicegui import Client
+from tgzr.edge.nice_client.address import push_address
 from tgzr.edge.nice_client.apps import NiceApp, Panel, ShellLayout
 
 from .views import parse_slide, stories_page, story_page
@@ -28,6 +30,9 @@ class ClientHost:
 
     def url(self, path: str) -> str:
         return app.url(path)
+
+    def replace_address(self, client: Client, url: str) -> None:
+        push_address(url, replace=True, client=client)
 
 
 @app.page("/", title="Stories")

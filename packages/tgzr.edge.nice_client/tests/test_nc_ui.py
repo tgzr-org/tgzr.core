@@ -14,6 +14,7 @@ from nc_live import *  # noqa: F403
 from nicegui import ui
 from nicegui.testing import User
 from org_conftest import ISSUER
+from tgzr.edge.nice_client.address import push_address
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.ui import build_ui, prepare
@@ -423,6 +424,63 @@ def test_sync_avatar_sets_the_oidc_picture_once():
     assert sync_avatar(s, profile) == "https://id.example/me.png"
     assert s.commands == 1
     assert sync_avatar(s, Profile(subject="x", picture="https://id.example/me.png")) == "https://id.example/me.png"
+
+
+def paged_app(name: str) -> NiceApp:
+    app = NiceApp(name, title=name.title())
+
+    @app.page("/", title="Main")
+    def index(at: str = "") -> None:
+        ui.label(f"{name} at {at or 'main'}").mark("where")
+        ui.button("Select", on_click=lambda: push_address(app.url("/?at=picked"))).mark("select")
+
+    @app.page("/thing/{key}")
+    def thing(key: str, part: str = "") -> None:
+        ui.label(f"{name} thing {key} {part}").mark("where")
+
+    return app
+
+
+async def test_the_app_switcher_returns_where_each_app_was_left(user: User, nc_live, issuer):
+    url, _ids = nc_live
+    rt = client_runtime(url, issuer.token(sub="alice"), plugins=[paged_app("one"), paged_app("two")], agent=FakeAgent())
+    prepare(rt)
+    build_ui(rt)
+    shell = rt.require_apps().shell
+
+    def double_click() -> None:
+        user.find(marker="nav-apps").trigger("dblclick")
+
+    await user.open("/")
+    await user.should_see(marker="apps-one")
+    double_click()  # no app was shown yet: nothing
+    await user.should_see(marker="apps-one")
+    await user.open("/apps/one/thing/a?part=b")
+    await user.should_see("one thing a b")
+    await user.open("/apps/two")
+    await user.should_see("two at main")
+    user.find(marker="select").click()  # its address changes in place
+    await until(lambda: shell.address(rt.require_apps().get_app("two")) == "/apps/two/?at=picked")
+
+    user.find(marker="switch-one").click()
+    await user.should_see("one thing a b")
+    user.find(marker="switch-two").click()
+    await user.should_see("two at picked")
+    double_click()  # between the last two, both ways
+    await user.should_see("one thing a b")
+    double_click()
+    await user.should_see("two at picked")
+
+    [menu] = user.find(marker="app-switcher").elements
+    assert menu.props["auto-close"]  # the browser closes it: the items are drawn again by the page they open
+    user.find(marker="nav-home").click()  # Home does not count
+    await user.should_see(marker="apps-one")
+    double_click()
+    await user.should_see("two at picked")
+    double_click()
+    await user.should_see("one thing a b")
+    rt.document_push.stop()
+    rt.document_sync.cancel()
 
 
 async def test_presenting_hides_the_shell_without_changing_the_panel_states(user: User, started):

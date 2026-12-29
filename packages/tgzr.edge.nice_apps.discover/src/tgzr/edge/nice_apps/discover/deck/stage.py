@@ -18,7 +18,6 @@ take their own clicks; clicks elsewhere navigate.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -372,7 +371,7 @@ class Deck:
         self.counter.set_text(f"{self.index + 1} / {self.total}")
         self.progress.style(f"width: {(self.index + 1) / self.total * 100:.2f}%")
         url = self.host.url(f"/{self.story.id}") + f"?slide={self.index + 1}"
-        self.client.run_javascript(f"history.replaceState(history.state, '', {json.dumps(url)})")
+        self.host.replace_address(self.client, url)
         for listener in self.listeners:
             listener(self)
 

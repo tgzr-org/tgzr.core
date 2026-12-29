@@ -16,7 +16,8 @@ a notes app that uses every kind of handler.
 Every page belongs to an app, and the shell frames the **shown app**:
 
 - **Header**: the org name and the shown app's title; back, home (`/`) and an app switcher
-  (Home, then the apps visited since the client started, in visit order)
+  (Home, then the apps visited since the client started, in visit order, each
+  where it was left; a double click goes to the app shown before)
   centered over the middle third; on the right, every app's
   `@header` items; the shown app's `@header_menu` (⋮); the user's avatar
   (their OIDC UserInfo picture; a card with their name, email verification,

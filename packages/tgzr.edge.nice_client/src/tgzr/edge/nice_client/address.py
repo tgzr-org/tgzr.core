@@ -1,7 +1,7 @@
 """A page's address without drawing the page again (client API 3.4).
 
 A page that changes what it shows in place (the Entity Browser's selection) puts it in the
-address, so that Back returns to the previous state and a copied link opens on it::
+address, so that Back and the app switcher return to it and a copied link opens on it::
 
     from tgzr.edge.nice_client.address import push_address
 
@@ -33,6 +33,9 @@ def push_address(url: str, *, replace: bool = False, client: Client | None = Non
     if router.current_path == url:
         return
     router.current_path = url
+    view = getattr(client, "tgzr_shell", None)
+    if view is not None and view.app is not None:
+        view.shell.moved(view.app, url)  # the app switcher comes back here
     for element in client.layout.descendants():
         if isinstance(element, SubPages):
             match = element._find_matching_path()  # noqa: SLF001 - NiceGUI has no public way to move the route

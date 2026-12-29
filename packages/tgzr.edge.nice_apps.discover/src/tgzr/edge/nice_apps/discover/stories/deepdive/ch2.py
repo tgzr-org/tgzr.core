@@ -397,7 +397,8 @@ SHELL_NOTES = """
 **How it is used.** Every page belongs to an app, and the shell frames the **shown app**:
 
 - **Header**: the org name and the app's title; back, home (`/`) and an **app switcher** (Home,
-  then the apps visited since the client started); every app's `@header` items (the context chip,
+  then the apps visited since the client started, each where it was left; a double click goes to
+  the app shown before); every app's `@header` items (the context chip,
   the theme button, an update tag); the shown app's `@header_menu` (⋮); the member's avatar and
   card (name, groups, **Sign out**).
 - **Left drawer**: the shown app's titled pages. **Right drawer**: one vertical tab per app with a

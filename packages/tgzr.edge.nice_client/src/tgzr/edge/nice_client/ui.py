@@ -367,8 +367,12 @@ class ShellView:
                 ui.icon("radio_button_unchecked").classes("hover:cursor-pointer p-4").on(
                     "click", lambda: ui.navigate.to("/")
                 ).mark("nav-home")
-                with ui.icon("crop_square").classes("hover:cursor-pointer p-4").mark("nav-apps"):
-                    self.switcher = ui.menu().mark("app-switcher")
+                # A click opens the menu, a double click goes to the app shown before this one.
+                apps_icon = ui.icon("crop_square").classes("hover:cursor-pointer select-none p-4").mark("nav-apps")
+                with apps_icon.on("dblclick", self.previous_app):
+                    # Closed by the browser: the page an item opens draws the items again, and a
+                    # deleted item no longer closes its menu.
+                    self.switcher = ui.menu().props("auto-close").mark("app-switcher")
 
             # The apps' items wrap (the header grows: Quasar's layout moves the page and
             # the drawers down with it); the menu and the avatar stay at the end.
@@ -552,7 +556,7 @@ class ShellView:
                 return False
 
         path = current_path()
-        self.shell.visit(app)
+        self.shell.visit(app, ui.context.client.sub_pages_router.current_path)
         self.show_switcher()
 
         if app is not self.app:
@@ -607,7 +611,8 @@ class ShellView:
                     await manager.render_right_panel(manager.get_app(name), tab, shown, path)
 
     def show_switcher(self) -> None:
-        """Home, then the apps visited since the client started, in visit order."""
+        """Home, then the apps visited since the client started, in visit order: each opens
+        where it was left."""
         self.switcher.clear()
         visited = self.shell.visited()
         with self.switcher:
@@ -615,10 +620,21 @@ class ShellView:
             if visited:
                 ui.separator()
             for a in visited:
-                with ui.menu_item(on_click=lambda _e=None, a=a: ui.navigate.to(a.url())).mark(f"switch-{a.name}"):
+                with ui.menu_item(on_click=lambda _e=None, a=a: self.open_app(a)).mark(f"switch-{a.name}"):
                     with ui.row().classes("items-center gap-2 no-wrap"):
                         ui.icon(a.icon)
                         ui.label(a.title)
+
+    def open_app(self, app: NiceApp) -> None:
+        """``app`` where it was left."""
+        ui.navigate.to(self.shell.address(app))
+
+    def previous_app(self) -> None:
+        """The app shown before this one, where it was left (again: back to this one)."""
+        self.switcher.run_method("hide")  # the first click opened it; whatever the second one did
+        app = self.shell.previous(self.app)
+        if app is not None:
+            self.open_app(app)
 
     # -- pages owned by the shell -------------------------------------------
 

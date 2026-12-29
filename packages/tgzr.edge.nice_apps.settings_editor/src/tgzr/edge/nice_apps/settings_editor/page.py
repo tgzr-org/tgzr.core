@@ -28,6 +28,7 @@ from typing import Any
 
 from nicegui import ui
 from tgzr.edge.nice_client.actions import ActionBar
+from tgzr.edge.nice_client.address import push_address
 from tgzr.edge.nice_client.entity_path import EntityPath
 from tgzr.edge.nice_client.runtime import POLL_INTERVAL, io
 from tgzr.edge.nice_client.session import NotSignedIn, OrgUnavailable, QueryFailed
@@ -222,7 +223,7 @@ class SettingsPage:
             tab.set_visibility(not text or text in row.title.lower() or text in name.lower())
 
     def _replace_url(self) -> None:
-        ui.navigate.history.replace(self.url())
+        push_address(self.url(), replace=True)
 
     # -- the tree ---------------------------------------------------------------------------
 
