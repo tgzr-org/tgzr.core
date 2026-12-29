@@ -1,12 +1,17 @@
+from dataclasses import asdict
+
 import pytest
 from nicegui import ui
-from tgzr.libs.nice.data.schematic_view import NoPanElem, Port, SchematicView, Wire
+from tgzr.libs.nice.data.schematic_view import NoPanElem, Port, SchematicView, Wire, schematic_view
 from tgzr.libs.nice.demo.app import root as demo_root
 
 
 def sent(view: SchematicView) -> list[tuple]:
     """The wires as the browser gets them."""
-    return [(w["from_port"], w["to_port"], w["style"], w["from_color"], w["to_color"]) for w in view._props["wires"]]
+    return [
+        (w["from_port"], w["to_port"], w["style"], w["from_color"], w["to_color"])
+        for w in view._to_dict()["props"]["wires"]
+    ]
 
 
 async def test_wires(simulate):
@@ -39,6 +44,28 @@ async def test_wires(simulate):
             with pytest.raises(ValueError):
                 view.add_wire("a", "b", **bad)
         assert view.wires == []
+
+
+async def test_many_wires_and_ports_stay_cheap(simulate, monkeypatch):
+    made, built = {}, []
+    monkeypatch.setattr(schematic_view, "asdict", lambda wire: built.append(wire) or asdict(wire))
+
+    def root():
+        made["view"] = view = SchematicView()
+        with view.viewport:
+            for i in range(50):
+                Port(f"p{i}")
+
+    async with simulate(root) as user:
+        await user.open("/")
+        view, client = made["view"], made["view"].client
+        built.clear()
+        for i in range(49):
+            view.add_wire(f"p{i}", f"p{i + 1}")
+        view.remove_wire("p0", "p1")
+        assert built == []  # nothing is built before it is sent
+        assert len(sent(view)) == len(built) == 48
+        assert "tgzr-port" not in client.head_html + client.body_html  # the browser has the style, once
 
 
 async def test_zoom_is_told_by_the_browser_and_asked_of_it(simulate, monkeypatch):

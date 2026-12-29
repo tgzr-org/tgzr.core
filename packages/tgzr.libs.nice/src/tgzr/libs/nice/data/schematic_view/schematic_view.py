@@ -14,15 +14,6 @@ Corner = Literal["top-left", "top-right", "bottom-left", "bottom-right"]
 
 THEME_COLORS = ("primary", "secondary", "accent", "positive", "negative", "info", "warning", "dark")
 
-_PORT_CSS = """
-.tgzr-port { display: inline-flex; padding: 0.35em; color: var(--port-color); }
-.tgzr-port-dot { width: var(--port-size); height: var(--port-size); border-radius: 50%; border: 1px solid currentColor;
-  background: color-mix(in srgb, currentColor 20%, transparent); transition: border-radius .15s, background-color .15s; }
-.tgzr-port-clickable { cursor: pointer; }
-.tgzr-port-clickable:hover .tgzr-port-dot { background: color-mix(in srgb, currentColor 80%, transparent); }
-.tgzr-port-open .tgzr-port-dot { border-radius: 15%; background: currentColor; }
-"""
-
 
 def css_color(color: str) -> str:
     """``color`` for CSS: a color of the theme by name (``"primary"``), or any CSS color."""
@@ -78,7 +69,6 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
         self._wires: dict[tuple[str, str], Wire] = {}
         self._zoom: float = 100
         self._zoom_handlers: list[Handler[ValueChangeEventArguments[float]]] = []
-        self._props["wires"] = []
         self._props["fit"] = fit
         self._props["min-zoom"] = min_zoom
         self._props["max-zoom"] = max_zoom
@@ -171,7 +161,7 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
         wire = Wire(from_port, to_port, style, from_color, to_color)
         if self._wires.get((from_port, to_port)) != wire:
             self._wires[from_port, to_port] = wire
-            self._send_wires()
+            self.update()
         return wire
 
     def has_wire(self, port_id: str) -> bool:
@@ -181,29 +171,30 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
     def remove_wire(self, from_port: str, to_port: str) -> None:
         """Remove the wire between two ports, if there is one."""
         if self._wires.pop((from_port, to_port), None):
-            self._send_wires()
+            self.update()
 
     def remove_wires(self, port_id: str) -> None:
         """Remove the wires starting or ending at a port."""
         self._wires = {ends: wire for ends, wire in self._wires.items() if port_id not in ends}
-        self._send_wires()
+        self.update()
 
     def clear_wires(self) -> None:
         self._wires.clear()
-        self._send_wires()
+        self.update()
 
     def update_ports(self) -> None:
         """Draw the wires again. Rarely needed: only when ports moved without any change of the
         page's elements, sizes, classes or styles (a script moving a canvas, for example)."""
         self.run_method("schedule")
 
-    def _send_wires(self) -> None:
+    def _to_dict(self) -> dict[str, Any]:
+        # The wires are put in the form the browser gets here, once for all the changes of an update.
         def data(wire: Wire) -> dict[str, Any]:
             colors = {end: css_color(c) if (c := getattr(wire, end)) else None for end in ("from_color", "to_color")}
             return asdict(wire) | colors
 
-        self._props["wires"] = [data(w) for w in self._wires.values()]
-        self.update()
+        sent = super()._to_dict()
+        return sent | {"props": {**sent.get("props", {}), "wires": [data(w) for w in self._wires.values()]}}
 
 
 class Port(ui.element, default_classes="tgzr-port"):
@@ -227,7 +218,6 @@ class Port(ui.element, default_classes="tgzr-port"):
         on_click: Callable[..., Any] | None = None,
     ) -> None:
         super().__init__("div")
-        ui.add_css(_PORT_CSS)
         self.port_id = port_id
         self._open = False
         with self:

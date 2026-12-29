@@ -10,6 +10,15 @@ const CORNERS = {
   "bottom-left": "bottom:0; left:0",
   "bottom-right": "bottom:0; right:0",
 };
+// Of the ports: put in the page once, by its first view.
+const CSS = `
+.tgzr-port { display: inline-flex; padding: 0.35em; color: var(--port-color); }
+.tgzr-port-dot { width: var(--port-size); height: var(--port-size); border-radius: 50%; border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 20%, transparent); transition: border-radius .15s, background-color .15s; }
+.tgzr-port-clickable { cursor: pointer; }
+.tgzr-port-clickable:hover .tgzr-port-dot { background: color-mix(in srgb, currentColor 80%, transparent); }
+.tgzr-port-open .tgzr-port-dot { border-radius: 15%; background: currentColor; }
+`;
 let views = 0;
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -44,7 +53,7 @@ export default {
   template: `
     <div style="position:relative; width:100%; height:100%; overflow:hidden; touch-action:none; user-select:none"
          :style="{ cursor: panning ? 'grabbing' : 'grab' }"
-         @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up"
+         @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture.self="up"
          @wheel="wheel" @dragstart="dragstart" @click.capture="click">
       <div ref="world" style="position:absolute; left:0; top:0; transform-origin:0 0"
            :style="{ transform: 'translate(' + x + 'px, ' + y + 'px) scale(' + scale + ')' }">
@@ -75,6 +84,9 @@ export default {
   },
   created() {
     this.id = `tgzr-schematic-${++views}`;
+    if (!document.getElementById("tgzr-schematic-css")) {
+      document.head.append(Object.assign(document.createElement("style"), { id: "tgzr-schematic-css", textContent: CSS }));
+    }
     this.pointers = new Map(); // pressed ones, id -> {x, y}
     this.frame = null;
     this.waitingFit = this.fit ? [24, 100] : null;
@@ -130,13 +142,43 @@ export default {
       const scale = world.offsetWidth ? r.width / world.offsetWidth : this.scale;
       return (x, y) => ({ x: (x - r.left) / (scale || 1), y: (y - r.top) / (scale || 1) });
     },
+    clipping() {
+      // What the elements of the content let see of what is in them: a function giving the box, on
+      // the screen, out of which an element is hidden by what it is in (a list that scrolls).
+      const content = this.$refs.content;
+      const everything = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+      const seen = new Map();
+      const around = (el) => {
+        let parent = el.parentElement;
+        if (getComputedStyle(el).position === "absolute") {
+          // Only what it is placed in clips it.
+          while (parent !== content && getComputedStyle(parent).position === "static") parent = parent.parentElement;
+        }
+        return parent === content ? everything : within(parent);
+      };
+      const within = (el) => {
+        if (seen.has(el)) return seen.get(el);
+        const { overflowX, overflowY } = getComputedStyle(el);
+        const box = { ...around(el) };
+        const r = el.getBoundingClientRect();
+        if (overflowX !== "visible") [box.left, box.right] = [Math.max(box.left, r.left), Math.min(box.right, r.right)];
+        if (overflowY !== "visible") [box.top, box.bottom] = [Math.max(box.top, r.top), Math.min(box.bottom, r.bottom)];
+        seen.set(el, box);
+        return box;
+      };
+      return around;
+    },
     measure() {
       const world = this.toWorld();
+      const around = this.clipping();
       const ports = new Map();
       for (const el of this.$refs.content.querySelectorAll("[data-port-id]")) {
-        if (!el.checkVisibility()) continue;
+        if (!el.checkVisibility({ visibilityProperty: true })) continue;
         const r = el.getBoundingClientRect();
-        ports.set(el.dataset.portId, { at: world(r.left + r.width / 2, r.top + r.height / 2), color: el.dataset.portColor });
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        const box = around(el);
+        if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
+        ports.set(el.dataset.portId, { at: world(x, y), color: el.dataset.portColor });
       }
       this.lines = (this.wires ?? []).flatMap((wire) => {
         const a = ports.get(wire.from_port);
@@ -247,8 +289,9 @@ export default {
       if (!this.pointers.size) this.panning = false;
     },
     click(e) {
-      // The end of a pan is not a click on what is under the pointer.
-      if (!this.dragged) return;
+      // The end of a pan is not a click on what is under the pointer. Not every pan ends with a click
+      // (the middle button, a finger): the next one may come from the keyboard, which counts no click.
+      if (!this.dragged || !e.detail) return;
       this.dragged = false;
       e.stopPropagation();
       e.preventDefault();
