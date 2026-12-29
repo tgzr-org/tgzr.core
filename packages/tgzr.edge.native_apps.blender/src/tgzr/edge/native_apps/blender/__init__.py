@@ -7,7 +7,8 @@
   Blender starts with this package's ``startup.py`` (``--python``, the installed file), which
   puts the environment first on ``sys.path`` and calls the startup hooks the environment's
   packages declare (entry point group ``tgzr.native_apps.blender.startup``). Without one,
-  Blender starts as is. Code inside Blender gets the org with ``tgzr.orgs.connect.script.current``.
+  Blender starts as is. Code inside Blender gets the org with ``tgzr.orgs.connect.script.current``,
+  and the services of the environment's packages (``TGZR_SERVICES=1``: ``current.service(...)``).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from tgzr.libs.native_apps import Install, LaunchRequest, LaunchSpec, NativeApp
+from tgzr.orgs.contract.cascading import EnvVarOps
 
 try:
     from ._version import __version__
@@ -30,6 +32,7 @@ __all__ = ["STARTUP", "STARTUP_GROUP", "Blender", "install_version"]
 
 STARTUP = Path(__file__).with_name("startup.py")  # run by Blender, never imported
 STARTUP_GROUP = "tgzr.native_apps.blender.startup"
+SERVICES_VAR = "TGZR_SERVICES"  # read by tgzr.orgs.connect.script
 _VERSION_DIR = re.compile(r"^\d+\.\d+$")
 
 
@@ -99,6 +102,8 @@ class Blender(NativeApp):
         argv += list(request.files[:1])  # Blender opens one file, before the startup script runs
         if request.background:  # before --python: it applies to the scripts after it
             argv += ["--python-exit-code", "1"]
+        env = EnvVarOps()
         if request.site is not None:  # an environment: its startup hooks, then the entry, run
             argv += ["--python", str(STARTUP)]
-        return LaunchSpec(argv=argv)
+            env = EnvVarOps.of(("set", SERVICES_VAR, "1"))  # its service packages load; the settings may say no
+        return LaunchSpec(argv=argv, env=env)

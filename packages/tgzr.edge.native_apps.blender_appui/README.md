@@ -19,7 +19,7 @@ studio replaces it at `PROD`):
 from tgzr.libs.app_ui import AppUI
 from tgzr.orgs.connect.script import current
 
-ui = current.service(AppUI)  # TGZR_SERVICES=1 in the run's environment
+ui = current.service(AppUI)  # TGZR_SERVICES=1, set by tgzr.edge.native_apps.blender
 ```
 
 Python 3.10 and up (Blender's own Python); `bpy` is imported only when a method runs.

@@ -175,7 +175,8 @@ rows = current.session.query(tasks.board, {"parent_id": entity.id, "include_done
 `tgzr.orgs.contract`, `tgzr.orgs.connect` and `tgzr.libs.services` support Python 3.10 and up;
 a module contract used inside an app must support the app's Python too.
 
-**Services inside an app** (`TGZR_SERVICES=1`): `current.service(...)` loads the service
+**Services inside an app** (`TGZR_SERVICES=1`, set for Blender when it has an environment;
+another app's plugin sets it in its `LaunchSpec.env`): `current.service(...)` loads the service
 packages for the runtime **`"app"`** (V3-D70), not `"script"`: a service package meant for
 native apps declares `runtimes=("script", "app")` (storage, entity collections) or no
 `runtimes` (naming). **Talking to the artist** is `AppUI` (`tgzr.libs.app_ui`), the same in

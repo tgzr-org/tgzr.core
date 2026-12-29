@@ -25,8 +25,8 @@
     },
     "tgzr-native-apps": {
       "distribution": "tgzr.libs.native_apps",
-      "version": "0.343.dev2+gce474929e.d20261224",
-      "digest": "3f282010d4914867da134c10132b542cbd6faeb9260cafe7fbe9f32e0f815645"
+      "version": "0.401.5.dev1+ge95fd3413.d20261229",
+      "digest": "ee25f4b836db8353acabd8114a2aa3831450c69c98b73fb60d7e0a72294f8f39"
     },
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from na_fakes import FakeRunner, FakeSession
@@ -58,9 +59,28 @@ def test_the_command_opens_one_file_with_the_startup_script(tmp_path):
     assert gui.argv == [str(exe), "/p/a.blend", "--python", str(STARTUP)]
     bg = Blender().launch(LaunchRequest("5.3", exe, ("/p/a.blend",), background=True, site=site))
     assert bg.argv == [str(exe), "-b", "/p/a.blend", "--python-exit-code", "1", "--python", str(STARTUP)]
+    assert gui.env.apply() == bg.env.apply() == {"TGZR_SERVICES": "1"}  # its packages' services load
     # no environment: Blender as is
-    assert Blender().launch(LaunchRequest("5.3", exe, ())).argv == [str(exe)]
+    as_is = Blender().launch(LaunchRequest("5.3", exe, ()))
+    assert as_is.argv == [str(exe)] and as_is.env.apply() == {}
     assert Blender().runtime_requirements("5.3") == []
+
+
+@pytest.mark.parametrize("value", ["0", None])
+def test_the_settings_may_turn_the_services_off(tmp_path, monkeypatch, value):
+    requirement = {"op": "add", "requirement": "studio-hook"}
+    op = {"op": "set", "name": "TGZR_SERVICES", "value": value} if value else {"op": "delete", "name": "TGZR_SERVICES"}
+    levels = {
+        "SH010": [("PX", "PX", {"apps": {"blender": {"requirements": [requirement]}}})],
+        "SH020": [("PX", "PX", {"apps": {"blender": {"requirements": [requirement], "env": [op]}}})],
+    }
+    apps = NativeApps(
+        "https://org.test", tmp_path, session=FakeSession(levels), runner=FakeRunner(), plugins=[Blender()]
+    )
+    apps.config.set_executable("blender", "5.3", str(_fake_install(tmp_path / "blender", "5.3")))
+    monkeypatch.setattr(apps, "_environment", lambda *a: SimpleNamespace(key="k"))  # nothing installed
+    assert apps.plan("blender", "SH010").env.apply()["TGZR_SERVICES"] == "1"
+    assert apps.plan("blender", "SH020").env.apply().get("TGZR_SERVICES") == value
 
 
 def test_importing_the_startup_script_runs_nothing(capsys):

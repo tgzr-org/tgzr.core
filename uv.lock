@@ -3482,12 +3482,14 @@ source = { editable = "packages/tgzr.edge.native_apps.blender" }
 dependencies = [
     { name = "tgzr-edge-nice-apps-native-apps" },
     { name = "tgzr-libs-native-apps" },
+    { name = "tgzr-orgs-contract" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "tgzr-edge-nice-apps-native-apps", editable = "packages/tgzr.edge.nice_apps.native_apps" },
     { name = "tgzr-libs-native-apps", editable = "packages/tgzr.libs.native_apps" },
+    { name = "tgzr-orgs-contract", editable = "packages/tgzr.orgs.contract" },
 ]
 
 [[package]]

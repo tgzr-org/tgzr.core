@@ -23,6 +23,9 @@ and its **Open in Blender** action.
 
   Without packages, Blender starts as is. Code inside Blender reaches the org with
   `tgzr.orgs.connect.script.current`.
+- **Services:** with an environment, `TGZR_SERVICES=1` is set, so `current.service(...)` gives
+  the services of the environment's packages (`StorageService`, `NamingService`, `AppUI`...). An
+  entity's settings may turn it off (`apps.blender.env`: `TGZR_SERVICES` set to `0`).
 - **`startup.py`** runs on Blender's Python: standard library only, Python 3.10 at most (ruff's
   target for the file, and a test running it on 3.10).
 - **Background runs** add `-b` and `--python-exit-code 1`.
