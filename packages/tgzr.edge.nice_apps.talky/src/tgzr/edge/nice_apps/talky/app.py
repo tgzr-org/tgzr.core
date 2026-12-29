@@ -256,6 +256,8 @@ class Conversation:
             refresh_mentions(False)
 
     def _forget(self) -> None:
+        self.refs.clear()  # someone else may not see the same parent entities
+        self.labels.clear()
         self.rows = []
         self.thread_root = None
         self.thread_rows = []
