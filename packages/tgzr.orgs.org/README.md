@@ -15,6 +15,7 @@ and serve desktop apps.
   - Events are public API with committed JSON Schemas (`schemas export|check`).
   - SQLite by default; PostgreSQL with the same code.
 - Extensible through ordinary Python packages ("modules"), which can build on each other's events.
+  A module may also run a background task while the org is up (module API 3.2).
 - One HTTP API for every module (api.md): `POST /commands` and `POST /queries` envelopes,
   `Idempotency-Key` on commands, RFC 9457 problem documents, event JSON Schemas at
   `/schemas/<type>/v<N>`. Typed access comes from each module's contract (`contract.py`,

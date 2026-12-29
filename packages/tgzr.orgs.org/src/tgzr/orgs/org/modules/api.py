@@ -220,6 +220,17 @@ class ReactionSpec:
         return f"reaction:{self.module}.{self.name}"
 
 
+@dataclass(frozen=True)
+class BackgroundSpec:
+    module: str
+    name: str
+    handler: Callable[..., Any]
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.module}.{self.name}"
+
+
 SETTINGS_LEVELS = ("all", "top_level", "org")
 
 
@@ -347,6 +358,7 @@ class Module:
     queries: dict[str, QuerySpec] = field(default_factory=dict, init=False)
     projections: dict[str, Projection] = field(default_factory=dict, init=False)
     reactions: dict[str, ReactionSpec] = field(default_factory=dict, init=False)
+    background_tasks: dict[str, BackgroundSpec] = field(default_factory=dict, init=False)
     pages: dict[str, PageSpec] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
@@ -656,6 +668,21 @@ class Module:
 
         return deco
 
+    def background(self, *, name: str | None = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """Declare a background task (module API 3.2): ``fn(ctx: BackgroundCtx)`` runs in its own
+        thread while the org is up, for instance to keep a connection to another system. It must
+        return soon after ``ctx.stopping`` is set. When it raises, it is started again after a
+        delay; when it returns, it is done until the org starts again."""
+
+        def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+            bname = name or fn.__name__
+            if bname in self.background_tasks:
+                raise ModuleDefinitionError(f"Duplicate background task {bname!r}")
+            self.background_tasks[bname] = BackgroundSpec(self.namespace, bname, fn)
+            return fn
+
+        return deco
+
     # -- introspection ---------------------------------------------------
 
     def info(self) -> dict[str, Any]:
@@ -740,5 +767,6 @@ class Module:
                 for pg in self.pages.values()
             ],
             "reactions": [{"name": r.name, "event_types": sorted(r.event_types)} for r in self.reactions.values()],
+            "background_tasks": sorted(self.background_tasks),
             "projections": list(self.projections),
         }

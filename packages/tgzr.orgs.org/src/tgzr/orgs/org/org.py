@@ -27,6 +27,7 @@ from tgzr.orgs.org.access import (
     principal_subjects,
 )
 from tgzr.orgs.org.auth import AUTHENTICATED, Authenticator, Forbidden, Principal, system_principal
+from tgzr.orgs.org.background import BackgroundTasks
 from tgzr.orgs.org.blobs import BlobStoreUnavailable, LocalBlobStore
 from tgzr.orgs.org.builtin import BUILTIN_MODULES
 from tgzr.orgs.org.builtin.edge_requirements import EdgeRequirementsService
@@ -165,6 +166,7 @@ class Org:
             settings.read_your_writes_timeout,
         )
         self.reactions = ReactionManager(self.followers, [s.follower_name for s in self.registry.reactions])
+        self.background = BackgroundTasks(self.commands, self.registry.background_tasks)  # module API 3.2
         for ns in self.registry.modules:
             mctx = self.commands.module_context(ns)
             mctx._projections = self.projections
@@ -383,6 +385,7 @@ class Org:
         self._started = True
         self.links.start()
         self.live.start()
+        self.background.start()
 
     def seed_entity_types(self) -> list[str]:
         """Define the template's entity types while the org has none (V3-D36)."""
@@ -612,6 +615,7 @@ class Org:
 
     def stop(self) -> None:
         if self._started:
+            self.background.stop()  # first: a task may still be writing
             self.live.stop()
             self.links.stop()
             self.followers.stop()
@@ -677,7 +681,8 @@ class Org:
     def health(self) -> dict[str, Any]:
         """``degraded`` when a follower is halted, lags more than
         ``health_lag_max`` positions for more than a minute, or when dead letters
-        are waiting; ``down`` when the database cannot be read."""
+        are waiting, or when a module's background task keeps failing; ``down`` when the
+        database cannot be read."""
         try:
             self.store.notifier.refresh()
             dead = self.followers.dead_letter_count()
@@ -688,6 +693,7 @@ class Org:
                 "database": f"{type(exc).__name__}",
                 "followers": {},
                 "dead_letters": 0,
+                "background": self.background.status(),
                 "errors": {"database": "the org database cannot be read"},
             }
         followers = self.followers.status()
@@ -702,6 +708,12 @@ class Org:
                     errors[name] = f"lagging {st['lag']} positions"
                 continue
             self._lagging_since.pop(name, None)
+        background = self.background.status()
+        for name, st in background.items():
+            if st["attempts"]:
+                errors[f"background:{name}"] = (
+                    f"failed {st['attempts']} times in a row ({st['last_error']}): see the log"
+                )
         if dead:
             errors["dead_letters"] = f"{dead} parked events: tgzr.orgs.org followers dead-letters"
         return {
@@ -709,6 +721,7 @@ class Org:
             "database": database,
             "followers": followers,
             "dead_letters": dead,
+            "background": background,
             "errors": errors,
         }
 

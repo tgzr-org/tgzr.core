@@ -21,6 +21,7 @@ from ._version import __version__ as __version__  # written by hatch-vcs from th
 # other orgs (ModuleContext.sign_statement, verify_statement), linked_orgs, org_modules, org_url;
 # member_actors, actor_names, actor_members; Attention; SettingsKey(levels="org");
 # contributions("other.point").
+# 3.2: background tasks (@module.background, BackgroundCtx), run while the org is up.
 MODULE_API_VERSION = "3.2"
 
 # Version of the contract org clients (NiceApps) are written against: checked

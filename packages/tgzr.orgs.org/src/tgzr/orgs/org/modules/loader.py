@@ -35,6 +35,7 @@ from tgzr.orgs.org import MODULE_API_VERSION
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.modules.api import (
     AggregateSpec,
+    BackgroundSpec,
     CommandSpec,
     Module,
     PageSpec,
@@ -85,6 +86,7 @@ class ModuleRegistry:
     queries: dict[tuple[str, str], QuerySpec] = field(default_factory=dict)
     projections: dict[str, Projection] = field(default_factory=dict)
     reactions: list[ReactionSpec] = field(default_factory=list)
+    background_tasks: list[BackgroundSpec] = field(default_factory=list)
     pages: dict[tuple[str, str], PageSpec] = field(default_factory=dict)
     # Extension points (V3-D63): "<namespace>.<point>" -> the items contributed, in load order.
     contributions: dict[str, list[Any]] = field(default_factory=dict)
@@ -108,6 +110,7 @@ class ModuleRegistry:
         for pn, p in m.projections.items():
             self.projections[pn] = p
         self.reactions.extend(m.reactions.values())
+        self.background_tasks.extend(m.background_tasks.values())
         for pn, pg in m.pages.items():
             self.pages[(m.namespace, pn)] = pg
         for bn, purpose in m.blob_purposes.items():

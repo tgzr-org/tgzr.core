@@ -398,6 +398,45 @@ admins (logs, `/health`, dead letters). **Never put a personal value in an
 exception message**: name ids and event types only. Code that must run outside the org, or that crosses several modules'
 commands, belongs in a reactor (`tgzr-org-reactor` skill), not here.
 
+## Background tasks (module API 3.2)
+
+Declare `org_api=">=3.2,<4"` to use them. A background task runs in its own thread while the
+org is up, for a module that must hear from another system: it keeps a connection open, and
+records what arrives with its module's own commands.
+
+```python no-check
+@module.background()
+def listen(ctx: BackgroundCtx) -> None:
+    with connect(ctx.config["url"], ctx.module.secret("tracker")) as tracker:
+        while not ctx.stopping.is_set():
+            for change in tracker.receive(timeout=1):
+                ctx.command(record_change, {"status": change.status}, change.ticket_id, idempotency_key=change.id)
+```
+
+- It starts with the server, never for the command line or an org a test did not start.
+- **Return soon after `ctx.stopping` is set** (the org waits 5 s in all): give every blocking call
+  a timeout, and use `ctx.stopping.wait(seconds)` instead of `time.sleep`.
+- `ctx.command(ref, payload, aggregate_id, idempotency_key=...)` runs **your module's** commands
+  only, as the module; each one is saved at once.
+- Once the org has stopped, a task that still runs can no longer use it: `ctx.command` and `ctx.module` raise
+  `OrgStopped`.
+- When it raises (`sys.exit()` too), it is logged and started again after a delay (1 s, 2 s... up to a minute),
+  and `/health` is degraded meanwhile. When it returns, it is done until the org starts again.
+- The log gives the exception's type and where it was raised, **not its message**: an address in it may hold a
+  password. Log yourself what helps an admin, without secrets.
+- **Not configured yet is not a failure**: neither raise (the org's health would be degraded) nor return (the task
+  would be done). Look again from time to time:
+  `while not ctx.module.has_secret("tracker"): if ctx.stopping.wait(30): return`. Secrets and settings can be given
+  while the org runs; `ctx.config` is read once, when the org starts.
+- Several org processes each run it. Ids of the other system as idempotency keys, or a command that
+  ignores what it has, keep the result right.
+- What was missed while the org was down is yours to ask for: record how far you got. **An idempotency key is
+  remembered for 7 days** (the org's `idempotency_retention_days`): a task that catches up after a longer stop, or
+  asks for everything again, would record things twice. There, only a command that checks what the module already
+  has is safe.
+- It shares the org's process: wait, do not compute. Heavy work, or work to deploy and watch on its own,
+  belongs in a reactor.
+
 ## Per-member data (inboxes, personal lists)
 
 Data that belongs to one member (a message they received, their own filing)

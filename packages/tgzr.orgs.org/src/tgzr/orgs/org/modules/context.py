@@ -2,12 +2,13 @@
 
 Modules reach the org only through these, scoped to their namespace:
 loading their own aggregates, reading the public event log, their own
-configuration, a read-only connection for queries, and (in reactions)
-dispatching commands to their own aggregates.
+configuration, a read-only connection for queries, and (in reactions and
+background tasks) running commands on their own aggregates.
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -17,7 +18,7 @@ from tgzr.orgs.eventstore import EventFilter, OrgAggregate, StoredEvent, Unchang
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.auth import Principal
-    from tgzr.orgs.org.bus import CommandBus
+    from tgzr.orgs.org.bus import CommandBus, CommandResult
     from tgzr.orgs.org.unique import UniqueValue
 
 A = TypeVar("A")
@@ -383,6 +384,82 @@ class QueryCtx:
         return org.access_index.visible_filter(
             col, object_type, permission, view.subject_sets, view.bindings, admin=view.admin
         )
+
+
+class OrgStopped(RuntimeError):
+    """A background task still ran after the org had stopped: it may not use the org any more."""
+
+
+class BackgroundGate:
+    """Open while the org is up. Once :meth:`close` returns, no command of the task is running and
+    none can start, even from a task that did not stop."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Condition()
+        self._closed = False
+        self._inside = 0
+
+    def check(self) -> None:
+        if self._closed:
+            raise OrgStopped("the org has stopped: a background task must return when ctx.stopping is set")
+
+    def __enter__(self) -> None:
+        with self._lock:
+            self.check()
+            self._inside += 1
+
+    def __exit__(self, *exc: object) -> None:
+        with self._lock:
+            self._inside -= 1
+            self._lock.notify_all()
+
+    def close(self, timeout: float) -> bool:
+        """Refuse new commands and wait for those that run; False when one still runs."""
+        with self._lock:
+            self._closed = True
+            return self._lock.wait_for(lambda: self._inside == 0, timeout)
+
+
+class BackgroundCtx:
+    """What a background task gets (module API 3.2, ``@module.background()``)."""
+
+    def __init__(self, module: ModuleContext, principal: Principal, stopping: threading.Event, gate: BackgroundGate):
+        self._module = module
+        self._gate = gate
+        self.principal = principal
+        #: Set when the org stops: wait on it instead of sleeping, and return.
+        self.stopping = stopping
+
+    @property
+    def module(self) -> ModuleContext:
+        """The module's own context; ``OrgStopped`` once the org has stopped."""
+        self._gate.check()
+        return self._module
+
+    @property
+    def config(self) -> dict[str, Any]:
+        return self.module.config
+
+    def load(self, aggregate_cls: type[A], aggregate_id: str) -> A:
+        return self.module.load(aggregate_cls, aggregate_id)
+
+    def command(
+        self, ref: Any, payload: Any = None, aggregate_id: str | None = None, *, idempotency_key: str | None = None
+    ) -> CommandResult:
+        """Run one of this module's commands, as the module itself, and save it at once. Several org
+        processes each run the task: give what comes from outside an ``idempotency_key`` made
+        from its own id, or let the command ignore what it already has. ``OrgStopped`` once the org
+        has stopped."""
+        with self._gate:
+            return self._module._bus.execute(
+                self.principal,
+                ref.stream_type,
+                ref.command_name,
+                payload if payload is not None else {},
+                aggregate_id,
+                issuer_module=self._module.namespace,
+                idempotency_key=idempotency_key,
+            )
 
 
 class ReactionCtx:
