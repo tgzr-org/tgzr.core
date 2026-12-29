@@ -54,6 +54,7 @@ from .types import (
     NewEvent,
     StreamAppend,
     Tracking,
+    Unchanged,
 )
 
 __all__ = [
@@ -134,6 +135,7 @@ class ReactionTx:
     context: AppendContext
     aggregates: list[OrgAggregate] = field(default_factory=list[OrgAggregate])
     streams: list[StreamAppend] = field(default_factory=list[StreamAppend])
+    unchanged: list[Unchanged] = field(default_factory=list[Unchanged])  # what the effects were decided from
 
     def save(self, *aggregates: OrgAggregate) -> None:
         for agg in aggregates:
@@ -498,7 +500,12 @@ class FollowerScheduler:
             f.handle(tx, [ev])
             try:
                 self.store.append(
-                    AppendBatch(tx.all_streams(), tx.context, tracking=Tracking(f.name, position, ev.position))
+                    AppendBatch(
+                        tx.all_streams(),
+                        tx.context,
+                        tracking=Tracking(f.name, position, ev.position),
+                        unchanged=tuple(tx.unchanged),
+                    )
                 )
                 return
             except ConcurrencyError:
@@ -512,7 +519,7 @@ class FollowerScheduler:
                         f"reaction {f.name!r}: the commands for position {ev.position} conflicted "
                         f"{retries} times (an aggregate's expected version is wrong)"
                     ) from None
-                # an aggregate changed concurrently: run the handler again
+                # an aggregate, or what the handler read, changed concurrently: run the handler again
 
     def _failed(self, st: _State, events: Sequence[StoredEvent], exc: Exception) -> None:
         f = st.follower
@@ -748,7 +755,14 @@ class FollowerScheduler:
             tx = ReactionTx(ev, f.context_for(ev))
             f.handle(tx, [ev])
             key = f"dl:{dead_letter_id}"
-            self.store.append(AppendBatch(tx.all_streams(), tx.context, idempotency=Idempotency(f.actor, key, key)))
+            self.store.append(
+                AppendBatch(
+                    tx.all_streams(),
+                    tx.context,
+                    idempotency=Idempotency(f.actor, key, key),
+                    unchanged=tuple(tx.unchanged),
+                )
+            )
         else:
             with self.store.engine.begin() as conn:
                 f.handle(conn, [ev])

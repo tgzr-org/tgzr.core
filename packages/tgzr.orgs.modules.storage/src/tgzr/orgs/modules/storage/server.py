@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,7 @@ from tgzr.orgs.org.modules import (
     OrgAggregate,
     Projection,
     QueryCtx,
+    UniqueValue,
     event,
 )
 
@@ -54,6 +56,8 @@ from .contract import (
     UpdateStorage,
     storage_object,
 )
+
+log = logging.getLogger(__name__)
 
 __all__ = ["NAS_PROVIDER", "StorageTypeProvider", "module", "validate_config"]
 
@@ -97,7 +101,7 @@ module = Module(
     namespace=contract.NAMESPACE,
     version=__version__,  # the lockstep version (V3-D3)
     publisher="platform",
-    org_api=">=3,<4",
+    org_api=">=3.2,<4",
     description="Storages: named places apps move files to and from, typed by modules (V3-D63)",
     migrations=Path(__file__).parent / "migrations",
     org_relations=[contract.MANAGER],
@@ -201,6 +205,13 @@ storages_table = Table(
     Column("description", String(500), nullable=False),
     Column("version", Integer, nullable=False),
 )
+# A log written up to 0.401.3 may give one name to two storages: the first keeps it.
+NAMES = UniqueValue(
+    storages_table.c.name,
+    projection=STORAGES_PROJECTION,
+    taken_by=[Storage.Created],
+    freed_by=[Storage.Deleted],
+)
 
 
 class StoragesProjection(Projection):
@@ -223,17 +234,15 @@ class StoragesProjection(Projection):
             "version": ev.stream_version,
         }
         if ev.event_type == Storage.Created.TOPIC:
+            if (other := NAMES.other(conn, d["name"], ev.stream_id)) is not None:
+                log.warning("storage %s left out: storage %s has the same name", ev.stream_id, other)
+                return  # its later events find no row
             conn.execute(insert(t).values(id=ev.stream_id, **values))
         else:
             conn.execute(update(t).where(row).values(**values))
 
 
 module.projection(StoragesProjection())
-
-
-def _row_named(ctx: ModuleContext, name: str) -> Any:
-    with ctx.read_connection() as conn:
-        return conn.execute(select(storages_table).where(storages_table.c.name == name)).first()
 
 
 def _live(agg: Storage) -> None:
@@ -250,7 +259,7 @@ def create(ctx: CommandCtx, payload: CreateStorage) -> Storage:
     ``access.grant`` on ``storage:storage:<id>`` (relation ``user``)."""
     p = provider(ctx.module, payload.type)
     model = validate_config(ctx.module, p.type, payload.config)
-    if _row_named(ctx.module, payload.name) is not None:
+    if ctx.holder_of(NAMES, payload.name) is not None:
         raise CommandRejected(f"a storage named {payload.name!r} exists: update it, or choose another name")
     return Storage(
         name=payload.name, type=payload.type, config=model.model_dump(mode="json"), description=payload.description

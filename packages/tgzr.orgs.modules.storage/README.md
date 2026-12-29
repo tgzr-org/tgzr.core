@@ -22,7 +22,7 @@ runs inside native apps); the org installs `tgzr.orgs.modules.storage[org]`.
 
 ## What it provides
 
-Namespace `storage`, publisher `platform`, org module API `>=2.1,<3`.
+Namespace `storage`, publisher `platform`, org module API `>=3.2,<4`.
 
 **Aggregate** `storage.Storage` (read permission `storage:read`):
 

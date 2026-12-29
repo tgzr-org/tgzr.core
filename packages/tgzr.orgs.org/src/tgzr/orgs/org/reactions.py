@@ -64,6 +64,7 @@ class ReactionFollower(Reaction):
             ctx = ReactionCtx(self.bus.module_context(self.spec.module), self.principal, ev)
             self.spec.handler(ctx, ev)
             tx.save(*ctx._pending)
+            tx.unchanged.extend(ctx._unchanged)
 
 
 class ReactionManager(ProjectionManager):

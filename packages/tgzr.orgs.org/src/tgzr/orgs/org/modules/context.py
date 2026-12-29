@@ -13,11 +13,12 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 from sqlalchemy import Connection
-from tgzr.orgs.eventstore import EventFilter, StoredEvent, Unchanged
+from tgzr.orgs.eventstore import EventFilter, OrgAggregate, StoredEvent, Unchanged
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.auth import Principal
     from tgzr.orgs.org.bus import CommandBus
+    from tgzr.orgs.org.unique import UniqueValue
 
 A = TypeVar("A")
 
@@ -278,11 +279,13 @@ class ModuleContext:
 
 
 class CommandCtx:
-    def __init__(self, module: ModuleContext, principal: Principal):
+    def __init__(self, module: ModuleContext, principal: Principal, pending: Iterable[OrgAggregate] = ()):
         self.module = module
         self.principal = principal
-        # Internal (the org's own commands): append only if the log still says what the handler read.
-        self._unchanged: Unchanged | None = None
+        # What a reaction's earlier commands made, saved together with this one.
+        self._pending = pending
+        # The command is appended only while the log still says what the handler read.
+        self._unchanged: list[Unchanged] = []
 
     @property
     def actor(self) -> str:
@@ -299,6 +302,21 @@ class CommandCtx:
     def member_id(self) -> str | None:
         """The calling member's id (None for a service): ``module.member_id(principal)``."""
         return self.module.member_id(self.principal)
+
+    def holder_of(self, unique: UniqueValue, value: Any) -> str | None:
+        """The id of the aggregate holding ``value`` (a name), or None when it is free (module API
+        3.2). It stays true until the command is saved: if someone takes or frees a value
+        meanwhile, nothing is saved and the handler runs again::
+
+            if ctx.holder_of(NAMES, payload.name) is not None:
+                raise CommandRejected(f"a ticket named {payload.name!r} exists")
+        """
+        self.module._own_projection(unique.projection)
+        with self.module.read_connection() as conn:
+            held, after = unique.projected(conn, value)
+        holder, position = unique.followed(held, after, self.module.read_events, value, self._pending)
+        self._unchanged.append(Unchanged(unique.events, position))
+        return holder
 
     def link_blob(self, sha256: str, purpose: str, obj: str) -> None:
         """``module.link_blob`` with the caller as the uploader (V3-D79)."""
@@ -376,6 +394,7 @@ class ReactionCtx:
         self.principal = principal
         self.event = event
         self._pending: list[Any] = []
+        self._unchanged: list[Unchanged] = []  # what the commands were decided from
 
     @property
     def config(self) -> dict[str, Any]:
@@ -400,6 +419,7 @@ class ReactionCtx:
             aggregate_id,
             issuer_module=self.module.namespace,
             buffer=self._pending,
+            unchanged=self._unchanged,
         )
         return res.aggregate_id
 
@@ -432,5 +452,6 @@ class ReactionCtx:
             payload or {},
             entity_id,
             buffer=self._pending,
+            unchanged=self._unchanged,
         )
         return res.aggregate_id

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from org_conftest import ISSUER, add_member, bearer, grant, make_org_settings, post_path, sync_access, sync_members
 from tgzr.orgs.org.api.app import create_app
 from tgzr.orgs.org.auth import NotAMember, system_principal
-from tgzr.orgs.org.members import MEMBERS_ACTOR
+from tgzr.orgs.org.members import EMAILS, MEMBERS_ACTOR
 from tgzr.orgs.org.modules import CommandRejected
 from tgzr.orgs.org.org import Org
 
@@ -656,6 +656,8 @@ def test_a_log_with_the_same_person_twice_is_followed_and_rebuilt(client, org, i
     check("removed")
     r = me(client, issuer.token(sub="zoe", extra={"jti": "after"}))
     assert r.status_code == 403 and "was removed" in r.json()["detail"]
+    # Nor while the list is being rebuilt: an empty table, at the start of the log.
+    assert EMAILS.followed([], 0, org.store.read, email)[0] is None
     org.projections.get("org.members").rebuild()
     check("removed")
     assert me(client, issuer.token(sub="zoe", extra={"jti": "rebuilt"})).status_code == 403

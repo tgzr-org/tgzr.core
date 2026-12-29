@@ -41,6 +41,7 @@ from tgzr.orgs.org.modules import (
     QueryCtx,
     ReactionCtx,
     StoredEvent,
+    UniqueValue,
     event,
 )
 
@@ -117,6 +118,13 @@ secrets_table = Table(
     Column("changed_at", DateTime(timezone=True), nullable=True),
     Column("position", BigInteger, nullable=False),
 )
+# A log written up to 0.401.3 may give one name to two secrets: the first keeps it.
+NAMES = UniqueValue(
+    secrets_table.c.name,
+    projection=SECRETS_PROJECTION,
+    taken_by=[Secret.Created],
+    freed_by=[Secret.Deleted],
+)
 
 
 class SecretsProjection(Projection):
@@ -130,6 +138,10 @@ class SecretsProjection(Projection):
         row = t.c.id == ev.stream_id
         changed = {"changed_by": ev.actor, "changed_at": ev.occurred_at, "position": ev.position}
         if ev.event_type == Secret.Created.TOPIC:
+            if (other := NAMES.other(conn, d["name"], ev.stream_id)) is not None:
+                # Its later events find no row; deleting it by its id erases its value.
+                log.warning("secret %s left out: secret %s has the same name", ev.stream_id, other)
+                return
             conn.execute(
                 insert(t).values(
                     id=ev.stream_id,
@@ -183,7 +195,7 @@ def _live(agg: Secret) -> None:
 @module.command(contract.create_secret, aggregate=Secret, permission=PERM_ADMIN)
 def create(ctx: CommandCtx, payload: CreateSecret) -> Secret:
     """Create a secret; grant it per secret (``access.grant`` on ``secret:<id>``, relation ``user``)."""
-    if find(ctx.module.org, payload.name) is not None:
+    if ctx.holder_of(NAMES, payload.name) is not None:
         raise CommandRejected(f"a secret named {payload.name!r} exists: set its value, or choose another name")
     return Secret(name=payload.name, description=payload.description, value_id=str(uuid.uuid4()), value=payload.value)
 

@@ -41,9 +41,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import JSON, Column, Engine, Index, Integer, MetaData, Select, String, Table, case, select
 from sqlalchemy.exc import SQLAlchemyError
-from tgzr.orgs.eventstore import ConcurrencyError, EventFilter
+from tgzr.orgs.eventstore import ConcurrencyError
 from tgzr.orgs.eventstore.schema import events, followers
 from tgzr.orgs.org.auth import NotAMember, system_principal
+from tgzr.orgs.org.unique import UniqueValue
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.bus import CommandBus
@@ -55,11 +56,6 @@ MEMBER_TOPIC = "org.Member"
 PERM_MEMBERS_READ = "org:members:read"
 PERM_MEMBERS_ADMIN = "org:members:admin"
 MEMBERS_ACTOR = "members"  # system_principal subject that binds identities
-
-# What decides who holds an email.
-EMAIL_EVENTS = EventFilter(
-    event_types=frozenset(("org.Member.Invited", "org.Member.ProfileRefreshed", "org.Member.Removed"))
-)
 
 MemberState = Literal["invited", "active", "suspended", "removed"]
 
@@ -77,6 +73,14 @@ org_members = Table(
     Column("version", Integer, nullable=False),
     Index("ix_org_members_identity", "issuer", "subject", unique=True),
     Index("ix_org_members_email", "email", unique=True),
+)
+# Who holds an email. A log written up to 0.401.2 may give one email to two members: the first keeps it.
+EMAILS = UniqueValue(
+    org_members.c.email,
+    projection=MEMBERS_PROJECTION,
+    taken_by=["org.Member.Invited", "org.Member.ProfileRefreshed"],
+    freed_by=["org.Member.Removed"],
+    live=org_members.c.state != "removed",
 )
 # The members who chose a display name (``org_members.name``), with the name of their sign-in. A table
 # of its own: an org that exists gets it at the next upgrade, without a migration.
@@ -198,28 +202,17 @@ class MemberBook:
 
     def look_up(self, email: str, read_events: Callable[..., list[Any]]) -> tuple[str | None, int]:
         """:meth:`holder_of`, and the log position the answer stands for: it stays true as long as
-        the log holds no newer event of :data:`EMAIL_EVENTS`."""
+        the log holds no newer event of :data:`EMAILS`."""
         email = normalize_email(email)
-        holder: str | None = None
+        held: list[str] = []
         after = 0
         if self._engine is not None:
-            try:  # the position first: an event applied in between is seen twice, never missed
-                after = max(0, self._projected() or 0)
-                found = self._read(org_members.c.email == email, org_members.c.state != "removed")
-                holder = found[0].id if found else None
+            try:
+                with self._engine.connect() as conn:
+                    held, after = EMAILS.projected(conn, email)
             except SQLAlchemyError as e:  # no tables yet
                 log.debug("members: cannot read %s: %s", MEMBERS_PROJECTION, e)
-                after = 0
-        while batch := read_events(after=after, limit=500, filter=EMAIL_EVENTS):
-            for ev in batch:
-                if ev.event_type != "org.Member.Removed" and ev.data.get("email") == email:
-                    # The first one keeps it, as in the projection: up to 0.401.2 two invitations
-                    # made at the same moment could both be in the log.
-                    holder = holder or ev.stream_id
-                elif ev.stream_id == holder:  # removed, or its email changed
-                    holder = None
-            after = batch[-1].position
-        return holder, after
+        return EMAILS.followed(held, after, read_events, email)
 
     @property
     def position(self) -> int:

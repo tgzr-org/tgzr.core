@@ -267,3 +267,81 @@ def test_a_client_pulls_through_the_org(studio, client, issuer, tmp_path):
     with storages.storage("projects") as s:
         assert s.pull("shots") == ["shots/a.txt"]
     assert (tmp_path / "local" / "shots" / "a.txt").read_text() == "A"
+
+
+# -- one storage per name, whatever happens at the same moment -------------------------------------------
+
+
+def _create(studio, name: str):
+    payload = {"name": name, "type": "nas", "config": NAS_CONFIG, "description": ""}
+    return studio.org.commands.execute(studio.admin, "storage.Storage", "create", payload).aggregate_id
+
+
+def test_a_name_is_taken_once_at_the_same_moment(studio, monkeypatch):
+    import threading
+
+    from tgzr.orgs.org.modules import UniqueValue
+
+    barrier, real, looks, results = threading.Barrier(2), UniqueValue.followed, [], []
+
+    def followed(self, *args, **kw):
+        found = real(self, *args, **kw)
+        looks.append(1)
+        if len(looks) <= 2:  # both look before one writes
+            barrier.wait(10)
+        return found
+
+    def create() -> None:
+        try:
+            results.append(_create(studio, "projects"))
+        except CommandRejected as e:
+            results.append(e)
+
+    monkeypatch.setattr(UniqueValue, "followed", followed)
+    threads = [threading.Thread(target=create) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    [made] = [r for r in results if isinstance(r, str)]
+    [refused] = [r for r in results if isinstance(r, CommandRejected)]
+    assert "'projects' exists" in str(refused)
+    studio.org.catch_up()
+    assert [r.id for r in studio.q(studio.ben, "storages")] == [made]
+
+
+def test_a_name_is_taken_before_the_list_shows_it(studio):
+    first = _create(studio, "projects")  # nothing follows the log here
+    with pytest.raises(CommandRejected, match="exists"):
+        _create(studio, "projects")
+    studio.org.commands.execute(studio.admin, "storage.Storage", "delete", {}, first)
+    second = _create(studio, "projects")
+    studio.org.catch_up()
+    assert [r.id for r in studio.q(studio.ben, "storages")] == [second]
+
+
+def test_an_old_log_with_a_name_twice_keeps_the_first(studio):
+    """What an org up to 0.401.3 may have in its log. A deleted storage gives no more credentials."""
+    from tgzr.orgs.eventstore import AppendContext
+    from tgzr.orgs.modules.storage.server import Storage
+
+    org, first = studio.org, _create(studio, "projects")
+    second = Storage(name="projects", type="nas", config=NAS_CONFIG)
+    org.store.append_aggregates(second, context=AppendContext(actor="org|test", module="storage"))
+    studio.grant(first, f"user:{ISSUER}|ben")
+
+    def listed() -> list[str]:
+        org.catch_up()
+        assert org.followers.status()["storage.storages"]["status"] == "running"
+        return [r.id for r in studio.q(studio.ben, "storages")]
+
+    assert listed() == [first]
+    org.projections.get("storage.storages").rebuild()
+    assert listed() == [first]
+    studio.q(studio.ben, "credentials", {"name": "projects"})
+    org.commands.execute(studio.admin, "storage.Storage", "delete", {}, first)
+    assert listed() == []
+    with pytest.raises(AggregateNotFound):
+        studio.q(studio.ben, "credentials", {"name": "projects"})
+    org.projections.get("storage.storages").rebuild()
+    assert listed() == []

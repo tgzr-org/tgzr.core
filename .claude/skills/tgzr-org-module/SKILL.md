@@ -6,7 +6,7 @@ description: Write a module for a tgzr org (tgzr.orgs.org), the server-side exte
 # Writing a tgzr.orgs.org module
 
 A module is an ordinary Python package, built **contract-first** (module API 3,
-`MODULE_API_VERSION = "3.1"`):
+`MODULE_API_VERSION = "3.2"`):
 
 - **`contract.py`** is what clients need: event models, payload, params and
   result models, and typed `CommandRef` / `QueryRef` handles. It imports only
@@ -158,7 +158,7 @@ module = Module(
     namespace="tickets",  # unique; prefixes everything below
     version="1.2.0",  # in real code: __version__ from ._version
     publisher="acme-dev",  # must be one of the org's trusted publishers
-    org_api=">=3,<4",  # org module API versions you support (this org provides 3.1)
+    org_api=">=3,<4",  # org module API versions you support (this org provides 3.2)
     description="Support tickets",
     migrations=Path(__file__).parent / "migrations",
     requires=("directory",),  # modules you build on (load order + presence check)
@@ -333,6 +333,46 @@ from the log, so `handle` must depend only on the events.
   would make the read model silently wrong. `/health` reports it, and an admin
   fixes the code, then `tgzr.orgs.org followers resume|skip|rebuild <name>`.
   Set `on_failure = "park"` only when skipping an event is acceptable.
+
+### Unique names (module API 3.2)
+
+A projection follows the log, so it may be a moment late, or halted. A command that only looks in
+its table before creating something misses a creation made just before (a double-click is enough):
+both are saved, and a `unique=True` column then **halts** the projection. Declare what takes and
+frees the name, and ask with `ctx.holder_of` (declare `org_api=">=3.2,<4"`):
+
+```python no-check
+from tgzr.orgs.org.modules import UniqueValue
+
+NAMES = UniqueValue(
+    tickets_table.c.name,  # the column holding it; the events' field has the same name (else field=)
+    projection="tickets.view",
+    taken_by=[Ticket.Opened, Ticket.Renamed],  # their field `name`
+    freed_by=[Ticket.Deleted],
+    # live=tickets_table.c.state != "deleted",  # when the table keeps the rows of deleted ones
+)
+
+
+@module.command(contract.open_ticket, aggregate=Ticket, permission="tickets:write")
+def open_(ctx: CommandCtx, payload: OpenTicket) -> Ticket:
+    if ctx.holder_of(NAMES, payload.name) is not None:  # the id of who has it, or None
+        raise CommandRejected(f"a ticket named {payload.name!r} exists")
+    return Ticket(name=payload.name)
+```
+
+- The answer counts the events the table has not seen yet. The command is saved only while it is
+  still true; otherwise its handler runs again. So a handler must have no other effect than its
+  aggregate.
+- To rename, accept the aggregate's own id: `ctx.holder_of(NAMES, name) not in (None, ticket.id)`.
+- It works in the commands a reaction dispatches too, also between two of them.
+- Compare the values as they are saved: normalize first (`name.strip().lower()`) if case or spaces
+  must not count.
+- **A module already in use** may have the same name twice in an org's log. Leave the later one out
+  in the projection, before the insert and before an update of the name:
+  `if NAMES.other(conn, ev.data["name"], ev.stream_id) is not None: return`. A halted projection then
+  resumes, and a rebuild works.
+- An id made from the name (`create_id(name)` returning a `uuid5`) protects as well, when the
+  name never changes.
 
 ## Reactions
 

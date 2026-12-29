@@ -135,7 +135,7 @@ class AppendBatch:
     context: AppendContext
     idempotency: Idempotency | None = None
     tracking: Tracking | None = None
-    unchanged: Unchanged | None = None
+    unchanged: tuple[Unchanged, ...] = ()
 
 
 @dataclass(frozen=True)

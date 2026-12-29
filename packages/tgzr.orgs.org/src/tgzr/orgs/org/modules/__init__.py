@@ -21,6 +21,7 @@ from tgzr.orgs.org.modules.api import (
 from tgzr.orgs.org.modules.context import CommandCtx, ModuleContext, QueryCtx, ReactionCtx
 from tgzr.orgs.org.peers import OrgUnreachable
 from tgzr.orgs.org.projections import Projection
+from tgzr.orgs.org.unique import UniqueValue
 
 __all__ = [
     "Attention",
@@ -44,5 +45,6 @@ __all__ = [
     "SettingsKey",
     "StatusCheck",
     "StoredEvent",
+    "UniqueValue",
     "event",
 ]

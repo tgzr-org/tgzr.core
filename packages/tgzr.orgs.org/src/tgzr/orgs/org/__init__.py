@@ -21,7 +21,7 @@ from ._version import __version__ as __version__  # written by hatch-vcs from th
 # other orgs (ModuleContext.sign_statement, verify_statement), linked_orgs, org_modules, org_url;
 # member_actors, actor_names, actor_members; Attention; SettingsKey(levels="org");
 # contributions("other.point").
-MODULE_API_VERSION = "3.1"
+MODULE_API_VERSION = "3.2"
 
 # Version of the contract org clients (NiceApps) are written against: checked
 # against NiceApp(client_api=...) by tgzr.edge.nice_client (V3-D23), published in /info.

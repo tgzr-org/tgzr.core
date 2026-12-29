@@ -467,7 +467,7 @@ class Org:
 
     def _check_supervised(self, claims: dict[str, Any]) -> None:
         """A supervised reactor's service token (V3-D55): its reactor is still declared and,
-        on a host, the host is still enrolled; otherwise AuthError."""
+        on a host, the host (its id) is still enrolled; otherwise AuthError."""
         from sqlalchemy import select
         from tgzr.orgs.org.auth import AuthError
         from tgzr.orgs.org.builtin.hosts import host_is_enrolled
@@ -484,7 +484,7 @@ class Org:
             if row is None:
                 raise AuthError(f"reactor {reactor!r} is no longer declared: its tokens are refused")
         if host and host != "org" and not host_is_enrolled(self, host):
-            raise AuthError(f"host {host!r} was removed: its tokens are refused")
+            raise AuthError("the host this token was made for was removed: its tokens are refused")
 
     def subjects_of(self, principal: Principal) -> list[str]:
         """The principal's own access subjects (see :func:`principal_subjects`)."""
