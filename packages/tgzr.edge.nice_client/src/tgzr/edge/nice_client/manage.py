@@ -28,6 +28,7 @@ It provides the :class:`~.host.Host` service and the
 
 from __future__ import annotations
 
+import html
 import json
 import platform
 from typing import Any
@@ -84,6 +85,17 @@ class HeaderPrefs:
 def entity_object(entity: EntityRef | None) -> str:
     """The access object of a context: ``entity:<id>``, ``org:self`` without one."""
     return f"entity:{entity.id}" if entity is not None else "org:self"
+
+
+def _option_with_tooltip(tips: dict[str, str]) -> str:
+    """The ``option`` slot of a ``ui.select``: the label, and ``tips[label]`` in a tooltip."""
+    tip = html.escape(f"({json.dumps(tips)})[props.opt.label]")
+    return f"""
+        <q-item v-bind="props.itemProps">
+            <q-item-section><q-item-label v-text="props.opt.label"></q-item-label></q-item-section>
+            <q-tooltip v-if="{tip}" anchor="center right" self="center left"><span v-text="{tip}"></span></q-tooltip>
+        </q-item>
+    """
 
 
 def _table(rows: list[dict[str, Any]], columns: list[str], marker: str, key: str | None = None) -> ui.table:
@@ -784,7 +796,7 @@ def build_app() -> NiceApp:
     @app.page("/actions", title="Actions")
     def actions_page() -> None:
         """Every action, where it shows and its errors, with a switch per action for this user; all
-        of them, or those of one app, of one context, or both."""
+        of them, or those of the chosen apps, in the chosen contexts, or both."""
         registry = app.context.manager.actions
         ui.label("Actions").classes("text-2xl")
         ui.label(
@@ -803,31 +815,36 @@ def build_app() -> NiceApp:
             ui.label("No action is installed.").classes("opacity-60").mark("actions-empty")
         titles = {found.name: found.title for found in app.context.manager.apps}
         providers = {a.provider: f"{titles.get(a.provider, 'Action package')} ({a.provider})" for a in actions}
-        contexts = {n: f"{c.title or n} ({n})" for n, c in sorted(registry.contexts().items())}
-        chosen: dict[str, str | None] = {"app": None, "context": None}
+        contexts = {n: n for n in registry.contexts()}
+        about = {n: ": ".join(filter(None, (c.title, c.description))) for n, c in registry.contexts().items()}
+        chosen: dict[str, set[str]] = {"app": set(), "context": set()}
 
-        def choose(which: str, value: str | None) -> None:
-            chosen[which] = value
+        def choose(which: str, values: list[str] | None) -> None:
+            chosen[which] = set(values or ())
             rows.refresh()
 
         if actions:
-            with ui.row().classes("items-center gap-4"):
+            with ui.row().classes("items-start gap-4"):
                 for which, label, options in (("app", "App", providers), ("context", "Context", contexts)):
-                    ui.select(
+                    select = ui.select(
                         dict(sorted(options.items(), key=lambda o: o[1].lower())),
                         label=label,
+                        multiple=True,
                         with_input=True,
                         clearable=True,
                         on_change=lambda e, which=which: choose(which, e.value),
-                    ).props("dense outlined").classes("w-72").mark(f"actions-filter-{which}")
+                    )
+                    select.props("dense outlined use-chips").classes("w-96").mark(f"actions-filter-{which}")
+                    if which == "context":
+                        select.add_slot("option", _option_with_tooltip(about))
 
         @ui.refreshable
         def rows() -> None:
             shown = [
                 a
                 for a in actions
-                if chosen["app"] in (None, a.provider)
-                and (chosen["context"] is None or chosen["context"] in registry.targets(a))
+                if (not chosen["app"] or a.provider in chosen["app"])
+                and (not chosen["context"] or not chosen["context"].isdisjoint(registry.targets(a)))
             ]
             if actions and any(chosen.values()):
                 ui.label(f"{len(shown)} of {len(actions)} actions").classes("text-xs opacity-70").mark("actions-count")

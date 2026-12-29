@@ -233,21 +233,32 @@ async def test_manage_filters_the_actions_by_app_and_by_context(user: User, setu
 
     everything = {a.full_id for a in manager.actions.actions()}
     assert shown() == everything
-    assert set(by_app.options) == {i.split(".")[0] for i in everything} and "host.slot" in by_context.options
-    by_app.set_value("studio")
+    assert (
+        set(by_app.options) == {i.split(".")[0] for i in everything} and by_context.options["host.slot"] == "host.slot"
+    )
+    by_app.set_value(["studio"])
     await user.should_see(f"of {len(everything)} actions")
     assert shown() == {i for i in everything if i.startswith("studio.")}
-    by_context.set_value("host.slot")  # both
+    by_context.set_value(["host.slot"])  # both
     await user.should_see(f"2 of {len(everything)} actions")
     assert shown() == {"studio.render", "studio.badge"}
     user.find(marker="actions-switch-studio.badge").elements.pop().set_value(False)
-    by_app.set_value(None)  # the context alone; the switch stays as it was put
+    by_app.set_value([])  # the context alone; the switch stays as it was put
     await user.should_see(marker="actions-row-studio.badge")
     assert shown() == {i for i in everything if "host.slot" in manager.actions.targets(manager.actions.get(i))}
     assert not user.find(marker="actions-switch-studio.badge").elements.pop().value
-    by_context.set_value(None)
+    by_context.set_value(["host.slot", "host.bar"])  # in either
+    in_either = {
+        i for i in everything if {"host.slot", "host.bar"} & set(manager.actions.targets(manager.actions.get(i)))
+    }
+    await user.should_see(f"{len(in_either)} of {len(everything)} actions")
+    assert shown() == in_either
+    by_context.set_value([])  # cleared
     await user.should_see(marker="actions-row-contrib.typo")
     assert shown() == everything
+    by_app.set_value(["studio", "contrib"])
+    await user.should_see(f"of {len(everything)} actions")
+    assert shown() == {i for i in everything if i.split(".")[0] in ("studio", "contrib")}
 
 
 def test_action_packages_from_entry_points_and_refusals():
