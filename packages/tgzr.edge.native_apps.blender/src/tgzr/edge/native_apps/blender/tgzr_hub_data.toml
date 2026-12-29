@@ -19,4 +19,4 @@ packages' startup code runs when Blender starts.
 
 [actions."native_app_blender.open_blender"]
 title = "Open in Blender"
-contexts = ["entity_browser.entity_menu", "manage.entity_path", "manage.context", "native_apps.environment_user", "processes.entity", "messages.entity", "entity_collections.member_entity", "talky.entity"]
+contexts = ["entity_browser.entity_menu", "manage.entity_path", "manage.context", "native_apps.environment_user", "entity_collections.member_entity", "*.entity"]
