@@ -25,6 +25,7 @@ from tgzr.orgs.eventstore import (
     Idempotency,
     LogChanged,
     OrgAggregate,
+    Unchanged,
 )
 from tgzr.orgs.org.auth import Forbidden, Principal
 from tgzr.orgs.org.modules.api import CommandRejected
@@ -102,9 +103,12 @@ class CommandBus:
         *,
         issuer_module: str | None = None,
         buffer: list[Any] | None = None,
+        unchanged: list[Unchanged] | None = None,
         idempotency_key: str | None = None,
         expected_version: int | None = None,
     ) -> CommandResult:
+        """Run one command. With ``buffer`` (a reaction), nothing is saved: the aggregate is added to
+        it, and what the command was decided from to ``unchanged``; the caller saves them together."""
         name = f"{aggregate_type}/{command}"
         start = time.perf_counter()
         outcome = "error"
@@ -124,6 +128,7 @@ class CommandBus:
                             aggregate_id,
                             issuer_module=issuer_module,
                             buffer=buffer,
+                            unchanged=unchanged,
                             idempotency_key=idempotency_key,
                             expected_version=expected_version,
                         )
@@ -146,6 +151,7 @@ class CommandBus:
         *,
         issuer_module: str | None = None,
         buffer: list[Any] | None = None,
+        unchanged: list[Unchanged] | None = None,
         idempotency_key: str | None = None,
         expected_version: int | None = None,
     ) -> CommandResult:
@@ -162,7 +168,7 @@ class CommandBus:
             else model.model_validate(payload.model_dump() if isinstance(payload, BaseModel) else payload)
         )
         # The central policy check, on the command's object (on=, default org:self).
-        cctx = CommandCtx(self._contexts[spec.module], principal)
+        cctx = CommandCtx(self._contexts[spec.module], principal, pending=buffer or ())
         # A callable gets the aggregate id (None for a creating command), never the loaded
         # aggregate: the permission is checked before anything is read, so a refusal does
         # not tell whether the aggregate exists.
@@ -205,9 +211,11 @@ class CommandBus:
             spec.handler(cctx, agg, data)
         self._check_owned(agg, spec.module)
         if buffer is not None:
-            if cctx._unchanged is not None:  # pyright: ignore[reportPrivateUsage]
-                raise RuntimeError(f"{aggregate_type}/{command} cannot run in a reaction's transaction")
             buffer.append(agg)
+            if cctx._unchanged:  # pyright: ignore[reportPrivateUsage]
+                if unchanged is None:
+                    raise RuntimeError(f"{aggregate_type}/{command}: the caller must save what it was decided from")
+                unchanged.extend(cctx._unchanged)  # pyright: ignore[reportPrivateUsage]
             return CommandResult(str(agg.id), 0)
         # Who acted is recorded in the event's columns (V3: no contextvar stamping).
         context = AppendContext(actor=principal.actor, module=spec.module, app=principal.app)

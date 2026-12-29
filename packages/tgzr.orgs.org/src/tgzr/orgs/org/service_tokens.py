@@ -173,6 +173,7 @@ class ServiceTokens:
         self.public_key = base64.urlsafe_b64encode(public).rstrip(b"=").decode()
 
     def issue(self, service_id: str, *, app: str = "", reactor: str = "", host: str = "") -> tuple[str, datetime]:
+        """``host``: the id of the host a supervised reactor runs on, or ``org``."""
         now = int(time.time())
         exp = now + int(self.ttl)
         claims: dict[str, Any] = {

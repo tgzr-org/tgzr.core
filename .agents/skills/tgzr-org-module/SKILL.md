@@ -334,6 +334,46 @@ from the log, so `handle` must depend only on the events.
   fixes the code, then `tgzr.orgs.org followers resume|skip|rebuild <name>`.
   Set `on_failure = "park"` only when skipping an event is acceptable.
 
+### Unique names (module API 3.2)
+
+A projection follows the log, so it may be a moment late, or halted. A command that only looks in
+its table before creating something misses a creation made just before (a double-click is enough):
+both are saved, and a `unique=True` column then **halts** the projection. Declare what takes and
+frees the name, and ask with `ctx.holder_of` (declare `org_api=">=3.2,<4"`):
+
+```python no-check
+from tgzr.orgs.org.modules import UniqueValue
+
+NAMES = UniqueValue(
+    tickets_table.c.name,  # the column holding it; the events' field has the same name (else field=)
+    projection="tickets.view",
+    taken_by=[Ticket.Opened, Ticket.Renamed],  # their field `name`
+    freed_by=[Ticket.Deleted],
+    # live=tickets_table.c.state != "deleted",  # when the table keeps the rows of deleted ones
+)
+
+
+@module.command(contract.open_ticket, aggregate=Ticket, permission="tickets:write")
+def open_(ctx: CommandCtx, payload: OpenTicket) -> Ticket:
+    if ctx.holder_of(NAMES, payload.name) is not None:  # the id of who has it, or None
+        raise CommandRejected(f"a ticket named {payload.name!r} exists")
+    return Ticket(name=payload.name)
+```
+
+- The answer counts the events the table has not seen yet. The command is saved only while it is
+  still true; otherwise its handler runs again. So a handler must have no other effect than its
+  aggregate.
+- To rename, accept the aggregate's own id: `ctx.holder_of(NAMES, name) not in (None, ticket.id)`.
+- It works in the commands a reaction dispatches too, also between two of them.
+- Compare the values as they are saved: normalize first (`name.strip().lower()`) if case or spaces
+  must not count.
+- **A module already in use** may have the same name twice in an org's log. Leave the later one out
+  in the projection, before the insert and before an update of the name:
+  `if NAMES.other(conn, ev.data["name"], ev.stream_id) is not None: return`. A halted projection then
+  resumes, and a rebuild works.
+- An id made from the name (`create_id(name)` returning a `uuid5`) protects as well, when the
+  name never changes.
+
 ## Reactions
 
 ```python
@@ -378,11 +418,22 @@ def listen(ctx: BackgroundCtx) -> None:
   a timeout, and use `ctx.stopping.wait(seconds)` instead of `time.sleep`.
 - `ctx.command(ref, payload, aggregate_id, idempotency_key=...)` runs **your module's** commands
   only, as the module; each one is saved at once.
-- When it raises, it is logged and started again after a delay (1 s, 2 s... up to a minute), and `/health` is
-  degraded meanwhile. When it returns, it is done until the org starts again.
+- Once the org has stopped, a task that still runs can no longer use it: `ctx.command` and `ctx.module` raise
+  `OrgStopped`.
+- When it raises (`sys.exit()` too), it is logged and started again after a delay (1 s, 2 s... up to a minute),
+  and `/health` is degraded meanwhile. When it returns, it is done until the org starts again.
+- The log gives the exception's type and where it was raised, **not its message**: an address in it may hold a
+  password. Log yourself what helps an admin, without secrets.
+- **Not configured yet is not a failure**: neither raise (the org's health would be degraded) nor return (the task
+  would be done). Look again from time to time:
+  `while not ctx.module.has_secret("tracker"): if ctx.stopping.wait(30): return`. Secrets and settings can be given
+  while the org runs; `ctx.config` is read once, when the org starts.
 - Several org processes each run it. Ids of the other system as idempotency keys, or a command that
   ignores what it has, keep the result right.
-- What was missed while the org was down is yours to ask for: record how far you got.
+- What was missed while the org was down is yours to ask for: record how far you got. **An idempotency key is
+  remembered for 7 days** (the org's `idempotency_retention_days`): a task that catches up after a longer stop, or
+  asks for everything again, would record things twice. There, only a command that checks what the module already
+  has is safe.
 - It shares the org's process: wait, do not compute. Heavy work, or work to deploy and watch on its own,
   belongs in a reactor.
 

@@ -14,11 +14,12 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel
 from sqlalchemy import Connection
-from tgzr.orgs.eventstore import EventFilter, StoredEvent, Unchanged
+from tgzr.orgs.eventstore import EventFilter, OrgAggregate, StoredEvent, Unchanged
 
 if TYPE_CHECKING:
     from tgzr.orgs.org.auth import Principal
     from tgzr.orgs.org.bus import CommandBus, CommandResult
+    from tgzr.orgs.org.unique import UniqueValue
 
 A = TypeVar("A")
 
@@ -279,11 +280,13 @@ class ModuleContext:
 
 
 class CommandCtx:
-    def __init__(self, module: ModuleContext, principal: Principal):
+    def __init__(self, module: ModuleContext, principal: Principal, pending: Iterable[OrgAggregate] = ()):
         self.module = module
         self.principal = principal
-        # Internal (the org's own commands): append only if the log still says what the handler read.
-        self._unchanged: Unchanged | None = None
+        # What a reaction's earlier commands made, saved together with this one.
+        self._pending = pending
+        # The command is appended only while the log still says what the handler read.
+        self._unchanged: list[Unchanged] = []
 
     @property
     def actor(self) -> str:
@@ -300,6 +303,21 @@ class CommandCtx:
     def member_id(self) -> str | None:
         """The calling member's id (None for a service): ``module.member_id(principal)``."""
         return self.module.member_id(self.principal)
+
+    def holder_of(self, unique: UniqueValue, value: Any) -> str | None:
+        """The id of the aggregate holding ``value`` (a name), or None when it is free (module API
+        3.2). It stays true until the command is saved: if someone takes or frees a value
+        meanwhile, nothing is saved and the handler runs again::
+
+            if ctx.holder_of(NAMES, payload.name) is not None:
+                raise CommandRejected(f"a ticket named {payload.name!r} exists")
+        """
+        self.module._own_projection(unique.projection)
+        with self.module.read_connection() as conn:
+            held, after = unique.projected(conn, value)
+        holder, position = unique.followed(held, after, self.module.read_events, value, self._pending)
+        self._unchanged.append(Unchanged(unique.events, position))
+        return holder
 
     def link_blob(self, sha256: str, purpose: str, obj: str) -> None:
         """``module.link_blob`` with the caller as the uploader (V3-D79)."""
@@ -368,14 +386,55 @@ class QueryCtx:
         )
 
 
+class OrgStopped(RuntimeError):
+    """A background task still ran after the org had stopped: it may not use the org any more."""
+
+
+class BackgroundGate:
+    """Open while the org is up. Once :meth:`close` returns, no command of the task is running and
+    none can start, even from a task that did not stop."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Condition()
+        self._closed = False
+        self._inside = 0
+
+    def check(self) -> None:
+        if self._closed:
+            raise OrgStopped("the org has stopped: a background task must return when ctx.stopping is set")
+
+    def __enter__(self) -> None:
+        with self._lock:
+            self.check()
+            self._inside += 1
+
+    def __exit__(self, *exc: object) -> None:
+        with self._lock:
+            self._inside -= 1
+            self._lock.notify_all()
+
+    def close(self, timeout: float) -> bool:
+        """Refuse new commands and wait for those that run; False when one still runs."""
+        with self._lock:
+            self._closed = True
+            return self._lock.wait_for(lambda: self._inside == 0, timeout)
+
+
 class BackgroundCtx:
     """What a background task gets (module API 3.2, ``@module.background()``)."""
 
-    def __init__(self, module: ModuleContext, principal: Principal, stopping: threading.Event):
-        self.module = module
+    def __init__(self, module: ModuleContext, principal: Principal, stopping: threading.Event, gate: BackgroundGate):
+        self._module = module
+        self._gate = gate
         self.principal = principal
         #: Set when the org stops: wait on it instead of sleeping, and return.
         self.stopping = stopping
+
+    @property
+    def module(self) -> ModuleContext:
+        """The module's own context; ``OrgStopped`` once the org has stopped."""
+        self._gate.check()
+        return self._module
 
     @property
     def config(self) -> dict[str, Any]:
@@ -389,16 +448,18 @@ class BackgroundCtx:
     ) -> CommandResult:
         """Run one of this module's commands, as the module itself, and save it at once. Several org
         processes each run the task: give what comes from outside an ``idempotency_key`` made
-        from its own id, or let the command ignore what it already has."""
-        return self.module._bus.execute(
-            self.principal,
-            ref.stream_type,
-            ref.command_name,
-            payload if payload is not None else {},
-            aggregate_id,
-            issuer_module=self.module.namespace,
-            idempotency_key=idempotency_key,
-        )
+        from its own id, or let the command ignore what it already has. ``OrgStopped`` once the org
+        has stopped."""
+        with self._gate:
+            return self._module._bus.execute(
+                self.principal,
+                ref.stream_type,
+                ref.command_name,
+                payload if payload is not None else {},
+                aggregate_id,
+                issuer_module=self._module.namespace,
+                idempotency_key=idempotency_key,
+            )
 
 
 class ReactionCtx:
@@ -410,6 +471,7 @@ class ReactionCtx:
         self.principal = principal
         self.event = event
         self._pending: list[Any] = []
+        self._unchanged: list[Unchanged] = []  # what the commands were decided from
 
     @property
     def config(self) -> dict[str, Any]:
@@ -434,6 +496,7 @@ class ReactionCtx:
             aggregate_id,
             issuer_module=self.module.namespace,
             buffer=self._pending,
+            unchanged=self._unchanged,
         )
         return res.aggregate_id
 
@@ -466,5 +529,6 @@ class ReactionCtx:
             payload or {},
             entity_id,
             buffer=self._pending,
+            unchanged=self._unchanged,
         )
         return res.aggregate_id

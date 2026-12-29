@@ -17,9 +17,10 @@ from tgzr.orgs.org.modules import (
     ModuleDefinitionError,
     NoPayload,
     OrgAggregate,
+    OrgStopped,
     event,
 )
-from tgzr.orgs.org.modules.context import OwnershipError
+from tgzr.orgs.org.modules.context import BackgroundGate, OwnershipError
 from xorg_helpers import wait_until
 
 
@@ -135,6 +136,79 @@ def test_a_failing_task_starts_again_and_health_says_so(org, task, monkeypatch):
     monkeypatch.setattr(background, "SETTLED", 0.0)
     assert state(org) == {"status": "running", "attempts": 0, "last_error": None}
     assert "background:ear.listen" not in org.health()["errors"]
+
+
+def test_a_task_that_exits_has_failed(org, task):
+    org.background.backoff_base = 30
+
+    def do(ctx):
+        raise SystemExit(1)
+
+    task.do = do
+    org.start()
+    wait_until(lambda: state(org)["status"] == "retrying", what="the failure")
+    health = org.health()
+    assert health["status"] == "degraded" and "SystemExit" in health["errors"]["background:ear.listen"]
+
+
+def test_the_log_says_what_failed_and_where_but_no_message(org, task, caplog):
+    org.background.backoff_base = 30
+
+    def do(ctx):
+        try:
+            raise ConnectionError("https://user:password@tracker.example")
+        except ConnectionError as e:
+            raise ValueError("cannot reach https://user:password@tracker.example") from e
+
+    task.do = do
+    org.start()
+    wait_until(lambda: "ear.listen failed" in caplog.text, what="the log")
+    assert "ValueError" in caplog.text and "caused by ConnectionError" in caplog.text
+    assert "test_background.py" in caplog.text  # where it was raised
+    assert "password@" not in caplog.text.replace('raise ConnectionError("https://user:password@', "").replace(
+        'raise ValueError("cannot reach https://user:password@', ""
+    )  # the lines of code are shown, the messages are not
+
+
+def test_a_task_that_outlives_the_org_can_no_longer_use_it(org, task, monkeypatch):
+    monkeypatch.setattr(background, "STOP_TIMEOUT", 0.1)
+    release, refused = threading.Event(), []
+
+    def do(ctx):
+        module = ctx.module
+        release.wait(20)
+        for use in (lambda: ctx.command(hear), lambda: ctx.module, lambda: ctx.config, lambda: ctx.load(Ear, "x")):
+            try:
+                use()
+            except OrgStopped:
+                refused.append(module.namespace)
+
+    task.do = do
+    org.start()
+    wait_until(lambda: task.runs, what="the start")
+    org.stop()
+    release.set()
+    wait_until(lambda: len(refused) == 4, what="the refusals")
+    assert heard(org) == []
+
+
+def test_closing_waits_for_the_command_that_runs_and_refuses_the_next():
+    gate, inside, release = BackgroundGate(), threading.Event(), threading.Event()
+
+    def command():
+        with gate:
+            inside.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=command, daemon=True)
+    thread.start()
+    assert inside.wait(10)
+    assert gate.close(0.05) is False  # still running
+    with pytest.raises(OrgStopped), gate:
+        pass
+    release.set()
+    assert gate.close(10) is True
+    thread.join(10)
 
 
 def test_a_task_waiting_to_start_again_stops_at_once(org, task):

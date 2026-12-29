@@ -46,7 +46,7 @@ from tgzr.orgs.eventstore import AggregateNotFound, Unchanged
 from tgzr.orgs.org.auth import AUTHENTICATED
 from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.members import (
-    EMAIL_EVENTS,
+    EMAILS,
     MEMBERS_ACTOR,
     MEMBERS_PROJECTION,
     PERM_MEMBERS_ADMIN,
@@ -231,7 +231,7 @@ def _holder(ctx: CommandCtx, email: str) -> str | None:
     """Who has this email already, or is invited with it. The command is appended only while this
     answer is still true: two first requests made at the same moment never both invite."""
     holder, position = ctx.module.org.member_book.look_up(email, ctx.module.read_events)
-    ctx._unchanged = Unchanged(EMAIL_EVENTS, position)  # pyright: ignore[reportPrivateUsage]
+    ctx._unchanged.append(Unchanged(EMAILS.events, position))  # pyright: ignore[reportPrivateUsage]
     return holder
 
 
@@ -377,13 +377,6 @@ class MembersProjection(Projection):
         d = org_member_names
         return bool(conn.execute(update(d).where(d.c.id == member_id).values(account_name=account_name)).rowcount)
 
-    @staticmethod
-    def _other(conn, email: str, member_id: str) -> str | None:
-        """Another member holding ``email``. New commands never record that; a log written up to
-        0.401.2 may hold it (two first requests at the same moment): the first one keeps it."""
-        t = org_members
-        return conn.execute(select(t.c.id).where(t.c.email == email, t.c.id != member_id)).scalar_one_or_none()
-
     def handle(self, conn, ev: StoredEvent) -> None:
         t = org_members
         row = t.c.id == ev.stream_id
@@ -393,7 +386,7 @@ class MembersProjection(Projection):
                 email = ev.data.get("email")
                 if email:  # a removed member's row gives way to the new invitation
                     conn.execute(delete(t).where(t.c.email == email, t.c.state == "removed"))
-                    if (other := self._other(conn, email, ev.stream_id)) is not None:
+                    if (other := EMAILS.other(conn, email, ev.stream_id)) is not None:
                         log.warning("invitation %s left out: member %s has the same email", ev.stream_id, other)
                         return  # its later events find no row
                 conn.execute(
@@ -422,7 +415,7 @@ class MembersProjection(Projection):
                 email = ev.data.get("email")
                 if email:  # a removed member's row gives way, as for an invitation
                     conn.execute(delete(t).where(t.c.email == email, t.c.state == "removed", t.c.id != ev.stream_id))
-                    if (other := self._other(conn, email, ev.stream_id)) is not None:
+                    if (other := EMAILS.other(conn, email, ev.stream_id)) is not None:
                         log.warning("email of member %s not changed: member %s has it", ev.stream_id, other)
                         email = conn.execute(select(t.c.email).where(row)).scalar_one_or_none()
                 values = {"email": email, "version": v}

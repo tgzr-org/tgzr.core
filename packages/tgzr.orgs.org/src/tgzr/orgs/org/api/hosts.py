@@ -61,9 +61,6 @@ def add_hosts_routes(app: FastAPI, org: Any, auth: Any) -> None:
     @app.post("/hosts/enroll", tags=["org"], operation_id="enroll_host")
     def enroll_host(body: EnrollRequest, p: Any = auth) -> dict[str, str]:
         """Enroll this machine as a reactor host (V3-D55); the secret is shown once."""
-        from tgzr.orgs.org.builtin.hosts import HOSTS_PROJECTION, fresh
-
-        fresh(org, HOSTS_PROJECTION)
         secret = new_secret()
         res = org.commands.execute(p, "org.Host", "enroll", {"name": body.name, "secret_hash": hash_secret(secret)})
         return {"host_id": res.aggregate_id, "name": body.name, "secret": secret}
@@ -89,7 +86,7 @@ def add_hosts_routes(app: FastAPI, org: Any, auth: Any) -> None:
         if org.service_book.by_id(reactor.service_id) is None:
             return _refuse(f"reactor {name!r}: its service is removed", 403)
         token, expires = org.service_tokens.issue(
-            reactor.service_id, app=f"reactor:{name}@{host.name}", reactor=name, host=host.name
+            reactor.service_id, app=f"reactor:{name}@{host.name}", reactor=name, host=host.id
         )
         expires_in = max(0, int((expires - datetime.now(UTC)).total_seconds()))
         return JSONResponse(

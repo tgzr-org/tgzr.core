@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -23,7 +24,18 @@ from tgzr.orgs.contract.builtins.reactors import DeclareReactor, ReactorHeartbea
 from tgzr.orgs.org.auth import PERM_SERVICES_ADMIN, PERM_SERVICES_READ, Forbidden, Principal
 from tgzr.orgs.org.builtin.org_module import module
 from tgzr.orgs.org.builtin.services import org_services
-from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAggregate, Projection, QueryCtx, event
+from tgzr.orgs.org.modules import (
+    CommandCtx,
+    CommandRejected,
+    NoPayload,
+    OrgAggregate,
+    Projection,
+    QueryCtx,
+    UniqueValue,
+    event,
+)
+
+log = logging.getLogger(__name__)
 
 REACTORS_PROJECTION = "org.reactors"
 ONLINE_WITHIN = timedelta(seconds=90)
@@ -96,6 +108,15 @@ class Reactor(OrgAggregate):
 
 module.aggregate(Reactor, read_permission=PERM_SERVICES_READ)
 
+# A log written up to 0.401.3 may give one name to two reactors: the first keeps it.
+NAMES = UniqueValue(
+    org_reactors.c.name,
+    projection=REACTORS_PROJECTION,
+    taken_by=[Reactor.Declared],
+    freed_by=[Reactor.Removed],
+    live=org_reactors.c.state == "declared",
+)
+
 
 def _accepted_publishers(ctx: CommandCtx) -> set[str]:
     from tgzr.orgs.org.builtin.publisher_policy import org_publisher_policy
@@ -116,12 +137,9 @@ def declare(ctx: CommandCtx, payload: DeclareReactor) -> Reactor:
         )
     with ctx.module.read_connection() as conn:
         svc = conn.execute(select(org_services.c.state).where(org_services.c.id == payload.service_id)).first()
-        taken = conn.execute(
-            select(org_reactors.c.id).where(org_reactors.c.name == payload.name, org_reactors.c.state == "declared")
-        ).first()
     if svc is None or svc.state != "active":
         raise CommandRejected(f"no active service {payload.service_id}: register it first ('services create')")
-    if taken is not None:
+    if ctx.holder_of(NAMES, payload.name) is not None:
         raise CommandRejected(f"a reactor named {payload.name!r} is already declared")
     return Reactor(**payload.model_dump())
 
@@ -154,6 +172,9 @@ class ReactorsProjection(Projection):
         match ev.event_type:
             case "org.Reactor.Declared":
                 conn.execute(delete(t).where(t.c.name == d["name"], t.c.state == "removed"))
+                if (other := NAMES.other(conn, d["name"], ev.stream_id)) is not None:
+                    log.warning("reactor %s left out: reactor %s has the same name", ev.stream_id, other)
+                    return  # its later events find no row
                 conn.execute(
                     insert(t).values(
                         id=ev.stream_id,

@@ -43,6 +43,19 @@ async def test_the_element_carries_the_file_and_asks_python_to_download(simulate
         assert asked == ["dl"]
 
 
+async def test_a_video_is_passed_with_its_type_and_is_never_annotated_by_default(simulate):
+    made: dict = {}
+
+    def root():
+        made["fp"] = FilePreview("/media/sh010.webm", name="sh010.webm", content_type="video/webm")
+
+    async with simulate(root) as user:
+        await user.open("/")
+        fp: FilePreview = made["fp"]
+        assert (fp.props["src"], fp.props["content-type"]) == ("/media/sh010.webm", "video/webm")
+        assert "annotated-name" not in fp.props
+
+
 async def test_show_file_preview_opens_full_window_and_closes(simulate):
     made: dict = {}
 

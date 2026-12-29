@@ -21,7 +21,16 @@ from tgzr.orgs.contract.builtins import hosts as contract
 from tgzr.orgs.contract.builtins.hosts import EnrollHost, HostRow
 from tgzr.orgs.org.auth import PERM_SERVICES_ADMIN, PERM_SERVICES_READ
 from tgzr.orgs.org.builtin.org_module import module
-from tgzr.orgs.org.modules import CommandCtx, CommandRejected, NoPayload, OrgAggregate, Projection, QueryCtx, event
+from tgzr.orgs.org.modules import (
+    CommandCtx,
+    CommandRejected,
+    NoPayload,
+    OrgAggregate,
+    Projection,
+    QueryCtx,
+    UniqueValue,
+    event,
+)
 
 PERM_HOSTS_ENROLL = "org:hosts:enroll"
 HOSTS_PROJECTION = "org.hosts"
@@ -64,14 +73,20 @@ class Host(OrgAggregate):
 
 module.aggregate(Host, read_permission=PERM_SERVICES_READ)
 
+# A log written up to 0.401.3 may give one name to two hosts: both stay listed, each with its own
+# credential, until an admin removes one.
+NAMES = UniqueValue(
+    org_hosts.c.name,
+    projection=HOSTS_PROJECTION,
+    taken_by=[Host.Enrolled],
+    freed_by=[Host.Removed],
+    live=org_hosts.c.state == "enrolled",
+)
+
 
 @module.command(contract.enroll_host, aggregate=Host, permission=PERM_HOSTS_ENROLL)
 def enroll(ctx: CommandCtx, payload: EnrollHost) -> Host:
-    with ctx.module.read_connection() as conn:
-        taken = conn.execute(
-            select(org_hosts.c.id).where(org_hosts.c.name == payload.name, org_hosts.c.state == "enrolled")
-        ).first()
-    if taken is not None:
+    if ctx.holder_of(NAMES, payload.name) is not None:
         raise CommandRejected(f"a host named {payload.name!r} is already enrolled: remove it first")
     return Host(name=payload.name, enrolled_by=ctx.actor, secret_hash=payload.secret_hash)
 
@@ -136,9 +151,9 @@ def enrolled_host(org: Any, host_id: str, secret: str) -> Any:
     return row
 
 
-def host_is_enrolled(org: Any, name: str) -> bool:
+def host_is_enrolled(org: Any, host_id: str) -> bool:
     with org.read_engine.connect() as conn:
         row = conn.execute(
-            select(org_hosts.c.id).where(org_hosts.c.name == name, org_hosts.c.state == "enrolled")
+            select(org_hosts.c.id).where(org_hosts.c.id == host_id, org_hosts.c.state == "enrolled")
         ).first()
     return row is not None

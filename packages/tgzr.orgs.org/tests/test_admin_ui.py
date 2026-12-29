@@ -822,6 +822,25 @@ async def test_secrets_need_secrets_admin(env):
     await env.user.should_see(marker="forbidden")
 
 
+async def test_a_double_click_creates_one_secret(env):
+    from tgzr.orgs.eventstore import EventFilter
+
+    env.org.seed_access()
+    await env.sign_in()
+    await env.user.open("/adminui/secrets")
+    await env.user.should_see(marker="secret-create", retries=20)
+    env.user.find(marker="secret-name").type("partner-ftp")
+    env.user.find(marker="secret-new-value").type("v")
+    create = env.user.find(marker="secret-create")
+    create.click()
+    create.click()
+    await env.user.should_see("a secret named 'partner-ftp' exists", retries=50)
+    created = EventFilter.of(event_types=["secrets.Secret.Created"])
+    assert len(env.org.store.read(after=0, limit=10, filter=created)) == 1
+    env.org.catch_up()
+    assert env.org.followers.status()["secrets.secrets"]["status"] == "running"
+
+
 async def test_secrets_create_grant_rotate_delete(env):
     """V3-D62: a value is typed once and never shown; grants per secret; a new value."""
     from tgzr.orgs.org.builtin.secrets import find, read_value

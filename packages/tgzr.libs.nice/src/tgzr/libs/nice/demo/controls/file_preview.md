@@ -8,6 +8,9 @@ middle (images: shows their transparent parts), **zoom out / reset / zoom in** (
 - A **pixel image** (PNG, JPEG, GIF, WebP) starts at its own size, or smaller when it does not
   fit: it is never enlarged to fit. **Reset** goes back to that size.
 - An **SVG** (`image/svg+xml`) starts fitted to the view, larger or smaller.
+- A **video** (`video/...`) plays with the browser's own controls, at its own size or smaller to fit. When
+  the browser has no codec for it, a card says so and the file can be downloaded. The tgzr desktop (Qt
+  WebEngine) plays WebM and AV1, not H.264.
 - **Other files** show a card with their name and type; they can still be downloaded.
 
 ```python
@@ -18,7 +21,7 @@ show_file_preview(url, name="plan.png", content_type="image/png")  # full window
 ```
 
 `show_file_preview` opens a full-window dialog. **Escape**, the **close** button, or a **click
-beside the image** (not a drag) closes it.
+beside the image or video** (not a drag) closes it.
 
 ### Annotations
 

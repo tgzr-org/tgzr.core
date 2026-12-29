@@ -3,10 +3,12 @@ parts; zoom out / reset / in, download, close) over the file.
 
 Images pan (drag) and zoom (mouse wheel, around the pointer). A pixel image starts at
 its own size, or smaller when it does not fit: it is never enlarged to fit. An SVG
-starts fitted. Other files show a card with their name and type, and can be downloaded.
+starts fitted. A video plays with the browser's controls, at its own size or smaller to fit; a
+card says so when the browser has no codec for it (the desktop's Qt WebEngine plays WebM and AV1,
+not H.264). Other files show a card with their name and type, and can be downloaded.
 
 Use it as an element anywhere, or full window with :func:`show_file_preview`, which
-closes on Escape, on the close button, and on a click beside the image::
+closes on Escape, on the close button, and on a click beside the image or video::
 
     from tgzr.libs.nice.controls.file_preview import FilePreview, show_file_preview
 
@@ -86,12 +88,13 @@ async def _call(fn: Callable[..., Any], *args: Any) -> None:
 
 
 class FilePreview(ui.element, component="file_preview.js"):
-    """A file with a toolbar; images pan and zoom, and can be annotated.
+    """A file with a toolbar; images pan and zoom, and can be annotated; videos play.
 
     :param src: a URL the page can load, or a ``data:`` URL
     :param name: shown in the toolbar, and the downloaded file's name
-    :param content_type: ``image/...`` shows the image (``image/svg+xml`` is fitted); other
-        types show a card
+    :param content_type: ``image/...`` shows the image (``image/svg+xml`` is fitted),
+        ``video/...`` plays the video; other types show a card. Serve a video's file with
+        ``app.add_media_file``, so that it can be played before it is all there
     :param on_download: called by the Download button (default: :func:`download_src`)
     :param on_close: when given, a close button shows and a click beside the image calls it
         (after asking, when there are annotations)
@@ -170,7 +173,7 @@ def show_file_preview(
     on_too_large: Callable[[int], Any] | None = None,
 ) -> ui.dialog:
     """Show a file full window; Escape, the close button or a click beside the image
-    closes it (and deletes it). Close it yourself with the dialog returned."""
+    or video closes it (and deletes it). Close it yourself with the dialog returned."""
     # Escape is the preview's own (it asks first when there are annotations).
     with ui.dialog().props("maximized no-esc-dismiss transition-show=fade transition-hide=fade") as dialog:
         FilePreview(
