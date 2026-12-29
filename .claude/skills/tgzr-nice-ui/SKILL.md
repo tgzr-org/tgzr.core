@@ -1,6 +1,6 @@
 ---
 name: tgzr-nice-ui
-description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon), Sortable (drag-and-drop lists), FilePreview (a file, video or image with pan, zoom, annotations and download, inline or full window), FollowBottom (a scroll area that stays at its bottom, like a chat) and juice (festive effects such as fireworks, poppers, a wave through tiles, bursts and bounces). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
+description: Use tgzr.libs.nice, the tgzr NiceGUI elements and tools — pydantic_ui (forms, cards, tables and dialogs generated from pydantic models), remote_ui (UI documents built on a server and rendered by a client, used by org module pages), themes (ThemeManager, ThemeSwitcher, ThemeEditor), branding (get_branding, the installed look with its logo and favicon), Sortable (drag-and-drop lists), SchematicView (a node graph to pan and zoom, with wires between ports), FilePreview (a file, video or image with pan, zoom, annotations and download, inline or full window), FollowBottom (a scroll area that stays at its bottom, like a chat) and juice (festive effects such as fireworks, poppers, a wave through tiles, bursts and bounces). Use when building UI in a tgzr NiceApp or an org module page, or editing a form for a pydantic model in NiceGUI.
 ---
 
 # tgzr.libs.nice: NiceGUI elements and tools
@@ -464,6 +464,37 @@ the target are notified). On a touch screen, `touch_delay=0.15` asks for a short
 hold before a drag, so a swipe over the items scrolls and a longer hold opens
 their context menu. For a grid, style it `display: grid` with
 `align_items="stretch"`.
+
+## SchematicView: a node graph
+
+```python
+from nicegui import ui
+from tgzr.libs.nice.data.schematic_view import Port, SchematicView
+
+with ui.element("div").classes("w-full").style("height: 20rem"):  # it fills its parent
+    view = SchematicView(fit=True)
+with view.viewport, ui.row().classes("gap-16"):
+    for name in ("model", "rig"):
+        with ui.card():
+            Port(f"{name}.in")
+            ui.label(name)
+            Port(f"{name}.out", color="positive")
+view.add_wire("model.out", "rig.in")
+with view.hud("top-right"):  # stays in its corner
+    ui.button(icon="fit_screen", on_click=lambda: view.zoom_to_fit())
+```
+
+You lay the nodes out in `view.viewport` with rows and columns (the view does not place them). A wire
+joins two port ids, before or after the ports exist, and follows them by itself; it is not drawn while one
+is hidden. Panning and zooming (wheel, pinch, `zoom_in()`, `zoom_to_fit()`) stay in the browser;
+`on_zoom` tells the percent. `Port(open=True)`, `port.toggle_open()` show a port whose content is unfolded;
+`Port(on_click=...)` makes it clickable. Put a scrolling list or text to select in a `NoPanElem()`: there, a drag
+does not pan and the wheel scrolls. `grid=True` shows dots. Colors are the theme's (`"primary"`) or CSS.
+
+To let the user edit the graph, give each node `.props("data-node")` and pass `on_connect=` (a drag from a port makes
+a wire; `e.from_port`, `e.to_port`, `None` when dropped on the background, `e.x`, `e.y`; you call `add_wire`),
+`can_connect=lambda a, b: ...` (the other ports are dimmed) and `on_wire_click=` (`e.wire`). `view.start_connect(port_id)`
+starts a wire from a menu: it follows the pointer until a click, or Escape.
 
 ## person_avatar: someone's face
 
