@@ -175,10 +175,10 @@ rows = current.session.query(tasks.board, {"parent_id": entity.id, "include_done
 `tgzr.orgs.contract`, `tgzr.orgs.connect` and `tgzr.libs.services` support Python 3.10 and up;
 a module contract used inside an app must support the app's Python too.
 
-**Services inside an app** (`TGZR_SERVICES=1`): `current.service(...)` loads the service
-packages for the runtime **`"app"`** (V3-D70), not `"script"`: a service package meant for
-native apps declares `runtimes=("script", "app")` (storage, entity collections) or no
-`runtimes` (naming). **Talking to the artist** is `AppUI` (`tgzr.libs.app_ui`), the same in
+**Services inside an app:** `current.service(...)` gives the services of the packages in the
+app's environment, with nothing to set. They apply for the runtime **`"app"`** (V3-D70), not
+`"script"`: a service package meant for native apps declares `runtimes=("script", "app")`
+(storage, entity collections) or no `runtimes` (naming). **Talking to the artist** is `AppUI` (`tgzr.libs.app_ui`), the same in
 every app: `notify`, `progress`, and `ask(form, *, title, values=None, on_done)` with a pydantic
 form (`bool`, `int`, `float`, `str`, `Literal`/`Enum`, `Path`) and a callback (`None`:
 cancelled). Inside Blender, `tgzr.edge.native_apps.blender_appui` provides it (popups, the

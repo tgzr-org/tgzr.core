@@ -25,13 +25,13 @@
     },
     "tgzr-native-apps": {
       "distribution": "tgzr.libs.native_apps",
-      "version": "0.343.dev2+gce474929e.d20261224",
-      "digest": "3f282010d4914867da134c10132b542cbd6faeb9260cafe7fbe9f32e0f815645"
+      "version": "0.401.4.dev13+gbafd4e870",
+      "digest": "6377c1d08592befc51c0aa950a53e181749ed483d4242f4e698ffac7411a247a"
     },
     "tgzr-nice-app": {
       "distribution": "tgzr.edge.nice_client",
-      "version": "0.401.4.dev10+g0acd55598.d20261229",
-      "digest": "a8152887b55f3e98ae97b8260fad15b9b04ae3ee4ac4568fa6d88bb4cae6e947"
+      "version": "0.401.4.dev12+gb660bf9ba.d20261229",
+      "digest": "1159a21a2a6bfcbfb75ca98c069c23bf8529c2249342cd7d06d749dd107587ee"
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",
@@ -65,8 +65,8 @@
     },
     "tgzr-storage": {
       "distribution": "tgzr.libs.storage",
-      "version": "0.401.4.dev4+g9ca1151ad.d20261229",
-      "digest": "57a8d2227b6555c5b5848a50e65a984bca9060159db1bf602f8d43cad637504c"
+      "version": "0.401.4.dev12+gb660bf9ba.d20261229",
+      "digest": "711aa3bc8b8ce6a0a3b7876bc456fc1cdb047d2102167bdda6837cbb47cfae05"
     }
   }
 }

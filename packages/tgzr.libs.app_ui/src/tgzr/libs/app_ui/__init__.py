@@ -8,7 +8,7 @@ No UI toolkit import here.
   ``tgzr.orgs.connect.script.current.service(AppUI)``.
 * :class:`HeadlessUI`: background runs and scripts: one JSON line per notification and
   progress step, ``ask`` answers at once or raises :class:`InputRequired`. It never waits.
-  The service package :data:`HEADLESS_UI` gives it to scripts (``tgzr run --with-services``);
+  The service package :data:`HEADLESS_UI` gives it to scripts;
   an app's implementation uses it in background mode.
 * :func:`form_fields`: the field subset ``ask`` supports, shared by the implementations:
   ``bool``, ``int``, ``float`` (bounds as a range), ``str``, ``Literal`` or ``Enum`` (a

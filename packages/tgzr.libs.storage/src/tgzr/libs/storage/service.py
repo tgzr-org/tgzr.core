@@ -9,7 +9,7 @@
     files = asyncio.run(current.service(StorageService).pull("renders", "shots/sh010"))
 
 The Storage app provides it in the client; this package's service package provides it to
-scripts and native apps (runtime ``script``: ``tgzr run --with-services``), with this
+scripts and native apps (runtimes ``script`` and ``app``), with this
 person's configuration under ``TGZR_HOME``. A studio overrides either at ``PROD``.
 """
 

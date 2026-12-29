@@ -70,7 +70,7 @@ async def fetch() -> None:
     entries = await storage.get().list("renders", "shots")  # Entry: path, is_dir, size, modified
 ```
 
-A script or a native app gets the same service from its runtime (`tgzr run --with-services`).
+A script or a native app gets the same service with `current.service`.
 It finds this computer's configuration through `TGZR_HOME`, which the agent sets for its runs.
 
 ```python

@@ -22,7 +22,7 @@ Who provides it:
 
 | Where | Implementation | Service runtime |
 |---|---|---|
-| `tgzr run --with-services` scripts | `HeadlessUI` (this package's `HEADLESS_UI`) | `script` |
+| scripts | `HeadlessUI` (this package's `HEADLESS_UI`) | `script` |
 | inside Blender started by Native Apps | `BlenderUI` (`tgzr.edge.native_apps.blender_appui`); `HeadlessUI` in background mode | `app` |
 
 ```python
@@ -36,6 +36,6 @@ class Publish(BaseModel):
     frames: int = Field(default=100, ge=1)
 
 
-ui = current.service(AppUI)  # TGZR_SERVICES=1
+ui = current.service(AppUI)
 ui.ask(Publish, title="Publish", on_done=lambda answer: answer and ui.notify("published"))
 ```

@@ -295,7 +295,7 @@ base app's implementation works but ties you to its internals):
 
 **Services for every runtime (V3-D48).** The mechanism is `tgzr.libs.services`
 (no dependencies; `tgzr.edge.nice_client.services` re-exports it), shared with
-native apps and scripts (`TGZR_SERVICES=1`). A service that must also
+native apps and scripts. A service that must also
 work outside the client goes in a **service package**, in a module that imports
 no UI toolkit:
 

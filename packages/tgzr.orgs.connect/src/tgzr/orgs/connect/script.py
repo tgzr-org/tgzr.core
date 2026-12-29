@@ -6,7 +6,7 @@
 
     current.entity           # EntityRef: the context (type, code, path and name once the org answered)
     current.session          # OrgSession acting as the member, tokens from the agent's broker
-    current.service(NamingService)  # with TGZR_SERVICES=1 (V3-D48)
+    current.service(NamingService)  # from the service packages installed here (V3-D48)
 
 The agent gives the context through the environment (``TGZR_ORG``,
 ``TGZR_CONTEXT``, ``TGZR_AGENT_URL``,
@@ -14,10 +14,10 @@ The agent gives the context through the environment (``TGZR_ORG``,
 ``tgzr.orgs.connect`` like on any library: nothing is added to environments
 automatically.
 
-**Services** (``TGZR_SERVICES=1``): the service packages
-of the ``tgzr.edge.services`` entry point group are resolved on the first
-:meth:`ScriptContext.service` call, with a context giving their
-implementations this script's ``session`` and ``entity``. The packages for the
+**Services**: the service packages installed in the environment (entry point
+group ``tgzr.edge.services``) are imported and resolved on the first
+:meth:`ScriptContext.service` call, not before, with a context giving their
+implementations this script's ``session`` and ``entity``. Those that apply are the ones for the
 runtime ``"script"``, or ``"app"`` inside a native app (``TGZR_NATIVE_APP``, set
 by Native Apps: Blender's ``AppUI``, not the printing one, V3-D70).
 """
@@ -32,9 +32,7 @@ from tgzr.libs.services import (
     PackageContext,
     PackageProvider,
     Service,
-    ServiceMissing,
     ServiceRegistry,
-    contract_name,
     load_service_packages,
 )
 from tgzr.orgs.contract.builtins.entities import EntityRef
@@ -63,12 +61,10 @@ class ScriptContext:
         org: str = "",
         entity_id: str = "",
         agent: AgentLink | None = None,
-        services: bool = False,
         session: Any = None,
     ) -> None:
         self.org = org
         self.agent = agent
-        self.services_enabled = services
         self.warnings: list[str] = []
         self._entity = EntityRef(entity_id) if entity_id else None
         self._resolved = False
@@ -82,7 +78,6 @@ class ScriptContext:
             org=env.get("TGZR_ORG", ""),
             entity_id=env.get("TGZR_CONTEXT", ""),
             agent=AgentLink.from_env(env),
-            services=env.get("TGZR_SERVICES", "") == "1",
         )
 
     def __repr__(self) -> str:
@@ -133,11 +128,7 @@ class ScriptContext:
 
     def service(self, contract: type[S]) -> S:
         """The implementation of ``contract`` given by a service package; raises
-        ``ServiceMissing`` (also without ``TGZR_SERVICES=1``) or ``ServiceConflict``."""
-        if not self.services_enabled:
-            raise ServiceMissing(
-                f"{contract_name(contract)}: services are not loaded in this script (start it with TGZR_SERVICES=1)"
-            )
+        ``ServiceMissing`` or ``ServiceConflict``."""
         if self._services is None:
             self._services = self._bind_services()
         return self._services.get(contract)

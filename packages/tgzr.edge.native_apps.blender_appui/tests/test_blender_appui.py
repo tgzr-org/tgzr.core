@@ -15,7 +15,13 @@ from tgzr.edge.native_apps.blender_appui import SERVICES, BlenderUI
 from tgzr.libs.app_ui import AppUI, HeadlessUI
 
 ROOT = Path(__file__).resolve().parents[3]
-IN_BLENDER = ("tgzr.edge.native_apps.blender_appui", "tgzr.libs.app_ui", "tgzr.libs.services")
+IN_BLENDER = (
+    "tgzr.edge.native_apps.blender_appui",
+    "tgzr.libs.app_ui",
+    "tgzr.libs.services",
+    "tgzr.orgs.connect",
+    "tgzr.orgs.contract",
+)
 
 
 def test_the_package_gives_blender_s_ui_inside_native_apps_only():
@@ -29,9 +35,9 @@ def test_inside_a_native_app_the_script_context_gives_blender_s_ui(monkeypatch):
     from tgzr.orgs.connect.script import ScriptContext
 
     monkeypatch.setenv("TGZR_NATIVE_APP", "blender")
-    assert isinstance(ScriptContext(services=True).service(AppUI), BlenderUI)
+    assert isinstance(ScriptContext().service(AppUI), BlenderUI)
     monkeypatch.delenv("TGZR_NATIVE_APP")
-    assert isinstance(ScriptContext(services=True).service(AppUI), HeadlessUI)  # a plain script
+    assert isinstance(ScriptContext().service(AppUI), HeadlessUI)  # a plain script
 
 
 CHECK = """
@@ -39,6 +45,7 @@ import json, os, sys
 from pydantic import BaseModel, Field
 from tgzr.libs.app_ui import AppUI, InputRequired
 from tgzr.libs.services import load_service_packages
+from tgzr.orgs.connect.script import current
 from tgzr.edge.native_apps.blender_appui import BlenderUI, ask_operator
 import bpy
 
@@ -61,7 +68,7 @@ group, name = idname.split(".")
 result = getattr(getattr(bpy.ops, group), name)("EXEC_DEFAULT", frames=7, comment="from the dialog")
 with ui.progress("Building", 2) as p:
     p.update(1, "one")
-json.dump({"names": names, "background": bpy.app.background, "first": got[0].frames, "missing": missing,
+json.dump({"names": names, "service": type(current.service(AppUI)).__name__, "background": bpy.app.background, "first": got[0].frames, "missing": missing,
            "result": sorted(result), "dialog": got[-1].model_dump()}, open(os.environ["UI_OUT"], "w"))
 """
 
@@ -83,7 +90,7 @@ def test_a_real_blender_asks_in_the_background_and_runs_the_ask_operator(tmp_pat
             check=True,
             capture_output=True,
         )
-    ops = [{"op": "add", "requirement": "tgzr.edge.native_apps.blender_appui"}]
+    ops = [{"op": "add", "requirement": r} for r in ("tgzr.edge.native_apps.blender_appui", "tgzr.orgs.connect")]
     apps = NativeApps(
         "https://org.test",
         tmp_path / "na",
@@ -103,6 +110,7 @@ def test_a_real_blender_asks_in_the_background_and_runs_the_ask_operator(tmp_pat
     assert proc.returncode == 0, proc.stdout + proc.stderr
     seen = json.loads(out.read_text())
     assert seen["names"] == ["tgzr.edge.native_apps.blender_appui"] and seen["background"] is True
+    assert seen["service"] == "BlenderUI"  # current.service, with nothing to set
     assert seen["first"] == 4 and seen["missing"] == ["frames"]
     assert seen["result"] == ["FINISHED"] and seen["dialog"] == {"frames": 7, "comment": "from the dialog"}
     assert "TGZR_PROGRESS:" in proc.stdout

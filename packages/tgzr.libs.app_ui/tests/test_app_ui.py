@@ -100,8 +100,8 @@ def test_the_headless_ui_package_is_for_scripts_only():
     assert p.contract is AppUI and p.implementation is HeadlessUI
 
 
-def test_a_script_with_services_gets_the_headless_ui(monkeypatch):
+def test_a_script_gets_the_headless_ui(monkeypatch):
     from tgzr.orgs.connect.script import ScriptContext
 
-    ctx = ScriptContext(services=True)
+    ctx = ScriptContext()
     assert isinstance(ctx.service(AppUI), HeadlessUI)  # from tgzr.libs.app_ui's tgzr.edge.services entry point

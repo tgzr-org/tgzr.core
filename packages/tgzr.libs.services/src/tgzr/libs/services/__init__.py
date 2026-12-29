@@ -18,7 +18,7 @@ Two kinds of provider exist, one resolution per process:
 * **NiceApps** (``app.provide`` / ``app.require``), in the client;
 * **service packages**: a :class:`ServicePackage` given by an entry point of the
   ``tgzr.edge.services`` group, importing no UI toolkit. The client, scripts
-  (``TGZR_SERVICES=1``) and native apps load them.
+  and native apps load them.
 
 The rules are the same everywhere:
 
