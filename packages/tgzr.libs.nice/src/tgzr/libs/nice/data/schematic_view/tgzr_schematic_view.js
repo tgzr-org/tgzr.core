@@ -2,8 +2,12 @@
 // The world is one transformed layer holding the content and an SVG with the wires, so panning and
 // zooming only change its transform. Ports are measured, in the world's own coordinates, when the
 // content changes.
+const NEAR = 24; // pixels from a port, to choose it for a wire
+const THICK = 14; // pixels, of a wire for the pointer
+const DOTS = 24; // between those of the grid
 const DRAG = 4; // pixels before a press becomes a pan: below, it is a click
 const FIELDS = "input, textarea, select, [contenteditable=true], .q-slider";
+const NOT_BACKGROUND = `[data-node], [data-no-pan], .tgzr-port, button, a, ${FIELDS}`;
 const CORNERS = {
   "top-left": "top:0; left:0",
   "top-right": "top:0; right:0",
@@ -18,6 +22,10 @@ const CSS = `
 .tgzr-port-clickable { cursor: pointer; }
 .tgzr-port-clickable:hover .tgzr-port-dot { background: color-mix(in srgb, currentColor 80%, transparent); }
 .tgzr-port-open .tgzr-port-dot { border-radius: 15%; background: currentColor; }
+.tgzr-port-dot[data-drop] { transition: transform .1s, opacity .1s; }
+.tgzr-port-dot[data-drop=yes] { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 35%, transparent); }
+.tgzr-port-dot[data-drop=here] { transform: scale(1.5); background: currentColor; }
+.tgzr-port-dot[data-drop=no] { opacity: .25; }
 `;
 let views = 0;
 
@@ -52,9 +60,9 @@ function path(style, a, b) {
 export default {
   template: `
     <div style="position:relative; width:100%; height:100%; overflow:hidden; touch-action:none; user-select:none"
-         :style="{ cursor: panning ? 'grabbing' : 'grab' }"
+         :style="[{ cursor }, dots]"
          @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture.self="up"
-         @wheel="wheel" @dragstart="dragstart" @click.capture="click">
+         @wheel="wheel" @dragstart="dragstart" @click.capture="click" @pointerleave="hovered = null">
       <div ref="world" style="position:absolute; left:0; top:0; transform-origin:0 0"
            :style="{ transform: 'translate(' + x + 'px, ' + y + 'px) scale(' + scale + ')' }">
         <div ref="content" style="cursor:default"><slot></slot></div>
@@ -65,8 +73,15 @@ export default {
                             :x1="line.a.x" :y1="line.a.y" :x2="line.b.x" :y2="line.b.y">
               <stop offset="0.3" :style="{ stopColor: line.from }" /><stop offset="0.7" :style="{ stopColor: line.to }" />
             </linearGradient>
-            <path :d="line.d" fill="none" :stroke="'url(#' + id + '-' + i + ')'" stroke-width="2" stroke-linecap="round" />
+            <path :d="line.d" fill="none" :stroke="'url(#' + id + '-' + i + ')'"
+                  :stroke-width="line.width + (line.key === hovered ? 2 : 0)" stroke-linecap="round" />
           </template>
+        </svg>
+        <svg class="tgzr-schematic-link" aria-hidden="true"
+             style="position:absolute; left:0; top:0; width:1px; height:1px; overflow:visible; pointer-events:none">
+          <path ref="probe" fill="none" stroke="transparent" />
+          <path v-if="link" :d="link.d" fill="none" :style="{ stroke: link.color }" stroke-width="2"
+                stroke-linecap="round" :stroke-dasharray="link.to ? null : '6 6'" />
         </svg>
       </div>
       <div v-for="(place, corner) in corners" :key="corner" data-no-pan
@@ -78,9 +93,28 @@ export default {
     minZoom: Number,
     maxZoom: Number,
     zoomSpeed: Number,
+    grid: Boolean,
+    connects: Boolean,
+    clicksWires: Boolean,
+  },
+  computed: {
+    cursor() {
+      if (this.panning) return "grabbing";
+      return this.link ? "crosshair" : this.hovered ? "pointer" : "grab";
+    },
+    dots() {
+      if (!this.grid) return null;
+      let step = DOTS * this.scale;
+      while (step < DOTS / 2) step *= 2;
+      return {
+        backgroundImage: "radial-gradient(circle, color-mix(in srgb, currentColor 22%, transparent) 1px, transparent 1.5px)",
+        backgroundSize: `${step}px ${step}px`,
+        backgroundPosition: `${this.x}px ${this.y}px`,
+      };
+    },
   },
   data() {
-    return { x: 0, y: 0, scale: 1, panning: false, lines: [], corners: CORNERS };
+    return { x: 0, y: 0, scale: 1, panning: false, lines: [], hovered: null, link: null, corners: CORNERS };
   },
   created() {
     this.id = `tgzr-schematic-${++views}`;
@@ -89,6 +123,8 @@ export default {
     }
     this.pointers = new Map(); // pressed ones, id -> {x, y}
     this.frame = null;
+    this.ports = new Map(); // the visible ones, id -> {at, color, el}
+    this.pressed = null; // the port under the first press
     this.waitingFit = this.fit ? [24, 100] : null;
   },
   mounted() {
@@ -104,11 +140,13 @@ export default {
       attributeFilter: ["class", "style", "hidden", "data-port-id", "data-port-color"],
     });
     for (const event of ["scroll", "transitionend", "load"]) content.addEventListener(event, this.schedule, true);
+    window.addEventListener("keydown", this.key, true);
     this.schedule();
   },
   beforeUnmount() {
     this.sizes.disconnect();
     this.changes.disconnect();
+    window.removeEventListener("keydown", this.key, true);
     cancelAnimationFrame(this.frame);
     clearTimeout(this.telling);
   },
@@ -123,6 +161,7 @@ export default {
         this.watchNodes();
         this.measure();
         if (this.waitingFit) this.fitNow(...this.waitingFit);
+        else if (this.showing) this.revealNow();
       });
     },
     nodes() {
@@ -171,14 +210,14 @@ export default {
     measure() {
       const world = this.toWorld();
       const around = this.clipping();
-      const ports = new Map();
+      const ports = (this.ports = new Map());
       for (const el of this.$refs.content.querySelectorAll("[data-port-id]")) {
         if (!el.checkVisibility({ visibilityProperty: true })) continue;
         const r = el.getBoundingClientRect();
         const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
         const box = around(el);
         if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
-        ports.set(el.dataset.portId, { at: world(x, y), color: el.dataset.portColor });
+        ports.set(el.dataset.portId, { at: world(x, y), color: el.dataset.portColor, el });
       }
       this.lines = (this.wires ?? []).flatMap((wire) => {
         const a = ports.get(wire.from_port);
@@ -191,11 +230,110 @@ export default {
           d: path(wire.style, a.at, b.at),
           from: wire.from_color ?? a.color,
           to: wire.to_color ?? b.color,
+          width: wire.width,
+          wire,
         };
       });
     },
 
+    background(el) {
+      // Not in a node: the view itself, or what lays the nodes out.
+      return this.$el.contains(el) && !el.closest(NOT_BACKGROUND);
+    },
+    wireAt(e) {
+      if (!this.clicksWires || !this.background(e.target)) return null;
+      const { x, y } = this.toWorld()(e.clientX, e.clientY);
+      const point = Object.assign(this.$refs.probe.ownerSVGElement.createSVGPoint(), { x, y });
+      const around = THICK / this.scale + 50; // an arc goes that far from its ends
+      return this.lines.findLast(({ a, b, d }) => {
+        if (x < Math.min(a.x, b.x) - around || x > Math.max(a.x, b.x) + around) return false;
+        if (y < Math.min(a.y, b.y) - around || y > Math.max(a.y, b.y) + around) return false;
+        this.$refs.probe.setAttribute("stroke-width", THICK / this.scale);
+        this.$refs.probe.setAttribute("d", d);
+        return this.$refs.probe.isPointInStroke(point);
+      }) ?? null;
+    },
+
+    // -- a wire being made ---------------------------------------------------------------------
+    startLink(from, sticky, allowed) {
+      // Sticky: until a click. Otherwise: until the pointer is released.
+      const port = this.ports.get(from);
+      if (!port) return;
+      this.endLink();
+      this.link = { from, sticky, to: null, color: port.color, d: "" };
+      this.allow(from, allowed);
+      if (!allowed) this.$emit("connect-start", from);
+    },
+    allow(from, allowed) {
+      if (this.link?.from !== from) return; // it is over already
+      this.allowed = new Set(allowed ?? this.ports.keys());
+      this.allowed.delete(from);
+      if (!this.allowed.has(this.link.to)) this.link.to = null;
+      this.showDrops();
+    },
+    showDrops() {
+      for (const [id, { el }] of this.ports) {
+        if (id === this.link.from) continue;
+        el.dataset.drop = id === this.link.to ? "here" : this.allowed.has(id) ? "yes" : "no";
+      }
+    },
+    aim(e) {
+      // The port the wire would go to: close to the pointer, or in the node below it.
+      const at = this.toWorld()(e.clientX, e.clientY);
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const node = under && this.$el.contains(under) ? under.closest("[data-node]") : null;
+      let [best, closest] = [null, Infinity];
+      for (const [id, port] of this.ports) {
+        const distance = Math.hypot(port.at.x - at.x, port.at.y - at.y);
+        const near = distance * this.scale <= NEAR;
+        if (distance >= closest || !(near || (this.allowed.has(id) && node?.contains(port.el)))) continue;
+        [best, closest] = [id, distance];
+      }
+      if (!this.allowed.has(best)) best = null; // on a port it cannot go to: nowhere, even if its node has others
+      const start = this.ports.get(this.link.from)?.at ?? at;
+      if (best !== this.link.to) {
+        this.link.to = best;
+        this.showDrops();
+      }
+      this.link.d = path("hbezier", start, best === null ? at : this.ports.get(best).at);
+      return under;
+    },
+    finishLink(e) {
+      const under = this.aim(e);
+      const { from, to, sticky } = this.link;
+      this.endLink();
+      const nowhere = under && this.background(under);
+      if (to !== null || (nowhere && !sticky)) this.$emit("connect", { from, to, ...this.local(e) });
+    },
+    endLink() {
+      this.link = null;
+      this.allowed = null;
+      for (const el of this.$refs.content.querySelectorAll("[data-drop]")) delete el.dataset.drop;
+    },
+    key(e) {
+      if (e.key !== "Escape" || !this.link) return;
+      e.stopPropagation(); // only this, not the dialog or the page it is in
+      this.endLink();
+    },
+
     // -- pan and zoom --------------------------------------------------------------------------
+    reveal(id, padding) {
+      this.showing = { id, padding, until: performance.now() + 500 }; // what is around may still move
+      this.schedule();
+    },
+    revealNow() {
+      const { id, padding, until } = this.showing;
+      const el = document.getElementById(id);
+      if (performance.now() > until) this.showing = null;
+      if (!el || !this.$refs.content.contains(el) || !this.$el.clientWidth) return;
+      const [r, view] = [el.getBoundingClientRect(), this.$el.getBoundingClientRect()];
+      // Its start counts more than its end, when it is larger than the view.
+      const by = (start, end, from, to) => Math.max(from + padding - start, 0) || Math.max(Math.min(to - padding - end, 0), from + padding - start);
+      const dx = by(r.left, r.right, view.left, view.right);
+      const dy = by(r.top, r.bottom, view.top, view.bottom);
+      this.x += dx;
+      this.y += dy;
+    },
     panBy(dx, dy) {
       this.x += dx;
       this.y += dy;
@@ -256,23 +394,40 @@ export default {
       if (e.isPrimary) {
         this.pointers.clear();
         this.dragged = false;
+        const port = this.connects && e.button === 0 && !this.link ? e.target.closest(".tgzr-port") : null;
+        this.pressed = port?.querySelector("[data-port-id]").dataset.portId ?? null;
       }
-      if (e.button > 1 || (e.button === 0 && e.target.closest(`[data-no-pan], ${FIELDS}`))) return;
+      const fixed = e.button === 0 && this.pressed === null && e.target.closest(`[data-no-pan], ${FIELDS}`);
+      if (e.button > 1 || fixed) return;
       if (e.button === 1) e.preventDefault(); // no autoscroll
       this.pointers.set(e.pointerId, this.local(e));
       if (this.pointers.size > 1) this.drag();
     },
     drag() {
+      this.showing = null;
+      if (this.link && !this.link.sticky) this.endLink(); // a second finger
+      this.pressed = null;
       this.dragged = this.panning = true;
       for (const id of this.pointers.keys()) this.$el.setPointerCapture(id);
     },
     move(e) {
       const before = this.pointers.get(e.pointerId);
-      if (!before) return;
+      if (this.link && !this.panning) this.aim(e);
+      if (!before) {
+        if (!e.buttons && !this.link) this.hovered = this.wireAt(e)?.key ?? null;
+        return;
+      }
       if (!e.buttons) return this.up(e); // released outside
+      if (this.link && !this.link.sticky) return;
       const now = this.local(e);
       if (!this.panning) {
         if (Math.hypot(now.x - before.x, now.y - before.y) < DRAG) return;
+        if (this.pressed !== null) {
+          this.dragged = true;
+          this.$el.setPointerCapture(e.pointerId);
+          this.startLink(this.pressed, false, null);
+          return this.link && this.aim(e);
+        }
         this.drag();
       }
       const other = [...this.pointers].find(([id]) => id !== e.pointerId)?.[1];
@@ -285,14 +440,23 @@ export default {
       this.zoomAt(apart(now) / apart(before), middle(now).x, middle(now).y);
     },
     up(e) {
-      this.pointers.delete(e.pointerId);
+      if (this.pointers.delete(e.pointerId) && this.link && !this.link.sticky) {
+        if (e.type === "pointerup") this.finishLink(e);
+        else this.endLink();
+      }
       if (!this.pointers.size) this.panning = false;
     },
     click(e) {
       // The end of a pan is not a click on what is under the pointer. Not every pan ends with a click
       // (the middle button, a finger): the next one may come from the keyboard, which counts no click.
-      if (!this.dragged || !e.detail) return;
-      this.dragged = false;
+      if (!e.detail) return;
+      if (this.dragged) this.dragged = false;
+      else if (this.link) this.finishLink(e);
+      else {
+        const line = this.wireAt(e);
+        if (!line) return;
+        this.$emit("wire-click", { from: line.wire.from_port, to: line.wire.to_port, ...this.local(e) });
+      }
       e.stopPropagation();
       e.preventDefault();
     },

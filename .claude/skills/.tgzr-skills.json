@@ -35,8 +35,8 @@
     },
     "tgzr-nice-ui": {
       "distribution": "tgzr.libs.nice",
-      "version": "0.401.5.dev2+g395836a00",
-      "digest": "74c8c459a3192dbbf06b34ee54242b1b1c35b6ccd98b8b548f3d037719b60b74"
+      "version": "0.401.5.dev3+g17146fef6",
+      "digest": "9f0d77033cd563f4961bd9bd21b42848fd9b5a884b7564e63487588591eb4ef9"
     },
     "tgzr-org-module": {
       "distribution": "tgzr.orgs.org",

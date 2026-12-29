@@ -6,7 +6,13 @@ from dataclasses import asdict, dataclass
 from typing import Any, Literal, get_args
 
 from nicegui import ui
-from nicegui.events import GenericEventArguments, Handler, ValueChangeEventArguments, handle_event
+from nicegui.events import (
+    GenericEventArguments,
+    Handler,
+    UiEventArguments,
+    ValueChangeEventArguments,
+    handle_event,
+)
 from nicegui.slot import Slot
 
 WireStyle = Literal["straight", "curved", "hbezier", "vbezier", "hvbezier", "vhbezier"]
@@ -33,6 +39,28 @@ class Wire:
     style: WireStyle = "hbezier"
     from_color: str | None = None
     to_color: str | None = None
+    width: float = 2
+
+
+@dataclass(kw_only=True, slots=True)
+class ConnectEventArguments(UiEventArguments):
+    """The user joined two ports. ``to_port`` is None when they dropped the wire on the background, at
+    ``x``, ``y`` (pixels from the top left corner of the view): the place to offer a new node."""
+
+    from_port: str
+    """The port the user started from: it may be the input as well as the output."""
+    to_port: str | None
+    x: float
+    y: float
+
+
+@dataclass(kw_only=True, slots=True)
+class WireEventArguments(UiEventArguments):
+    """The user clicked a wire, at ``x``, ``y`` (pixels from the top left corner of the view)."""
+
+    wire: Wire
+    x: float
+    y: float
 
 
 class SchematicView(ui.element, component="tgzr_schematic_view.js"):
@@ -50,6 +78,16 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
     :param max_zoom: largest zoom, in percent (default: 400)
     :param zoom_speed: how much one step of the wheel or one :meth:`zoom_in` zooms (default: 1.2)
     :param on_zoom: called after the zoom changed, with a ``ValueChangeEventArguments`` (percent)
+    :param grid: dots on the background, which pan and zoom with the content (default: ``False``)
+    :param on_connect: lets the user drag wires from port to port, and called when they did, with a
+        :class:`ConnectEventArguments`: it is up to you to call :meth:`add_wire`
+    :param can_connect: tells whether a wire may go from a port to another (their ids), in the order the
+        user joins them: the others are dimmed and cannot be chosen (default: any other port)
+    :param on_wire_click: lets the user click wires; called with a :class:`WireEventArguments`
+
+    For the last three, give the attribute ``data-node`` to the element of each of your nodes
+    (``ui.card().props("data-node")``): a wire dropped on a node goes to the closest port in it, and
+    what is not in a node is the background.
     """
 
     def __init__(
@@ -60,6 +98,10 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
         max_zoom: float = 400,
         zoom_speed: float = 1.2,
         on_zoom: Handler[ValueChangeEventArguments[float]] | None = None,
+        grid: bool = False,
+        on_connect: Handler[ConnectEventArguments] | None = None,
+        can_connect: Callable[[str, str], bool] | None = None,
+        on_wire_click: Handler[WireEventArguments] | None = None,
     ) -> None:
         if not 0 < min_zoom <= 100 <= max_zoom:
             raise ValueError("min_zoom and max_zoom are percents around 100")
@@ -73,9 +115,22 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
         self._props["min-zoom"] = min_zoom
         self._props["max-zoom"] = max_zoom
         self._props["zoom-speed"] = zoom_speed
+        self._props["grid"] = grid
+        self._props["connects"] = False
+        self._props["clicks-wires"] = False
+        self._connect_handlers: list[Handler[ConnectEventArguments]] = []
+        self._wire_handlers: list[Handler[WireEventArguments]] = []
+        self._can_connect = can_connect
         if on_zoom:
             self.on_zoom(on_zoom)
+        if on_connect:
+            self.on_connect(on_connect)
+        if on_wire_click:
+            self.on_wire_click(on_wire_click)
         self.on("zoom", self._handle_zoom)
+        self.on("connect-start", self._handle_connect_start)
+        self.on("connect", self._handle_connect)
+        self.on("wire-click", self._handle_wire_click)
         with self:
             self.viewport = ui.column(wrap=False, align_items="center").style("width: max-content")
             """The container that is panned and zoomed: the content goes there."""
@@ -86,6 +141,16 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
             raise ValueError(f"corner must be one of {get_args(Corner)}, not {corner!r}")
         name = f"hud-{corner}"
         return self.slots.get(name) or self.add_slot(name)
+
+    @property
+    def grid(self) -> bool:
+        """Whether the background has dots."""
+        return self._props["grid"]
+
+    @grid.setter
+    def grid(self, value: bool) -> None:
+        self._props["grid"] = value
+        self.update()
 
     # -- pan and zoom ------------------------------------------------------------------------
 
@@ -120,6 +185,11 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
         """Move the content by this many pixels of the screen."""
         self.run_method("panBy", x, y)
 
+    def reveal(self, element: ui.element, *, padding: float = 24) -> None:
+        """Move the content just enough to have ``element``, one of the content, in view with ``padding``
+        pixels around it. It also follows a change of layout made at the same time (a pane that opens)."""
+        self.run_method("reveal", element.html_id, padding)
+
     def _handle_zoom(self, e: GenericEventArguments) -> None:
         previous, self._zoom = self._zoom, float(e.args)
         for handler in self._zoom_handlers:
@@ -142,6 +212,7 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
         style: WireStyle = "hbezier",
         from_color: str | None = None,
         to_color: str | None = None,
+        width: float = 2,
     ) -> Wire:
         """Join two ports, by their ids. Joining them again changes the wire they have.
 
@@ -152,13 +223,14 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
             (``"hvbezier"``, ``"vhbezier"``)
         :param from_color: a theme color (``"primary"``) or a CSS one (default: the port's)
         :param to_color: the same, for the other end
+        :param width: in pixels, at 100 % (default: 2)
         """
         if style not in get_args(WireStyle):
             raise ValueError(f"style must be one of {get_args(WireStyle)}, not {style!r}")
         for color in (from_color, to_color):
             if color is not None:
                 css_color(color)  # refused now, not when it is sent
-        wire = Wire(from_port, to_port, style, from_color, to_color)
+        wire = Wire(from_port, to_port, style, from_color, to_color, width)
         if self._wires.get((from_port, to_port)) != wire:
             self._wires[from_port, to_port] = wire
             self.update()
@@ -186,6 +258,58 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
         """Draw the wires again. Rarely needed: only when ports moved without any change of the
         page's elements, sizes, classes or styles (a script moving a canvas, for example)."""
         self.run_method("schedule")
+
+    # -- wires the user makes and clicks -------------------------------------------------------
+
+    def on_connect(self, callback: Handler[ConnectEventArguments]) -> None:
+        """Let the user drag wires between ports, and add a handler called when they did."""
+        self._connect_handlers.append(callback)
+        self._props["connects"] = True
+        self.update()
+
+    def on_wire_click(self, callback: Handler[WireEventArguments]) -> None:
+        """Let the user click wires, and add a handler called when they did."""
+        self._wire_handlers.append(callback)
+        self._props["clicks-wires"] = True
+        self.update()
+
+    def start_connect(self, port_id: str) -> None:
+        """Start a wire from this port without a drag: it follows the pointer until the user clicks a
+        port or a node, or gives up with Escape or a click on the background. For a menu's "Connect to..."."""
+        self.run_method("startLink", port_id, True, self._allowed(port_id))
+
+    def cancel_connect(self) -> None:
+        """Give up the wire the user is making."""
+        self.run_method("endLink")
+
+    def _allowed(self, port_id: str) -> list[str] | None:
+        if self._can_connect is None:
+            return None
+        ports = [e.port_id for e in self.viewport.descendants() if isinstance(e, Port)]
+        return [p for p in ports if p != port_id and self._can_connect(port_id, p)]
+
+    def _handle_connect_start(self, e: GenericEventArguments) -> None:
+        allowed = self._allowed(e.args)
+        if allowed is not None:
+            self.run_method("allow", e.args, allowed)
+
+    def _handle_connect(self, e: GenericEventArguments) -> None:
+        source, target = e.args["from"], e.args["to"]
+        if target is not None and self._can_connect is not None and not self._can_connect(source, target):
+            return  # dropped before the browser was told
+        args = ConnectEventArguments(
+            sender=self, client=self.client, from_port=source, to_port=target, x=e.args["x"], y=e.args["y"]
+        )
+        for handler in self._connect_handlers:
+            handle_event(handler, args)
+
+    def _handle_wire_click(self, e: GenericEventArguments) -> None:
+        wire = self._wires.get((e.args["from"], e.args["to"]))
+        if wire is None:
+            return  # removed meanwhile
+        args = WireEventArguments(sender=self, client=self.client, wire=wire, x=e.args["x"], y=e.args["y"])
+        for handler in self._wire_handlers:
+            handle_event(handler, args)
 
     def _to_dict(self) -> dict[str, Any]:
         # The wires are put in the form the browser gets here, once for all the changes of an update.

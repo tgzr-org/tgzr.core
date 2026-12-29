@@ -489,7 +489,12 @@ joins two port ids, before or after the ports exist, and follows them by itself;
 is hidden. Panning and zooming (wheel, pinch, `zoom_in()`, `zoom_to_fit()`) stay in the browser;
 `on_zoom` tells the percent. `Port(open=True)`, `port.toggle_open()` show a port whose content is unfolded;
 `Port(on_click=...)` makes it clickable. Put a scrolling list or text to select in a `NoPanElem()`: there, a drag
-does not pan and the wheel scrolls. Colors are the theme's (`"primary"`) or CSS.
+does not pan and the wheel scrolls. `grid=True` shows dots. Colors are the theme's (`"primary"`) or CSS.
+
+To let the user edit the graph, give each node `.props("data-node")` and pass `on_connect=` (a drag from a port makes
+a wire; `e.from_port`, `e.to_port`, `None` when dropped on the background, `e.x`, `e.y`; you call `add_wire`),
+`can_connect=lambda a, b: ...` (the other ports are dimmed) and `on_wire_click=` (`e.wire`). `view.start_connect(port_id)`
+starts a wire from a menu: it follows the pointer until a click, or Escape.
 
 ## person_avatar: someone's face
 

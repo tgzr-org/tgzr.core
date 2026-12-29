@@ -11,7 +11,7 @@ Importing `tgzr.libs.nice` alone does not import NiceGUI; importing an element m
 | element | |
 |---|---|
 | `tgzr.libs.nice.data.sortable.Sortable` | flex container whose children can be reordered by drag and drop (SortableJS 1.15.7, vendored, MIT) |
-| `tgzr.libs.nice.data.schematic_view.SchematicView` | surface to pan and zoom (mouse, pen, touch), with wires between the `Port`s of its content: node graphs |
+| `tgzr.libs.nice.data.schematic_view.SchematicView` | surface to pan and zoom (mouse, pen, touch), with wires between the `Port`s of its content, which the user can make: node graphs |
 | `tgzr.libs.nice.controls.pydantic_ui` | `PydanticCard`, `PydanticForm`, `PydanticTable`, `PydanticDialog` generated from pydantic models (see below) |
 
 ### pydantic_ui

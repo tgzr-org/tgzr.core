@@ -87,7 +87,55 @@ async def test_zoom_is_told_by_the_browser_and_asked_of_it(simulate, monkeypatch
         view.zoom_reset()
         view.zoom_to_fit(padding=10)
         view.pan(5, -5)
-        assert calls == [("zoomStep", 1), ("zoomStep", -1), ("setZoom", 100), ("zoomToFit", 10, 100), ("panBy", 5, -5)]
+        view.reveal(view.viewport)
+        assert calls == [
+            ("zoomStep", 1),
+            ("zoomStep", -1),
+            ("setZoom", 100),
+            ("zoomToFit", 10, 100),
+            ("panBy", 5, -5),
+            ("reveal", view.viewport.html_id, 24),
+        ]
+
+
+async def test_wires_made_by_the_user(simulate, monkeypatch):
+    made, joined, clicked, calls = {}, [], [], []
+
+    def root():
+        made["view"] = view = SchematicView(can_connect=lambda a, b: b.endswith("in"))
+        with view.viewport:
+            for port in ("a.out", "a.in", "b.in", "b.out"):
+                Port(port)
+        assert not view._props["connects"] and not view._props["clicks-wires"]  # a plain view: nothing to edit
+        view.on_connect(lambda e: joined.append((e.from_port, e.to_port, e.x, e.y)))
+        view.on_wire_click(lambda e: clicked.append(e.wire))
+        assert view._props["connects"] and view._props["clicks-wires"]
+
+    async with simulate(root) as user:
+        await user.open("/")
+        view = made["view"]
+        monkeypatch.setattr(view, "run_method", lambda *args: calls.append(args))
+        browser = user.find(SchematicView)
+        browser.trigger("connect-start", "a.out")
+        view.start_connect("a.in")
+        view.cancel_connect()
+        assert calls == [
+            ("allow", "a.out", ["a.in", "b.in"]),
+            ("startLink", "a.in", True, ["b.in"]),
+            ("endLink",),
+        ]
+        browser.trigger("connect", {"from": "a.out", "to": "b.in", "x": 1, "y": 2})
+        browser.trigger("connect", {"from": "a.out", "to": None, "x": 3, "y": 4})
+        browser.trigger("connect", {"from": "a.out", "to": "b.out", "x": 5, "y": 6})  # refused
+        assert joined == [("a.out", "b.in", 1, 2), ("a.out", None, 3, 4)]
+        assert view.wires == []  # the view only tells
+
+        wire = view.add_wire("a.out", "b.in", width=4)
+        browser.trigger("wire-click", {"from": "a.out", "to": "b.in", "x": 0, "y": 0})
+        browser.trigger("wire-click", {"from": "b.out", "to": "b.in", "x": 0, "y": 0})  # not there any more
+        assert clicked == [wire] and view._to_dict()["props"]["wires"][0]["width"] == 4
+        view.grid = True
+        assert view.grid and view._props["grid"]
 
 
 async def test_limits_are_checked(simulate):
