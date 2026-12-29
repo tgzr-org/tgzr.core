@@ -47,9 +47,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from tgzr.libs.localserver import Principal
-from tgzr.orgs.connect import SignInCancelled
+from tgzr.orgs.connect import SignInCancelled, person_of
 
-from .agent import Agent
+from .agent import Agent, ProcessRecord
 from .broker import NotSignedIn, SignedInAsAnother
 from .clients import NoDesktop
 from .org_api import OrgRefused, OrgUnreachable
@@ -185,6 +185,23 @@ def create_app(agent: Agent) -> Starlette:
             )
         return None
 
+    def _another_person(principal: Principal, person: str | None) -> Response | None:
+        """A process belongs to who was signed in when it started: nothing of anybody else."""
+        own = principal.attrs.get("person", "")
+        if principal.kind != "process" or not own or own == (person or ""):
+            return None
+        return _error(SignedInAsAnother("somebody else is signed in now: this process was started by another person"))
+
+    async def person(request: Request) -> Response:
+        """Who is signed in to an org, as a key without a name (null: nobody)."""
+        org, principal = request.query_params.get("org", ""), _principal(request)
+        if principal.kind == "process" and principal.attrs.get("org", "").rstrip("/") != org.rstrip("/"):
+            return JSONResponse({"error": "a process may only ask about its own org"}, status_code=403)
+        try:
+            return JSONResponse({"person": await run_in_threadpool(agent.broker.person, org)})
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
+
     async def tokens(request: Request) -> Response:
         org = request.path_params["org"]
         if "://" not in org and request.query_params.get("org"):
@@ -201,6 +218,8 @@ def create_app(agent: Agent) -> Starlette:
             token = await run_in_threadpool(read)
         except Exception as e:  # noqa: BLE001
             return _error(e)
+        if refused := _another_person(principal, person_of(token)):
+            return refused
         return JSONResponse({"access_token": token, "token_type": "Bearer"}, headers={"cache-control": "no-store"})
 
     async def policy(request: Request) -> Response:
@@ -295,13 +314,22 @@ def create_app(agent: Agent) -> Starlette:
     async def processes(request: Request) -> Response:
         principal = _principal(request)
         org = request.query_params.get("org") or None
+        # A process sees what the person it belongs to started, never somebody else's runs.
+        who = principal.attrs.get("person", "") if principal.kind == "process" else None
         if principal.kind == "process" and principal.attrs.get("client") == "1":
             org = principal.attrs.get("org") or ""  # an org client sees its own org's runs only
         if request.query_params.get("history") or org is not None:
-            records = await run_in_threadpool(lambda: agent.runs(org))
+            records = await run_in_threadpool(lambda: agent.runs(org, person=who))
         else:
-            records = agent.processes()
+            records = [r for r in agent.processes() if who in (None, r.person)]
         return JSONResponse({"processes": [p.to_json() for p in records]})
+
+    def _hidden_run(request: Request, record: ProcessRecord) -> Response | None:
+        """Somebody else's run does not exist for a process."""
+        principal = _principal(request)
+        if principal.kind != "process" or record.person == principal.attrs.get("person", ""):
+            return None
+        return JSONResponse({"error": f"no such run: {record.id}"}, status_code=404)
 
     def _run_of(request: Request) -> Any:
         """The run of the path, when the caller may act on it (the command line, or the
@@ -312,13 +340,15 @@ def create_app(agent: Agent) -> Starlette:
             return JSONResponse({"error": f"no such run: {request.path_params['id']}"}, status_code=404)
         if denied := _user_or_client(request, own_org=record.org):
             return denied
-        return record
+        return _hidden_run(request, record) or record
 
     async def spawn(request: Request) -> Response:
         data = await _body(request)
         try:
             org = str(data["org"])
             if denied := _user_or_client(request, own_org=org):
+                return denied
+            if denied := _another_person(_principal(request), await run_in_threadpool(agent.broker.person, org)):
                 return denied
             record = await run_in_threadpool(
                 lambda: agent.spawn_command(
@@ -370,6 +400,8 @@ def create_app(agent: Agent) -> Starlette:
                 record = await run_in_threadpool(agent.process, run_id)
             except KeyError:
                 return JSONResponse({"error": f"no such run: {run_id}"}, status_code=404)
+            if hidden := _hidden_run(request, record):
+                return hidden
             if record.ended_at is not None or time.monotonic() >= deadline:
                 return JSONResponse(record.to_json())
             await asyncio.sleep(0.2)
@@ -583,6 +615,7 @@ def create_app(agent: Agent) -> Starlette:
     routes = [
         Route("/health", health),
         Route("/tokens/invalidate", invalidate, methods=["POST"]),
+        Route("/person", person),
         Route("/policy", policy),
         Route("/policy/approve", approve, methods=["POST"]),
         Route("/policy/managed-by", set_managed_by, methods=["POST"]),

@@ -1,9 +1,10 @@
-"""This computer's storages (V3-D63): ``orgs/<org>/apps/storage/config.json`` in the home.
+"""A person's storages on this computer (V3-D63, V3-D94): ``storage/config.json`` in their apps
+folder of the home (``orgs/<org>/people/<person>/apps``).
 
 Per storage: the **local folder** (where pulled files go and pushed files come from) and the
 type's ``client`` model. A ``SecretStr`` field of that model (a user's own token) is kept in
-the OS keyring (service ``tgzr.storage``, key ``<org url> <storage name>``), never in the
-file. Never org data nor user documents: a path only exists on this computer.
+the OS keyring (service ``tgzr.storage``, key ``<org url> <storage name> <this folder>``: the
+folder is the person's, in one home), never in the file. Never org data nor user documents: a path only exists on this computer.
 """
 
 from __future__ import annotations
@@ -128,7 +129,7 @@ class ConfigFile:
         os.replace(tmp, self.path)
 
     def _key(self, name: str) -> str:
-        return f"{self.org_url} {name}"
+        return f"{self.org_url} {name} {self.path.parent.resolve()}"
 
     def set_local_root(self, name: str, folder: str | None) -> None:
         """Set (or, with None, forget) the local folder of storage ``name``."""

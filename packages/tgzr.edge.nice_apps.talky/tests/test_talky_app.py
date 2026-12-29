@@ -226,6 +226,26 @@ async def test_another_member_never_sees_what_the_first_one_read(user: User, sta
     assert panel.me == side.org.member_book.by_identity(ISSUER, "carol").id
 
 
+async def test_another_member_never_sees_the_names_of_parents_hidden_from_them(user: User, started, issuer):
+    from org_conftest import add_member
+    from tgzr.orgs.connect.tokens import StaticToken
+
+    rt, side = started
+    px, t1 = side.ids["PX"], side.ids["T1"]
+    side.post(t1, "On the task")
+    await _talk_about(user, EntityRef(id=t1, type="task", code="T1"))
+    await until(lambda: panel.path_of(t1).startswith("PX"), timeout=10)  # alice sees the project
+
+    add_member(side.org, "carol")
+    _grant(side.org, t1, "viewer", "carol")  # the task only, not the project above it
+    [tokens] = [v for v in vars(rt.session).values() if isinstance(v, StaticToken)]
+    tokens._token = issuer.token(sub="carol")
+    await run.io_bound(panel.reload)
+    await until(lambda: panel.me == side.org.member_book.by_identity(ISSUER, "carol").id, timeout=10)
+    assert panel.path_of(t1) == "T1" and px not in panel.refs
+    assert "/" not in panel.label_of(t1)
+
+
 async def test_a_member_who_cannot_start_one_is_told_to_ask_a_moderator(user: User, started, issuer):
     from org_conftest import add_member
     from tgzr.orgs.connect.tokens import StaticToken

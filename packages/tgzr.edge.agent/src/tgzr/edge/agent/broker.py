@@ -25,9 +25,7 @@ The agent is the only owner of refresh tokens:
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import json
 import logging
 import threading
 import time
@@ -46,6 +44,7 @@ from tgzr.orgs.connect import (
     SignInTab,
     Tokens,
     TokenStore,
+    person_of,
 )
 
 from .org_api import OrgUnreachable
@@ -63,18 +62,6 @@ class NotSignedIn(LoginError):
 
 class SignedInAsAnother(NotSignedIn):
     """The sign-in to an org the apps use is not the one of the person signed in to the home org."""
-
-
-def person_of(token: str) -> tuple[str, str] | None:
-    """Whose access token it is: the provider and the person's id there, the same in every org of
-    the provider. None: it does not say. Read, not verified: the orgs verify it."""
-    try:
-        part = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-        issuer, subject = claims.get("iss"), claims.get("sub")
-    except (IndexError, ValueError, AttributeError):
-        return None
-    return (str(issuer), str(subject)) if issuer and subject else None
 
 
 def _key(org: str) -> str:
@@ -110,6 +97,8 @@ class TokenBroker:
         self._pending: dict[str, threading.Event] = {}  # org -> the cancel of its waiting browser sign-in
         # org -> the other orgs its apps use (blocking); set by the agent.
         self.connected_orgs: Callable[[str], list[str]] | None = None
+        # Called with the org after each sign-in: the org's running client may be somebody else's.
+        self.on_signed_in: Callable[[str], None] | None = None
         self.signed_in_ttl = signed_in_ttl
         self.clock = clock
         self.refreshes = 0  # how many refreshes this broker made (diagnostics, tests)
@@ -143,6 +132,13 @@ class TokenBroker:
         if cached is not None and self.clock() - cached[1] < self.signed_in_ttl:
             return cached[0]
         return self._remember(org, self.store.load(org) is not None)
+
+    def person(self, org: str) -> str | None:
+        """Who is signed in to ``org`` (:func:`tgzr.orgs.connect.person_of`), without the
+        network: also when the token expired. None: nobody, or the token does not say."""
+        org = _key(org)
+        tokens = self._memory.get(org) or self.store.load(org)
+        return person_of(tokens.access_token) if tokens is not None else None
 
     def _remember(self, org: str, signed_in: bool) -> bool:
         self._signed_in[org] = (signed_in, self.clock())
@@ -270,6 +266,8 @@ class TokenBroker:
         with self._thread_lock(org), self._file_lock(org):
             self._memory[org] = tokens
             self._remember(org, True)
+        if self.on_signed_in is not None:
+            self.on_signed_in(org)
 
     def cancel_sign_in(self, org: str) -> bool:
         """Stop waiting for ``org``'s browser sign-in; whether one was waiting."""

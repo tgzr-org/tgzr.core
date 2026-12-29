@@ -753,7 +753,8 @@ def _(value: Prefs) -> None:
 ```
 
 - **Local first.** `load`, `save` and `delete` only touch a file
-  (`<home>/orgs/<org>/apps/<app>/documents/<name>.json`): they are fast, work
+  of the person signed in
+  (`<home>/orgs/<org>/people/<person>/apps/<app>/documents/<name>.json`): they are fast, work
   offline and never raise for the org. Call them directly, no `run.io_bound`.
 - **Synced by the client**, at start once signed in and about two seconds
   after a change. The org identifies a document by (member, app, name) and
@@ -781,10 +782,17 @@ The example app's Preferences page (`tgzr.edge.nice_apps.example`) shows all of 
 ## Files
 
 Store the app's other files under `app.context.runtime.apps_dir() / app.name`
-(`<home>/orgs/<org>/apps/<app>`; `None` in tests: keep them in memory then).
-Its `documents/` subfolder is the user documents': do not write there. Never
-write elsewhere in the home. One client process serves one user and one org,
-so module-level state is per user.
+(`<home>/orgs/<org>/people/<person>/apps/<app>`, the folder of the person signed in;
+`None` in tests and while nobody is signed in: keep them in memory then).
+Its `documents/` subfolder is the user documents': do not write there.
+
+People may share a computer account and a home. **What one person did, read or typed
+must never reach another**: only what is nobody's own (where a program is installed)
+goes to `app.context.runtime.computer_apps_dir() / app.name`, which they share. Never
+write elsewhere in the home.
+
+One client process serves one person and one org, so module-level state is per person:
+when somebody else signs in, the client starts again for them.
 
 ## Tests
 

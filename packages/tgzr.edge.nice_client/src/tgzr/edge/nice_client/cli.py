@@ -36,6 +36,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx
 from tgzr.edge.nice_client import __version__
 
 log = logging.getLogger("tgzr.edge.nice_client")
@@ -93,12 +94,43 @@ def check() -> dict[str, Any]:
     }
 
 
+def _person(agent_client: Any, org: str) -> str | None:
+    """Who this client is for: whoever is signed in now, None for nobody."""
+    from tgzr.edge.agent.client import AgentError
+
+    try:
+        return agent_client.person(org)
+    except (AgentError, httpx.TransportError) as e:
+        log.info("nobody is signed in to %s: %s", org, e)
+        return None
+
+
+def _once(ask: Callable[[], None]) -> Callable[[], None]:
+    """``ask`` in the background, the first time only: every request meets the refused token."""
+    asked = threading.Lock()
+
+    def work() -> None:
+        try:
+            ask()
+        except Exception:  # noqa: BLE001 - the client goes on refusing the token
+            log.exception("could not ask the agent to start this client again")
+            asked.release()
+
+    def start() -> None:
+        if asked.acquire(blocking=False):
+            log.info("somebody else signed in: this client starts again")
+            threading.Thread(target=work, name="tgzr-another-person", daemon=True).start()
+
+    return start
+
+
 def build_runtime(args: argparse.Namespace, environ: dict[str, str] | None = None) -> Any:
     """The client's :class:`~.runtime.ClientRuntime` from the arguments and the
     agent's environment variables. Without an agent (development), the
     session uses ``BrokerTokenSource`` anyway and reports "not signed in"."""
     from tgzr.edge.agent.client import AgentClient, AgentError, BrokerTokenSource
     from tgzr.edge.nice_client.agent import ClientAgent
+    from tgzr.edge.nice_client.person import PersonTokens
     from tgzr.edge.nice_client.runtime import ClientRuntime
     from tgzr.edge.nice_client.session import ClientSession
     from tgzr.edge.nice_client.ui_env import UiEnvironment
@@ -107,6 +139,7 @@ def build_runtime(args: argparse.Namespace, environ: dict[str, str] | None = Non
     org = args.org.rstrip("/")
     agent: ClientAgent | None = None
     session: ClientSession | None = None
+    person: str | None = None
     try:
         agent_client = AgentClient.from_env(env)
     except AgentError:
@@ -114,7 +147,10 @@ def build_runtime(args: argparse.Namespace, environ: dict[str, str] | None = Non
         log.warning("not started by the TGZR agent: no tokens, no Host desktop, no run in context")
     if agent_client is not None:
         agent = ClientAgent(agent_client, org)
-        session = ClientSession(org, BrokerTokenSource(agent_client, org), agent=agent)
+        person = _person(agent_client, org)
+        start_again = _once(agent.restart)
+        agent.guard = lambda tokens: PersonTokens(tokens, person, start_again)
+        session = ClientSession(org, agent.guard(BrokerTokenSource(agent_client, org)), agent=agent)
         agent.session = session
     window = "headless" if args.no_ui else args.window
     rt = ClientRuntime(
@@ -122,6 +158,7 @@ def build_runtime(args: argparse.Namespace, environ: dict[str, str] | None = Non
         session=session,
         agent=agent,
         home=Path(args.home_dir).expanduser().absolute() if args.home_dir else None,
+        person=person,
         window=window,
         desktop=env.get("TGZR_DESKTOP") == "1" and window == "none",
         lock_hash=env.get("TGZR_LOCK_HASH", ""),

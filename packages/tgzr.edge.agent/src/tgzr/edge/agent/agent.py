@@ -141,6 +141,9 @@ class ProcessRecord:
     label: dict[str, str] = field(default_factory=dict[str, str])
     group: bool = False  # started in its own process group: terminating it ends the whole tree
     terminated: bool = False  # ended by a terminate request
+    # Who started it (TokenBroker.person): it gets this person's tokens only, and the org's client
+    # shows it to this person only. Empty: nobody was signed in, or an older agent started it.
+    person: str = ""
 
     def alive(self) -> bool:
         if self.ended_at is not None:
@@ -194,6 +197,7 @@ class ProcessRecord:
             "label": dict(self.label),
             "group": self.group,
             "terminated": self.terminated,
+            "person": self.person,
         }
 
     def save(self) -> None:
@@ -225,6 +229,7 @@ class ProcessRecord:
             label={str(k): str(v) for k, v in (data.get("label") or {}).items()},
             group=bool(data.get("group")),
             terminated=bool(data.get("terminated")),
+            person=str(data.get("person") or ""),
         )
         record.refresh_end()
         return record
@@ -267,6 +272,7 @@ class Agent:
         self._processes: dict[str, ProcessRecord] = {}
         self._lock = threading.Lock()
         self.clients = ClientManager(self)  # managed org clients (desktop.md, M5)
+        self.broker.on_signed_in = self.clients.signed_in
 
     def environments(self) -> list[dict[str, Any]]:
         pins, ui = self.store.pins(), self.ui.protected()
@@ -399,9 +405,12 @@ class Agent:
             entry=entry,
             run_dir=self.runs_dir / run_id,
             label={str(k): str(v) for k, v in (label or {}).items()},
+            person=self.broker.person(org) or "",
         )
         record.run_dir.mkdir(parents=True, exist_ok=True)  # type: ignore[union-attr]
-        record.secret = self.secrets.add(Principal("process", name=record.id, attrs={"org": record.org}))
+        record.secret = self.secrets.add(
+            Principal("process", name=record.id, attrs={"org": record.org, "person": record.person})
+        )
         child_env.update(
             {
                 "TGZR_ORG": record.org,
@@ -427,8 +436,9 @@ class Agent:
             record.save()
             raise ValueError(f"cannot start {command[0]}: {e}") from e
 
-    def runs(self, org: str | None = None, *, limit: int = 100) -> list[ProcessRecord]:
-        """The runs, alive and ended (their folders), newest first; only ``org``'s when given."""
+    def runs(self, org: str | None = None, *, person: str | None = None, limit: int = 100) -> list[ProcessRecord]:
+        """The runs, alive and ended (their folders), newest first; only ``org``'s, and only those
+        ``person`` started, when given."""
         self.processes()  # records the end of runs that ended
         out: list[ProcessRecord] = []
         if self.runs_dir.is_dir():
@@ -439,7 +449,7 @@ class Agent:
                     record = self.process(folder.name)
                 except KeyError:
                     continue
-                if org is None or record.org == org.rstrip("/"):
+                if (org is None or record.org == org.rstrip("/")) and person in (None, record.person):
                     out.append(record)
         out.sort(key=lambda r: r.started_at, reverse=True)
         return out[:limit]

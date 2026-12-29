@@ -22,6 +22,8 @@ The sources (api.md, identity.md):
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import threading
 import time
 import urllib.parse
@@ -32,9 +34,24 @@ import httpx
 
 from .signin import LoginError, discover
 
-__all__ = ["ClientCredentials", "StaticToken", "TokenSource"]
+__all__ = ["ClientCredentials", "StaticToken", "TokenSource", "person_of"]
 
 AuthMethod = Literal["client_secret_basic", "client_secret_post"]
+
+
+def person_of(token: str) -> str | None:
+    """Whose access token it is: a key made from the provider and the person's id there, the
+    same in every org of the provider, that names a folder and shows nobody's name. None: the
+    token does not say. Read, not verified: the orgs verify it."""
+    try:
+        part = token.split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        issuer, subject = claims.get("iss"), claims.get("sub")
+    except (IndexError, ValueError, AttributeError):
+        return None
+    if not issuer or not subject:
+        return None
+    return hashlib.sha256(json.dumps([str(issuer), str(subject)]).encode()).hexdigest()[:24]
 
 
 @runtime_checkable
@@ -193,6 +210,11 @@ class ClientCredentials:
                 reason = f"{body.get('error', '')}: {body.get('error_description', '')}".strip(": ")
             except ValueError:
                 pass
+            if r.status_code >= 500:
+                raise LoginError(
+                    f"the token endpoint failed ({r.status_code} {reason}): the problem is there, "
+                    f"not the id or secret of client {self.client_id!r}; see the log of {url}"
+                )
             raise LoginError(
                 f"the token endpoint refused client {self.client_id!r} ({r.status_code} {reason}); "
                 "check the client id and secret, and that the client may use the client_credentials grant"

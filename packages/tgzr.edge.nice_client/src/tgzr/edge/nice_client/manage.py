@@ -34,7 +34,7 @@ from typing import Any
 
 from nicegui import ui
 from pydantic import BaseModel, Field
-from tgzr.edge.nice_client.actions import ActionBar
+from tgzr.edge.nice_client.actions import Action, ActionBar
 from tgzr.edge.nice_client.apps import NiceApp
 from tgzr.edge.nice_client.context import ContextDocument, EntityRef
 from tgzr.edge.nice_client.entity_path import ENTITY_PATH_CONTEXT
@@ -783,14 +783,14 @@ def build_app() -> NiceApp:
 
     @app.page("/actions", title="Actions")
     def actions_page() -> None:
-        """Every action, where it shows and its errors, with a switch per action for this user."""
+        """Every action, where it shows and its errors, with a switch per action for this user; all
+        of them, or those of one app, of one context, or both."""
         registry = app.context.manager.actions
         ui.label("Actions").classes("text-2xl")
         ui.label(
             "Actions are commands other packages add to the apps' pages. Switch off those you do not want: "
             "it follows you to your other computers."
         ).classes("opacity-70")
-        off = disabled_actions()
 
         def switch(full_id: str, on: bool) -> None:
             current = disabled_actions()
@@ -801,28 +801,59 @@ def build_app() -> NiceApp:
         actions = sorted(registry.actions(), key=lambda a: a.full_id)
         if not actions:
             ui.label("No action is installed.").classes("opacity-60").mark("actions-empty")
-        with ui.column().classes("w-full gap-1").mark("actions-list"):
-            for a in actions:
-                stat = registry.stat(a)
-                targets = registry.targets(a)
-                with ui.row().classes("items-center gap-3 w-full").mark(f"actions-row-{a.full_id}"):
-                    ui.switch(
-                        value=a.full_id not in off,
-                        on_change=lambda e, full_id=a.full_id: switch(full_id, bool(e.value)),
-                    ).mark(f"actions-switch-{a.full_id}")
-                    ui.icon(a.icon or "bolt")
-                    with ui.column().classes("gap-0"):
-                        ui.label(f"{a.title}").classes("font-medium")
-                        where = (
-                            ", ".join(targets) if targets else "no installed context (" + ", ".join(a.contexts) + ")"
-                        )
-                        ui.label(f"{a.full_id} · {where}").classes("text-xs opacity-70").mark(
-                            f"actions-where-{a.full_id}"
-                        )
-                        if stat.errors:
-                            ui.label(f"{stat.errors} error(s), last: {stat.last_error}").classes(
-                                "text-xs text-negative"
-                            ).mark(f"actions-error-{a.full_id}")
+        titles = {found.name: found.title for found in app.context.manager.apps}
+        providers = {a.provider: f"{titles.get(a.provider, 'Action package')} ({a.provider})" for a in actions}
+        contexts = {n: f"{c.title or n} ({n})" for n, c in sorted(registry.contexts().items())}
+        chosen: dict[str, str | None] = {"app": None, "context": None}
+
+        def choose(which: str, value: str | None) -> None:
+            chosen[which] = value
+            rows.refresh()
+
+        if actions:
+            with ui.row().classes("items-center gap-4"):
+                for which, label, options in (("app", "App", providers), ("context", "Context", contexts)):
+                    ui.select(
+                        dict(sorted(options.items(), key=lambda o: o[1].lower())),
+                        label=label,
+                        with_input=True,
+                        clearable=True,
+                        on_change=lambda e, which=which: choose(which, e.value),
+                    ).props("dense outlined").classes("w-72").mark(f"actions-filter-{which}")
+
+        @ui.refreshable
+        def rows() -> None:
+            shown = [
+                a
+                for a in actions
+                if chosen["app"] in (None, a.provider)
+                and (chosen["context"] is None or chosen["context"] in registry.targets(a))
+            ]
+            if actions and any(chosen.values()):
+                ui.label(f"{len(shown)} of {len(actions)} actions").classes("text-xs opacity-70").mark("actions-count")
+            off = disabled_actions()  # read again: a switch may have changed since the page opened
+            with ui.column().classes("w-full gap-1").mark("actions-list"):
+                for a in shown:
+                    action_row(a, a.full_id not in off)
+
+        def action_row(a: Action, on: bool) -> None:
+            stat = registry.stat(a)
+            targets = registry.targets(a)
+            with ui.row().classes("items-center gap-3 w-full no-wrap").mark(f"actions-row-{a.full_id}"):
+                ui.switch(value=on, on_change=lambda e: switch(a.full_id, bool(e.value))).mark(
+                    f"actions-switch-{a.full_id}"
+                )
+                ui.icon(a.icon or "bolt")
+                with ui.column().classes("gap-0 min-w-0 flex-1"):
+                    ui.label(f"{a.title}").classes("font-medium")
+                    where = ", ".join(targets) if targets else "no installed context (" + ", ".join(a.contexts) + ")"
+                    ui.label(f"{a.full_id} · {where}").classes("text-xs opacity-70").mark(f"actions-where-{a.full_id}")
+                    if stat.errors:
+                        ui.label(f"{stat.errors} error(s), last: {stat.last_error}").classes(
+                            "text-xs text-negative"
+                        ).mark(f"actions-error-{a.full_id}")
+
+        rows()
         ui.label("Action contexts").classes("text-lg mt-4")
         _table(
             [

@@ -329,8 +329,9 @@ HOME_TREE = """
   tgzr_home.json          marks the folder as a home
   orgs/<org slug>/        one folder per org
     org.json              its URL and name
-    apps/<app>/           an app's files
-      documents/          its user documents (synced)
+    people/<person>/      one person's: apps/<app>/, with
+      documents/          their user documents (synced)
+    apps/<app>/           the computer's, shared
   agent/                  instance.json, logs/, runs/, ui/
   envs/<ab>/<lock hash>/  environments, built once
   desktop/                window state, web profiles
@@ -346,7 +347,7 @@ def home_folder(s: SlideContext) -> None:
             "One per member and computer: `--home-dir` > `TGZR_HOME` > `~/tgzr_home`",
             "Only `tgzr.edge.home_manager` writes the home's own files",
             "An org's folder is named from its URL: host, port and a hash",
-            "Apps keep their files in `orgs/<org>/apps/<app>`",
+            "Apps keep each person's files apart",
             "Environments are shared by every org: one per lock hash",
             "No secret on disk: tokens are in the OS keyring",
         ],
@@ -375,9 +376,10 @@ ones above 20 GB. The desktop keeps its window state and one Qt web profile per 
 `desktop/`.
 
 **For developers.** An app stores its files under `app.context.runtime.apps_dir() / app.name`,
-that is `<home>/orgs/<org>/apps/<app>`; its `documents/` subfolder belongs to user documents
-(chapter 2). Never write anywhere else in the home. Secrets are never written there: refresh
-tokens are in the OS keyring.
+that is `<home>/orgs/<org>/people/<person>/apps/<app>`; its `documents/` subfolder belongs to user
+documents (chapter 2). People may share a home: only what is nobody's own, such as where a program
+is installed, goes to `computer_apps_dir()` (`<home>/orgs/<org>/apps`). Never write anywhere else in
+the home. Secrets are never written there: refresh tokens are in the OS keyring.
 """
 
 # -- 6. the desktop window --------------------------------------------------------------------

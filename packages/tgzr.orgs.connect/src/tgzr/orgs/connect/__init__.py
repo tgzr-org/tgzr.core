@@ -47,7 +47,7 @@ from .signin import (
     token_request,
 )
 from .sse import SseComment, SseEvent, iter_sse
-from .tokens import ClientCredentials, FileTokens, StaticToken, TokenSource
+from .tokens import ClientCredentials, FileTokens, StaticToken, TokenSource, person_of
 
 __all__ = [
     "ACCESS_REVOKED_EVENT",
@@ -75,6 +75,7 @@ __all__ = [
     "idempotency_key_for",
     "iter_sse",
     "native_login",
+    "person_of",
     "pkce_pair",
     "token_request",
 ]

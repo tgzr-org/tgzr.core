@@ -11,6 +11,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 import httpx
+from tgzr.orgs.connect import person_of
 
 __all__ = ["AgentClient", "AgentError", "BrokerTokenSource"]
 
@@ -71,6 +72,15 @@ class AgentClient:
         }
         slug = urllib.parse.quote(urllib.parse.urlparse(org).netloc or org, safe="")
         return self._json("GET", f"/tokens/{slug}?{urllib.parse.urlencode(params)}")["access_token"]
+
+    def person(self, org: str) -> str | None:
+        """Who is signed in to ``org`` (:func:`tgzr.orgs.connect.person_of`); None: nobody."""
+        try:
+            return self._json("GET", f"/person?{urllib.parse.urlencode({'org': org})}")["person"]
+        except AgentError as e:
+            if e.status != 404:
+                raise
+        return person_of(self.token(org))  # an agent before 0.401.4 has no /person: its token says it
 
     def invalidate(self, org: str, token: str | None, for_app: str | None = None) -> None:
         self._json("POST", "/tokens/invalidate", {"org": org, "token": token or "", "for_app": for_app or ""})

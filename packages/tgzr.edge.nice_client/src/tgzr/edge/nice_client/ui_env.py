@@ -219,7 +219,7 @@ class UiEnvironment:
         self.phase = Phase.RESTARTING
         self._changed()
         try:
-            agent.client._json("POST", "/clients/restart", {"org": self.runtime.org_url})  # noqa: SLF001
+            agent.restart()
         except AgentError as e:
             self.phase = Phase.BUILT
             self._changed()

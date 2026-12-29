@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tgzr.edge.agent.client import AgentClient, AgentError
@@ -23,6 +23,7 @@ from tgzr.edge.nice_client.context import EntityRef
 
 if TYPE_CHECKING:
     from tgzr.edge.nice_client.session import ClientSession
+    from tgzr.orgs.connect import TokenSource
 
 __all__ = ["AgentError", "AgentUnavailable", "ClientAgent", "another_person", "host_target", "needs_connect"]
 
@@ -63,6 +64,8 @@ class ClientAgent:
         self.client = client
         self.org_url = org_url
         self.session = session
+        # What checks that the tokens an app gets are this client's person's (person.py).
+        self.guard: Callable[[TokenSource], TokenSource] = lambda tokens: tokens
 
     @classmethod
     def from_env(cls, org_url: str, environ: Mapping[str, str] | None = None) -> ClientAgent | None:
@@ -96,7 +99,7 @@ class ClientAgent:
         from tgzr.edge.agent.client import ServiceConnectionTokens
         from tgzr.orgs.connect import OrgSession
 
-        return OrgSession(org_url, ServiceConnectionTokens(self.client, org_url, app))
+        return OrgSession(org_url, self.guard(ServiceConnectionTokens(self.client, org_url, app)))
 
     def connect(self, org_url: str) -> None:
         """Sign the user in to an org reached by :meth:`connection`. Blocking: it opens the
@@ -105,6 +108,10 @@ class ClientAgent:
         self.client.sign_in(org_url, connected=False)
 
     # -- the client's own calls ------------------------------------------------------
+
+    def restart(self) -> None:
+        """Start this client again (the agent does it, once this call was answered)."""
+        self.client._json("POST", "/clients/restart", {"org": self.org_url})  # noqa: SLF001
 
     def ready(self, port: int, version: str, client_api: str) -> None:
         self.client._json(  # noqa: SLF001 - the protocol's endpoint, not wrapped by AgentClient

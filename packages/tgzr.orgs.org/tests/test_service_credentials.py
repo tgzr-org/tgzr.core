@@ -91,3 +91,15 @@ def test_services_list_shows_the_org_issued_client(org):
 def test_a_client_id_must_be_org_issued(org):
     with pytest.raises(Exception, match="client_id"):
         org.commands.execute(A, "org.Service", "register", {"name": "x", "client_id": "my-idp-client"})
+
+
+def test_the_org_declares_what_reads_a_form():
+    """Without it, POST /services/token answers 500 in an org installed without the admin UI, which
+    brings it too (issue #1)."""
+    import tomllib
+    from pathlib import Path
+
+    from packaging.requirements import Requirement
+
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert "python-multipart" in {Requirement(d).name for d in project["dependencies"]}

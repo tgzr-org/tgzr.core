@@ -215,6 +215,41 @@ async def test_switching_an_action_off_hides_it_and_manage_lists_actions(user: U
     await user.should_not_see(marker="action-studio.render")
 
 
+async def test_manage_filters_the_actions_by_app_and_by_context(user: User, setup):
+    manager, _rt, _ = setup
+
+    @ui.page("/manage-actions")
+    def manage_actions() -> None:
+        manager.get_app("manage").pages["/actions"].handler()
+
+    await user.open("/manage-actions")
+    [by_app] = user.find(marker="actions-filter-app").elements
+    [by_context] = user.find(marker="actions-filter-context").elements
+
+    def shown() -> set[str]:
+        [found] = user.find(marker="actions-list").elements
+        marks = [m for e in found.descendants() for m in e._markers]
+        return {m.removeprefix("actions-row-") for m in marks if m.startswith("actions-row-")}
+
+    everything = {a.full_id for a in manager.actions.actions()}
+    assert shown() == everything
+    assert set(by_app.options) == {i.split(".")[0] for i in everything} and "host.slot" in by_context.options
+    by_app.set_value("studio")
+    await user.should_see(f"of {len(everything)} actions")
+    assert shown() == {i for i in everything if i.startswith("studio.")}
+    by_context.set_value("host.slot")  # both
+    await user.should_see(f"2 of {len(everything)} actions")
+    assert shown() == {"studio.render", "studio.badge"}
+    user.find(marker="actions-switch-studio.badge").elements.pop().set_value(False)
+    by_app.set_value(None)  # the context alone; the switch stays as it was put
+    await user.should_see(marker="actions-row-studio.badge")
+    assert shown() == {i for i in everything if "host.slot" in manager.actions.targets(manager.actions.get(i))}
+    assert not user.find(marker="actions-switch-studio.badge").elements.pop().value
+    by_context.set_value(None)
+    await user.should_see(marker="actions-row-contrib.typo")
+    assert shown() == everything
+
+
 def test_action_packages_from_entry_points_and_refusals():
     manager = NiceAppManager(PluginReport())
     eps = [

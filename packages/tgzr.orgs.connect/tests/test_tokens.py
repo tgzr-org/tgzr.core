@@ -144,6 +144,15 @@ def test_a_refused_client_gets_a_clear_error_without_the_secret():
     assert "very-secret" not in str(err.value) and "very-secret" not in repr(cc)
 
 
+def test_an_endpoint_that_fails_does_not_blame_the_id_or_secret():
+    rec = Recorder(lambda req, i: httpx.Response(500, text="Internal Server Error"))
+    cc = ClientCredentials("svc", "very-secret", token_url=f"{ISSUER}/oauth/token", http=rec.client())
+    with pytest.raises(LoginError) as err:
+        cc.access_token()
+    assert "failed (500 Internal Server Error)" in str(err.value) and "not the id or secret" in str(err.value)
+    assert "check the client id" not in str(err.value) and "very-secret" not in str(err.value)
+
+
 def test_client_credentials_need_an_endpoint():
     with pytest.raises(ValueError, match="for_org"):
         ClientCredentials("svc", "secret")
