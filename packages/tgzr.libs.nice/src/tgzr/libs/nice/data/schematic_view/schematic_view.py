@@ -187,7 +187,8 @@ class SchematicView(ui.element, component="tgzr_schematic_view.js"):
 
     def reveal(self, element: ui.element, *, padding: float = 24) -> None:
         """Move the content just enough to have ``element``, one of the content, in view with ``padding``
-        pixels around it. It also follows a change of layout made at the same time (a pane that opens)."""
+        pixels around it. It also follows a change of layout made at the same time (a pane that
+        opens), until the user pans or zooms. While the view is hidden, it waits."""
         self.run_method("reveal", element.html_id, padding)
 
     def _handle_zoom(self, e: GenericEventArguments) -> None:

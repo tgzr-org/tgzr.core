@@ -6,6 +6,7 @@ const NEAR = 24; // pixels from a port, to choose it for a wire
 const THICK = 14; // pixels, of a wire for the pointer
 const DOTS = 24; // between those of the grid
 const DRAG = 4; // pixels before a press becomes a pan: below, it is a click
+const SETTLE = 500; // ms during which what is revealed is followed: what is around may still move
 const FIELDS = "input, textarea, select, [contenteditable=true], .q-slider";
 const NOT_BACKGROUND = `[data-node], [data-no-pan], .tgzr-port, button, a, ${FIELDS}`;
 const CORNERS = {
@@ -126,6 +127,7 @@ export default {
     this.ports = new Map(); // the visible ones, id -> {at, color, el}
     this.pressed = null; // the port under the first press
     this.waitingFit = this.fit ? [24, 100] : null;
+    this.showing = null; // the element to reveal: {id, padding}
   },
   mounted() {
     const content = this.$refs.content;
@@ -149,6 +151,7 @@ export default {
     window.removeEventListener("keydown", this.key, true);
     cancelAnimationFrame(this.frame);
     clearTimeout(this.telling);
+    this.endReveal();
   },
   watch: {
     wires: { deep: true, handler() { this.schedule(); } },
@@ -160,8 +163,10 @@ export default {
         this.frame = null;
         this.watchNodes();
         this.measure();
-        if (this.waitingFit) this.fitNow(...this.waitingFit);
-        else if (this.showing) this.revealNow();
+        if (this.waitingFit) {
+          this.fitNow(...this.waitingFit);
+          if (this.showing && !this.waitingFit) this.schedule(); // once it is fitted
+        } else if (this.showing) this.revealNow();
       });
     },
     nodes() {
@@ -318,14 +323,17 @@ export default {
 
     // -- pan and zoom --------------------------------------------------------------------------
     reveal(id, padding) {
-      this.showing = { id, padding, until: performance.now() + 500 }; // what is around may still move
+      this.endReveal();
+      this.showing = { id, padding };
       this.schedule();
     },
     revealNow() {
-      const { id, padding, until } = this.showing;
+      if (!this.$el.clientWidth) return; // hidden: wait
+      // From the first frame, which may come late, and whether or not another one follows.
+      this.settling ??= setTimeout(this.endReveal, SETTLE);
+      const { id, padding } = this.showing;
       const el = document.getElementById(id);
-      if (performance.now() > until) this.showing = null;
-      if (!el || !this.$refs.content.contains(el) || !this.$el.clientWidth) return;
+      if (!el || !this.$refs.content.contains(el)) return;
       const [r, view] = [el.getBoundingClientRect(), this.$el.getBoundingClientRect()];
       // Its start counts more than its end, when it is larger than the view.
       const by = (start, end, from, to) => Math.max(from + padding - start, 0) || Math.max(Math.min(to - padding - end, 0), from + padding - start);
@@ -334,10 +342,15 @@ export default {
       this.x += dx;
       this.y += dy;
     },
+    endReveal() {
+      clearTimeout(this.settling);
+      this.showing = this.settling = null;
+    },
     panBy(dx, dy) {
       this.x += dx;
       this.y += dy;
       this.waitingFit = null;
+      this.endReveal();
     },
     zoomAt(factor, x, y) {
       const scale = clamp(this.scale * factor, this.minZoom / 100, this.maxZoom / 100);
@@ -345,6 +358,7 @@ export default {
       this.y = y - ((y - this.y) * scale) / this.scale;
       this.scale = scale;
       this.waitingFit = null;
+      this.endReveal();
       this.tell();
     },
     setZoom(percent) {
@@ -355,6 +369,7 @@ export default {
     },
     zoomToFit(padding, maxZoom) {
       this.waitingFit = [padding, maxZoom];
+      this.endReveal();
       this.schedule();
     },
     fitNow(padding, maxZoom) {
@@ -404,7 +419,7 @@ export default {
       if (this.pointers.size > 1) this.drag();
     },
     drag() {
-      this.showing = null;
+      this.endReveal();
       if (this.link && !this.link.sticky) this.endLink(); // a second finger
       this.pressed = null;
       this.dragged = this.panning = true;
