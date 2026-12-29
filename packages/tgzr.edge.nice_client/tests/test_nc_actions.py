@@ -231,8 +231,23 @@ async def test_manage_filters_the_actions_by_app_and_by_context(user: User, setu
         marks = [m for e in found.descendants() for m in e._markers]
         return {m.removeprefix("actions-row-") for m in marks if m.startswith("actions-row-")}
 
+    def groups() -> list[tuple[str, set[str]]]:
+        """Each app's heading, with the actions under it."""
+        [found] = user.find(marker="actions-list").elements
+        marks = [m for e in found for m in e._markers]
+        under: list[tuple[str, set[str]]] = []
+        for mark in marks:
+            if mark.startswith("actions-group-"):
+                under.append((mark.removeprefix("actions-group-"), set()))
+            elif mark.startswith("actions-row-"):
+                under[-1][1].add(mark.removeprefix("actions-row-"))
+        return under
+
     everything = {a.full_id for a in manager.actions.actions()}
     assert shown() == everything
+    names = {i.split(".")[0] for i in everything}
+    assert len(groups()) == len(names)
+    assert dict(groups()) == {n: {i for i in everything if i.split(".")[0] == n} for n in names}
     assert (
         set(by_app.options) == {i.split(".")[0] for i in everything} and by_context.options["host.slot"] == "host.slot"
     )
@@ -241,7 +256,7 @@ async def test_manage_filters_the_actions_by_app_and_by_context(user: User, setu
     assert shown() == {i for i in everything if i.startswith("studio.")}
     by_context.set_value(["host.slot"])  # both
     await user.should_see(f"2 of {len(everything)} actions")
-    assert shown() == {"studio.render", "studio.badge"}
+    assert shown() == {"studio.render", "studio.badge"} and [name for name, _ in groups()] == ["studio"]
     user.find(marker="actions-switch-studio.badge").elements.pop().set_value(False)
     by_app.set_value([])  # the context alone; the switch stays as it was put
     await user.should_see(marker="actions-row-studio.badge")

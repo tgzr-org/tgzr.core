@@ -795,7 +795,7 @@ def build_app() -> NiceApp:
 
     @app.page("/actions", title="Actions")
     def actions_page() -> None:
-        """Every action, where it shows and its errors, with a switch per action for this user; all
+        """Every action by app, where it shows and its errors, with a switch per action for this user; all
         of them, or those of the chosen apps, in the chosen contexts, or both."""
         registry = app.context.manager.actions
         ui.label("Actions").classes("text-2xl")
@@ -813,7 +813,9 @@ def build_app() -> NiceApp:
         actions = sorted(registry.actions(), key=lambda a: a.full_id)
         if not actions:
             ui.label("No action is installed.").classes("opacity-60").mark("actions-empty")
-        titles = {found.name: found.title for found in app.context.manager.apps}
+        titles = {name: package.title for name, package in registry.packages.items() if package.title}
+        titles |= {found.name: found.title for found in app.context.manager.apps}
+        icons = {found.name: found.icon for found in app.context.manager.apps}
         providers = {a.provider: f"{titles.get(a.provider, 'Action package')} ({a.provider})" for a in actions}
         contexts = {n: n for n in registry.contexts()}
         about = {n: ": ".join(filter(None, (c.title, c.description))) for n, c in registry.contexts().items()}
@@ -850,8 +852,13 @@ def build_app() -> NiceApp:
                 ui.label(f"{len(shown)} of {len(actions)} actions").classes("text-xs opacity-70").mark("actions-count")
             off = disabled_actions()  # read again: a switch may have changed since the page opened
             with ui.column().classes("w-full gap-1").mark("actions-list"):
-                for a in shown:
-                    action_row(a, a.full_id not in off)
+                for provider in sorted({a.provider for a in shown}, key=lambda p: providers[p].lower()):
+                    with ui.row().classes("items-center gap-2 no-wrap mt-3").mark(f"actions-group-{provider}"):
+                        ui.icon(icons.get(provider, "extension")).classes("text-lg opacity-70")
+                        ui.label(providers[provider]).classes("text-base font-medium")
+                    for a in shown:
+                        if a.provider == provider:
+                            action_row(a, a.full_id not in off)
 
         def action_row(a: Action, on: bool) -> None:
             stat = registry.stat(a)
