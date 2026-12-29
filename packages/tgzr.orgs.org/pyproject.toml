@@ -13,6 +13,7 @@ dependencies = [
     "anyio>=4",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.18",  # FastAPI reads form bodies with it: POST /services/token
     "pydantic-settings>=2.4",
     "alembic>=1.13",
     "pyjwt[crypto]>=2.9",

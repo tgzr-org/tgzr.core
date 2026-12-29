@@ -193,6 +193,11 @@ class ClientCredentials:
                 reason = f"{body.get('error', '')}: {body.get('error_description', '')}".strip(": ")
             except ValueError:
                 pass
+            if r.status_code >= 500:
+                raise LoginError(
+                    f"the token endpoint failed ({r.status_code} {reason}): the problem is there, "
+                    f"not the id or secret of client {self.client_id!r}; see the log of {url}"
+                )
             raise LoginError(
                 f"the token endpoint refused client {self.client_id!r} ({r.status_code} {reason}); "
                 "check the client id and secret, and that the client may use the client_credentials grant"
