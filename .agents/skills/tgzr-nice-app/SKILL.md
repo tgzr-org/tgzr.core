@@ -472,6 +472,12 @@ refuse with `enabled=lambda ctx: "Save first" if ctx.item.has_changes else True`
   `entity_browser.detail_pane`, `entity_browser.entity_menu`. The App Drawer
   (`tgzr.edge.nice_apps.apps_drawer`) offers `apps_drawer.app_menu` (item: the `NiceApp`) and
   `apps_drawer.widget_menu` (item: a widget's id, a `str`). Not actions: Messages' remote UI actions (V3-D45).
+- **An entity's menu, in any app.** An app that shows an entity names its menu `entity`:
+  `app.action_context("entity", kind="menu", item=EntityRef)`. An action for any entity lists
+  `"*.entity"` (with `item=EntityRef`, so it stays out of an `entity` context about something else), next
+  to the other places it wants, such as `manage.entity_path` and `entity_browser.entity_menu`, which
+  `*.entity` does not match. *Make current*, *Show in Entity Browser*, *Open in <app>* and *Talk about
+  this* do: an app that follows the convention gets them.
 - Talky (`tgzr.edge.nice_apps.talky`, V3-D76) adds "Talk about this" to every context whose item is
   an `EntityRef`, and offers `talky.composer` (a toolbar beside the message box, item:
   `tgzr.edge.nice_apps.talky.ConversationRef` with `entity_id` and `asked_entity_id`), `talky.conversation` (the menu beside a conversation's title, item: its `ConversationRef`, so not every entity action), `talky.entity` (the menu of an entity named in a message, item: `EntityRef`: entity actions list there; it drops from the chip). Talky offers a `conversation` home screen widget for `ConversationRef` in `talky.conversation` (Add to Home Screen) and `talky.message_hover` (the icons shown when the pointer is on a message, same item as the next one: for what is done often) and `talky.message` (a message's menu, item:

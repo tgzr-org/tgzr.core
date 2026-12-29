@@ -35,10 +35,8 @@ ENTITY_CONTEXTS = [
     "manage.entity_path",
     "manage.context",
     "native_apps.environment_user",
-    "processes.entity",
-    "messages.entity",
     "entity_collections.member_entity",
-    "talky.entity",
+    "*.entity",  # an entity's menu, in any app
 ]
 
 

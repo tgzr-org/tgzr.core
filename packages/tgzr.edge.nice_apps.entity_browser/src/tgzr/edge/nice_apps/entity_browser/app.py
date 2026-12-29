@@ -108,14 +108,12 @@ def _already_the_context(ctx: ActionCtx) -> bool | str:
     title="Make current",
     icon="my_location",
     # Its own contexts, and where other apps show an entity: any entity path (manage.entity_path), a
-    # native app environment's users, a run's entity, a message's entity.
+    # native app environment's users, an entity's menu in any app.
     contexts=[
         "entity_browser.entity_menu",  # not the details pane
         "manage.entity_path",
         "native_apps.environment_user",
-        "processes.entity",
-        "messages.entity",
-        "talky.entity",
+        "*.entity",
     ],
     item=EntityRef,
     order=100,
@@ -134,15 +132,12 @@ def use_as_context(ctx: ActionCtx) -> ActionResult:
     title="Show in Entity Browser",
     icon="view_column",
     # Where other apps show an entity: any entity path, the users of a native app environment, a
-    # run's entity, a message's entity, a collection's member or a view's entity, an entity named
-    # in a Talky message.
+    # collection's member or a view's entity, an entity's menu in any app.
     contexts=[
         "manage.entity_path",
         "native_apps.environment_user",
-        "processes.entity",
-        "messages.entity",
         "entity_collections.member_entity",
-        "talky.entity",
+        "*.entity",
     ],
     item=EntityRef,
     tooltip="Open the Entity Browser on this entity (the context does not change)",

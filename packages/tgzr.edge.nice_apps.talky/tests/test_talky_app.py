@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 import tgzr.orgs.modules.talky.server
-from nc_helpers import FakeAgent, client_runtime, until, wait_until
+from nc_helpers import FakeAgent, client_runtime, entity_menu_elsewhere, until, wait_until
 from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui import run, ui
 from nicegui.testing import User
@@ -724,3 +724,7 @@ async def test_images_cannot_be_annotated_where_the_member_cannot_attach(
     await _talk_about(user, EntityRef(id=side.ids["PX"], type="project", code="PX"))
     await until(lambda: bool(saves), timeout=10)
     assert [kw["save_annotated"] for kw in saves.values()] == [None]
+
+
+def test_talk_about_this_is_in_the_entity_menu_of_any_app():
+    assert entity_menu_elsewhere(app) == {"talky.talk_about"}

@@ -9,7 +9,7 @@ import pytest
 import tgzr.orgs.modules.directory.server
 import tgzr.orgs.modules.status.server
 import tgzr.orgs.modules.tasks.server
-from nc_helpers import FakeAgent, client_runtime, until, wait_projection
+from nc_helpers import FakeAgent, client_runtime, entity_menu_elsewhere, until, wait_projection
 from nc_live import *  # noqa: F403 - the live org fixtures
 from nicegui.testing import User
 from org_conftest import ISSUER
@@ -351,6 +351,10 @@ async def test_a_viewer_of_one_task_starts_from_it(user: User, nc_live, org, iss
         await user.should_not_see(marker="eb-item-PX")
     finally:
         stop(rt)
+
+
+def test_its_actions_are_in_the_entity_menu_of_any_app():
+    assert entity_menu_elsewhere(app) == {"entity_browser.use_as_context", "entity_browser.show_in_browser"}
 
 
 def test_the_entity_tile_is_offered_in_the_row_menu_and_the_details():

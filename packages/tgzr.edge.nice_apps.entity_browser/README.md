@@ -29,8 +29,9 @@ Other packages add actions to two contexts of this app (client API 3.2):
 - `entity_browser.detail_pane` (a toolbar in the details pane, item: the selected entity's `EntityRef`);
 - `entity_browser.entity_menu` (a menu on right click on an entity in the columns, item: its `EntityRef`).
 
-Its own actions, in its two contexts and in the entity menus of Native Apps' Environments page
-(`native_apps.environment_user`) and of a run's title in Processes (`processes.entity`):
+Its own actions, in its two contexts and wherever another app shows an entity: entity paths
+(`manage.entity_path`), Native Apps' Environments page (`native_apps.environment_user`), and the
+entity menu of any app (`*.entity`):
 **Make current** (the entity becomes the client's context; greyed out when it already is), and,
 in those other apps only, **Show in Entity Browser**: it opens the Browse page on
 the entity, `/apps/entity_browser/?entity=<id>`, without changing the client's context.

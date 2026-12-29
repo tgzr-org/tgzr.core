@@ -8,6 +8,7 @@ from importlib.metadata import EntryPoint, entry_points
 import pytest
 from na_fakes import FakeRunner, FakeSession, Pyapp, Viewer
 from na_wheels import make_project
+from nc_helpers import entity_menu_elsewhere
 from nicegui import ui
 from nicegui.testing import User
 from tgzr.edge.nice_apps.native_apps import app as native_app
@@ -260,3 +261,8 @@ async def test_environment_users_show_their_path_and_the_entity_browser_s_action
     )
     assert result is not None and result.navigate_to == "/apps/entity_browser/?entity=SH010"
     assert native_app.context.entity is None  # the context does not change
+
+
+def test_a_native_app_opens_from_the_entity_menu_of_any_app():
+    package = actions_for(Pyapp)
+    assert {f"{package.name}.{a.id}" for a in package.actions} <= entity_menu_elsewhere(action_packages=[package])

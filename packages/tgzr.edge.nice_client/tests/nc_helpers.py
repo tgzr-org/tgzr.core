@@ -5,6 +5,7 @@ from the repository root with every package's tests/ on sys.path).
   the client asks: ``/clients/ready``, ``/clients/host``, ``/run``, tokens...
 * :func:`client_runtime`: a :class:`ClientRuntime` with its apps set up, for a
   live org (``tgzr.orgs.org``'s ``live_org`` fixture) and a token.
+* :func:`entity_menu_elsewhere`: the actions an app nobody knows gets in its entities' menu.
 * :func:`seed_entities`: a project ``PX`` with tasks ``T1`` and ``T2``.
 """
 
@@ -19,6 +20,8 @@ import httpx
 from tgzr.edge.agent.client import AgentClient
 from tgzr.edge.nice_client.agent import ClientAgent
 from tgzr.edge.nice_client.app_manager import NiceAppManager
+from tgzr.edge.nice_client.apps import NiceApp
+from tgzr.edge.nice_client.context import EntityRef
 from tgzr.edge.nice_client.plugins import LoadedPlugin, PluginReport
 from tgzr.edge.nice_client.runtime import ClientRuntime
 from tgzr.edge.nice_client.session import ClientSession
@@ -92,6 +95,19 @@ class FakeAgent:
 
     def ops(self, path: str) -> list[Any]:
         return [b for _m, p, b in self.calls if p == path]
+
+
+def entity_menu_elsewhere(*apps: Any, action_packages: Iterable[Any] = ()) -> set[str]:
+    """The actions of ``apps`` offered in ``elsewhere.entity``, the entity menu of an app they do not
+    know (``*.entity``); none may be in an ``entity`` context about something else."""
+    elsewhere, other = NiceApp("elsewhere"), NiceApp("other")
+    menu = elsewhere.action_context("entity", kind="menu", item=EntityRef)
+    not_an_entity = other.action_context("entity", kind="menu", item=str)
+    report = PluginReport(loaded=[LoadedPlugin(app, "test", "test", "0") for app in (*apps, elsewhere, other)])
+    manager = NiceAppManager(report, action_packages=action_packages)
+    manager.setup(org_url="https://org.test")
+    assert manager.actions.candidates(not_an_entity) == []
+    return {a.full_id for a in manager.actions.candidates(menu)}
 
 
 def client_runtime(

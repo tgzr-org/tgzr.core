@@ -33,9 +33,8 @@ from tgzr.orgs.modules.talky.contract import MessageRow
         "manage.entity_path",
         "manage.context",
         "native_apps.environment_user",
-        "processes.entity",
-        "messages.entity",
         "entity_collections.member_entity",
+        "*.entity",  # an entity's menu, in any app
         "wishes.wish",
     ],  # every entity menu, not the entity browser's details pane
     item=EntityRef,
