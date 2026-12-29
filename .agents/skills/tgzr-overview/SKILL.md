@@ -58,7 +58,7 @@ credentials for services); typed calls come from each module's contract.
 
 | Term | Meaning |
 |---|---|
-| home | The member's tgzr folder (`--home-dir` > `TGZR_HOME` > `~/tgzr_home`). Only `tgzr.edge.home_manager` reads or writes its internal files. `orgs/<org>/{etc,apps,bin}` belong to plugins. |
+| home | The member's tgzr folder (`--home-dir` > `TGZR_HOME` > `~/tgzr_home`). Only `tgzr.edge.home_manager` reads or writes its internal files. `orgs/<org>/{etc,apps,bin}` belong to plugins, `orgs/<org>/people/<person>/apps` to one person's. |
 | desktop | `tgzr` (`tgzr.edge.desktop`): one window, an org rail (one icon per org, attention badges), the Manage view; `--single`, `--headless`, `--web`, `--dev-repo`. Replaces V2's launcher. |
 | agent | `tgzr.edge.agent`: the local API, token broker (one refresh per org), environment store by lock hash, run in an entity's context, the org client manager (warm clients, badges). |
 | org (connection) | One org of the home. Listed on the rail; inside a client without a rail (`--single`, `--web`) by the Orgs Connections app (`tgzr.edge.nice_apps.orgs_connections`), on the agent's API. |
@@ -67,7 +67,7 @@ credentials for services); typed calls come from each module's contract.
 | Host service | What a NiceApp asks of its window (`tgzr.edge.nice_client.host.Host`): notify, rail badge, open links, file pickers, reveal; `desktop`, `browser` or `headless`. |
 | app plugin / NiceApp | A package with an entry point in `tgzr.edge.nice_client.plugins`, giving a `NiceApp` (`client_api=">=4,<5"`) with pages, header items, a menu, widgets and context handlers. |
 | edge requirements | What a module asks the members' clients to install (`Module(edge_requirements=fn)`). This is how an org deploys NiceApps. |
-| user document | A named JSON document an app keeps for its user (`app.document(name, Model)`): its settings, a layout, the client's theme. A file in the app's folder of the home (`orgs/<org>/apps/<app>/documents/<name>.json`), synced with the org's built-in `user_documents` module (with live push over SSE), where it is identified by (member, app, name) and has a revision. Local first: when both sides changed, the org wins. |
+| user document | A named JSON document an app keeps for its user (`app.document(name, Model)`): its settings, a layout, the client's theme. A file in the person's folder of the home (`orgs/<org>/people/<person>/apps/<app>/documents/<name>.json`), synced with the org's built-in `user_documents` module (with live push over SSE), where it is identified by (member, app, name) and has a revision. Local first: when both sides changed, the org wins. |
 
 ## Packages
 

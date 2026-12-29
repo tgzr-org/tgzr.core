@@ -24,7 +24,8 @@ def native_apps_of(context: Any) -> NativeApps:
     cached = _cores.get(id(rt))
     if cached is not None and cached[0] is rt:
         return cached[1]
-    apps_dir: Path | None = rt.apps_dir()
+    # The computer's: where a program is installed is nobody's own.
+    apps_dir: Path | None = rt.computer_apps_dir()
     if apps_dir is None:
         raise NoHome("this client has no tgzr home: Native Apps cannot keep its configuration")
     if rt.session is None:

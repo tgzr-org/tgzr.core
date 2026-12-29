@@ -73,7 +73,7 @@ it adds a tile to the current screen, in the first free place.
 The layout is the user document `home_screens` (D62): saved on this machine at once
 and synced by the org to your other machines. A widget whose app is not installed
 here keeps its place and shows as "not installed". The last shown screen is kept per
-machine in `<home>/orgs/<org>/apps/home_screen/local.json`.
+machine in `<home>/orgs/<org>/people/<person>/apps/home_screen/local.json`.
 
 ## For widget authors
 

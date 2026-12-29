@@ -313,6 +313,7 @@ class ManagedClient:
     stopping: bool = False
     ready: threading.Event = field(default_factory=threading.Event, repr=False)
     failed_error: str | None = None
+    person: str = ""  # who was signed in when it started: it is this person's client, nobody else's
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @property
@@ -382,6 +383,7 @@ class ClientManager:
         self._closing: dict[str, str] | None = None
         self._close_forced = False
         self._closed = threading.Event()
+        self._restarting: set[str] = set()  # the orgs a restart in the background was asked for
 
     # -- settings & files ---------------------------------------------------------
 
@@ -459,20 +461,41 @@ class ClientManager:
         return c
 
     def restart_in_background(self, org: str) -> threading.Thread:
-        """For ``POST /clients/restart``: the caller may be the client being restarted."""
+        """For ``POST /clients/restart``: the caller may be the client being restarted. Asked
+        again before the client stopped (by itself and by :meth:`signed_in`): once."""
+        key = _norm(org)
+        with self._lock:
+            asked = key in self._restarting
+            self._restarting.add(key)
 
         def work() -> None:
-            time.sleep(0.2)  # let the answer reach the caller first
+            if asked:
+                return
             try:
+                time.sleep(0.2)  # let the answer reach the caller first
                 self.restart(org)
             except Exception as e:  # noqa: BLE001 - the row carries the reason
                 c = self.client(org)
                 c.state, c.message = "failed", str(e)
                 self._changed()
+            finally:
+                with self._lock:
+                    self._restarting.discard(key)
+            self.signed_in(org)  # somebody else may have signed in while it started
 
         thread = threading.Thread(target=work, name=f"client-restart-{org_slug(org)}", daemon=True)
         thread.start()
         return thread
+
+    def signed_in(self, org: str) -> None:
+        """After a sign-in: a client started for somebody else (or for nobody) starts again. What
+        its apps read and kept is the other person's, in more places than anybody can clear."""
+        with self._lock:
+            c = self._clients.get(_norm(org))
+        if c is None or not c.alive() or c.person == (self.agent.broker.person(org) or ""):
+            return
+        c.attention = None
+        self.restart_in_background(org)
 
     def log_file(self, org: str) -> Path:
         return self.agent.agent_dir / "logs" / f"client-{org_slug(org)}.log"
@@ -692,9 +715,12 @@ class ClientManager:
     def _spawn_and_wait(self, c: ManagedClient, python: Path, lock_hash: str) -> None:
         if c.secret:
             self.agent.secrets.revoke(c.secret)
+        c.person = self.agent.broker.person(c.org) or ""
         c.secret = self.agent.secrets.add(
             Principal(
-                "process", name=f"client:{org_slug(c.org)}", attrs={"org": c.org, "client": "1", "lock_hash": lock_hash}
+                "process",
+                name=f"client:{org_slug(c.org)}",
+                attrs={"org": c.org, "client": "1", "lock_hash": lock_hash, "person": c.person},
             )
         )
         c.link_secret = _secrets.token_urlsafe(32)

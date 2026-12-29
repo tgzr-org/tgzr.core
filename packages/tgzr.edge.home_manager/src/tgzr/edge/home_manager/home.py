@@ -18,6 +18,7 @@
             pyproject.toml uv.lock   what the venv holds; edit by hand, then ``uv sync`` there
             .venv/                   the venv
         etc/ apps/ bin/              plugins only
+        people/<person>/apps/        plugins only: what is one person's (V3-D94)
 
 Every internal file is read and written here, and JSON files are written
 atomically (temp file + ``os.replace``).

@@ -12,9 +12,9 @@ An app declares a document with a pydantic model and reads or writes it::
     prefs.delete()                           # back to the defaults
     prefs.on_change(lambda value: ...)       # another machine changed it
 
-**Local first.** A document is a file in the app's own folder,
-``<home>/orgs/<org>/apps/<app>/documents/<name>.json``, shared by every client
-of the org on this machine. ``load`` and ``save`` only touch that file, so they
+**Local first.** A document is a file in the app's folder of the person signed in,
+``<home>/orgs/<org>/people/<person>/apps/<app>/documents/<name>.json``: people who share
+a home have their own (in memory while nobody is signed in). ``load`` and ``save`` only touch that file, so they
 work offline and never wait for the org.
 
 **Synced with the org.** :class:`DocumentSync` keeps the files in step with the

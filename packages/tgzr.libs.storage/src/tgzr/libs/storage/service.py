@@ -10,7 +10,7 @@
 
 The Storage app provides it in the client; this package's service package provides it to
 scripts and native apps (runtime ``script``: ``tgzr run --with-services``), with this
-computer's configuration under ``TGZR_HOME``. A studio overrides either at ``PROD``.
+person's configuration under ``TGZR_HOME``. A studio overrides either at ``PROD``.
 """
 
 from __future__ import annotations
@@ -20,7 +20,8 @@ from abc import abstractmethod
 from pathlib import Path
 
 from tgzr.libs.services import Provide, Service, ServicePackage, ServicePriority
-from tgzr.orgs.connect.home import home_from_env, org_apps_dir
+from tgzr.orgs.connect import person_of
+from tgzr.orgs.connect.home import home_from_env, person_apps_dir
 from tgzr.orgs.modules.storage.contract import StorageRow
 
 from .plugin import Entry, StorageError
@@ -30,7 +31,7 @@ __all__ = ["SERVICES", "BoundStorageService", "ScriptStorageService", "StorageSe
 
 
 def storages_folder(apps_dir: Path) -> Path:
-    """This computer's storage configuration folder: ``<apps dir>/storage``."""
+    """A person's storage configuration on this computer: ``<their apps dir>/storage``."""
     return apps_dir / "storage"
 
 
@@ -123,7 +124,10 @@ class ScriptStorageService(BoundStorageService):
         if session is None:
             raise StorageError("no org session: storages need one (start the script with the agent)")
         if self._api is None or self._api.session is not session:
-            folder = storages_folder(org_apps_dir(home_from_env(), session.org_url))
+            person = person_of(session.tokens.access_token())
+            if person is None:
+                raise StorageError("the session does not say whose it is: no storage configuration to use")
+            folder = storages_folder(person_apps_dir(home_from_env(), session.org_url, person))
             self._api = Storages(session.org_url, folder, session)
         return self._api
 

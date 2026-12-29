@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from nicegui import run, ui
 from tgzr.edge.nice_client.context import ContextState
 from tgzr.edge.nice_client.session import NotAMember, NotSignedIn, OrgUnavailable, QueryFailed
-from tgzr.orgs.connect.home import org_apps_dir, org_slug
+from tgzr.orgs.connect.home import org_apps_dir, org_slug, person_apps_dir
 
 if TYPE_CHECKING:
     from tgzr.edge.nice_client.agent import ClientAgent
@@ -51,6 +51,8 @@ class ClientRuntime:
     session: ClientSession | None = None
     agent: ClientAgent | None = None
     home: Path | None = None  # the tgzr home (TGZR_HOME); None in tests: documents in memory
+    # Who this process is for (person.py): whoever was signed in when it started, None for nobody.
+    person: str | None = None
     window: WindowMode = "browser"
     desktop: bool = False  # a desktop window shows this client (TGZR_DESKTOP=1): Host kind "desktop"
     lock_hash: str = ""  # the UI environment this process runs in (TGZR_LOCK_HASH)
@@ -86,8 +88,16 @@ class ClientRuntime:
         return org_slug(self.org_url)
 
     def apps_dir(self) -> Path | None:
-        """Where the apps keep their files: ``<home>/orgs/<slug>/apps`` (the rule scripts use
-        too: ``tgzr.orgs.connect.home``)."""
+        """Where the apps keep the files of the person signed in, each in its own folder:
+        ``<home>/orgs/<slug>/people/<person>/apps``. None without a home (tests) or while nobody
+        is signed in: keep things in memory then. It never changes while the client runs."""
+        if self.home is None or self.person is None:
+            return None
+        return person_apps_dir(self.home, self.org_url, self.person)
+
+    def computer_apps_dir(self) -> Path | None:
+        """Where the apps keep what belongs to the computer, shared by everybody who uses this
+        home: ``<home>/orgs/<slug>/apps``. Never a person's data. None without a home."""
         return None if self.home is None else org_apps_dir(self.home, self.org_url)
 
     def require_session(self) -> ClientSession:

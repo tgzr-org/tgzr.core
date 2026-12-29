@@ -7,7 +7,7 @@ other NiceApps, scripts and native apps use it.
   point of the group `tgzr.storage.backends` (`nas` is here; S3 and FTP are
   `tgzr.edge.storage.s3` and `tgzr.edge.storage.ftp`).
 - **This computer's configuration:** per storage, the local folder and the type's client
-  fields, in `orgs/<org>/apps/storage/config.json` of the home; `SecretStr` client fields in the
+  fields, in `orgs/<org>/people/<person>/apps/storage/config.json` of the home; `SecretStr` client fields in the
   OS keyring.
 - **`Storages(org_url, folder, session)`** and **`Storage`**: `list`, `create` (an empty file
   or a folder), `pull` and `push` (a file, or a folder walked), `delete`; credentials issued by

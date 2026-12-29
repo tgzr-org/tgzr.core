@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 from nc_helpers import FakeAgent
+from tgzr.edge.agent.client import AgentClient
 from tgzr.edge.nice_client.agent import ClientAgent
 from tgzr.edge.nice_client.cli import build_runtime, check, parse_args
 from tgzr.edge.nice_client.plugins import CLIENT_API_VERSION
@@ -28,6 +29,18 @@ ENV = {
 }
 
 
+def test_the_apps_files_are_the_person_s(monkeypatch):
+    who: list[str | None] = ["a1b2"]
+    monkeypatch.setenv("TGZR_HOME", ENV["TGZR_HOME"])
+    monkeypatch.setattr(AgentClient, "person", lambda self, org: who[0])
+    rt = build_runtime(parse_args(["--org", "https://org.test"]), ENV)
+    assert rt.person == "a1b2" and rt.home is not None
+    assert rt.apps_dir() == rt.home / "orgs" / "org.test" / "people" / "a1b2" / "apps"
+    assert rt.computer_apps_dir() == rt.home / "orgs" / "org.test" / "apps"
+    who[0] = None  # nobody is signed in: nothing is kept on the disk
+    assert build_runtime(parse_args(["--org", "https://org.test"]), ENV).apps_dir() is None
+
+
 def test_the_environment_contract(monkeypatch):
     for k, v in ENV.items():
         monkeypatch.setenv(k, v)
@@ -37,7 +50,7 @@ def test_the_environment_contract(monkeypatch):
     assert rt.org_url == "https://org.test" and rt.lock_hash == "abc123"
     assert rt.host_kind == "desktop" and rt.agent is not None and rt.session is not None
     assert rt.home is not None and rt.home.name == "tgzr"
-    assert rt.apps_dir() == rt.home / "orgs" / "org.test" / "apps"
+    assert rt.person is None  # no agent answers here
 
 
 def test_window_modes(monkeypatch):

@@ -40,7 +40,7 @@ from tgzr.edge.nice_client.live import LiveClient
 from tgzr.edge.nice_client.manage import ThemeDocument
 from tgzr.edge.nice_client.plugins import CLIENT_API_VERSION
 from tgzr.edge.nice_client.runtime import SIGNED_OUT, TITLE, ClientRuntime, current_path, io
-from tgzr.edge.nice_client.session import NotSignedIn, OrgUnavailable, Profile, QueryFailed
+from tgzr.edge.nice_client.session import AnotherPerson, NotSignedIn, OrgUnavailable, Profile, QueryFailed
 from tgzr.edge.nice_client.shell import PanelState
 from tgzr.edge.nice_client.user_documents import DocumentInvalid, DocumentPush, DocumentSync, UserDocument
 from tgzr.libs.localserver import LaunchTokens, LocalAccessGuard, Principal, Secrets
@@ -56,6 +56,7 @@ _PANELS = ("left_drawer", "header", "right_drawer")
 GIVE_UP_AFTER = 60.0  # seconds: a page whose client died without notice stops reconnecting (D66)
 STOPPED_MESSAGE = "This TGZR client has stopped. Open the org again in TGZR."
 LOST_MESSAGE = "Lost the connection to this TGZR client. If it has stopped, open the org again in TGZR."
+START_AGAIN = "Signed in. TGZR opens again for you..."
 CONTEXT_LINK = "/_tgzr/context"
 SHUTDOWN_PATH = "/_tgzr/shutdown"
 
@@ -664,6 +665,9 @@ class ShellView:
             return
         self.loaded()
         self.show(None)
+        if s is not None and s.another_person:
+            ui.label(START_AGAIN).classes("w-full text-center pt-20 text-lg").mark("another-person")
+            return
         with ui.column().classes("w-full items-center justify-center min-h-[60vh]"):
             with ui.card().classes("w-[32rem] p-6 gap-4 items-stretch"):
                 ui.label(TITLE).classes("text-xl self-center")
@@ -687,6 +691,10 @@ class ShellView:
                     cancel.set_visibility(True)
                     try:
                         await io(s.sign_in)
+                    except AnotherPerson:
+                        cancel.set_visibility(False)
+                        error.set_text(START_AGAIN)
+                        return
                     except (OrgUnavailable, NotSignedIn) as e:
                         if attempt["n"] == mine:  # not replaced by a newer sign-in or Cancel
                             cancel.set_visibility(False)

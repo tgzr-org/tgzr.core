@@ -26,7 +26,7 @@ the credentials at each use.
 | who may use it | grants of `user` on `storage:storage:<id>` (`storage:use`); the Storage app grants every member by default |
 | its credentials | the type's `issue` on the org, at each use; the client keeps them in memory and renews them 5 minutes before they expire |
 | the backend | the installed backend for the type (entry point group `tgzr.storage.backends`); the type's module installs it on desktops |
-| the local folder, client fields | this computer: `orgs/<org>/apps/storage/config.json` in the home; `SecretStr` client fields in the OS keyring |
+| the local folder, client fields | the person, on this computer: `orgs/<org>/people/<person>/apps/storage/config.json` in the home; `SecretStr` client fields in the OS keyring. People who share a home each have their own |
 
 Anything missing is an error that says what to do (`NotConfigured`, `NotAllowed`, `NoBackend`,
 `UnknownStorage`, `InvalidPath`, all `StorageError`). Never guess a path.
@@ -86,9 +86,11 @@ folder for the configuration:
 
 ```python
 from tgzr.libs.storage import Storages, storages_folder
-from tgzr.orgs.connect.home import org_apps_dir
+from tgzr.orgs.connect import person_of
+from tgzr.orgs.connect.home import person_apps_dir
 
-storages = Storages(session.org_url, storages_folder(org_apps_dir(home, session.org_url)), session)
+person = person_of(session.tokens.access_token())
+storages = Storages(session.org_url, storages_folder(person_apps_dir(home, session.org_url, person)), session)
 storages.set_local_root("renders", "/work/renders")  # once per computer: checked, created, marked
 with storages.storage("renders") as renders:  # closes the backend's connections
     renders.pull("shots/sh010")

@@ -2,7 +2,7 @@
 
 ::
 
-    storages = Storages(org_url, folder, session)       # folder: orgs/<org>/apps/storage
+    storages = Storages(org_url, folder, session)       # folder: <the person's apps folder>/storage
     renders = storages.storage("renders")
     renders.pull("shots/sh010")                          # a folder: walked
     renders.push("shots/sh010/comp_v003.exr")

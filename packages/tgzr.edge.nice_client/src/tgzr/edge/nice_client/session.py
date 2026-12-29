@@ -31,6 +31,7 @@ from tgzr.orgs.contract import ProblemError
 from tgzr.orgs.contract.builtins import org as org_contract
 
 __all__ = [
+    "AnotherPerson",
     "ClientSession",
     "NotAMember",
     "NotSignedIn",
@@ -46,6 +47,10 @@ T = TypeVar("T")
 
 class NotSignedIn(Exception):
     """No session for this org on this computer (sign in through the agent)."""
+
+
+class AnotherPerson(NotSignedIn):
+    """Somebody else signed in to this org: this client was the other person's, and starts again."""
 
 
 class OrgUnavailable(Exception):
@@ -81,6 +86,8 @@ def translate(e: Exception) -> Exception:
         return OrgUnavailable(f"the org cannot be reached ({type(e).__name__})")
     status = getattr(e, "status", None)
     if type(e).__name__ == "AgentError":  # the broker: no session, or the agent is gone
+        if getattr(e, "code", "") == "signed_in_as_another":
+            return AnotherPerson(str(e))
         if status in (401, 403, 404, 409):
             return NotSignedIn(str(e))
         return OrgUnavailable(f"the TGZR agent: {e}")
@@ -132,6 +139,7 @@ class ClientSession(OrgSession):
         # Called with True / False when the signed-in state changes (the SSE push follows it).
         self.on_change: Callable[[bool], None] | None = None
         self._signed_in: bool | None = None
+        self.another_person = False  # somebody else signed in: this client is about to start again
 
     # -- state ---------------------------------------------------------------------------
 
@@ -142,6 +150,7 @@ class ClientSession(OrgSession):
         except Exception as e:  # noqa: BLE001
             mapped = translate(e)
             if isinstance(mapped, NotSignedIn):
+                self.another_person = self.another_person or isinstance(mapped, AnotherPerson)
                 self._set_signed_in(False)
             if mapped is e:
                 raise
@@ -175,7 +184,8 @@ class ClientSession(OrgSession):
         if self.agent is None:
             raise OrgUnavailable("signing in needs the TGZR agent: start TGZR, or run `tgzr signin <org>`")
         self.call(self.agent.sign_in)
-        self._me = None  # it may be somebody else
+        self._me = None
+        self.call(self.tokens.access_token)  # AnotherPerson: somebody else signed in
         self._set_signed_in(True)
 
     def cancel_sign_in(self) -> None:

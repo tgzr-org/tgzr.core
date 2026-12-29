@@ -23,7 +23,7 @@ from tgzr.edge.nice_client.plugins import LoadedPlugin, PluginReport
 from tgzr.edge.nice_client.runtime import ClientRuntime
 from tgzr.edge.nice_client.session import ClientSession
 from tgzr.edge.nice_client.ui_env import UiEnvironment
-from tgzr.orgs.connect import StaticToken
+from tgzr.orgs.connect import StaticToken, person_of
 
 
 class FakeAgent:
@@ -105,7 +105,8 @@ def client_runtime(
     home: Any = None,
     lock_hash: str = "",
 ) -> ClientRuntime:
-    """A runtime whose session uses ``token`` (None: no session), its apps set up."""
+    """A runtime whose session uses ``token`` (None: no session), its apps set up. It is the
+    person's the token says, as the real client's."""
     client_agent = ClientAgent(agent.client(), org_url) if agent is not None else None
     session = ClientSession(org_url, StaticToken(token), agent=client_agent, timeout=10) if token else None
     if client_agent is not None:
@@ -117,6 +118,7 @@ def client_runtime(
         window=window,
         desktop=desktop,
         home=home,
+        person=person_of(token) if token else None,
         lock_hash=lock_hash,
     )
     rt.ui_env = UiEnvironment(rt)

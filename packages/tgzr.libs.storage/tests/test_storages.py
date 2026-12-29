@@ -21,6 +21,7 @@ from tgzr.libs.storage import (
     NotConfigured,
     NotFound,
     StorageBackend,
+    StorageError,
     Storages,
     UnknownStorage,
     load_backends,
@@ -421,3 +422,53 @@ def test_setting_twice_at_once_is_one_after_the_other(storages, tmp_path, nas):
         saved = [pool.submit(storages.set_local_root, "projects", tmp_path / "here") for _ in range(2)]
         assert [f.result() for f in saved] == [None, None]
     assert storages.local_root("projects") == tmp_path / "here" and not (nas / ".tgzr").exists()
+
+
+# -- people who share a home (V3-D94) ---------------------------------------------------------
+
+
+def test_a_person_s_storage_password_is_not_the_next_one_s(tmp_path):
+    from tgzr.libs.storage.config import ConfigFile, MemorySecrets
+    from tgzr.libs.storage.service import storages_folder
+    from tgzr.orgs.connect.home import person_apps_dir
+
+    class Client(BaseModel):
+        user: str = ""
+        password: SecretStr | None = None
+
+    keyring, org = MemorySecrets(), "https://org.test"
+
+    def config(home: str, person: str) -> ConfigFile:
+        folder = storages_folder(person_apps_dir(tmp_path / home, org, person))
+        return ConfigFile(folder / "config.json", org, keyring)
+
+    alice, carol, other_home = config("home", "a1"), config("home", "c1"), config("other", "a1")
+    alice.set_client("renders", Client, {"user": "alice", "password": "s3cret"})
+    alice.set_local_root("renders", str(tmp_path / "alice"))
+    found = alice.client("renders", Client)
+    assert isinstance(found, Client) and found.password is not None and found.password.get_secret_value() == "s3cret"
+    for somebody in (carol, other_home):
+        assert somebody.client("renders", Client) == Client() and somebody.load().of("renders").local_root is None
+
+
+def test_a_script_uses_the_storages_of_whose_session_it_is(tmp_path, monkeypatch):
+    import base64
+    import json
+    from types import SimpleNamespace
+
+    from tgzr.libs.storage.service import ScriptStorageService
+    from tgzr.orgs.connect import StaticToken, person_of
+
+    monkeypatch.setenv("TGZR_HOME", str(tmp_path))
+    body = base64.urlsafe_b64encode(json.dumps({"iss": "https://id.test", "sub": "alice"}).encode()).decode()
+    token = f"h.{body.rstrip('=')}.s"
+
+    def folder(token: str):
+        service = ScriptStorageService.__new__(ScriptStorageService)
+        session = SimpleNamespace(org_url="https://org.test", tokens=StaticToken(token))
+        service.provider = SimpleNamespace(context=SimpleNamespace(session=session))  # type: ignore[assignment]
+        return service.storages_api().folder
+
+    assert folder(token) == tmp_path / "orgs/org.test/people" / str(person_of(token)) / "apps/storage"
+    with pytest.raises(StorageError, match="does not say whose"):
+        folder("opaque")

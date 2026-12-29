@@ -115,6 +115,14 @@ implementation). Pickers wait for the user (up to 600 s).
 to, and only with the token of the person signed in to this org: 401 `not_signed_in` when nobody is
 signed in there, 401 `signed_in_as_another` when somebody else is.
 
+**A process belongs to one person** (V3-D94): whoever was signed in when the agent started it.
+`GET /person?org=<its own org>` answers `{"person": "<key>"}`, who is signed in now (a key without a
+name, the one of the person's folder in the home; `null`: nobody), without the network. Once somebody
+else signs in, `GET /tokens/<org>` and `POST /spawn` answer 401 `signed_in_as_another` to the processes
+of the first person, their runs do not exist for the second one's client, and the agent starts the org's
+client again. A client that meets another person's token (an older agent) must not use it: it asks
+`POST /clients/restart` itself.
+
 Besides `/clients/ready|failed|host` and `/tokens/...`, an org client may call
 (other spawned processes may not):
 

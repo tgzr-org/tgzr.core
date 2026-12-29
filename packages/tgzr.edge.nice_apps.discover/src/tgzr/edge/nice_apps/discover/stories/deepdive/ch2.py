@@ -740,7 +740,7 @@ def user_documents(s: SlideContext) -> None:
         "User documents",
         [
             "What an app keeps for its user: settings, a layout, recent items",
-            "Local first: JSON in `orgs/<org>/apps/<app>/documents`",
+            "Local first: JSON in the person's folder of the home",
             "Synced with the org, pushed live to the other machines",
             "Changed on both sides: the org wins (D62)",
             "Only what differs from the defaults is stored; 64 KiB at most",
@@ -759,7 +759,8 @@ goes in user documents. The member changes them on one machine and finds them on
 home screen's layout, the theme, the context and the Entity Browser's options are user documents.
 
 **How it is built** (D62, live push since V3). A document is a named pydantic model per app,
-stored as a JSON file in `<home>/orgs/<org>/apps/<app>/documents/<name>.json`. `load`, `save` and
+stored as a JSON file in the person's folder,
+`<home>/orgs/<org>/people/<person>/apps/<app>/documents/<name>.json`. `load`, `save` and
 `delete` only touch that file: fast, offline, never raising for the org. The client **syncs** at
 start once signed in and about two seconds after a local change, with the org's builtin
 `user_documents` module, which identifies a document by (member, app, name) and counts its
