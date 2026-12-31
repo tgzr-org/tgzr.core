@@ -19,29 +19,19 @@ permissions:
 
 jobs:
   look:  # TEMPORARY: full screen on WebKitGTK 2.50
-    runs-on: ubuntu-22.04
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-22.04, ubuntu-24.04]}}
+    runs-on: ${{ matrix.os }}
     permissions: {contents: read, actions: read}
     env: {GH_TOKEN: "${{ github.token }}"}
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1 python3-gi xvfb libxtst6 gdb openbox >/dev/null; dpkg -l libwebkit2gtk-4.1-0 | tail -1
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1 python3-gi xvfb libxtst6 >/dev/null; dpkg -l libwebkit2gtk-4.1-0 | tail -1; strings -a /usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0 | grep -m3 "GCC: "
       - run: gh run download 53023701087 -n tgzr-desktop-window-linux -D prog && chmod +x prog/*
       - run: |
-          x() { echo "=== $1"; shift; timeout 45 xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "$@" 2>&1 | grep -vE "dbus|WARNING|^$|onstraint|capture"; }
-          x "plain WebKitGTK" /usr/bin/python3 .github/look_plain.py
+          x() { echo "=== $1"; shift; timeout 45 xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "$@" > o.txt 2>&1; echo "code $?"; grep -vE "dbus|WARNING|^$|onstraint|capture" o.txt; true; }
+          x "plain" /usr/bin/python3 .github/look_plain.py
+          x "plain, no click" env NOCLICK=1 /usr/bin/python3 .github/look_plain.py
           x "ours" python3 .github/look.py prog/tgzr-desktop-window
-          x "ours, window manager" sh -c 'openbox & sleep 1; python3 .github/look.py prog/tgzr-desktop-window'
-          x "plain, window manager" sh -c 'openbox & sleep 1; /usr/bin/python3 .github/look_plain.py'
-          x "plain, processor painting" env WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 /usr/bin/python3 .github/look_plain.py
-          x "ours, card painting" env WEBKIT_SKIA_ENABLE_CPU_RENDERING=0 python3 .github/look.py prog/tgzr-desktop-window
-          x "ours, no dmabuf" env WEBKIT_DISABLE_DMABUF_RENDERER=1 python3 .github/look.py prog/tgzr-desktop-window
-      - timeout-minutes: 8
-        continue-on-error: true
-        run: |
-          export DEBUGINFOD_URLS=https://debuginfod.ubuntu.com
-          printf '#!/bin/sh\nexec gdb -q -batch -ex "set debuginfod enabled on" -ex "set logging file /tmp/bt" -ex "set logging redirect on" -ex "set logging on" -ex run -ex "bt 20" --args prog/tgzr-desktop-window\n' > /tmp/w; chmod +x /tmp/w
-          sed -i 's/n=8/n=400/' .github/look.py
-          timeout 440 xvfb-run -a dbus-run-session -- python3 .github/look.py /tmp/w 2>&1 | tail -5; grep -E "^#" /tmp/bt | cut -c1-500
   window:
     if: false  # TEMPORARY
     strategy:
