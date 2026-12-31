@@ -210,7 +210,16 @@ def pin_siblings(root: Path, version: str) -> None:
 def _copy_repo(dest: Path) -> None:
     """Copy what a build needs: the root files and every member, without caches."""
     ignore = shutil.ignore_patterns(
-        ".venv", "__pycache__", "*.pyc", ".pytest_cache", ".ruff_cache", "dist", "build", "target", "_version.py", ".nicegui"
+        ".venv",
+        "__pycache__",
+        "*.pyc",
+        ".pytest_cache",
+        ".ruff_cache",
+        "dist",
+        "build",
+        "target",
+        "_version.py",
+        ".nicegui",
     )
     for item in ("pyproject.toml", "README.md", "LICENSE", ".python-version"):
         if (ROOT / item).exists():
