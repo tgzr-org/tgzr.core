@@ -16,11 +16,12 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-__all__ = ["DESKTOP", "InstallLock", "SplashProcess", "install", "installed", "main", "wants_console"]
+__all__ = ["DESKTOPS", "InstallLock", "SplashProcess", "install", "installed", "main", "wants_console"]
 
-DESKTOP = "tgzr.edge.desktop"
+# The desktop's packages: one per window. Which one is baked in the executable (build.py).
+DESKTOPS = {"qt": "tgzr.edge.desktop_qt", "rust": "tgzr.edge.desktop_rust"}
 DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta/+simple/"
-# The desktop's commands (tgzr.edge.desktop.cli.AGENT_COMMANDS, which cannot be imported yet)
+# The desktop's commands (tgzr.edge.desktop_common.cli.AGENT_COMMANDS, which cannot be imported yet)
 # and PyApp's "self": they print to a console, never behind a splash.
 CONSOLE_COMMANDS = frozenset({"agent", "signin", "signout", "envs", "approve", "managed-by", "reactors", "self"})
 CONSOLE_FLAGS = frozenset({"--headless", "--web", "-h", "--help"})
@@ -36,7 +37,7 @@ def own_version() -> str:
     return __version__
 
 
-def installed(dist: str = DESKTOP) -> str | None:
+def installed(dist: str) -> str | None:
     """The installed version of ``dist``, or None."""
     importlib.invalidate_caches()
     try:
@@ -52,7 +53,7 @@ def wants_console(argv: Sequence[str], environ: dict[str, str] | None = None) ->
         return True
     rest: list[str] = []
     skip = False
-    for arg in argv:  # --home-dir PATH may come before a command (tgzr.edge.desktop.cli.split_home)
+    for arg in argv:  # --home-dir PATH may come before a command (tgzr.edge.desktop_common.cli.split_home)
         if skip:
             skip = False
         elif arg == "--home-dir":
@@ -74,10 +75,10 @@ def target_python() -> str:
     return str(exe)
 
 
-def install_command(version: str, index_url: str, find_links: Sequence[str]) -> list[str]:
+def install_command(desktop: str, version: str, index_url: str, find_links: Sequence[str]) -> list[str]:
     from uv import find_uv_bin
 
-    cmd = [find_uv_bin(), "pip", "install", "--python", target_python(), f"{DESKTOP}=={version}"]
+    cmd = [find_uv_bin(), "pip", "install", "--python", target_python(), f"{desktop}=={version}"]
     cmd += ["--compile-bytecode"]  # here, behind the splash, not at the desktop's first start
     cmd += ["--index-url", index_url]
     for fl in find_links:
@@ -165,16 +166,17 @@ def run_uv(cmd: Sequence[str], progress: Progress, log: Path) -> int:
 
 
 def install(
+    desktop: str,
     version: str,
     index_url: str,
     find_links: Sequence[str],
     progress: Progress,
     *,
     log: Path | None = None,
-    command: Callable[[str, str, Sequence[str]], list[str]] | None = None,
+    command: Callable[[str, str, str, Sequence[str]], list[str]] | None = None,
     poll: float = 1.0,
 ) -> int:
-    """Install the desktop at ``version`` (0: done, or done by another launcher meanwhile)."""
+    """Install ``desktop`` (its package) at ``version`` (0: done, or done by another launcher meanwhile)."""
     log = log or log_file()
     lock = InstallLock(log.with_name(log.name + ".lock"))
     waiting = False
@@ -183,14 +185,14 @@ def install(
             progress("Waiting for another TGZR install...")
             waiting = True
         time.sleep(poll)
-        if installed() == version:
+        if installed(desktop) == version:
             return 0
     try:
-        if installed() == version:
+        if installed(desktop) == version:
             return 0
-        progress(f"Installing {DESKTOP} {version}")
+        progress(f"Installing {desktop} {version}")
         build = command or install_command  # looked up now (tests replace it)
-        return run_uv(build(version, index_url, find_links), progress, log)
+        return run_uv(build(desktop, version, index_url, find_links), progress, log)
     finally:
         lock.release()
 
@@ -254,18 +256,18 @@ class SplashProcess:
 
 
 def when_shown(callback: Callable[[], object]) -> None:
-    """Call ``callback`` once the desktop's window is shown (tgzr.edge.desktop.startup)."""
+    """Call ``callback`` once the desktop's window is shown (tgzr.edge.desktop_common.startup)."""
     try:
-        from tgzr.edge.desktop import startup
+        from tgzr.edge.desktop_common import startup
     except ImportError:  # a desktop without the hook: the callback runs when it returns
         return
     startup.when_shown(callback)
 
 
-def run_desktop(argv: Sequence[str]) -> int:
-    """``python -m tgzr.edge.desktop`` in this process."""
+def run_desktop(desktop: str, argv: Sequence[str]) -> int:
+    """``python -m <desktop>`` in this process."""
     sys.argv = ["tgzr", *argv]
-    runpy.run_module(DESKTOP, run_name="__main__", alter_sys=True)
+    runpy.run_module(desktop, run_name="__main__", alter_sys=True)
     return 0
 
 
@@ -275,31 +277,36 @@ def _console_progress(line: str) -> None:
 
 
 def main(
+    window: str,
     index_url: str | None = None,
     find_links: Sequence[str] = (),
     argv: Sequence[str] | None = None,
 ) -> int:
-    """The executable's entry point (PyApp's ``PYAPP_EXEC_CODE``, built by build.py)."""
+    """The executable's entry point (PyApp's ``PYAPP_EXEC_CODE``, built by build.py).
+    ``window``: the desktop window this executable is for, ``"qt"`` or ``"rust"``."""
+    desktop = DESKTOPS[window]
     argv = list(sys.argv[1:] if argv is None else argv)
     version = own_version()
-    if installed() == version:
-        return run_desktop(argv)
+    if installed(desktop) == version:
+        return run_desktop(desktop, argv)
     index = index_url or os.environ.get("TGZR_INDEX_URL") or DEFAULT_INDEX
     links = [*find_links, *os.environ.get("TGZR_FIND_LINKS", "").split()]
     if not wants_console(argv) and (splash := SplashProcess.start(version, log_file())) is not None:
-        return _with_splash(splash, version, index, links, argv)
+        return _with_splash(splash, desktop, version, index, links, argv)
     _console_progress(f"first start: installing TGZR {version} (log: {log_file()})")
-    code = install(version, index, links, _console_progress)
+    code = install(desktop, version, index, links, _console_progress)
     if code != 0:
         _console_progress(f"the install failed (exit code {code}): see {log_file()}")
         return code
-    if installed() != version:
-        _console_progress(f"{DESKTOP} {version} is still not installed: see {log_file()}")
+    if installed(desktop) != version:
+        _console_progress(f"{desktop} {version} is still not installed: see {log_file()}")
         return 1
-    return run_desktop(argv)
+    return run_desktop(desktop, argv)
 
 
-def _with_splash(splash: SplashProcess, version: str, index: str, links: Sequence[str], argv: list[str]) -> int:
+def _with_splash(
+    splash: SplashProcess, desktop: str, version: str, index: str, links: Sequence[str], argv: list[str]
+) -> int:
     """Install behind the splash, which stays until the desktop's window is shown."""
     last = ""
 
@@ -309,17 +316,17 @@ def _with_splash(splash: SplashProcess, version: str, index: str, links: Sequenc
         splash.progress(line)
 
     try:
-        code = install(version, index, links, progress)
+        code = install(desktop, version, index, links, progress)
     except Exception as e:  # noqa: BLE001 - shown on the splash
         code, last = 1, f"error: {e}"
-    if code == 0 and installed() != version:
-        code, last = 1, f"{DESKTOP} {version} is still not installed"
+    if code == 0 and installed(desktop) != version:
+        code, last = 1, f"{desktop} {version} is still not installed"
     if code != 0:
         splash.failed(last)
         return code
     splash.started()
     when_shown(splash.close)
     try:
-        return run_desktop(argv)
+        return run_desktop(desktop, argv)
     finally:
         splash.close()  # the desktop returned before its window (handed over, an error)

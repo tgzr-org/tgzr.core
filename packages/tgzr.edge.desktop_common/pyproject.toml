@@ -1,25 +1,20 @@
 [project]
-name = "tgzr.edge.desktop"
+name = "tgzr.edge.desktop_common"
 dynamic = ["version"]
-description = "The TGZR desktop: the tgzr command, one window with an org rail and the Manage view, deep links"
+description = "What every TGZR desktop window shares: the tgzr command line, deep links, the default org, one desktop per home"
 readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]
 dependencies = [
-    # Qt widgets and Qt WebEngine (V3-D21). Not the versions whose pages never free their memory
-    # while they show (QTBUG-141377: from 6.10.0, fixed in 6.11.3 and 6.12.1).
-    "PySide6>=6.8,!=6.10.*,!=6.11.0,!=6.11.1,!=6.11.2,!=6.12.0",
+    "filelock>=3.12",
     "tgzr.edge.agent",
     "tgzr.edge.home_manager",
 ]
 
 [project.urls]
-Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.desktop/README.md"
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.desktop_common/README.md"
 Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
-
-[project.scripts]
-tgzr = "tgzr.edge.desktop.cli:main"
 
 [build-system]
 requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
@@ -36,7 +31,7 @@ raw-options = {root = "../.."}
 fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
 
 [tool.hatch.build.hooks.vcs]
-version-file = "src/tgzr/edge/desktop/_version.py"
+version-file = "src/tgzr/edge/desktop_common/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tgzr"]

@@ -7,7 +7,8 @@ members = [
     "tgzr-core-workspace",
     "tgzr-edge-agent",
     "tgzr-edge-bootstrap",
-    "tgzr-edge-desktop",
+    "tgzr-edge-desktop-common",
+    "tgzr-edge-desktop-qt",
     "tgzr-edge-home-manager",
     "tgzr-edge-naming-typed",
     "tgzr-edge-native-apps-blender",
@@ -3435,11 +3436,28 @@ dependencies = [
 requires-dist = [{ name = "uv", specifier = ">=0.9" }]
 
 [[package]]
-name = "tgzr-edge-desktop"
-source = { editable = "packages/tgzr.edge.desktop" }
+name = "tgzr-edge-desktop-common"
+source = { editable = "packages/tgzr.edge.desktop_common" }
+dependencies = [
+    { name = "filelock" },
+    { name = "tgzr-edge-agent" },
+    { name = "tgzr-edge-home-manager" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "filelock", specifier = ">=3.12" },
+    { name = "tgzr-edge-agent", editable = "packages/tgzr.edge.agent" },
+    { name = "tgzr-edge-home-manager", editable = "packages/tgzr.edge.home_manager" },
+]
+
+[[package]]
+name = "tgzr-edge-desktop-qt"
+source = { editable = "packages/tgzr.edge.desktop_qt" }
 dependencies = [
     { name = "pyside6" },
     { name = "tgzr-edge-agent" },
+    { name = "tgzr-edge-desktop-common" },
     { name = "tgzr-edge-home-manager" },
 ]
 
@@ -3447,6 +3465,7 @@ dependencies = [
 requires-dist = [
     { name = "pyside6", specifier = ">=6.8,!=6.10.*,!=6.11.0,!=6.11.1,!=6.11.2,!=6.12.0" },
     { name = "tgzr-edge-agent", editable = "packages/tgzr.edge.agent" },
+    { name = "tgzr-edge-desktop-common", editable = "packages/tgzr.edge.desktop_common" },
     { name = "tgzr-edge-home-manager", editable = "packages/tgzr.edge.home_manager" },
 ]
 

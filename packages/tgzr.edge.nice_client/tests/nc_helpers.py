@@ -58,7 +58,11 @@ class FakeAgent:
                 json={
                     "ok": True,
                     "version": "9.1",
-                    "versions": {"tgzr.edge.desktop": "9.1", "tgzr.edge.agent": "9.1", "tgzr.edge.home_manager": "9.1"},
+                    "versions": {
+                        "tgzr.edge.desktop_qt": "9.1",
+                        "tgzr.edge.agent": "9.1",
+                        "tgzr.edge.home_manager": "9.1",
+                    },
                     "python": "3.12.3",
                 },
             )

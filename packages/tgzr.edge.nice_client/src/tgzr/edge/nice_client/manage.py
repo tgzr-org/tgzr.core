@@ -147,8 +147,11 @@ async def _home_section(runtime: ClientRuntime) -> None:
             ui.label("Agent: not answering").mark("home-agent")
         else:
             versions: dict[str, str] = dict(agent.get("versions") or {})
-            if "tgzr.edge.desktop" in versions:
-                ui.label(f"tgzr {versions.pop('tgzr.edge.desktop')}").mark("home-tgzr")
+            # tgzr.edge.desktop: the only window until 0.401.6
+            windows = {"tgzr.edge.desktop_qt": "Qt", "tgzr.edge.desktop_rust": "Rust", "tgzr.edge.desktop": "Qt"}
+            for dist, window in windows.items():
+                if dist in versions:
+                    ui.label(f"tgzr {versions.pop(dist)} ({window} window)").mark("home-tgzr")
             versions.pop("tgzr.edge.agent", None)
             python = f" (Python {agent['python']})" if agent.get("python") else ""
             ui.label(f"Agent {agent.get('version', '?')}{python}").mark("home-agent")

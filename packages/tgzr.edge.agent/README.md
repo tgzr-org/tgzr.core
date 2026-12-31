@@ -14,4 +14,4 @@ tgzr signin --org https://org.example
 tgzr envs list | gc | pin <hash> | unpin <hash>
 ```
 
-The `tgzr` command belongs to `tgzr.edge.desktop`, which hands the agent sub-commands to `tgzr.edge.agent.cli` (`tgzr-agent` stays here). Managed org clients (`/clients`, warm budget, badges): see [CLIENT_PROTOCOL.md](CLIENT_PROTOCOL.md).
+The `tgzr` command belongs to `tgzr.edge.desktop_common`, which hands the agent sub-commands to `tgzr.edge.agent.cli` (`tgzr-agent` stays here). Managed org clients (`/clients`, warm budget, badges): see [CLIENT_PROTOCOL.md](CLIENT_PROTOCOL.md).

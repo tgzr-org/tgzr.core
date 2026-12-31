@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from tgzr.edge.desktop import cli
-from tgzr.edge.desktop.cli import DesktopOptions, UsageError, orgs_to_open, parse_options, split_home, with_path
-from tgzr.edge.desktop.deeplink import DeepLinkError, allowed_navigation, clipboard_allowed, parse_link
+from tgzr.edge.desktop_common import cli
+from tgzr.edge.desktop_common.cli import DesktopOptions, UsageError, orgs_to_open, parse_options, split_home, with_path
+from tgzr.edge.desktop_common.deeplink import DeepLinkError, allowed_navigation, clipboard_allowed, parse_link
+
+
+def main(argv, run=lambda *_a, **_k: pytest.fail("no window here")):
+    return cli.main(argv, window=cli.DesktopWindow("tgzr.edge.desktop_test", run))
 
 
 def test_agent_subcommands_are_dispatched(monkeypatch):
@@ -13,13 +17,13 @@ def test_agent_subcommands_are_dispatched(monkeypatch):
     from tgzr.edge.agent import cli as agent_cli
 
     monkeypatch.setattr(agent_cli, "main", lambda argv: seen.append(argv) or 7)
-    assert cli.main(["--home-dir", "H", "envs", "list"]) == 7
-    assert cli.main(["signin", "--org", "u"]) == 7
+    assert main(["--home-dir", "H", "envs", "list"]) == 7
+    assert main(["signin", "--org", "u"]) == 7
     assert seen == [["--home-dir", "H", "envs", "list"], ["signin", "--org", "u"]]
     # The policy commands too (V3-D26): an unmanaged home approves publishers, or names its org.
     seen.clear()
-    assert cli.main(["approve", "https://pkgs.example/simple"]) == 7
-    assert cli.main(["managed-by", "https://studio.example"]) == 7
+    assert main(["approve", "https://pkgs.example/simple"]) == 7
+    assert main(["managed-by", "https://studio.example"]) == 7
     assert seen == [["approve", "https://pkgs.example/simple"], ["managed-by", "https://studio.example"]]
 
 
@@ -67,19 +71,19 @@ def test_org_by_name(tmp_path):
 
 
 def test_bad_usage_returns_2(capsys):
-    assert cli.main(["--headless", "--reload"]) == 2  # refused before anything runs
-    assert cli.main(["self", "downgrade"]) == 2
+    assert main(["--headless", "--reload"]) == 2  # refused before anything runs
+    assert main(["self", "downgrade"]) == 2
 
 
 def test_headless_runs_the_agent(monkeypatch, tmp_path):
     from tgzr.edge.agent import cli as agent_cli
-    from tgzr.edge.desktop import directory
+    from tgzr.edge.desktop_common import directory
 
     monkeypatch.setattr(directory, "fetch_default_org", lambda: None)  # a new home: no default org
 
     seen = []
     monkeypatch.setattr(agent_cli, "main", lambda argv: seen.append(argv) or 0)
-    assert cli.main(["--home-dir", str(tmp_path), "--headless"]) == 0
+    assert main(["--home-dir", str(tmp_path), "--headless"]) == 0
     assert seen == [["--home-dir", str(tmp_path.absolute()), "agent"]]
 
 
@@ -212,7 +216,7 @@ def test_web_mode_signs_in_an_org_never_opened_here(tmp_path, monkeypatch, capsy
 
     stranger = SignedOutAgent(member=False)
     monkeypatch.setattr(cli, "_agent_client", lambda home: stranger)
-    assert cli.main(["--home-dir", str(tmp_path), "--web", "--org", "https://a.example"]) == 1
+    assert main(["--home-dir", str(tmp_path), "--web", "--org", "https://a.example"]) == 1
     err = capsys.readouterr().err
     assert "need an invitation" in err and "bob@x.example is not a member" in err
     assert stranger.signed_in == ["https://a.example"]  # asked once
@@ -235,12 +239,19 @@ def test_run_hands_a_link_to_the_running_desktop(monkeypatch, tmp_path):
 
     a = Agent()
     monkeypatch.setattr(cli, "_agent_client", lambda home: a)
-    assert cli.main(["--home-dir", str(tmp_path), "tgzr://a.example/tasks"]) == 0
+    assert main(["--home-dir", str(tmp_path), "tgzr://a.example/tasks"]) == 0
     assert a.link == "tgzr://a.example/tasks"
 
 
-def test_scheme_entries():
-    from tgzr.edge.desktop import scheme
+def test_scheme_entries(monkeypatch, capsys):
+    import sys
+
+    from tgzr.edge.desktop_common import scheme
+
+    monkeypatch.delenv("PYAPP", raising=False)
+    assert scheme.command("tgzr.edge.desktop_test") == [sys.executable, "-m", "tgzr.edge.desktop_test"]
+    assert scheme.main([]) == 2 and "usage" in capsys.readouterr().err
+    assert scheme.main(["tgzr.edge.desktop_test"]) == 0 and "tgzr.edge.desktop_test" in capsys.readouterr().out
 
     entries = scheme.windows_entries(["C:/tgzr.exe"])
     assert entries[r"Software\Classes\tgzr\shell\open\command"] == '"C:/tgzr.exe" "%1"'
@@ -248,8 +259,6 @@ def test_scheme_entries():
 
 
 def test_help_lists_home_dir_and_every_command(capsys):
-    from tgzr.edge.desktop import cli
-
     with pytest.raises(SystemExit) as e:
         cli._parser().parse_args(["--help"])
     assert e.value.code == 0
@@ -259,20 +268,18 @@ def test_help_lists_home_dir_and_every_command(capsys):
         assert f"\n  {name} " in out, name
     assert "self update" not in out  # PyApp's, pinned to the built version (see the WORKLOG)
     with pytest.raises(SystemExit) as e:  # through main too: --home-dir first is fine
-        cli.main(["--home-dir", "x", "--help"])
+        main(["--home-dir", "x", "--help"])
     assert e.value.code == 0 and "--home-dir PATH" in capsys.readouterr().out
 
 
 def test_agent_command_options_are_documented(capsys):
-    from tgzr.edge.desktop import cli
-
     with pytest.raises(SystemExit):
-        cli.main(["signin", "--help"])
+        main(["signin", "--help"])
     assert "the org's URL" in capsys.readouterr().out
 
 
 def test_startup_callbacks_run_once_and_their_errors_are_ignored():
-    from tgzr.edge.desktop import startup
+    from tgzr.edge.desktop_common import startup
 
     seen = []
     startup.when_shown(lambda: 1 / 0)

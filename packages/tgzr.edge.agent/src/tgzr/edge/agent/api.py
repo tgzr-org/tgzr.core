@@ -137,9 +137,9 @@ def _whole_utf8(data: bytes, nxt: int) -> tuple[bytes, int]:
     return data, nxt  # not UTF-8 at all: decoded with replacements
 
 
-SHOWN_DISTRIBUTIONS = ("tgzr.edge.desktop", "tgzr.edge.agent", "tgzr.edge.home_manager")
+SHOWN_DISTRIBUTIONS = ("tgzr.edge.desktop_qt", "tgzr.edge.desktop_rust", "tgzr.edge.agent", "tgzr.edge.home_manager")
 """What ``GET /health`` reports in ``versions``: the tgzr install the agent runs in (the
-``tgzr`` command is ``tgzr.edge.desktop``); a distribution not installed is left out."""
+``tgzr`` command is the desktop's, ``tgzr.edge.desktop_qt`` or ``_rust``); a distribution not installed is left out."""
 
 
 def installed_versions() -> dict[str, str]:

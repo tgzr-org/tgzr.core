@@ -136,7 +136,7 @@ async def test_plugins_overview_and_preferences(user: User, started):
     await user.should_see(marker="client-api")
     await user.should_see("Home: none", marker="home-dir")  # tests: no home
     await user.should_see("Dev repo: /work/tgzr.core", marker="home-dev-repo")
-    await user.should_see("tgzr 9.1", marker="home-tgzr")
+    await user.should_see("tgzr 9.1 (Qt window)", marker="home-tgzr")
     await user.should_see("Agent 9.1 (Python 3.12.3)", marker="home-agent")
     await user.should_see("tgzr.edge.home_manager 9.1")
     await user.should_see("UI environment: the dev repo's", marker="home-ui-env")

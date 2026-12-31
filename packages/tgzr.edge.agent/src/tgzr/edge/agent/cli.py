@@ -1,6 +1,6 @@
 """The ``tgzr`` command (agent part).
 
-``tgzr.edge.desktop`` owns the ``tgzr`` command and hands these
+``tgzr.edge.desktop_common`` owns the ``tgzr`` command and hands these
 sub-commands to :func:`main`; this package keeps the ``tgzr-agent`` script.
 
 ::

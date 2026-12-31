@@ -13,7 +13,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from filelock import FileLock, Timeout
 from PySide6.QtCore import QObject, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFontMetrics, QIcon, QKeySequence, QMouseEvent, QShortcut
 from PySide6.QtWebEngineCore import (
@@ -40,12 +39,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from tgzr.edge.home_manager import Home, fetch_org_info, org_slug
-
-from . import startup
-from .cli import (
+from tgzr.edge.desktop_common import startup
+from tgzr.edge.desktop_common.cli import (
     DesktopOptions,
-    allow_foreground,
     invitation_needed,
     not_reloading,
     orgs_to_open,
@@ -54,12 +50,21 @@ from .cli import (
     remember_rail_hidden,
     with_path,
 )
+from tgzr.edge.desktop_common.deeplink import (
+    DeepLinkError,
+    allowed_navigation,
+    clipboard_allowed,
+    origin_of,
+    parse_link,
+)
+from tgzr.edge.desktop_common.icons import ICON_PATH
+from tgzr.edge.desktop_common.one_desktop import run_one_desktop
+from tgzr.edge.home_manager import Home, fetch_org_info, org_slug
+
 from .closing import ClosingWindow, agent_pid, say, watch_interrupts
-from .deeplink import DeepLinkError, allowed_navigation, clipboard_allowed, origin_of, parse_link
 
-__all__ = ["MainWindow", "OrgPage", "app_icon", "hand_over", "run_window"]
+__all__ = ["MainWindow", "OrgPage", "app_icon", "run_window"]
 
-ICON_PATH = Path(__file__).parent / "icons" / "tgzr.png"
 TRAY_CLICK_DELAY = 0.5  # seconds: deactivated this recently by a tray click, the window was in front
 
 
@@ -864,26 +869,12 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
 
 
-def hand_over(opts: DesktopOptions, client: Any) -> int:
-    """The desktop is already open for this home: show it (at the link or org, if any)."""
-    link = opts.raw_link or (f"tgzr://{urllib.parse.urlsplit(opts.org).netloc}" if opts.org else "")
-    allow_foreground()
-    if not client.desktop_open(link):
-        print("tgzr: the desktop is already open for this home", file=sys.stderr)
-    return 0
-
-
 def run_window(opts: DesktopOptions, client: Any, directory_error: str = "") -> int:
     """Open the window (one desktop per home: a second one hands over to it).
     ``directory_error``: the org directory could not give this new home its default org
-    (:mod:`.directory`); a dialog says so over Manage's "Add an org"."""
-    (opts.home / "desktop").mkdir(parents=True, exist_ok=True)
-    lock = FileLock(str(opts.home / "desktop" / "desktop.lock"), timeout=0)
-    try:
-        lock.acquire()
-    except Timeout:
-        return hand_over(opts, client)
-    try:
+    (:mod:`tgzr.edge.desktop_common.directory`); a dialog says so over Manage's "Add an org"."""
+
+    def show() -> int:
         app = cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
         app.setApplicationName("TGZR")
         app.setWindowIcon(app_icon())  # also the icon of pop-out windows and dialogs
@@ -899,5 +890,5 @@ def run_window(opts: DesktopOptions, client: Any, directory_error: str = "") -> 
             return int(app.exec())
         finally:
             interrupts.close()
-    finally:
-        lock.release()
+
+    return run_one_desktop(opts, client, show)

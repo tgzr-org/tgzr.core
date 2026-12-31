@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from tgzr.edge.bootstrap import launcher
 
+QT = launcher.DESKTOPS["qt"]
 REPO = Path(__file__).resolve().parents[3]
 
 
@@ -18,9 +19,9 @@ REPO = Path(__file__).resolve().parents[3]
 def desktop(monkeypatch):
     """The installed desktop version, and the desktop runs recorded instead of started."""
     state = {"version": None, "runs": []}
-    monkeypatch.setattr(launcher, "installed", lambda dist=launcher.DESKTOP: state["version"])
+    monkeypatch.setattr(launcher, "installed", lambda dist: state["version"])
     monkeypatch.setattr(launcher, "own_version", lambda: "0.308")
-    monkeypatch.setattr(launcher, "run_desktop", lambda argv: state["runs"].append(list(argv)) or 0)
+    monkeypatch.setattr(launcher, "run_desktop", lambda _desktop, argv: state["runs"].append(list(argv)) or 0)
     monkeypatch.delenv("TGZR_NO_SPLASH", raising=False)
     monkeypatch.delenv("TGZR_INDEX_URL", raising=False)
     monkeypatch.delenv("TGZR_FIND_LINKS", raising=False)
@@ -36,8 +37,18 @@ def fake_uv(tmp_path: Path, lines: list[str], code: int = 0) -> list[str]:
 def test_the_installed_desktop_runs_at_once_without_uv(desktop, monkeypatch):
     desktop["version"] = "0.308"
     monkeypatch.setattr(launcher, "install", lambda *a, **k: pytest.fail("no install when up to date"))
-    assert launcher.main(argv=["--org", "https://a.example"]) == 0
+    assert launcher.main("qt", argv=["--org", "https://a.example"]) == 0
     assert desktop["runs"] == [["--org", "https://a.example"]]
+
+
+def test_each_executable_starts_its_own_window(desktop, monkeypatch):
+    desktop["version"] = "0.308"
+    started: list[str] = []
+    monkeypatch.setattr(launcher, "run_desktop", lambda package, argv: started.append(package) or 0)
+    assert launcher.main("qt", argv=[]) == 0 and launcher.main("rust", argv=[]) == 0
+    assert started == ["tgzr.edge.desktop_qt", "tgzr.edge.desktop_rust"]
+    with pytest.raises(KeyError):
+        launcher.main("other", argv=[])
 
 
 def test_install_streams_uv_lines_to_progress_and_log(desktop, tmp_path):
@@ -45,7 +56,7 @@ def test_install_streams_uv_lines_to_progress_and_log(desktop, tmp_path):
     seen: list[str] = []
     calls: list[tuple[str, str, list[str]]] = []
 
-    def command(version, index, links):
+    def command(_desktop, version, index, links):
         calls.append((version, index, list(links)))
         return fake_uv(
             tmp_path,
@@ -56,7 +67,7 @@ def test_install_streams_uv_lines_to_progress_and_log(desktop, tmp_path):
             ],
         )
 
-    code = launcher.install("0.308", "https://idx/simple", ["/wheels"], seen.append, log=log, command=command)
+    code = launcher.install(QT, "0.308", "https://idx/simple", ["/wheels"], seen.append, log=log, command=command)
     assert code == 0
     assert calls == [("0.308", "https://idx/simple", ["/wheels"])]
     assert seen[1:] == [
@@ -73,9 +84,9 @@ def test_a_failed_install_returns_its_code_and_never_starts_the_desktop(desktop,
     monkeypatch.setenv("TGZR_NO_SPLASH", "1")
     monkeypatch.setattr(launcher, "log_file", lambda: tmp_path / "tgzr-install.log")
     monkeypatch.setattr(
-        launcher, "install_command", lambda v, i, f: fake_uv(tmp_path, ["error: No solution found"], code=2)
+        launcher, "install_command", lambda d, v, i, f: fake_uv(tmp_path, ["error: No solution found"], code=2)
     )
-    assert launcher.main(argv=[]) == 2
+    assert launcher.main("qt", argv=[]) == 2
     assert desktop["runs"] == []
     assert "No solution found" in (tmp_path / "tgzr-install.log").read_text()
 
@@ -83,7 +94,7 @@ def test_a_failed_install_returns_its_code_and_never_starts_the_desktop(desktop,
 def test_after_the_install_the_desktop_starts_with_the_same_arguments(desktop, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(launcher, "log_file", lambda: tmp_path / "tgzr-install.log")
 
-    def install(version, index, links, progress):
+    def install(_desktop, version, index, links, progress):
         assert (version, index, links) == ("0.308", "https://custom/simple", ["/w1", "/w2"])
         progress("Installed 92 packages")
         desktop["version"] = "0.308"
@@ -91,7 +102,7 @@ def test_after_the_install_the_desktop_starts_with_the_same_arguments(desktop, t
 
     monkeypatch.setattr(launcher, "install", install)
     monkeypatch.setenv("TGZR_FIND_LINKS", "/w2")
-    assert launcher.main("https://custom/simple", ["/w1"], argv=["signin", "--org", "https://a.example"]) == 0
+    assert launcher.main("qt", "https://custom/simple", ["/w1"], argv=["signin", "--org", "https://a.example"]) == 0
     assert desktop["runs"] == [["signin", "--org", "https://a.example"]]
     assert "tgzr: Installed 92 packages" in capsys.readouterr().err  # a command: console, not splash
 
@@ -99,12 +110,12 @@ def test_after_the_install_the_desktop_starts_with_the_same_arguments(desktop, t
 def test_the_index_comes_from_the_build_else_the_environment_else_the_default(desktop, monkeypatch, tmp_path):
     used: list[str] = []
     monkeypatch.setattr(launcher, "log_file", lambda: tmp_path / "tgzr-install.log")
-    monkeypatch.setattr(launcher, "install", lambda v, index, links, progress: used.append(index) or 1)
+    monkeypatch.setattr(launcher, "install", lambda d, v, index, links, progress: used.append(index) or 1)
     monkeypatch.setenv("TGZR_NO_SPLASH", "1")
-    launcher.main(argv=[])
+    launcher.main("qt", argv=[])
     monkeypatch.setenv("TGZR_INDEX_URL", "https://env/simple")
-    launcher.main(argv=[])
-    launcher.main("https://baked/simple", argv=[])
+    launcher.main("qt", argv=[])
+    launcher.main("qt", "https://baked/simple", argv=[])
     assert used == [launcher.DEFAULT_INDEX, "https://env/simple", "https://baked/simple"]
 
 
@@ -145,7 +156,7 @@ def test_a_second_launcher_waits_for_the_first_install(desktop, tmp_path):
 
     threading.Thread(target=finish).start()
     code = launcher.install(
-        "0.308", "i", [], seen.append, log=log, command=lambda *a: pytest.fail("no second install"), poll=0.05
+        QT, "0.308", "i", [], seen.append, log=log, command=lambda *a: pytest.fail("no second install"), poll=0.05
     )
     assert code == 0 and seen == ["Waiting for another TGZR install..."]
 
@@ -164,9 +175,9 @@ def test_a_stale_lock_is_taken_over(tmp_path):
 
 
 def test_the_launcher_runs_the_real_desktop_module(monkeypatch):
-    """The fast path for real: tgzr.edge.desktop's __main__ in this process (--help exits 0)."""
+    """The fast path for real: the Qt desktop's __main__ in this process (--help exits 0)."""
     with pytest.raises(SystemExit) as e:
-        launcher.run_desktop(["--help"])
+        launcher.run_desktop(QT, ["--help"])
     assert e.value.code == 0
 
 
@@ -263,14 +274,14 @@ def _record(path: Path, until: str = "EOF\n") -> str:
 
 
 def test_the_splash_stays_until_the_desktop_window_is_shown(splash, desktop, monkeypatch):
-    from tgzr.edge.desktop import startup
+    from tgzr.edge.desktop_common import startup
 
-    def install(version, index, links, progress):
+    def install(_desktop, version, index, links, progress):
         progress("Installed 92 packages, compiling...")
         desktop["version"] = "0.308"
         return 0
 
-    def run_desktop(argv):
+    def run_desktop(_desktop, argv):
         assert _record(splash, until="start\n").endswith("start\n")
         assert "EOF" not in splash.read_text()  # still shown while the desktop starts
         startup.shown()  # the window is on screen
@@ -280,27 +291,27 @@ def test_the_splash_stays_until_the_desktop_window_is_shown(splash, desktop, mon
 
     monkeypatch.setattr(launcher, "install", install)
     monkeypatch.setattr(launcher, "run_desktop", run_desktop)
-    assert launcher.main(argv=[]) == 0
+    assert launcher.main("qt", argv=[]) == 0
     assert desktop["runs"] == [[]]
 
 
 def test_the_splash_closes_when_the_desktop_returns_without_a_window(splash, desktop, monkeypatch):
-    def install(version, index, links, progress):
+    def install(_desktop, version, index, links, progress):
         desktop["version"] = "0.308"
         return 0
 
     monkeypatch.setattr(launcher, "install", install)  # run_desktop: recorded, no window
-    assert launcher.main(argv=[]) == 0
+    assert launcher.main("qt", argv=[]) == 0
     assert _record(splash) == "start\nEOF\n"
 
 
 def test_a_failed_install_is_shown_on_the_splash(splash, desktop, monkeypatch):
-    def install(version, index, links, progress):
+    def install(_desktop, version, index, links, progress):
         progress("error: No solution found")
         return 2
 
     monkeypatch.setattr(launcher, "install", install)
-    assert launcher.main(argv=[]) == 2  # returns once the splash is closed
+    assert launcher.main("qt", argv=[]) == 2  # returns once the splash is closed
     assert splash.read_text() == "line error: No solution found\nfail error: No solution found\nEOF\n"
     assert desktop["runs"] == []
 
@@ -312,11 +323,11 @@ def test_without_a_splash_the_install_shows_on_the_console(desktop, tmp_path, mo
         launcher.SplashProcess, "start", classmethod(lambda cls, v, log, command=None: real(cls, v, log, cmd))
     )
     monkeypatch.setattr(launcher, "log_file", lambda: tmp_path / "tgzr-install.log")
-    monkeypatch.setattr(launcher, "install", lambda v, i, links, progress: progress("Installed 1 package") or 1)
-    assert launcher.main(argv=[]) == 1
+    monkeypatch.setattr(launcher, "install", lambda d, v, i, links, progress: progress("Installed 1 package") or 1)
+    assert launcher.main("qt", argv=[]) == 1
     assert "tgzr: Installed 1 package" in capsys.readouterr().err
 
 
 def test_uv_compiles_bytecode_during_the_install():
-    assert "--compile-bytecode" in launcher.install_command("0.309", "https://idx/simple", [])
+    assert "--compile-bytecode" in launcher.install_command(QT, "0.309", "https://idx/simple", [])
     assert launcher.friendly("Installed 92 packages in 2.1s") == "Installed 92 packages, compiling..."

@@ -1,7 +1,7 @@
 """Startup hooks: who waits for the window to be on screen.
 
 The first-run launcher (tgzr.edge.bootstrap) keeps its splash until :func:`shown`, which
-:func:`tgzr.edge.desktop.window.run_window` calls once the window is shown. Run by itself, the
+every desktop window calls once it is shown. Run by itself, the
 desktop has no callbacks and this does nothing.
 """
 

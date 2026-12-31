@@ -23,7 +23,7 @@ Repository = "https://github.com/tgzr-org/tgzr.core.git"
 Issues = "https://github.com/tgzr-org/tgzr.core/issues"
 
 [project.scripts]
-# The tgzr command belongs to tgzr.edge.desktop (V3-D21), which hands these sub-commands to tgzr.edge.agent.cli.
+# The tgzr command belongs to tgzr.edge.desktop_common (V3-D21), which hands these sub-commands to tgzr.edge.agent.cli.
 tgzr-agent = "tgzr.edge.agent.cli:main"
 
 [build-system]

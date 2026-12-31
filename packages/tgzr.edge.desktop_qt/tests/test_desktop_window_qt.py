@@ -84,9 +84,9 @@ class FakeAgent:
 @pytest.fixture
 def window(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
-    from tgzr.edge.desktop import window as window_module
-    from tgzr.edge.desktop.cli import DesktopOptions
-    from tgzr.edge.desktop.window import MainWindow
+    from tgzr.edge.desktop_common.cli import DesktopOptions
+    from tgzr.edge.desktop_qt import window as window_module
+    from tgzr.edge.desktop_qt.window import MainWindow
     from tgzr.edge.home_manager import Home, OrgUnreachable
 
     def unreachable(url, timeout=5.0):
@@ -157,7 +157,7 @@ def test_copy_buttons_reach_the_clipboard_on_the_client_origin_only(window):
     from PySide6.QtCore import QUrl
     from PySide6.QtWebEngineCore import QWebEngineProfile
     from PySide6.QtWebEngineWidgets import QWebEngineView
-    from tgzr.edge.desktop.window import OrgPage
+    from tgzr.edge.desktop_qt.window import OrgPage
 
     page_html = b"<html><body><script>window.copy=t=>navigator.clipboard.writeText(t)</script></body></html>"
 
@@ -403,7 +403,7 @@ def test_deep_link_selects_org_and_path(window):
 
 
 def test_a_new_window_link_pops_the_org_out_at_its_path(window, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     loads = []
     monkeypatch.setattr(window_module.OrgView, "load", lambda self, url, path="/": loads.append((self.org, url, path)))
@@ -424,7 +424,7 @@ def test_a_link_keeps_the_scheme_of_a_home_org_not_in_the_rail(window):
 
 
 def test_window_and_tray_use_the_tgzr_icon(window):
-    from tgzr.edge.desktop.window import ICON_PATH
+    from tgzr.edge.desktop_common.icons import ICON_PATH
 
     w, _agent, _app = window
     assert ICON_PATH.is_file()
@@ -495,7 +495,7 @@ def test_the_publishers_tab_shows_and_sets_the_managing_org_and_approvals(window
 
 
 def test_reload_mode_shows_in_the_titles(window):
-    from tgzr.edge.desktop.manage import RELOAD_NOTE, manage_title
+    from tgzr.edge.desktop_qt.manage import RELOAD_NOTE, manage_title
 
     w, agent, app = window
     assert w.windowTitle() == "TGZR" and RELOAD_NOTE not in manage_title("0.306")
@@ -532,7 +532,7 @@ def test_the_manage_title_shows_the_agent_version(window):
 
 
 def test_the_close_button_hides_to_the_tray(window, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     monkeypatch.setattr(window_module, "tray_available", lambda: True)
     w, agent, app = window
@@ -549,7 +549,7 @@ def test_the_close_button_hides_to_the_tray(window, monkeypatch):
 
 
 def test_without_a_tray_the_close_button_closes(window, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     monkeypatch.setattr(window_module, "tray_available", lambda: False)
     w, agent, _app = window
@@ -559,7 +559,7 @@ def test_without_a_tray_the_close_button_closes(window, monkeypatch):
 
 
 def test_quit_closes_and_stops_the_agent(window, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     monkeypatch.setattr(window_module, "tray_available", lambda: True)
     quits = []
@@ -574,7 +574,7 @@ def test_quit_closes_and_stops_the_agent(window, monkeypatch):
 
 
 def test_quit_survives_a_failing_shutdown(window, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     monkeypatch.setattr(window_module.QApplication, "quit", staticmethod(lambda: None))
     w, agent, _app = window
@@ -589,8 +589,8 @@ def test_quit_survives_a_failing_shutdown(window, monkeypatch):
 
 
 def test_the_tray_menu_toggles_the_org_rail_and_remembers_it(window, tmp_path):
-    from tgzr.edge.desktop.cli import DesktopOptions, last_org
-    from tgzr.edge.desktop.window import MainWindow
+    from tgzr.edge.desktop_common.cli import DesktopOptions, last_org
+    from tgzr.edge.desktop_qt.window import MainWindow
 
     w, agent, _app = window
     home = tmp_path / "home"
@@ -653,7 +653,7 @@ def test_the_tray_menu_opens_each_org_and_manage(window):
 
 
 def test_rail_and_tray_learn_the_org_name_from_its_info(window, tmp_path, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
     from tgzr.edge.home_manager import Home, OrgInfo
 
     monkeypatch.setattr(window_module, "fetch_org_info", lambda url, timeout=5.0: OrgInfo(url, "Gamma", "0.307"))
@@ -709,8 +709,8 @@ class HandOverAgent:
 
 def test_a_second_desktop_shows_the_running_one(tmp_path, capsys):
     from filelock import FileLock
-    from tgzr.edge.desktop.cli import DesktopOptions
-    from tgzr.edge.desktop.window import run_window
+    from tgzr.edge.desktop_common.cli import DesktopOptions
+    from tgzr.edge.desktop_qt.window import run_window
 
     (tmp_path / "desktop").mkdir()
     held = FileLock(str(tmp_path / "desktop" / "desktop.lock"))
@@ -730,8 +730,8 @@ def test_a_second_desktop_shows_the_running_one(tmp_path, capsys):
 
 
 def test_with_no_desktop_attached_the_second_one_says_so(tmp_path, capsys):
-    from tgzr.edge.desktop.cli import DesktopOptions
-    from tgzr.edge.desktop.window import hand_over
+    from tgzr.edge.desktop_common.cli import DesktopOptions
+    from tgzr.edge.desktop_common.one_desktop import hand_over
 
     agent = HandOverAgent(attached=False)
     assert hand_over(DesktopOptions(home=tmp_path), agent) == 0
@@ -741,9 +741,9 @@ def test_with_no_desktop_attached_the_second_one_says_so(tmp_path, capsys):
 
 def test_run_window_tells_the_startup_hooks_once_the_window_is_shown(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QApplication
-    from tgzr.edge.desktop import startup
-    from tgzr.edge.desktop import window as window_module
-    from tgzr.edge.desktop.cli import DesktopOptions
+    from tgzr.edge.desktop_common import startup
+    from tgzr.edge.desktop_common.cli import DesktopOptions
+    from tgzr.edge.desktop_qt import window as window_module
 
     seen = []
 
@@ -839,7 +839,7 @@ def test_a_page_going_fullscreen_hides_the_rail_and_escape_brings_it_back(window
 
 
 def test_a_popped_out_page_going_fullscreen_uses_its_own_window(window, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     monkeypatch.setattr(window_module.OrgView, "load", lambda self, url, path="/": None)
     w, agent, app = window
@@ -866,8 +866,8 @@ def test_a_hidden_rail_stays_hidden_after_fullscreen(window):
 def test_profile_paths_are_resolved_for_chromium(tmp_path):
     """A home given with ".." (--home ../dev-home): Chromium refuses such a cache path."""
     from PySide6.QtWidgets import QApplication
-    from tgzr.edge.desktop.cli import DesktopOptions
-    from tgzr.edge.desktop.window import MainWindow
+    from tgzr.edge.desktop_common.cli import DesktopOptions
+    from tgzr.edge.desktop_qt.window import MainWindow
     from tgzr.edge.home_manager import Home
 
     app = QApplication.instance() or QApplication([])
@@ -912,8 +912,8 @@ def test_just_deactivated_by_the_tray_click_counts_as_in_front(window):
 @pytest.fixture
 def quitting(window, monkeypatch):
     """Quit with a running agent: the process (pid 4242) exits when ``exited`` is set."""
-    from tgzr.edge.desktop import closing as closing_module
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import closing as closing_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     exited = threading.Event()
     quits: list[bool] = []
@@ -965,7 +965,7 @@ def test_ctrl_c_kills_the_clients_and_a_second_one_quits_at_once(quitting):
 
 
 def test_quit_without_a_running_agent_quits_at_once(window, monkeypatch):
-    from tgzr.edge.desktop import window as window_module
+    from tgzr.edge.desktop_qt import window as window_module
 
     quits: list[bool] = []
     monkeypatch.setattr(window_module, "agent_pid", lambda home: None)
@@ -978,7 +978,7 @@ def test_quit_without_a_running_agent_quits_at_once(window, monkeypatch):
 def test_a_ctrl_c_wakes_the_event_loop(window):
     import signal
 
-    from tgzr.edge.desktop.closing import watch_interrupts
+    from tgzr.edge.desktop_qt.closing import watch_interrupts
 
     _w, _agent, app = window
     seen: list[bool] = []

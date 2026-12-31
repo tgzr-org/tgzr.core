@@ -1,4 +1,4 @@
-"""The ``tgzr`` command (desktop.md "Command line").
+"""The ``tgzr`` command (desktop.md "Command line"), the same for every desktop window.
 
 ::
 
@@ -8,7 +8,8 @@
     tgzr agent|signin|signout|run|python|envs|approve|managed-by ...   # handed to tgzr.edge.agent.cli
     tgzr self update                        # PyApp's self-update
 
-Logic only: the Qt window lives in :mod:`.window` and is imported when needed.
+Logic only: each window package (``tgzr.edge.desktop_qt``, ``tgzr.edge.desktop_rust``) calls
+:func:`main` with its own :class:`DesktopWindow`, whose ``run`` imports the window when needed.
 """
 
 from __future__ import annotations
@@ -29,13 +30,30 @@ from tgzr.edge.home_manager.home import read_json, write_json
 
 from .deeplink import DeepLink, DeepLinkError, parse_link
 
-__all__ = ["AGENT_COMMANDS", "DesktopOptions", "UsageError", "main", "parse_options", "split_home", "with_path"]
+__all__ = [
+    "AGENT_COMMANDS",
+    "DesktopOptions",
+    "DesktopWindow",
+    "UsageError",
+    "main",
+    "parse_options",
+    "split_home",
+    "with_path",
+]
 
 AGENT_COMMANDS = frozenset({"agent", "signin", "signout", "envs", "approve", "managed-by", "reactors"})
 
 
 class UsageError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class DesktopWindow:
+    """One of the desktop windows, given to :func:`main` by its package."""
+
+    package: str  # what ``python -m`` starts: "tgzr.edge.desktop_qt"
+    run: Callable[..., int]  # run(opts, client, directory_error="") -> exit code
 
 
 @dataclass
@@ -309,7 +327,7 @@ def run_web(opts: DesktopOptions, client: Any, open_url: Callable[[str], Any] = 
     return 0
 
 
-def run(opts: DesktopOptions) -> int:
+def run(opts: DesktopOptions, window: DesktopWindow) -> int:
     from tgzr.edge.agent import AgentError
     from tgzr.edge.agent import cli as agent_cli
     from tgzr.edge.home_manager import Home
@@ -345,12 +363,10 @@ def run(opts: DesktopOptions) -> int:
         needed = isinstance(e, AgentError) and e.code == "membership_required"
         print(f"tgzr: {invitation_needed('this org', e) if needed else e}", file=sys.stderr)
         return 1
-    from .window import run_window
-
-    return run_window(opts, client, directory_error=directory_error)
+    return window.run(opts, client, directory_error=directory_error)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, *, window: DesktopWindow) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     try:
         home, rest = split_home(argv)
@@ -367,4 +383,4 @@ def main(argv: Sequence[str] | None = None) -> int:
     except UsageError as e:
         print(f"tgzr: {e}", file=sys.stderr)
         return 2
-    return run(opts)
+    return run(opts, window)

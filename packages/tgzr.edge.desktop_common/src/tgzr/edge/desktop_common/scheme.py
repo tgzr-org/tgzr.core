@@ -1,7 +1,7 @@
 """Registering the ``tgzr://`` scheme with the OS (desktop.md: the installer does it).
 
-``python -m tgzr.edge.desktop.scheme`` prints the registration for this OS;
-``--register`` writes it for the current user only (Windows: ``HKCU\\Software\\Classes\\tgzr``;
+``python -m tgzr.edge.desktop_common.scheme <window package>`` prints the registration for this OS;
+``--register`` before the package writes it for the current user only (Windows: ``HKCU\\Software\\Classes\\tgzr``;
 Linux: a ``tgzr-url.desktop`` file and ``xdg-mime``).
 """
 
@@ -15,12 +15,13 @@ from pathlib import Path
 __all__ = ["command", "linux_desktop_entry", "register", "windows_entries"]
 
 
-def command() -> list[str]:
-    """How the OS should start ``tgzr <link>``: the PyApp executable when there is one."""
+def command(package: str) -> list[str]:
+    """How the OS should start ``tgzr <link>``: the PyApp executable when there is one, else
+    ``package`` (``tgzr.edge.desktop_qt``) with this Python."""
     exe = os.environ.get("PYAPP")
     if exe and exe != "1":
         return [exe]
-    return [sys.executable, "-m", "tgzr.edge.desktop"]
+    return [sys.executable, "-m", package]
 
 
 def windows_entries(cmd: list[str]) -> dict[str, str]:
@@ -39,8 +40,8 @@ def linux_desktop_entry(cmd: list[str]) -> str:
     )
 
 
-def register() -> str:
-    cmd = command()
+def register(package: str) -> str:
+    cmd = command(package)
     if sys.platform == "win32":
         import winreg
 
@@ -59,10 +60,15 @@ def register() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv == ["--register"]:
-        print(register())
+    write = argv[:1] == ["--register"]
+    packages = argv[1:] if write else argv
+    if len(packages) != 1:
+        print("usage: python -m tgzr.edge.desktop_common.scheme [--register] <window package>", file=sys.stderr)
+        return 2
+    if write:
+        print(register(packages[0]))
         return 0
-    cmd = command()
+    cmd = command(packages[0])
     if sys.platform == "win32":
         for key, value in windows_entries(cmd).items():
             print(f"HKCU\\{key} = {value}")
