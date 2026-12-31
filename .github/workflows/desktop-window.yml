@@ -25,7 +25,7 @@ jobs:
     env: {GH_TOKEN: "${{ github.token }}"}
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1 python3-gi xvfb libxtst6 >/dev/null; dpkg -l libwebkit2gtk-4.1-0 | tail -1; strings -a /usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0 | grep -m3 "GCC: "
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-0 gir1.2-webkit2-4.1 python3-gi xvfb libxtst6 >/dev/null; dpkg -l libwebkit2gtk-4.1-0 | tail -1; strings -a /usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0 | grep -m3 "^GCC"
       - run: gh run download 53023701087 -n tgzr-desktop-window-linux -D prog && chmod +x prog/*
       - run: |
           x() { echo "=== $1"; shift; timeout 45 xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "$@" > o.txt 2>&1; echo "code $?"; grep -vE "dbus|WARNING|^$|onstraint|capture" o.txt; true; }
