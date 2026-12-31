@@ -66,6 +66,8 @@ jobs:
         run: |
           run=(uv run --no-sync python -m pytest -v -s --tb=long -o addopts=--import-mode=importlib packages/tgzr.edge.desktop_common/tests packages/tgzr.edge.desktop_rust/tests)
           if [ "${{ matrix.system }}" = linux ]; then  # TEMPORARY: where it stops
-            printf '#!/bin/sh\nexec gdb -q -batch -ex run -ex "bt 40" --args %s\n' "$TGZR_DESKTOP_WINDOW" > /tmp/debugged; chmod +x /tmp/debugged; export TGZR_DESKTOP_WINDOW=/tmp/debugged
+            printf '#!/bin/sh\nexec gdb -q -batch -ex "set logging file /tmp/bt" -ex "set logging redirect on" -ex "set logging on" -ex run -ex "bt 45" -ex "info threads" --args %s\n' "$TGZR_DESKTOP_WINDOW" > /tmp/debugged; chmod +x /tmp/debugged; export TGZR_DESKTOP_WINDOW=/tmp/debugged
+            xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "${run[@]}" -k "refused_to_org or click" || true
+            grep -vE "^\\[(New|Thread|Detach)" /tmp/bt | cut -c1-400; exit 1
           fi
           if [ "${{ matrix.system }}" = linux ]; then xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "${run[@]}"; else "${run[@]}"; fi
