@@ -36,6 +36,7 @@ members = ["packages/*"]
 "tgzr.edge.bootstrap" = {workspace = true}
 "tgzr.edge.desktop_common" = {workspace = true}
 "tgzr.edge.desktop_qt" = {workspace = true}
+"tgzr.edge.desktop_rust" = {workspace = true}
 "tgzr.edge.home_manager" = {workspace = true}
 "tgzr.edge.naming.typed" = {workspace = true}
 "tgzr.edge.native_apps.blender" = {workspace = true}

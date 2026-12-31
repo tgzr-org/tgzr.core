@@ -1,0 +1,62 @@
+# The Rust window (packages/tgzr.edge.desktop_rust/rust): built and tested on Windows and Linux.
+# Its programs are kept as artifacts: tools/release.py puts them in the package's wheels.
+#
+# Linux is built on Ubuntu 22.04, so the program runs on glibc 2.35 and newer (older systems have
+# no WebKitGTK 4.1 anyway: the Qt window is for them).
+name: desktop window
+
+on:
+  push:
+    branches: [main, tauri-desktop]
+    paths:
+      - packages/tgzr.edge.desktop_rust/**
+      - packages/tgzr.edge.desktop_common/**
+      - .github/workflows/desktop-window.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: windows, runner: windows-latest, program: tgzr-desktop-window.exe }
+          - { system: linux, runner: ubuntu-22.04, program: tgzr-desktop-window }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SETUPTOOLS_SCM_PRETEND_VERSION: "0.0.0"  # the version does not matter here
+      TGZR_DESKTOP_WINDOW: ${{ github.workspace }}/packages/tgzr.edge.desktop_rust/rust/target/release/${{ matrix.program }}
+      TGZR_TEST_INPUT: "1"  # the tests may use this machine's mouse, keys and clipboard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: the libraries of the window
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb libxtst6
+      - name: build the program
+        working-directory: packages/tgzr.edge.desktop_rust/rust
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tgzr-desktop-window-${{ matrix.system }}
+          path: ${{ env.TGZR_DESKTOP_WINDOW }}
+          if-no-files-found: error
+      - name: the Python side and its tests
+        run: |
+          python -m pip install uv
+          uv venv
+          uv pip install pytest -e packages/tgzr.edge.desktop_common -e packages/tgzr.edge.desktop_rust
+      - name: test
+        run: |
+          run=(uv run --no-sync python -m pytest -v --tb=long -o addopts=--import-mode=importlib packages/tgzr.edge.desktop_common/tests packages/tgzr.edge.desktop_rust/tests)
+          if [ "${{ matrix.system }}" = linux ]; then xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "${run[@]}"; else "${run[@]}"; fi

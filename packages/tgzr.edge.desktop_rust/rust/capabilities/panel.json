@@ -1,0 +1,7 @@
+{
+  "identifier": "panel",
+  "description": "TGZR's own pages (rail, Manage, dialogs), shipped in the program. The org pages match no capability.",
+  "local": true,
+  "webviews": ["panel-*"],
+  "permissions": ["allow-panel"]
+}

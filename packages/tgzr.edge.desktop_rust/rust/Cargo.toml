@@ -1,0 +1,46 @@
+[package]
+name = "tgzr-desktop-window"
+version = "0.0.0"  # the Python package's version is the one that counts
+description = "The TGZR desktop's window: shows what tgzr.edge.desktop_rust tells it to"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "tgzr-desktop-window"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+# Exact: "unstable" (several web views in one window) may change in any version. Update it on
+# purpose, with the isolation tests (tests/test_window_program.py).
+# linux-ksni: tray clicks on Linux, and no libappindicator to install.
+tauri = { version = "=2.13.1", features = ["unstable", "tray-icon", "linux-ksni", "image-png"] }
+serde_json = "1"
+open = "5"
+url = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The versions Tauri uses.
+gtk = "0.19"
+webkit2gtk = "3.1"
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false }
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+panic = "abort"

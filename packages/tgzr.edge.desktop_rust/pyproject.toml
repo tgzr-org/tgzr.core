@@ -1,0 +1,45 @@
+[project]
+name = "tgzr.edge.desktop_rust"
+dynamic = ["version"]
+description = "The TGZR desktop with a small Rust window on the system's web engine: the tgzr-rust command"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+dependencies = [
+    "tgzr.edge.desktop_common",
+    "tgzr.edge.home_manager",
+]
+
+[project.urls]
+Homepage = "https://github.com/tgzr-org/tgzr.core/blob/main/packages/tgzr.edge.desktop_rust/README.md"
+Repository = "https://github.com/tgzr-org/tgzr.core.git"
+Issues = "https://github.com/tgzr-org/tgzr.core/issues"
+
+[project.scripts]
+tgzr-rust = "tgzr.edge.desktop_rust:main"
+
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Rebuild this package's metadata (its hatch-vcs version) after a commit or a tag.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
+
+[tool.hatch.version]
+# The version comes from the repository's git tag (V3-D3); tools/release.py overrides it.
+source = "vcs"
+raw-options = {root = "../.."}
+fallback-version = "0.0.0.dev0"  # no git version: the lowest, never above a release
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/tgzr/edge/desktop_rust/_version.py"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["src/tgzr/edge/desktop_rust/bin"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tgzr"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+# hatch_build.py: puts the window's program in the wheel, one wheel per system.
