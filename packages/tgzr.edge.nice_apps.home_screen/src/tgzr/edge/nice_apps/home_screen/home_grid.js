@@ -36,7 +36,7 @@ export default {
     this.$el.addEventListener("dragstart", this.onDragStart);
     window.addEventListener("resize", this.onFit);
     // The header or a drawer can be shown or hidden without a resize: check the area's top regularly.
-    this.fitTimer = setInterval(this.onFit, 300);
+    this.fitTimer = setInterval(() => this.fitIfMoved(), 300);
     this.fit();
     window.addEventListener("pointermove", this.onMove);
     window.addEventListener("pointerup", this.onUp);
@@ -76,6 +76,16 @@ export default {
         height = Math.max(0, height - overflow);
         el.style.height = `${height}px`;
       }
+      this.fitted = this.fitInputs();
+    },
+    // Regular check: only reads. Writing the height lays out the whole page again, and doing that
+    // several times a second fills the memory (gigabytes in a day), so fit() runs on a change only.
+    fitIfMoved() {
+      if (this.$el?.isConnected && this.fitInputs() !== this.fitted) this.fit();
+    },
+    fitInputs() {
+      const top = this.$el.getBoundingClientRect().top + window.scrollY;
+      return `${top} ${window.innerHeight} ${document.documentElement.scrollHeight}`;
     },
     noSwipe(el) {
       if (el.closest(NO_SWIPE)) return true;

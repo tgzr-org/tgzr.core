@@ -7,8 +7,8 @@ loaded too, for its widgets and as an app to open.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
-import re
 from importlib.metadata import EntryPoint, entry_points
 
 import pytest
@@ -123,9 +123,8 @@ async def test_the_clock_shows_the_seconds_and_the_date_unless_turned_off(user: 
     doc, p = model.place(doc, "s1", "widget:home_screen:clock", 0, 0, (2, 1))
     home_screens.save(doc)
     await user.open("/apps/home_screen")
-    [label] = user.find(marker="home-clock").elements
-    assert re.fullmatch(r"\d\d:\d\d:\d\d", label.text)
-    await user.should_see(marker="home-clock-date")
+    [face] = user.find(marker="home-clock").elements
+    assert (face.props["seconds"], face.props["date"]) == (True, True)
     page().set_editing(True)
     await user.should_see(marker="home-toolbar")
     user.find(marker=f"home-edit-{p.id}").click()
@@ -135,9 +134,21 @@ async def test_the_clock_shows_the_seconds_and_the_date_unless_turned_off(user: 
     user.find(marker="home-edit-save").click()
     await user.should_not_see(marker="home-edit-save")
     assert saved().find(p.id)[1].options == {"seconds": False, "date": False}
-    [label] = user.find(marker="home-clock").elements
-    assert re.fullmatch(r"\d\d:\d\d", label.text)
-    await user.should_not_see(marker="home-clock-date")
+    [face] = user.find(marker="home-clock").elements
+    assert (face.props["seconds"], face.props["date"]) == (False, False)
+
+
+async def test_an_open_home_screen_sends_the_browser_nothing(user: User, manager, monkeypatch):
+    """Any update makes the browser build the whole page again: one per second fills its memory."""
+    home_screens.save(HomeScreens(show_welcome=False))
+    await user.open("/apps/home_screen")
+    await user.should_see(marker="home-clock")
+    await asyncio.sleep(1.5)  # what the page still draws once
+    sent: list[str] = []
+    outbox = user.client.outbox
+    monkeypatch.setattr(outbox, "enqueue_update", lambda element: sent.append(repr(element)[:80]))
+    await asyncio.sleep(2.5)
+    assert sent == []
 
 
 @pytest.fixture

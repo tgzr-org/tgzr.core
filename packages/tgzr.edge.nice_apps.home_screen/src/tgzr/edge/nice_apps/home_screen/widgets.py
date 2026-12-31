@@ -5,7 +5,6 @@ context (client API 3): the picked entity with quick actions."""
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 
 from nicegui import ui
@@ -76,40 +75,32 @@ def clock(options: ClockOptions) -> None:
         clock_face(options)
 
 
+class ClockFace(ui.element, component="clock.js"):
+    """The time and the date. It ticks in the browser: the server sends nothing."""
+
+    def __init__(self, options: ClockOptions, time_style: str, date_style: str) -> None:
+        super().__init__()
+        self._props["seconds"] = options.seconds
+        self._props["date"] = options.date
+        self._props["time_style"] = time_style
+        self._props["date_style"] = date_style
+
+
 def clock_face(options: ClockOptions) -> None:
     """Fits its text to the tile: the root is a CSS size container and the font
     size is in container units, so the browser resizes it with no round trip
     (the min-height keeps it visible where the parent gives no height)."""
-    root = ui.element("div").classes("w-full h-full min-h-[2.5rem] flex flex-col items-center justify-center")
-    root.style("container-type: size;")
     width = 20 if options.seconds else 30  # cqw: HH:MM:SS is wider than HH:MM
     height = 45 if options.date else 70
-    with root:
-        time = (
-            ui.label()
-            .style(
-                f"font-size: max(min({width}cqw, {height}cqh), min({width}cqw, 1.5rem)); line-height: 1; "
-                "white-space: nowrap; font-variant-numeric: tabular-nums;"
-            )
-            .mark("home-clock")
-        )
-        day = (
-            ui.label()
-            .style(
-                "font-size: max(min(9cqw, 20cqh), min(9cqw, .75rem)); line-height: 1.2; "
-                "white-space: nowrap; opacity: .7;"
-            )
-            .mark("home-clock-date")
-        )
-        day.set_visibility(options.date)
-
-    def tick() -> None:
-        now = datetime.now()
-        time.set_text(now.strftime("%H:%M:%S" if options.seconds else "%H:%M"))
-        day.set_text(now.strftime("%a %d %b"))
-
-    tick()
-    ui.timer(1.0, tick)
+    face = ClockFace(
+        options,
+        time_style=f"font-size: max(min({width}cqw, {height}cqh), min({width}cqw, 1.5rem)); line-height: 1; "
+        "white-space: nowrap; font-variant-numeric: tabular-nums;",
+        date_style="font-size: max(min(9cqw, 20cqh), min(9cqw, .75rem)); line-height: 1.2; "
+        "white-space: nowrap; opacity: .7;",
+    )
+    face.classes("w-full h-full min-h-[2.5rem] flex flex-col items-center justify-center")
+    face.style("container-type: size;").mark("home-clock")
 
 
 @app.widget(
