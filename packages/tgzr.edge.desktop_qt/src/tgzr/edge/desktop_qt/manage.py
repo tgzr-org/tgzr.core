@@ -24,31 +24,27 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from tgzr.edge.desktop_common.manage import (
+    RELOAD_NOTE,
+    agent_title,
+    client_cells,
+    environment_cells,
+    policy_note,
+    size_text,
+)
 from tgzr.edge.home_manager import normalize_url
 
 if TYPE_CHECKING:
     from .window import MainWindow
 
-__all__ = ["ManageView", "size_text"]
-
-
-def size_text(n: float) -> str:
-    for unit in ("B", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
-            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024
-    return str(n)
-
-
-RELOAD_NOTE = "reload mode: org clients restart when their code changes"
+__all__ = ["RELOAD_NOTE", "ManageView", "manage_title", "size_text"]
 
 
 def manage_title(agent_version: str | None, reload: bool = False) -> str:
     """The view's title, with the version of the agent it talks to: a desktop can
     attach to an agent another TGZR (or a checkout) started; and ``--reload``."""
-    version = f"agent {agent_version}" if agent_version else "agent version unknown"
     note = f" <span style='font-weight:normal; color:#e0a030'>— {RELOAD_NOTE}</span>" if reload else ""
-    return f"<h2>Manage <span style='font-weight:normal; opacity:0.6'>— {version}</span>{note}</h2>"
+    return f"<h2>Manage <span style='font-weight:normal; opacity:0.6'>— {agent_title(agent_version)}</span>{note}</h2>"
 
 
 class ManageView(QWidget):
@@ -174,16 +170,8 @@ class ManageView(QWidget):
     def _fill_envs(self, rows: list[dict[str, Any]]) -> None:
         self.envs.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            flags = ", ".join(f for f in ("pinned", "ui") if r.get(f))
-            values = [
-                r["hash"][:16],
-                r.get("status"),
-                size_text(int(r.get("size") or 0)),
-                r.get("last_used_at"),
-                flags,
-            ]
-            for j, v in enumerate(values):
-                item = QTableWidgetItem(str(v or ""))
+            for j, v in enumerate(environment_cells(r)):
+                item = QTableWidgetItem(v)
                 item.setData(256, r["hash"])
                 self.envs.setItem(i, j, item)
 
@@ -232,17 +220,7 @@ class ManageView(QWidget):
             self.managing.addItem(f"{org.name}  —  {org.url}", org.url)
         index = self.managing.findData(managed_by) if managed_by else 0
         self.managing.setCurrentIndex(max(index, 0))
-        if managed_by:
-            note = f"Managed by {p.get('org_name') or managed_by}."
-            if not p.get("recorded"):
-                note += " (the only org on this computer)"
-            if p.get("error"):
-                note += f" Its policy cannot be read: {p['error']}"
-        elif p.get("recorded"):
-            note = "Unmanaged: you approve each index yourself."
-        else:
-            note = "Unmanaged: this computer has several orgs and none was chosen. Choose one, or approve indexes."
-        self.policy_note.setText(note)
+        self.policy_note.setText(policy_note(p))
         accepted = p.get("accepted") or {}
         self.accepted.setRowCount(len(accepted))
         for i, (name, url) in enumerate(sorted(accepted.items())):
@@ -313,17 +291,8 @@ class ManageView(QWidget):
     def on_clients(self, rows: list[dict[str, Any]]) -> None:
         self.clients_table.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            mem = f"{r['memory_mb']:.0f} MB" if r.get("memory_mb") else ""
-            values = [
-                r.get("name"),
-                r.get("state"),
-                mem,
-                r.get("badge"),
-                (r.get("lock_hash") or "")[:12],
-                r.get("message"),
-            ]
-            for j, v in enumerate(values):
-                self.clients_table.setItem(i, j, QTableWidgetItem("" if v is None else str(v)))
+            for j, v in enumerate(client_cells(r)):
+                self.clients_table.setItem(i, j, QTableWidgetItem(v))
 
     def refresh(self) -> None:
         self.orgs.clear()

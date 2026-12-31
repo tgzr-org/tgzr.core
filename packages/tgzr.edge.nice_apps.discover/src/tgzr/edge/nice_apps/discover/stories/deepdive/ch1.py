@@ -80,7 +80,7 @@ def desktop_map(s: SlideContext) -> None:
             h,
             icon="spark",
             sub="tgzr.edge.bootstrap",
-            info="First run: installs tgzr.edge.desktop at the executable's version with uv, behind a "
+            info="First run: installs the desktop's window at the executable's version with uv, behind a "
             "splash. Later runs: starts the desktop at once, in the same process.",
         ),
         Node(
@@ -91,8 +91,8 @@ def desktop_map(s: SlideContext) -> None:
             w,
             h,
             icon="window",
-            sub="tgzr.edge.desktop",
-            info="PySide6 and Qt WebEngine: the org rail, the Manage view, one web view and one web "
+            sub="tgzr.edge.desktop_qt or _rust",
+            info="With a Qt or a Rust window: the org rail, the Manage view, one web view and one web "
             "profile per open org.",
         ),
         Node(
@@ -193,13 +193,13 @@ The desktop side in four layers, one per step.
 
 1. **What the member runs.** The `tgzr` executable is a PyApp binary with Python embedded. On
    the first run it installs the launcher (`tgzr.edge.bootstrap`), which installs the desktop
-   (`tgzr.edge.desktop`) at the executable's own version, then starts it.
+   (`tgzr.edge.desktop_qt` or `tgzr.edge.desktop_rust`) at the executable's own version, then starts it.
 2. **What runs underneath.** The desktop talks to the **local agent** (`tgzr.edge.agent`) over
    its local HTTP API. The agent keeps its state and the Python environments in the **home
    folder**, and the refresh tokens in the **OS keyring**.
 3. **The orgs.** The agent spawns **one client process per org** (`tgzr.edge.nice_client`), each
    in the UI environment its org decided (a lock hash, V3-D22). The window shows each one in a
-   Qt web view of its own (V3-D21).
+   web view of its own (V3-D21, V3-D96).
 4. **Signing in.** The agent signs the member in at each org's identity provider, with OIDC and
    PKCE, and hands short-lived access tokens to every process that needs them.
 
@@ -216,7 +216,7 @@ def executable(s: SlideContext) -> None:
         "The tgzr executable",
         subtitle="One file to download; Python is inside",
         used=[
-            "Download `tgzr-<version>-<system>-<machine>` and run it",
+            "Download `tgzr-qt-...` or `tgzr-rust-...` and run it",
             "First run: a splash while the desktop installs",
             "Next runs: the desktop opens at once",
             "Commands print to the console: `tgzr signin`, `tgzr envs`...",
@@ -226,7 +226,7 @@ def executable(s: SlideContext) -> None:
         built=[
             "A PyApp executable with Python embedded",
             "It installs only `tgzr.edge.bootstrap`: standard library and uv",
-            "The launcher installs `tgzr.edge.desktop==<its version>`",
+            "The launcher installs its window at its own version",
             "A Tk splash in its own process, closed when the window shows",
             "Two first starts at once install once (an install lock)",
         ],
@@ -235,14 +235,14 @@ def executable(s: SlideContext) -> None:
             "The index: `--index-url` at build, else `TGZR_INDEX_URL`",
             "`TGZR_NO_SPLASH=1`: the install's progress on the console",
             "A failed install shows uv's error and `tgzr-install.log`",
-            "Installed, `tgzr` is `python -m tgzr.edge.desktop`",
+            "`tgzr self update`: the newest version, same window",
         ],
     )
 
 
 EXECUTABLE_NOTES = """
-**How it is used.** A member downloads one file, named `tgzr-<version>-<system>-<machine>`
-(`.exe` on Windows), and runs it. The first run shows a splash (the TGZR logo, a spinner and the
+**How it is used.** A member downloads one file, `tgzr-qt-<version>-<system>-<machine>` or
+`tgzr-rust-<version>-...` (`.exe` on Windows), and runs it: the same desktop with a Qt or a Rust window. The first run shows a splash (the TGZR logo, a spinner and the
 installer's current step) while the desktop installs; later runs open the desktop at once.
 A new home, started without `--org`, opens the default org of the TGZR org directory
 (`directory.public.tgzr.net`), read once; if the directory cannot be read, a dialog says so over
@@ -253,13 +253,14 @@ console instead.
 **How it is built.** The executable is built with **PyApp** (`packaging/pyapp/build.py`) with
 Python embedded (`PYAPP_DISTRIBUTION_EMBED`), so nothing is downloaded before the splash can
 show. PyApp installs only the launcher, `tgzr.edge.bootstrap`, which needs the standard library
-and uv. The launcher then installs `tgzr.edge.desktop` **at its own version** with uv, from the
+and uv. The launcher then installs the window (`tgzr.edge.desktop_qt` or `tgzr.edge.desktop_rust`)
+**at its own version** with uv, from the
 package index baked in at build time (`--index-url`, `--find-links`), else `TGZR_INDEX_URL`, else
 the tgzr beta index. The splash is a small Tk process fed by the launcher; it stays until the
 desktop's window is shown. Two first starts at the same time install once: the second waits for
 the first's install lock.
 
-**For developers.** Once installed, `tgzr` behaves exactly as `python -m tgzr.edge.desktop`.
+**For developers.** Once installed, `tgzr` behaves exactly as `python -m` with its window's package.
 `TGZR_NO_SPLASH=1` sends the install's progress to the console; a failed install shows uv's error
 and the log `<environment>/tgzr-install.log`. Each version installs in its own PyApp folder.
 """
@@ -274,10 +275,10 @@ def updates(s: SlideContext) -> None:
         [
             (
                 "The executable, the desktop and the agent",
-                "a new version: download the new tgzr executable",
-                "The executable pins its launcher, the launcher installs the desktop at the same version, "
-                "and the desktop depends on the agent. `tgzr self update` only reinstalls the pinned "
-                "requirements, so it does not reach a newer version: download the new executable.",
+                "`tgzr self update`",
+                "The executable installs its launcher, the launcher installs the desktop at the same version, "
+                "and the desktop depends on the agent. `tgzr self update` installs the newest of all three, "
+                "with the same window, once TGZR is closed.",
             ),
             (
                 "Each org's client",
@@ -305,10 +306,11 @@ UPDATES_NOTES = """
 Three things change on a member's computer, each in its own way.
 
 **The executable, the desktop and the agent** share one version: the executable pins its launcher,
-the launcher installs `tgzr.edge.desktop` at that version, and the desktop depends on
-`tgzr.edge.agent` and `tgzr.edge.home_manager`. PyApp's `tgzr self update` reinstalls the
-executable's pinned requirements, so today it never reaches a newer version: a new version means
-**downloading the new executable**. Each version installs in its own folder.
+the launcher installs its window (`tgzr.edge.desktop_qt` or `tgzr.edge.desktop_rust`) at that
+version, and the desktop depends on `tgzr.edge.agent` and `tgzr.edge.home_manager`. **`tgzr self
+update`** installs the newest version in the executable's folder, with the same window; it refuses
+while TGZR runs. Executables made before it was repaired only reinstall their own version: download
+a new one once.
 
 **Each org's client** runs in the UI environment its org decided: the org answers
 `edge_requirements` with a **lock** (V3-D22), and the agent builds environments by lock hash
@@ -398,7 +400,7 @@ def desktop_window(s: SlideContext) -> None:
             "`tgzr://` links open an org, a page or a context",
         ],
         built=[
-            "`tgzr.edge.desktop`: PySide6 and Qt WebEngine (V3-D21)",
+            "Two windows: Qt (V3-D21), or Rust on the system's engine (V3-D96)",
             "One web view per open org, one web profile per org",
             "Cookies and storage are isolated per org",
             "A view loads only its client; other links go to the browser",
@@ -424,16 +426,18 @@ Environments, Publishers, Agent, and Settings (warm clients, idle time, memory).
 hidden (remembered). Closing the window only hides TGZR in the tray; the tray's **Quit** stops
 the desktop and the agent, which stops every org client.
 
-**How it is built.** `tgzr.edge.desktop` is a PySide6 application with **Qt WebEngine** (V3-D21,
-it replaced pywebview): one `QWebEngineView` per open org and one `QWebEngineProfile` per org,
+**How it is built.** There are two windows for the same desktop. `tgzr.edge.desktop_qt` is a
+PySide6 application with **Qt WebEngine** (V3-D21). `tgzr.edge.desktop_rust` is a small Rust program
+(Tauri) on the web engine the system has: WebView2 on Windows, WebKitGTK on Linux (V3-D96). What
+they share is in `tgzr.edge.desktop_common`. Both have one web view and one profile folder per org,
 so cookies and storage never mix between orgs. A view only loads its own client's origin; any
 other link opens in the system browser. One desktop runs per home: a second `tgzr`, or a clicked
 `tgzr://` link, hands over to the running one through the agent (`POST /desktop/open`) and exits.
 
 **For developers.** `tgzr://<host>` shows an org, `tgzr://<host>/<app>/<page>` a page,
 `tgzr://<host>/context/<entity id>` sets the context;
-`?window=new` opens any of them in its own window. `python -m tgzr.edge.desktop.scheme
---register` registers the scheme for the current user.
+`?window=new` opens any of them in its own window. `python -m
+tgzr.edge.desktop_common.scheme --register <window package>` registers the scheme for the current user.
 """
 
 # -- 7. one client per org --------------------------------------------------------------------

@@ -912,7 +912,7 @@ def test_just_deactivated_by_the_tray_click_counts_as_in_front(window):
 @pytest.fixture
 def quitting(window, monkeypatch):
     """Quit with a running agent: the process (pid 4242) exits when ``exited`` is set."""
-    from tgzr.edge.desktop_qt import closing as closing_module
+    from tgzr.edge.desktop_common import closing as closing_module
     from tgzr.edge.desktop_qt import window as window_module
 
     exited = threading.Event()

@@ -186,8 +186,9 @@ In the repository:
 ```sh
 uv run python tools/release.py check     # the workspace is consistent (exit 1 on a problem)
 uv run python tools/release.py fix       # rewrite the root sources and strip sibling versions
-uv run python tools/release.py build --version X.Y.Z             # dry run: nothing uploaded
-uv run python tools/release.py build --version X.Y.Z --publish   # upload with uv publish
+uv run python tools/release.py build --version X.Y.Z --window-programs DIR             # dry run: nothing uploaded
+uv run python tools/release.py build --version X.Y.Z --window-programs DIR --publish   # upload with uv publish
+uv run python tools/release.py build --version X.Y.Z --no-window-programs              # trial build only
 ```
 
 `check` verifies the root sources, that siblings carry no version, and each
@@ -198,7 +199,8 @@ member's hatch-vcs settings, `version-file`, `cache-keys` and
    itself, for a throwaway checkout) and pins every sibling to
    `==X.Y.Z` there, so the working tree is never changed;
 3. builds every wheel and sdist with `uv build --all-packages --no-sources`,
-   with `SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z`, into `dist/` (`--out`);
+   with `SETUPTOOLS_SCM_PRETEND_VERSION=X.Y.Z`, into `dist/` (`--out`), then
+   `tgzr.edge.desktop_rust` once per system with its window's program from `DIR`;
 4. checks every wheel's `METADATA`: version `X.Y.Z`, every sibling pinned
    `==X.Y.Z`, no path or workspace references, a wheel for every member;
 5. uploads to the tgzr index (`--index`, by default
@@ -230,7 +232,10 @@ uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]  # ini
 **How a platform release is made** (by hand, not by CI):
 1. `git tag -a v<version>` on the release commit (versions follow the index:
    `0.4xx`, for example `0.400`).
-2. `uv run python tools/release.py build --version <version> --out <dir>`.
+2. Take the Rust window's programs from the `desktop window` workflow's run on
+   the last commit that changed `packages/tgzr.edge.desktop_rust/rust`
+   (`gh run download <run> --dir <programs>`; it must have passed), then
+   `uv run python tools/release.py build --version <version> --window-programs <programs> --out <dir>`.
 3. Upload the wheels with twine to `https://pi.public.tgzr.net/tgzr/beta/`
    (https; the password from the owner's token file through `TWINE_PASSWORD`,
    never on the command line).
@@ -239,7 +244,7 @@ uv run tgzr.tools.devops image smoke [--image NAME] [--module-from-index]  # ini
    to 3.14) is downloaded from PyPI and uploaded to
    `https://pi.public.tgzr.net/pypi/allowed/`.
 5. Push the tag, then publish a GitHub release on it: the `executables`
-   workflow builds the Linux and Windows `tgzr` executables and attaches them,
+   workflow builds the Linux and Windows `tgzr` executables, one per window, and attaches them,
    and the `image` workflow pushes `ghcr.io/tgzr-org/tgzr-org:<version>` and
    `:latest` (`image build --version <version> --latest --push` does the same here).
 

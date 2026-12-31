@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license-files = ["LICENSE"]
 dependencies = [
-    "uv>=0.9",  # installs tgzr.edge.desktop into the executable's environment
+    "uv>=0.9",  # installs the desktop into the executable's environment
 ]
 
 [project.urls]

@@ -12,7 +12,7 @@ description: The tgzr ecosystem's vocabulary, architecture and package map. Use 
   store** (`tgzr.orgs.eventstore`). Features come from **modules** installed
   by the org's operator.
 - **Edge side** (desktop): each member has a **home** folder. The **TGZR
-  desktop** (`tgzr`, `tgzr.edge.desktop`) is one window with an **org rail**;
+  desktop** (`tgzr`, with a Qt or a Rust window) is one window with an **org rail**;
   the local **agent** (`tgzr.edge.agent`) holds the token broker and the
   environment store, and starts one **client** per org in that org's UI
   environment (a lock-hash environment, V3-D22). The client
@@ -59,7 +59,7 @@ credentials for services); typed calls come from each module's contract.
 | Term | Meaning |
 |---|---|
 | home | The member's tgzr folder (`--home-dir` > `TGZR_HOME` > `~/tgzr_home`). Only `tgzr.edge.home_manager` reads or writes its internal files. `orgs/<org>/{etc,apps,bin}` belong to plugins, `orgs/<org>/people/<person>/apps` to one person's. |
-| desktop | `tgzr` (`tgzr.edge.desktop`): one window, an org rail (one icon per org, attention badges), the Manage view; `--single`, `--headless`, `--web`, `--dev-repo`. Replaces V2's launcher. |
+| desktop | `tgzr`: `tgzr.edge.desktop_qt` (Qt WebEngine) or `tgzr.edge.desktop_rust` (the system's web engine), one executable each, the same home (`tgzr.edge.desktop_common`). One window, an org rail (one icon per org, attention badges), the Manage view; `--single`, `--headless`, `--web`, `--dev-repo`. Replaces V2's launcher. |
 | agent | `tgzr.edge.agent`: the local API, token broker (one refresh per org), environment store by lock hash, run in an entity's context, the org client manager (warm clients, badges). |
 | org (connection) | One org of the home. Listed on the rail; inside a client without a rail (`--single`, `--web`) by the Orgs Connections app (`tgzr.edge.nice_apps.orgs_connections`), on the agent's API. |
 | client | One org's UI process (`tgzr.edge.nice_client`), started by the agent in the org's UI environment and shown in the desktop. One per org; it does not know about other clients. |
@@ -84,7 +84,7 @@ credentials for services); typed calls come from each module's contract.
 | `tgzr.orgs.connect` | sign-in (PKCE for people, `ClientCredentials` for services), token storage, `OrgSession` (commands, queries, pages, events, SSE stream), a script's context (`script.current`) |
 | `tgzr.orgs.reactors.sdk` | helpers for reactors (the dependency of a reactor project) |
 | `tgzr.orgs.reactors.example` | the reference reactor, to copy |
-| `tgzr.edge.desktop`, `tgzr.edge.agent`, `tgzr.edge.home_manager` | the desktop window, the local agent, home management |
+| `tgzr.edge.desktop_qt`, `tgzr.edge.desktop_rust`, `tgzr.edge.desktop_common`, `tgzr.edge.agent`, `tgzr.edge.home_manager` | the desktop window, the local agent, home management |
 | `tgzr.edge.nice_client` | the org client, and the app API, client API 4 (`tgzr.edge.nice_client.apps`, `.plugins`, `.context`, `.host`, `.agent`) |
 | `tgzr.edge.nice_apps.example` | the reference NiceApp, to copy |
 | `tgzr.edge.nice_apps.example_motd`, `..._motd_emoji`, `..._motd_widget` | services between NiceApps (D65): the MOTD service (contract + default implementation), an implementation replacing it, and a widget using it |

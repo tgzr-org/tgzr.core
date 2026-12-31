@@ -11,44 +11,19 @@ instead: their apps' shutdown handlers do not run. Runs (``POST /spawn``) are le
 from __future__ import annotations
 
 import socket
-import sys
 import threading
 from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QObject, QSocketNotifier, Qt, Signal
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QVBoxLayout, QWidget
-from tgzr.edge.home_manager import pid_alive
+from tgzr.edge.desktop_common.closing import Closing, agent_pid, say, wait_exit
 
 __all__ = ["ClosingWindow", "InterruptWatch", "agent_pid", "say", "watch_interrupts"]
-
-_STATES = {"stopping": "closing…", "stopped": "closed"}
-
-
-def say(text: str) -> None:
-    """A line for the terminal the desktop was started from (none: nothing)."""
-    if sys.stderr is not None:
-        print(f"tgzr: {text}", file=sys.stderr, flush=True)
-
-
-def agent_pid(home: Any) -> int | None:
-    """The pid of this home's running agent, None when none runs."""
-    from tgzr.edge.agent.server import instance
-
-    found = instance(home)
-    return found.pid if found is not None else None
 
 
 class _Exited(QObject):
     exited = Signal()
-
-
-def wait_exit(pid: int, stop: threading.Event, interval: float = 0.1) -> bool:
-    """Wait until process ``pid`` has exited (True), or ``stop`` is set (False)."""
-    while pid_alive(pid):
-        if stop.wait(interval):
-            return False
-    return True
 
 
 class ClosingWindow(QWidget):
@@ -69,72 +44,46 @@ class ClosingWindow(QWidget):
         self.events = events
         self.pid = pid
         self.quit_app = quit_app
-        self.forced = False
-        self.states: dict[str, str] = {}  # org -> stopping | stopped
-        self.names: dict[str, str] = {}
         self._stop_wait = threading.Event()
         self.setWindowTitle("Closing TGZR")
         self.setMinimumWidth(380)
         layout = QVBoxLayout(self)
-        self.title = QLabel("Closing TGZR…")
+        self.closing = Closing(client, self.show_states, self.finish, forced=forced)
+        self.title = QLabel()
         self.title.setStyleSheet("font-weight: bold")
-        self.orgs = QLabel("Stopping the org clients…")
+        self.orgs = QLabel()
         self.orgs.setTextFormat(Qt.TextFormat.PlainText)
-        self.close_now = QPushButton("Close now")
-        self.close_now.setToolTip("Kill the org clients without letting them finish (unsaved changes may be lost)")
+        self.close_now = QPushButton()
         self.close_now.clicked.connect(self.force)
         layout.addWidget(self.title)
         layout.addWidget(self.orgs)
         layout.addWidget(self.close_now)
+        self.show_states()
         events.received.connect(self.on_event)
         self._exited = _Exited()
         self._exited.exited.connect(self.finish)
         threading.Thread(target=self._wait, args=(wait,), name="tgzr-wait-agent", daemon=True).start()
-        if forced:
-            self._mark_forced()
-            say("closing TGZR: killing the org clients (runs are left alone; Ctrl-C again: quit now)")
-        else:
-            say("closing TGZR: waiting for the org clients to stop (Ctrl-C kills them)")
 
     def _wait(self, wait: Callable[[int, threading.Event], bool]) -> None:
         if wait(self.pid, self._stop_wait):
             self._exited.exited.emit()
 
     def on_event(self, name: str, payload: dict[str, Any]) -> None:
-        if name != "closing":
-            return
-        for row in payload.get("orgs") or []:
-            org, state = str(row.get("org")), str(row.get("state"))
-            self.names[org] = str(row.get("name") or org)
-            if self.states.get(org) != state:
-                self.states[org] = state
-                say(f"{self.names[org]}: {_STATES.get(state, state)}")
-        self.show_states()
-        if payload.get("done"):
-            self.title.setText("Every org is closed: TGZR stops…")
-            say("every org is closed")
+        self.closing.on_event(name, payload)  # this widget's method: Qt then calls it in its thread
+
+    @property
+    def forced(self) -> bool:
+        return self.closing.forced
 
     def show_states(self) -> None:
-        lines = [f"{self.names[o]}: {_STATES.get(s, s)}" for o, s in self.states.items()]
-        self.orgs.setText("\n".join(lines) or "No org client was running.")
+        self.title.setText(self.closing.title)
+        self.orgs.setText("\n".join(self.closing.lines))
+        self.close_now.setText(self.closing.button)
+        self.close_now.setToolTip(self.closing.hint)
 
     def force(self) -> None:
-        """Close now, or a Ctrl-C: kill the org clients; once forced, quit without waiting."""
-        if self.forced:
-            say("quitting without waiting for the agent")
-            self.finish()
-            return
-        self._mark_forced()
-        say("killing the org clients (runs are left alone; Ctrl-C again: quit now)")
-        try:
-            self.client.shutdown(force=True)
-        except Exception as e:  # noqa: BLE001 - the agent is already gone: nothing to kill
-            say(f"the agent did not answer: {e}")
-
-    def _mark_forced(self) -> None:
-        self.forced = True
-        self.close_now.setText("Quit without waiting")
-        self.close_now.setToolTip("Quit the desktop now; the agent ends by itself")
+        """Close now, or a Ctrl-C (tgzr.edge.desktop_common.closing)."""
+        self.closing.force()
 
     def finish(self) -> None:
         self._stop_wait.set()

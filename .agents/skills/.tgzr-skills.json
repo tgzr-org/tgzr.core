@@ -55,13 +55,13 @@
     },
     "tgzr-overview": {
       "distribution": "tgzr.tools.devops",
-      "version": "0.401.5.dev2+g395836a00",
-      "digest": "d6e0602101e43d7859c915d2591e47b697d0b7bf20619bd7e9bf079586fe766d"
+      "version": "0.401.7.dev2+gf94145762.d20261231",
+      "digest": "972b29a07434d59b1a628354d8ae5e8ae664de836b1d702b1e7ddf0326b672d2"
     },
     "tgzr-packaging-release": {
       "distribution": "tgzr.tools.devops",
-      "version": "0.343.dev35+gefb091926",
-      "digest": "f91c60827496fe1c8e1b3c5d9263aa1aefb2b68122456d3965280de78abf227c"
+      "version": "0.401.7.dev2+gf94145762.d20261231",
+      "digest": "af3b72eddc082bfd8bd7779d3a8177a2b89238858091ee5cbc14b073f170b79b"
     },
     "tgzr-storage": {
       "distribution": "tgzr.libs.storage",
