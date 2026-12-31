@@ -3,6 +3,7 @@ try what a hostile org could try. Skipped where there is no program: TGZR_DESKTO
 
 from __future__ import annotations
 
+import ctypes
 import http.server
 import json
 import os
@@ -73,7 +74,8 @@ document.onclick = async () => {
   } else {
     document.onfullscreenchange = () => setTimeout(() => say(document.fullscreenElement ? 'full' : 'back', innerWidth), 700);
     await say('before', innerWidth);
-    document.documentElement.requestFullscreen();
+    try { await document.documentElement.requestFullscreen(); }
+    catch (e) { await say('no full screen', String(e)); }
   }
 };
 say('clicks ready', 1);
@@ -236,6 +238,14 @@ def test_the_window_survives_and_tells_its_state(ran):
     assert window.event("state", window="main", visible=True, minimized=False)
 
 
+def fullscreen_works():
+    """Not before WebKitGTK 2.52: 2.50.4 stops the program, so it offers pages no full screen."""
+    if sys.platform != "linux":
+        return True
+    webkit = ctypes.CDLL("libwebkit2gtk-4.1.so.0")
+    return (webkit.webkit_get_major_version(), webkit.webkit_get_minor_version()) >= (2, 52)
+
+
 @needs_input
 def test_after_a_click_new_windows_go_outside_and_the_clipboard_works(ran):
     window, alpha, _ = ran
@@ -247,6 +257,10 @@ def test_after_a_click_new_windows_go_outside_and_the_clipboard_works(ran):
     assert window.wait(lambda: "clipboard" in alpha.reports)
     assert alpha.reports["clipboard"] == "copied by the page"
     real_input.click_centre()
+    if not fullscreen_works():
+        assert window.wait(lambda: "no full screen" in alpha.reports), alpha.reports
+        assert window.program.process.poll() is None
+        return
     assert window.wait(lambda: "full" in alpha.reports), alpha.reports
     assert alpha.reports["full"] > alpha.reports["before"]  # the rail made room
     real_input.press("escape")

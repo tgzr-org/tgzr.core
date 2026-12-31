@@ -31,6 +31,9 @@ An org's page is kept apart, and `tests/test_window_program.py` checks it on the
 3. it stays at its client's address, frames included; other addresses go to the browser;
 4. it gets the clipboard, and no other permission (camera, position...).
 
+On Linux with WebKitGTK older than 2.52 (Ubuntu 22.04 has 2.50), a page cannot go full screen: that
+version stops the whole program when one does.
+
 A file that a page downloads goes to `<home>/desktop/downloads` first, then TGZR asks where to save it.
 
 ## Development

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::webview::WebviewBuilder;
 use tauri::{AppHandle, Manager, Webview, Window, Wry};
-use webkit2gtk::{PermissionRequestExt, WebViewExt};
+use webkit2gtk::{PermissionRequestExt, SettingsExt, WebViewExt};
 
 pub fn prepare() {
     // WebKitGTK's painting on the graphics card leaves pieces of one tile in another (seen with
@@ -33,6 +33,9 @@ pub fn rules(app: &AppHandle, view: &Webview, _origin: Arc<Mutex<String>>) {
     let (app, label) = (app.clone(), view.label().to_string());
     let _ = view.with_webview(move |native| {
         let native = native.inner();
+        if !fullscreen_works() && let Some(settings) = WebViewExt::settings(&native) {
+            settings.set_enable_fullscreen(false);
+        }
         native.connect_permission_request(|_, request| {
             if request.type_().name() == "WebKitClipboardPermissionRequest" {
                 request.allow();
@@ -43,20 +46,22 @@ pub fn rules(app: &AppHandle, view: &Webview, _origin: Arc<Mutex<String>>) {
         });
         let (entering, name) = (app.clone(), label.clone());
         native.connect_enter_fullscreen(move |_| {
-            later(&entering, &name, true);
+            windows_of_tgzr::page_fullscreen(&entering, &name, true);
             false
         });
         native.connect_leave_fullscreen(move |_| {
-            later(&app, &label, false);
+            windows_of_tgzr::page_fullscreen(&app, &label, false);
             false
         });
     });
 }
 
-/// Not inside WebKitGTK's own signal: resizing its view there stops the program (2.50).
-fn later(app: &AppHandle, label: &str, on: bool) {
-    let (app, label) = (app.clone(), label.to_string());
-    gtk::glib::idle_add_local_once(move || windows_of_tgzr::page_fullscreen(&app, &label, on));
+/// WebKitGTK 2.50.4 of Ubuntu 22.04 stops the whole program when a page goes full screen, even in
+/// a bare window without TGZR; 2.52.6 does not. Before 2.52 a page is told there is no full screen.
+fn fullscreen_works() -> bool {
+    let version = tauri::webview_version().unwrap_or_default();
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (2, 52)
 }
 
 pub fn set_fullscreen(_window: &Window, _on: bool) {} // done by WebKitGTK
