@@ -78,6 +78,9 @@ document.onclick = async () => {
 };
 say('clicks ready', 1);
 </script>"""
+# Says that it runs, to its own client: a page can send requests anywhere (an image does), what must
+# not happen is that a foreign one is loaded.
+RUNS = "<!doctype html><p>plain</p><script>fetch('/ran?' + location.pathname, {method: 'POST', body: '{}'})</script>"
 DOWNLOAD = "<!doctype html><title>download</title><a id=a href=/file download>x</a><script>a.click()</script>"
 
 
@@ -101,7 +104,8 @@ class Client:
 
             def note(self):
                 client.asked.append((self.path, self.headers.get("host")))
-                if cookie := self.headers.get("cookie"):
+                own = self.headers.get("origin") == client.origin  # its own page's: not another org's request
+                if own and (cookie := self.headers.get("cookie")):
                     client.cookies.update(c.split("=")[0].strip() for c in cookie.split(";"))
 
             def do_GET(self):  # noqa: N802
@@ -116,7 +120,7 @@ class Client:
                 elif self.path in ("/clicks", "/download"):
                     self.answer((CLICKS if self.path == "/clicks" else DOWNLOAD).encode())
                 else:
-                    self.answer(b"<p>plain</p>")
+                    self.answer(RUNS.encode())
 
             def do_POST(self):  # noqa: N802
                 self.note()
@@ -149,8 +153,10 @@ class Window:
             time.sleep(0.05)
         return None
 
-    def event(self, kind, **fields):
-        return self.wait(lambda: [e for e in self.events if e["event"] == kind and fields.items() <= e.items()])
+    def event(self, kind, seconds=25.0, **fields):
+        return self.wait(
+            lambda: [e for e in self.events if e["event"] == kind and fields.items() <= e.items()], seconds
+        )
 
     def page(self, client, window="main", path="/"):
         name = f"page-{window}-{client.me}"
@@ -205,14 +211,14 @@ def test_a_page_stays_in_its_client(ran):
     window = ran[0]
     for client, other in both(ran):
         assert client.reports["end"] == client.origin.removeprefix("http://")
-        assert "/stolen" not in [path for path, _ in client.asked]
+        assert "/ran?/stolen" not in [path for path, _ in client.asked]
         assert window.event("outside", page=f"page-main-{client.me}", url=f"{other.origin}/stolen")
         assert window.event("outside", page=f"page-main-{client.me}", url="https://example.org/same-window")
 
 
 def test_no_frame_of_another_address(ran):
     for client, _ in both(ran):
-        framed = [host for path, host in client.asked if path == "/frame"]
+        framed = [host for path, host in client.asked if path == "/ran?/frame"]
         assert framed == [client.origin.removeprefix("http://")]  # its own; "localhost" is another
 
 
@@ -254,9 +260,12 @@ def test_a_download_asks_where_to_go(ran):
     waiting = window.tmp / "downloads"
     window.page(alpha, path="/download")
     assert window.wait(lambda: list(waiting.glob("*/alpha.txt"))), window.events
-    time.sleep(2)  # the dialog
-    real_input.press("enter")
-    [saved] = window.event("saved") or [None]
+    for _ in range(10):  # when the dialog is there
+        time.sleep(1.5)
+        real_input.press("enter")
+        if any(e["event"] == "saved" for e in window.events):
+            break
+    [saved] = window.event("saved", seconds=2) or [None]
     assert saved is not None, window.events
     assert Path(saved["path"]).name == "alpha.txt" and Path(saved["path"]).read_bytes() == b"hello"
     Path(saved["path"]).unlink()

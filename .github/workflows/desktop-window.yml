@@ -43,6 +43,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb libxtst6
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/tgzr.edge.desktop_rust/rust/target
+          key: ${{ matrix.runner }}-${{ hashFiles('packages/tgzr.edge.desktop_rust/rust/Cargo.lock') }}
       - name: build the program
         working-directory: packages/tgzr.edge.desktop_rust/rust
         run: cargo build --release --locked
