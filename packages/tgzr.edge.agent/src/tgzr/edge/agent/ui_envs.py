@@ -31,6 +31,7 @@ from filelock import FileLock
 from tgzr.edge.home_manager import org_slug
 from tgzr.edge.home_manager.home import read_json, write_json
 
+from .policy import PolicyRefused
 from .store import BuildFailed, BuildRequest, EnvInfo, EnvStore, Progress
 
 log = logging.getLogger("tgzr.edge.agent.ui_envs")
@@ -56,6 +57,10 @@ class UiChain:
     # again after BUILD_RETRY_AFTER (a network error, or the index fixed with the same lock).
     build_errors: dict[str, str] = field(default_factory=dict[str, str])
     build_failed_at: dict[str, float] = field(default_factory=dict[str, float])
+    # Those of them the publisher policy refused (V3-D26), before any build: ``indexes`` (name,
+    # url) and ``approvable`` (the user may approve them). They do not wait: checking the policy
+    # again costs nothing, and a change of policy forgets them (:meth:`forget_refusals`).
+    refused: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
     # The org's UI lock the agent last derived an environment from, and that environment
     # (the org's lock and the user's own packages): the client compares against these, not
     # the org's lock alone, which never has the user's packages.
@@ -65,6 +70,11 @@ class UiChain:
     def protected(self) -> set[str]:
         """What GC must keep: the current and previous UI environments (and one being offered)."""
         return {h for h in (self.current, self.previous, self.pending) if h}
+
+    def forget_failure(self, lock_hash: str) -> None:
+        self.build_errors.pop(lock_hash, None)
+        self.build_failed_at.pop(lock_hash, None)
+        self.refused.pop(lock_hash, None)
 
 
 def _why(e: Exception) -> str:
@@ -109,6 +119,7 @@ class UiEnvironments:
             pending=data.get("pending"),
             build_errors={str(k): str(v) for k, v in (data.get("build_errors") or {}).items()},
             build_failed_at={str(k): float(v) for k, v in (data.get("build_failed_at") or {}).items()},
+            refused={str(k): dict(v) for k, v in (data.get("refused") or {}).items()},
             org_lock=data.get("org_lock"),
             target=data.get("target"),
         )
@@ -137,8 +148,7 @@ class UiEnvironments:
                 chain.previous, chain.current = chain.current, req.lock_hash
             if chain.pending == req.lock_hash:
                 chain.pending = None
-            chain.build_errors.pop(req.lock_hash, None)
-            chain.build_failed_at.pop(req.lock_hash, None)
+            chain.forget_failure(req.lock_hash)
             self._save(org, chain)
         return info
 
@@ -149,14 +159,13 @@ class UiEnvironments:
         if req.lock_hash == chain.current or req.lock_hash in chain.failing:
             return None
         failed_at = chain.build_failed_at.get(req.lock_hash)
-        if failed_at is not None and time.time() - failed_at < BUILD_RETRY_AFTER:
+        if req.lock_hash not in chain.refused and failed_at is not None and time.time() - failed_at < BUILD_RETRY_AFTER:
             return None  # failed moments ago: not on every check
         info = self.store.ensure(req, progress)
         with self._lock(org):
             chain = self.chain(org)
             chain.pending = req.lock_hash
-            chain.build_errors.pop(req.lock_hash, None)
-            chain.build_failed_at.pop(req.lock_hash, None)
+            chain.forget_failure(req.lock_hash)
             self._save(org, chain)
         return info
 
@@ -172,7 +181,11 @@ class UiEnvironments:
                 # Recorded: not built again on every check, and the client can say why.
                 why = _why(e)
                 log.warning("the UI environment %s for %s could not be built: %s", req.lock_hash[:12], org, why)
-                self.build_failed(org, req.lock_hash, why)
+                refused = None
+                if isinstance(e, PolicyRefused):
+                    indexes = [{"name": i.name, "url": i.url} for i in e.indexes]
+                    refused = {"indexes": indexes, "approvable": e.approvable}
+                self.build_failed(org, req.lock_hash, why, refused)
                 if on_done:
                     on_done(None, e)
                 return
@@ -202,11 +215,34 @@ class UiEnvironments:
                 chain.org_lock, chain.target = org_lock, target
                 self._save(org, chain)
 
-    def build_failed(self, org: str, lock_hash: str, why: str) -> None:
-        """A UI environment could not be built: recorded (the client says why), tried again
-        after :data:`BUILD_RETRY_AFTER`."""
+    def forget_failure(self, org: str, lock_hash: str) -> None:
+        """Try ``lock_hash`` again at the next occasion: the user asked for it."""
         with self._lock(org):
             chain = self.chain(org)
+            if lock_hash in chain.build_errors:
+                chain.forget_failure(lock_hash)
+                self._save(org, chain)
+
+    def forget_refusals(self, org: str) -> bool:
+        """The publisher policy changed: what it refused before says nothing any more.
+        Returns whether something was refused."""
+        with self._lock(org):
+            chain = self.chain(org)
+            refused = list(chain.refused)
+            for lock_hash in refused:
+                chain.forget_failure(lock_hash)
+            if refused:
+                self._save(org, chain)
+        return bool(refused)
+
+    def build_failed(self, org: str, lock_hash: str, why: str, refused: dict[str, Any] | None = None) -> None:
+        """A UI environment could not be built: recorded (the client says why), tried again
+        after :data:`BUILD_RETRY_AFTER`. ``refused``: by the publisher policy (:class:`UiChain`)."""
+        with self._lock(org):
+            chain = self.chain(org)
+            chain.forget_failure(lock_hash)
+            if refused is not None:
+                chain.refused[lock_hash] = refused
             chain.build_errors[lock_hash] = why
             chain.build_failed_at[lock_hash] = time.time()
             self._save(org, chain)

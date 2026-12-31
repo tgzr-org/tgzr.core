@@ -114,7 +114,8 @@ def test_an_index_refused_by_the_publisher_policy(tmp_path):
         store.ensure(BuildRequest(H2, vendor_lock, org="Vendor B", what="SH010"))
     assert str(e.value) == (
         "SH010 of Vendor B needs packages from publisher vendorb-dev (https://pkgs.vendorb.example/simple), "
-        "which Studio A does not accept. Ask your admin."
+        "which Studio A does not accept. Studio A is this computer's managing org: ask its admin to accept it "
+        "(Publishers page), or choose another managing org in TGZR's Manage > Publishers."
     )
     assert builder.builds == [H1]  # refused before building
     assert store.get(H2) is None

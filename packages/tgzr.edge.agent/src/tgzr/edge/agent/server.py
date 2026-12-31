@@ -193,6 +193,12 @@ def serve(home: Path, port: int = 0, on_server: Callable[[Any], None] | None = N
 WAITING_FOR_STOPPING_AGENT = "waiting for the previous TGZR to finish closing its orgs..."
 
 
+def running(home: Path) -> Instance | None:
+    """The home's agent, if it runs and answers; never starts one."""
+    found = instance(home)
+    return found if found is not None and _healthy(found) else None
+
+
 def ensure_running(home: Path, timeout: float = 20, on_wait: Callable[[str], None] | None = None) -> Instance:
     """The running agent, started (detached) when there is none: the ``tgzr``
     commands and the desktop start it on demand. An agent still stopping (the desktop's

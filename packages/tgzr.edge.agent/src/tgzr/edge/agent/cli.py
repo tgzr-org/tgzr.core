@@ -86,6 +86,17 @@ def _client(home: Path) -> AgentClient:
     return AgentClient(inst.url, user_secret() or "")
 
 
+def _running_client(home: Path) -> AgentClient | None:
+    """The home's agent when it runs: it must hear of a change of policy to try again what it
+    refused. None: nothing runs, the files alone are written."""
+    from tgzr.libs.localserver import user_secret
+
+    from .server import running
+
+    inst = running(home)
+    return AgentClient(inst.url, user_secret() or "") if inst else None
+
+
 def _size(n: int) -> str:
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -173,7 +184,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .managed import ManagedPolicy, Managing
 
         agent_dir = home / "agent"
-        ManagedPolicy(agent_dir, Managing(agent_dir, list), lambda _org: {}).approve(args.url, args.name)
+        client = _running_client(home)
+        try:
+            if client is not None:
+                client.approve(args.url, args.name)
+            else:
+                ManagedPolicy(agent_dir, Managing(agent_dir, list), lambda _org: {}).approve(args.url, args.name)
+        except AgentError as e:
+            print(f"tgzr approve: {e}", file=sys.stderr)
+            return 1
         print(f"approved publisher {args.name or args.url}")
         return 0
     if args.command == "managed-by":
@@ -184,8 +203,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         managing = Managing(home / "agent", list)
         if args.org is not None:
             try:
-                managing.set(None if args.org.lower() == "none" else normalize_url(args.org))
-            except ValueError as e:
+                org = None if args.org.lower() == "none" else normalize_url(args.org)
+                client = _running_client(home)
+                if client is not None:
+                    client.set_managed_by(org)
+                else:
+                    managing.set(org)
+            except (ValueError, AgentError) as e:
                 print(f"tgzr managed-by: {e}", file=sys.stderr)
                 return 2
         current = managing.recorded()

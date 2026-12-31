@@ -15,6 +15,8 @@
 | ``POST /signin`` / ``POST /signout`` | ``{org}``: PKCE sign-in in the agent; sign out (also org clients) |
 | ``POST /signin/cancel`` | ``{org}``: stop waiting for its browser sign-in (that ``/signin`` answers 409 ``cancelled``; so does one replaced by a newer sign-in, or pending when the agent stops) |
 | ``POST /clients/overlay``, ``POST /clients/restart`` | ``{org, packages}`` / ``{org}``: the user's packages overlay; restart (an org client: its own org only) |
+| ``GET /policy``, ``POST /policy/managed-by|approve|revoke`` | the publisher policy of this home (V3-D26); changes: the user only. What it refused before is tried again |
+| ``POST /policy/ask-approval`` | ``{org}`` (an org client: its own org): the desktop asks the user to approve the indexes its update waits for |
 | ``GET /clients``, ``POST /clients/{org}/start|stop|link|shown`` | managed org clients (``CLIENT_PROTOCOL.md``); ``GET`` rows add ``signed_in`` |
 | ``GET|POST /clients/settings`` | the warm clients budget (V3-D35) |
 | ``GET /clients/events`` | SSE for the desktop: ``clients``, ``host``, ``open``, ``closing`` (the agent's exit; the stream ends after ``done``) |
@@ -254,6 +256,7 @@ def create_app(agent: Agent) -> Starlette:
             return JSONResponse({"error": "give the org's URL, or null for an unmanaged home"}, status_code=400)
         agent.managing.set(str(org) if org else None)
         agent.publisher_policy.invalidate()
+        await run_in_threadpool(agent.clients.policy_changed)
         return JSONResponse({"managed_by": agent.managing.get()})
 
     async def revoke(request: Request) -> Response:
@@ -263,6 +266,7 @@ def create_app(agent: Agent) -> Starlette:
             return refused
         data = await _body(request)
         removed = agent.publisher_policy.revoke(str(data.get("url") or ""))
+        await run_in_threadpool(agent.clients.policy_changed)
         return JSONResponse({"revoked": removed})
 
     async def approve(request: Request) -> Response:
@@ -275,7 +279,18 @@ def create_app(agent: Agent) -> Starlette:
         if "://" not in url:
             return JSONResponse({"error": "give the index url"}, status_code=400)
         agent.publisher_policy.approve(url, str(data.get("name") or ""))
+        await run_in_threadpool(agent.clients.policy_changed)
         return JSONResponse({"approved": url})
+
+    async def ask_approval(request: Request) -> Response:
+        """``{org}``: the desktop asks the user (:meth:`.clients.ClientManager.ask_approval`)."""
+        org = str((await _body(request)).get("org") or "")
+        if denied := _user_or_client(request, own_org=org):
+            return denied
+        try:
+            return JSONResponse(await run_in_threadpool(agent.clients.ask_approval, org))
+        except Exception as e:  # noqa: BLE001
+            return _error(e)
 
     async def invalidate(request: Request) -> Response:
         data = await _body(request)
@@ -618,6 +633,7 @@ def create_app(agent: Agent) -> Starlette:
         Route("/person", person),
         Route("/policy", policy),
         Route("/policy/approve", approve, methods=["POST"]),
+        Route("/policy/ask-approval", ask_approval, methods=["POST"]),
         Route("/policy/managed-by", set_managed_by, methods=["POST"]),
         Route("/policy/revoke", revoke, methods=["POST"]),
         Route("/tokens/{org:path}", tokens),

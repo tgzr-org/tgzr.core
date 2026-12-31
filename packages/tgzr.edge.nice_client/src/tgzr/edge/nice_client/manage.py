@@ -969,30 +969,78 @@ def build_app() -> NiceApp:
         if env is None:
             ui.label("Updates are turned off for this client.").mark("updates-off")
             return
-        ok, status = await rt().fetch(env.check)
-        if not ok:
-            return
-        ui.label(f"Running: {status.running or 'unknown'}").mark("updates-running")
-        ui.label(f"Your organization's: {status.org_lock or 'none (see the conflicts)'}").mark("updates-org")
-        for c in status.conflicts:
-            ui.label(f"Conflict: {c.get('message', c)}").classes("text-negative").mark("updates-conflict")
-        if status.update_failed:
-            ui.label(
-                "An update could not be installed on this computer: this client keeps running the "
-                "current version. Tell your organization's admin:"
-            ).classes("text-negative").mark("updates-failed")
-            for lock_hash, why in status.failed.items():
-                ui.label(f"{lock_hash[:12]}: {why or 'no reason recorded'}").classes("text-sm break-all").mark(
-                    "updates-failed-reason"
-                )
-        elif status.update_available:
-            ui.label("An update is available.").mark("updates-available")
-        elif status.restart_ready:
-            ui.label("A new version is ready: restart to use it.").mark("updates-pending")
-        else:
-            ui.label("Up to date.").mark("updates-none")
-        _table(status.plugins, ["name", "version", "requirement"], "updates-plugins")
-        message = ui.label("").mark("updates-message")
+
+        @ui.refreshable
+        async def content() -> None:
+            message.set_text("")
+            ok, status = await rt().fetch(env.check)
+            if not ok:
+                return
+            waits = status.update_failed and bool(status.approvals)
+            timer.active = env.installing
+            if env.installing:
+                with ui.row().classes("items-center gap-2").mark("updates-building"):
+                    ui.spinner(size="1.5em")
+                    ui.label("Installing the update on this computer...")
+            elif waits:
+                with ui.card().classes("w-full max-w-3xl").mark("updates-approval"):
+                    ui.label("The update waits for your approval").classes("text-lg")
+                    ui.label("It installs packages from addresses you have not approved on this computer:")
+                    for index in status.approvals:
+                        ui.label(index["url"]).classes("break-all").mark("updates-approval-index")
+                    button = ui.button("Approve...", icon="verified_user", on_click=lambda: approve(button))
+                    button.props("color=primary").mark("updates-approve")
+            ui.label(f"Running: {status.running or 'unknown'}").mark("updates-running")
+            ui.label(f"Your organization's: {status.org_lock or 'none (see the conflicts)'}").mark("updates-org")
+            for c in status.conflicts:
+                ui.label(f"Conflict: {c.get('message', c)}").classes("text-negative").mark("updates-conflict")
+            if env.installing or waits:
+                pass  # said above
+            elif status.update_failed:
+                ui.label(
+                    "An update could not be installed on this computer: this client keeps running the "
+                    "current version. Tell your organization's admin:"
+                ).classes("text-negative").mark("updates-failed")
+                for lock_hash, why in status.failed.items():
+                    ui.label(f"{lock_hash[:12]}: {why or 'no reason recorded'}").classes("text-sm break-all").mark(
+                        "updates-failed-reason"
+                    )
+            elif status.update_available:
+                ui.label("An update is available.").mark("updates-available")
+            elif status.restart_ready:
+                ui.label("A new version is ready: restart to use it.").mark("updates-pending")
+            else:
+                ui.label("Up to date.").mark("updates-none")
+            _table(status.plugins, ["name", "version", "requirement"], "updates-plugins")
+            ui.button("Restart", on_click=restart).props("color=primary").mark("updates-restart").set_visibility(
+                not env.installing
+                and not status.update_failed
+                and (status.update_available or status.restart_ready or env.phase is Phase.BUILT)
+            )
+
+        async def follow() -> None:
+            try:
+                state, _why = await io(env.next_state)
+            except OrgUnavailable as e:
+                message.set_text(f"Cannot follow the installation: {e}")
+                return
+            if state != "building":
+                await content.refresh()
+
+        async def approve(button: ui.button) -> None:
+            button.disable()
+            message.set_text("Answer in the TGZR window.")
+            try:
+                approved = await io(env.ask_approval)
+            except RuntimeError as e:
+                message.set_text(f"Not approved: {e}")
+                button.enable()
+                return
+            if approved:
+                await content.refresh()
+            else:
+                message.set_text("Not approved: this client keeps running the current version.")
+                button.enable()
 
         async def restart() -> None:
             try:
@@ -1000,9 +1048,9 @@ def build_app() -> NiceApp:
             except RuntimeError as e:
                 message.set_text(str(e))
 
-        ui.button("Restart", on_click=restart).props("color=primary").mark("updates-restart").set_visibility(
-            status.update_available or status.restart_ready or env.phase is Phase.BUILT
-        )
+        message = ui.label("").mark("updates-message")
+        timer = ui.timer(2.0, follow, active=False)  # out of the content: a refresh deletes that
+        await content()
 
     # -- preferences and themes ------------------------------------------------------------
 

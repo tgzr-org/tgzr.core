@@ -821,6 +821,30 @@ class MainWindow(QMainWindow):
             else:
                 result = QFileDialog.getExistingDirectory(self, f"{name}: choose a folder") or None
             self.invoker.run(lambda: self.client.host_reply(rid, result), lambda _r, _e: None)
+        elif op == "approve_indexes":
+            approved = self.approve_indexes(name, [str(i.get("url")) for i in args.get("indexes") or []])
+            self.invoker.run(lambda: self.client.host_reply(rid, approved), lambda _r, _e: None)
+
+    def approve_indexes(self, org_name: str, urls: list[str]) -> bool:
+        """Ask the user to approve the package indexes an org's update waits for (V3-D26, a
+        computer without a managing org). Here and not in the org's page: the page runs the
+        org's packages, which must not approve an index by themselves. The agent, which chose
+        ``urls``, approves them once the answer is yes."""
+        self.show_and_raise()
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("TGZR")
+        box.setTextFormat(Qt.TextFormat.PlainText)  # the addresses come from the org
+        box.setText(f"The update of {org_name} installs packages from:\n\n" + "\n".join(urls))
+        box.setInformativeText(
+            "Packages run on this computer as you do. Approve only if you trust who publishes there. "
+            "You can remove an approval in Manage > Publishers."
+        )
+        approve = box.addButton("Approve", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return box.clickedButton() is approve
 
     def closeEvent(self, e: Any) -> None:  # noqa: N802
         if not self._quitting and tray_available():

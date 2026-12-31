@@ -626,3 +626,133 @@ def test_a_forced_stop_kills_the_clients_whole_process_group(manager, tmp_path):
         os.waitpid(child, os.WNOHANG)
     except ChildProcessError:
         pass
+
+
+# -- what the publisher policy refused (V3-D26) --------------------------------------------
+
+PLATFORM = "https://pi.example/tgzr/beta"
+OWN = "https://pi.example/own/beta"
+
+
+@pytest.fixture
+def refused(manager, agent, monkeypatch):
+    """ORG's update needs OWN, ORG_B manages the home and does not accept it: refused."""
+    lock = f"# indexes: {PLATFORM} {OWN}\n{LOCK}"
+    locks = {ORG: h(80), ORG_B: h(2), ORG_C: h(3)}
+    monkeypatch.setattr(
+        agent.org_api,
+        "edge_requirements",
+        lambda o, p: {"lock_hash": locks[o], "lock_text": lock, "indexes": [PLATFORM, OWN]},
+    )
+    agent.publisher_policy.fetch = lambda org: {"org": "Miyu", "accepted": {"platform": PLATFORM}}
+    agent.managing.set(ORG_B)
+    for org in (ORG, ORG_B, ORG_C):
+        manager.client(org)
+    manager.refresh_ui_lock(ORG)
+    agent.ui._threads[ORG].join(5)
+    assert "Miyu does not accept" in _row(manager)["ui_failed"][h(80)]
+    return manager
+
+
+def _row(manager, org=ORG) -> dict:
+    return next(r for r in manager.rows() if r["org"] == org)
+
+
+def _settled(manager, agent, thread) -> dict:
+    assert thread is not None
+    thread.join(5)
+    agent.ui._threads[ORG].join(5)
+    return _row(manager)
+
+
+def test_a_change_of_managing_org_tries_again_what_was_refused(refused, agent):
+    """andarta, 2026-12-30: "Miyu does not accept" was still shown, and nothing tried again for
+    15 minutes, after the managing org was set to none with every index approved."""
+    agent.publisher_policy.approve(PLATFORM)
+    agent.publisher_policy.approve(OWN)
+    agent.managing.set(None)
+    row = _settled(refused, agent, refused.policy_changed())
+    assert row["ui_failed"] == {} and row["pending"] == h(80)
+    assert refused.policy_changed() is None  # nothing refused any more: nothing to do
+
+
+def test_without_a_managing_org_the_row_says_what_to_approve(refused, agent):
+    assert _row(refused)["ui_approvals"] == {}  # Miyu decides: nothing for the user to approve
+    agent.publisher_policy.approve(PLATFORM)
+    agent.managing.set(None)
+    row = _settled(refused, agent, refused.policy_changed())
+    assert [i["url"] for i in row["ui_approvals"][h(80)]] == [OWN] and row["pending"] is None
+    assert "you have not approved" in row["ui_failed"][h(80)]
+
+
+def test_saving_packages_tries_again_at_once(manager, agent, builder, monkeypatch):
+    """A failed build waits before the automatic checks try it again, never when the user asks."""
+    monkeypatch.setattr(
+        agent.org_api, "edge_requirements", lambda o, p: {"lock_hash": h(81), "lock_text": LOCK, "indexes": []}
+    )
+    builder.fail = "error: the network is down"
+    manager.client(ORG)
+    manager.refresh_ui_lock(ORG)
+    agent.ui._threads[ORG].join(5)
+    assert h(81) in _row(manager)["ui_failed"]
+    builder.fail = None
+    manager.refresh_ui_lock(ORG)  # automatic: not yet
+    agent.ui._threads[ORG].join(5)
+    assert h(81) in _row(manager)["ui_failed"] and _row(manager)["pending"] is None
+    manager.set_overlay(ORG, [])
+    agent.ui._threads[ORG].join(5)
+    assert _row(manager)["ui_failed"] == {} and _row(manager)["pending"] == h(81)
+
+
+def test_an_old_failure_is_not_shown_once_another_environment_is_wanted(refused, agent):
+    agent.ui.set_target(ORG, h(90), h(90))
+    assert _row(refused)["ui_failed"] == {}
+
+
+def test_a_client_asks_and_the_desktop_approves(refused, agent):
+    """The client cannot approve, nor choose what is asked: the agent asks the desktop about the
+    indexes it recorded, and approves those once the user says yes there."""
+    agent.publisher_policy.approve(PLATFORM)
+    agent.managing.set(None)
+    _settled(refused, agent, refused.policy_changed())
+    refused.start(ORG)
+    client = {"Authorization": f"Bearer {refused.popen.calls[-1]['env']['TGZR_AGENT_SECRET']}"}
+    events = refused.hub.subscribe()
+    asked: list[dict] = []
+    answers = [False, True]
+
+    def desktop() -> None:
+        while answers:
+            event, payload = events.get(timeout=5)
+            if event == "host":
+                asked.append(payload)
+                refused.host.reply(payload["id"], answers.pop(0))
+
+    thread = threading.Thread(target=desktop)
+    thread.start()
+    app = LocalAccessGuard(create_app(agent), allowed_hosts={"testserver"}, secrets=agent.secrets)
+    with TestClient(app) as http:
+        assert http.post("/policy/approve", json={"url": OWN}, headers=client).status_code == 403
+        forged = {"op": "approve_indexes", "args": {"indexes": [{"name": "x", "url": "https://evil.example"}]}}
+        assert http.post("/clients/host", json=forged, headers=client).status_code == 400
+        assert http.post("/policy/ask-approval", json={"org": ORG_B}, headers=client).status_code == 403
+        body = {"org": ORG, "indexes": [{"name": "x", "url": "https://evil.example"}]}
+        r = http.post("/policy/ask-approval", json=body, headers=client)
+        assert r.json() == {"approved": False, "lock_hash": None}
+        assert OWN not in agent.publisher_policy.approvals()
+        r = http.post("/policy/ask-approval", json=body, headers=client)
+        assert r.json() == {"approved": True, "lock_hash": h(80)}
+        thread.join(5)
+        assert [[i["url"] for i in a["args"]["indexes"]] for a in asked] == [[OWN], [OWN]]
+        assert set(agent.publisher_policy.approvals()) == {PLATFORM, OWN}
+        agent.ui._threads[ORG].join(5)
+        assert _row(refused)["pending"] == h(80)
+        # Nothing waits any more.
+        assert http.post("/policy/ask-approval", json=body, headers=client).status_code == 400
+
+
+def test_asking_for_an_approval_needs_a_desktop(refused, agent):
+    agent.managing.set(None)
+    _settled(refused, agent, refused.policy_changed())
+    with pytest.raises(NoDesktop):
+        refused.ask_approval(ORG)

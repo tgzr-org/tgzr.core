@@ -57,7 +57,7 @@ def test_goal1_build_refused_until_the_managing_org_accepts_the_publisher(agent,
     # The message names the org whose environment it is, the publisher and its index, and who refuses.
     assert "SH010" in msg and fake_org.url in msg
     assert "studio-a" in msg and STUDIO_INDEX in msg
-    assert "Vendor B does not accept" in msg and "Ask your admin" in msg
+    assert "Vendor B does not accept" in msg and "ask its admin to accept it" in msg
     policies.accepted["studio-a"] = STUDIO_INDEX
     agent.publisher_policy.invalidate()
     assert agent.store.ensure(req).ready
@@ -291,3 +291,39 @@ def test_the_policy_api_shows_and_sets_the_managing_org_and_approvals(api, agent
     proc = agent.secrets.add(Principal("process", "run-1", {"org": fake_org.url}))
     r = http.post("/policy/managed-by", json={"org": None}, headers={"authorization": f"Bearer {proc}"})
     assert r.status_code == 403
+
+
+def test_every_missing_index_is_named_at_once(tmp_path):
+    from tgzr.edge.agent.policy import lock_indexes
+
+    managing = Managing(tmp_path, list)
+    managing.set(None)
+    policy = ManagedPolicy(tmp_path, managing, Policies())
+    two = lock_indexes(f"# indexes: studio-a={STUDIO_INDEX}, pi=https://pi.example/simple\n")
+    with pytest.raises(PublisherApprovalNeeded) as e:
+        policy.check(two, org="P", what="SH010")
+    assert [i.url for i in e.value.indexes] == [STUDIO_INDEX, "https://pi.example/simple"] and e.value.approvable
+    assert f"tgzr approve {STUDIO_INDEX}" in str(e.value) and "tgzr approve https://pi.example/simple" in str(e.value)
+
+
+def test_the_commands_tell_a_running_agent(api, agent, monkeypatch):
+    """`tgzr approve` and `tgzr managed-by` go through the agent when it runs: it tries again
+    what the policy refused."""
+    from tgzr.edge.agent import cli
+
+    client, _http = api
+    changed = []
+    monkeypatch.setattr(agent.clients, "policy_changed", lambda: changed.append(1))
+    monkeypatch.setattr(cli, "_running_client", lambda home: client)
+    assert cli.main(["--home-dir", str(agent.home), "approve", STUDIO_INDEX]) == 0
+    assert agent.publisher_policy.approvals() == {STUDIO_INDEX: STUDIO_INDEX}
+    assert cli.main(["--home-dir", str(agent.home), "managed-by", "https://studio.example"]) == 0
+    assert agent.managing.get() == "https://studio.example"
+    client.revoke_approval(STUDIO_INDEX)
+    assert len(changed) == 3
+
+
+def test_no_agent_is_started_to_approve(tmp_path):
+    from tgzr.edge.agent import cli
+
+    assert cli._running_client(tmp_path / "home") is None

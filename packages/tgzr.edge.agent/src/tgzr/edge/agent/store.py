@@ -343,8 +343,7 @@ class EnvStore:
         if others:
             raise PolicyRefused(
                 f"{req.what} of {req.org or 'this org'} has a lock that installs from {others[0]}, outside any "
-                "package index: refused (an org's locks only name its trusted indexes)",
-                IndexRef("direct", others[0]),
+                "package index: refused (an org's locks only name its trusted indexes)"
             )
         self.policy.check(indexes, org=req.org or "this org", what=req.what)
         folder = self.folder(req.lock_hash)

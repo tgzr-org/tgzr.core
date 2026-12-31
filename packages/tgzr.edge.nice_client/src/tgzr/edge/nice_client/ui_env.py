@@ -79,6 +79,9 @@ class UiStatus:
     # environment from, and that environment, which also has the user's own packages.
     agent_org_lock: str | None = None
     agent_target: str | None = None
+    # The package indexes the user may approve to get the environment wanted now (``name``,
+    # ``url``): the publisher policy refused them, on a computer without a managing org.
+    approvals: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
     @property
     def update_failed(self) -> bool:
@@ -122,19 +125,25 @@ class UiEnvironment:
     # -- updates -------------------------------------------------------------------------
 
     def check(self) -> UiStatus:
-        """Ask the org (blocking). Raises the session's errors."""
+        """Ask the org (blocking). Raises the session's errors.
+
+        It is asked for the client the agent installs, not for the running one: after TGZR was
+        updated the running client is older until its restart, and what the org's packages need
+        with it (a conflict, often) concerns nobody any more."""
         from tgzr.edge.nice_client.agent import host_target
 
         session = self.runtime.require_session()
+        before = Phase.IDLE if self.phase is Phase.CHECKING else self.phase  # an installation goes on
         self.phase = Phase.CHECKING
         self._changed()
         try:
-            answer = session.q(EDGE_QUERY, {"client": f"{CLIENT_DISTRIBUTION}=={__version__}", **host_target()})
+            state = self._agent_state()
+            answer = session.q(EDGE_QUERY, {"client": state["client"], **host_target()})
         except Exception as e:
             self.error = str(e)
             raise
         finally:
-            self.phase = Phase.IDLE if self.phase is Phase.CHECKING else self.phase
+            self.phase = before if self.phase is Phase.CHECKING else self.phase
             self._changed()
         self.status = UiStatus(
             running=self.runtime.lock_hash,
@@ -143,15 +152,12 @@ class UiEnvironment:
             conflicts=list(answer.get("conflicts") or []),
             errors=list(answer.get("errors") or []),
             indexes=list(answer.get("indexes") or []),
+            pending=state["pending"],
+            failed=state["failed"],
+            agent_org_lock=state["org_lock"],
+            agent_target=state["target"],
+            approvals=state["approvals"],
         )
-        try:
-            state = self._agent_state()
-        except Exception as e:
-            self.error = str(e)
-            self._changed()
-            raise
-        self.status.pending, self.status.failed = state["pending"], state["failed"]
-        self.status.agent_org_lock, self.status.agent_target = state["org_lock"], state["target"]
         self.error = None
         self._changed()
         return self.status
@@ -186,11 +192,14 @@ class UiEnvironment:
     def _agent_state(self) -> dict[str, Any]:
         """What the agent says of this org's UI environments: ``pending`` (built, waiting for
         a restart), ``failed`` (could not be built: lock hash -> why), ``org_lock`` and
-        ``target`` (the org's lock it last used, and the environment that means here). None
-        and {} when it has none. Raises ``OrgUnavailable`` when the agent does not answer."""
+        ``target`` (the org's lock it last used, and the environment that means here), and
+        ``approvals`` (the indexes the user may approve to have ``target``). None and empty
+        when it has none. ``client``: the client it installs, this one without an agent (or
+        with one before 0.401.6, which does not say). Raises ``OrgUnavailable`` when the agent does not answer."""
         from tgzr.edge.nice_client.session import OrgUnavailable
 
-        state: dict[str, Any] = {"pending": None, "failed": {}, "org_lock": None, "target": None}
+        state: dict[str, Any] = {"pending": None, "failed": {}, "org_lock": None, "target": None, "approvals": []}
+        state["client"] = f"{CLIENT_DISTRIBUTION}=={__version__}"
         agent = self.runtime.agent
         if agent is None:
             return state
@@ -206,7 +215,31 @@ class UiEnvironment:
             value = row.get(field_name)
             state[key] = str(value) if value else None
         state["failed"] = {str(k): str(v) for k, v in dict(row.get("ui_failed") or {}).items()}
+        state["approvals"] = list(dict(row.get("ui_approvals") or {}).get(state["target"]) or [])
+        state["client"] = str(row.get("ui_client") or state["client"])
         return state
+
+    def ask_approval(self) -> bool:
+        """The desktop asks the user to approve ``status.approvals`` (blocking until they
+        answer); then the agent builds the update, which :meth:`next_state` follows. Whether
+        they approved. Raises ``RuntimeError`` with a sentence for the user."""
+        from tgzr.edge.agent.client import AgentError
+
+        agent = self.runtime.agent
+        if agent is None:
+            raise RuntimeError("this client was not started by TGZR: approve with 'tgzr approve <index url>'")
+        try:
+            answer = agent.ask_approval()
+        except AgentError as e:
+            if e.status == 409:
+                commands = " and ".join(f"'tgzr approve {i['url']}'" for i in (self.status or UiStatus("")).approvals)
+                raise RuntimeError(f"no TGZR window is open to ask you. In a terminal: {commands}") from e
+            raise RuntimeError(str(e)) from e
+        lock_hash = answer.get("lock_hash")
+        if lock_hash and lock_hash != self.runtime.lock_hash:
+            self.next_target, self.phase = str(lock_hash), Phase.BUILT
+            self._changed()
+        return bool(answer.get("approved"))
 
     def restart(self) -> None:
         """Ask the agent to restart this client in its current UI environment
@@ -317,4 +350,14 @@ class UiEnvironment:
             return "failed", state["failed"][target]
         if state["pending"] == target:
             return "ready", ""
+        if state["target"] not in (None, target):
+            return "none", ""  # the org changed its lock since: another one is wanted now
         return "building", ""
+
+    @property
+    def installing(self) -> bool:
+        """:meth:`next_state` is "building", as of the last :meth:`check`."""
+        target, status = self.next_target, self.status
+        if target is None or status is None or self.phase is not Phase.BUILT:
+            return False
+        return target not in status.failed and status.pending != target and status.agent_target in (None, target)

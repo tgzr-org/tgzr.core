@@ -329,6 +329,34 @@ def test_host_pick_folder_answers_the_agent(window, monkeypatch):
     assert w.windowTitle() == "TGZR — SH010"
 
 
+@pytest.mark.parametrize(("button", "approved"), [("Approve", True), ("Cancel", False), (None, False)])
+def test_the_desktop_asks_to_approve_the_indexes_an_update_waits_for(window, button, approved):
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    w, agent, app = window
+    seen: list[QMessageBox] = []
+
+    def answer() -> None:
+        box = QApplication.activeModalWidget()
+        if not isinstance(box, QMessageBox):
+            QTimer.singleShot(50, answer)
+            return
+        seen.append(box)
+        assert "Alpha" in box.text() and "https://pi.example/own/beta" in box.text()
+        assert box.textFormat() == Qt.TextFormat.PlainText  # the org's addresses are never read as HTML
+        assert box.defaultButton().text().replace("&", "") == "Cancel"
+        if button is None:
+            box.reject()  # closed, or Escape
+        else:
+            next(b for b in box.buttons() if b.text().replace("&", "") == button).click()
+
+    QTimer.singleShot(50, answer)
+    indexes = [{"name": "own", "url": "https://pi.example/own/beta"}]
+    w.on_event("host", {"id": "r1", "org": "https://a.example", "op": "approve_indexes", "args": {"indexes": indexes}})
+    assert _process(app, lambda: agent.replies == [("r1", approved)]) and seen
+
+
 def test_a_download_asks_where_to_save_it(window, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
 

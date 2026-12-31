@@ -133,19 +133,21 @@ Besides `/clients/ready|failed|host` and `/tokens/...`, an org client may call
 | `GET /clients` | the rows below (every org of the home) |
 | `POST /clients/{org}/start`, `/stop` | any org (Orgs Connections in `--single` / `--web`) |
 | `POST /clients/overlay` | `{"org": <its own org>, "packages": ["my-tool>=1", ...]}`: saves the user's packages, resolves `org lock + packages` constrained by the org's pins, builds it in the background and offers it (`pending`). `200 {"org", "lock_hash"}`; `[]` goes back to the org lock. 400 when the org gives no lock or the packages do not resolve |
+| `POST /policy/ask-approval` | `{"org": <its own org>}`: on a computer without a managing org, the desktop asks the user to approve the package indexes this org's UI environment waits for (`ui_approvals`), in its own dialog. `200 {"approved", "lock_hash"}` once they answered (`lock_hash`: now being built); 409 without a desktop window; 400 when nothing waits. A client never approves an index itself, nor says which one is asked: it runs the org's packages |
 | `POST /clients/restart` | `{"org": <its own org>}`: `202 {"restarting": true}`, then (after 0.2 s, in the agent) accept `pending` if any, stop this client, start it again with the same options. The desktop view reloads by itself; in `--web` mode the client should tell the user to reopen it (`tgzr --web`) |
 
 ## 7. Agent API for the desktop (user secret)
 
 | Endpoint | |
 |---|---|
-| `GET /clients` | `{"clients": [{org, name, state, port, pid, origin, lock_hash, fell_back, message, badge, shown, memory_mb, last_used_at}]}`; state: `stopped|starting|running|crashed|failed` |
+| `GET /clients` | `{"clients": [{org, name, state, port, pid, origin, lock_hash, fell_back, message, badge, shown, memory_mb, last_used_at}]}`; state: `stopped|starting|running|crashed|failed`. Also `pending`, `ui_failed` (lock hash -> why), `ui_approvals` (lock hash -> the indexes, `name` and `url`, the user may approve), `ui_org_lock`, `ui_target`, and `ui_client` (the client this agent installs, `<distribution>==<version>`) |
+| `GET /policy`, `POST /policy/managed-by`, `/approve`, `/revoke` | the home's publisher policy (V3-D26). A change forgets what the policy refused before, and tries those UI environments again |
 | `POST /clients/{org}/start` | body `{window?: "none"|"browser", reload?: bool, dev_repo?: path, wait?: bool}` -> the client row + `launch_url`. For an org with no UI environment here yet: 401 `{"code": "not_signed_in"}` (sign in with `POST /signin`, then start again), 502 `{"code": "membership_required", "detail"}` (the user needs an invitation), 503 (unreachable) |
 | `POST /clients/{org}/stop` | |
 | `POST /clients/{org}/link` | a new `launch_url` |
 | `POST /clients/{org}/shown` | `{"shown": bool}`: visibility (warm budget, V3-D35) |
 | `GET/POST /clients/settings` | `{warm_clients, idle_minutes, warm_memory_mb}` |
-| `GET /clients/events` | SSE: `clients` (the list, on change), `host` (`{id, org, op, args}`), `open` (`{link}`) |
+| `GET /clients/events` | SSE: `clients` (the list, on change), `host` (`{id, org, op, args}`; section 5, and `approve_indexes` with `{indexes: [{name, url}]}`, which only the agent asks: answer true or false), `open` (`{link}`) |
 | `POST /clients/host/{id}/reply` | `{"result": ...}` or `{"error": "..."}` |
 | `POST /desktop/open` | `{"link": "tgzr://..."}`: hand a deep link to the running desktop (409 if none) |
 | `POST /clients/overlay`, `POST /clients/restart` | as in 6, any org |

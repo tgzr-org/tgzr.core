@@ -114,11 +114,20 @@ def lock_indexes(lock_text: str) -> list[IndexRef]:
 
 
 class PolicyRefused(Exception):
-    """A lock needs an index the managing org does not accept."""
+    """A lock needs indexes that are not accepted on this computer (``indexes``; none when it
+    is refused for another reason, such as a policy that cannot be read)."""
 
-    def __init__(self, message: str, index: IndexRef) -> None:
+    approvable = False  # the user may approve ``indexes`` (a home without a managing org)
+
+    def __init__(self, message: str, indexes: Sequence[IndexRef] = ()) -> None:
         super().__init__(message)
-        self.index = index
+        self.indexes = list(indexes)
+
+
+def needs(indexes: Sequence[IndexRef]) -> str:
+    """ "needs packages from publisher <name> (<url>)", for one index or several."""
+    named = " and ".join(f"{i.name} ({i.url})" for i in indexes)
+    return f"needs packages from publisher{'s' if len(indexes) > 1 else ''} {named}"
 
 
 class PublisherPolicy(Protocol):
@@ -143,13 +152,15 @@ class AcceptedIndexes:
         self.managing_org = managing_org
 
     def check(self, indexes: Sequence[IndexRef], *, org: str, what: str) -> None:
-        for index in indexes:
-            if normalize_index_url(index.url) not in self.accepted:
-                raise PolicyRefused(
-                    f"{what} of {org} needs packages from publisher {index.name} ({index.url}), "
-                    f"which {self.managing_org} does not accept. Ask your admin.",
-                    index,
-                )
+        refused = [i for i in indexes if normalize_index_url(i.url) not in self.accepted]
+        if refused:
+            raise PolicyRefused(
+                f"{what} of {org} {needs(refused)}, which {self.managing_org} does not accept. "
+                f"{self.managing_org} is this computer's managing org: ask its admin to accept "
+                f"{'them' if len(refused) > 1 else 'it'} (Publishers page), or choose another managing org in "
+                "TGZR's Manage > Publishers.",
+                refused,
+            )
 
 
 CredentialLookup = Callable[[IndexRef], "tuple[str, str] | None"]

@@ -34,7 +34,7 @@ from typing import Any
 from filelock import FileLock
 from tgzr.edge.home_manager.home import read_json, write_json
 
-from .policy import AcceptedIndexes, IndexRef, PolicyRefused, normalize_index_url
+from .policy import AcceptedIndexes, IndexRef, PolicyRefused, needs, normalize_index_url
 
 __all__ = ["Connections", "ManagedPolicy", "Managing", "PublisherApprovalNeeded"]
 
@@ -44,7 +44,9 @@ def _norm(url: str) -> str:
 
 
 class PublisherApprovalNeeded(PolicyRefused):
-    """An unmanaged home: the user has not approved this publisher yet."""
+    """An unmanaged home: the user has not approved these publishers yet."""
+
+    approvable = True
 
 
 class Managing:
@@ -137,8 +139,7 @@ class ManagedPolicy:
                     data = None
                 if not (isinstance(data, dict) and data.get("org_url") == org):
                     raise PolicyRefused(
-                        f"the publisher policy of {org} cannot be read ({e}), so no environment can be built",
-                        IndexRef("", ""),
+                        f"the publisher policy of {org} cannot be read ({e}), so no environment can be built"
                     ) from e
                 answer = dict(data["policy"])
             self._cache = (time.monotonic(), org, answer)
@@ -182,15 +183,16 @@ class ManagedPolicy:
         managing = self.managing.get()
         if managing is None:
             approved = self.approvals()
-            for index in indexes:
-                if normalize_index_url(index.url) not in approved:
-                    raise PublisherApprovalNeeded(
-                        f"{what} of {org} needs packages from publisher {index.name} ({index.url}), which you "
-                        f"have not approved on this computer. Approve it once with "
-                        f"'tgzr approve {index.url}' if you trust it, or let one of your orgs decide "
-                        f"for this computer: 'tgzr managed-by <org url>'.",
-                        index,
-                    )
+            missing = [i for i in indexes if normalize_index_url(i.url) not in approved]
+            if missing:
+                commands = " and ".join(f"'tgzr approve {i.url}'" for i in missing)
+                raise PublisherApprovalNeeded(
+                    f"{what} of {org} {needs(missing)}, which you have not approved on this computer. If you "
+                    f"trust {'them' if len(missing) > 1 else 'it'}, approve in TGZR's Manage > Publishers or "
+                    f"with {commands}, or let one of your orgs decide for this computer: "
+                    "'tgzr managed-by <org url>'.",
+                    missing,
+                )
             return
         policy = self.policy(managing)
         accepted = {str(k): str(v) for k, v in dict(policy.get("accepted") or {}).items()}

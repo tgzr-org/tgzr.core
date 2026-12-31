@@ -113,6 +113,12 @@ class ClientAgent:
         """Start this client again (the agent does it, once this call was answered)."""
         self.client._json("POST", "/clients/restart", {"org": self.org_url})  # noqa: SLF001
 
+    def ask_approval(self) -> dict[str, Any]:
+        """``POST /policy/ask-approval``: the desktop asks the user to approve the package
+        indexes this client's update waits for. Blocking until they answer: ``approved``, and
+        the ``lock_hash`` now being built. ``AgentError`` 409: no desktop window is attached."""
+        return self.client._json("POST", "/policy/ask-approval", {"org": self.org_url})  # noqa: SLF001
+
     def ready(self, port: int, version: str, client_api: str) -> None:
         self.client._json(  # noqa: SLF001 - the protocol's endpoint, not wrapped by AgentClient
             "POST", "/clients/ready", {"port": port, "pid": os.getpid(), "client_api": client_api, "version": version}

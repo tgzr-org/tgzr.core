@@ -265,3 +265,28 @@ def test_the_client_checks_for_updates_by_itself(monkeypatch):
     stop.set()
     thread.join(2)
     assert not thread.is_alive()
+
+
+def test_the_org_is_asked_for_the_client_the_agent_installs(monkeypatch):
+    """After TGZR was updated, the running client is older until its restart: what the org's
+    packages need with that one (a conflict) is not the user's problem (andarta, 2026-12-30)."""
+    agent = FakeAgent()
+    row = {"org": "https://org.test", "pending": None, "ui_client": "tgzr.edge.nice_client==9.1"}
+    agent.extra["/clients"] = lambda body: (200, {"clients": [row]})
+    _installer, rt = installer_for(agent)
+    asked = []
+    monkeypatch.setattr(rt.require_session(), "q", lambda name, params: asked.append(params) or {"lock_hash": "L1"})
+    rt.ui_env.check()  # type: ignore[union-attr]
+    assert asked[0]["client"] == "tgzr.edge.nice_client==9.1"
+
+
+def test_an_installation_ends_when_another_environment_is_wanted():
+    agent = FakeAgent()
+    agent.extra["/clients/overlay"] = lambda body: (200, {"lock_hash": "L2"})
+    row: dict = {"org": "https://org.test", "pending": None, "ui_failed": {}, "ui_target": "L2"}
+    agent.extra["/clients"] = lambda body: (200, {"clients": [row]})
+    installer, rt = installer_for(agent)
+    installer.install("acme.notes")
+    assert rt.ui_env.next_state() == ("building", "")  # type: ignore[union-attr]
+    row["ui_target"] = "L3"  # the org changed its lock meanwhile
+    assert rt.ui_env.next_state() == ("none", "")  # type: ignore[union-attr]

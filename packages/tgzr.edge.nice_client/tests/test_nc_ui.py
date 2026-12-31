@@ -528,6 +528,46 @@ async def test_packages_page_offers_restart_once_the_new_environment_is_ready(us
     await user.should_see("Ready: restart to use them.")
 
 
+async def test_updates_page_asks_for_the_missing_approval_first(user: User, started):
+    rt, _ids, _app, _seen, agent = started
+    rt.lock_hash = "L1"
+    url = "https://pi.example/own/beta"
+    row: dict = {
+        "org": rt.org_url,
+        "pending": None,
+        "ui_failed": {"L2": "which you have not approved on this computer"},
+        "ui_approvals": {"L2": [{"name": "own", "url": url}]},
+        "ui_org_lock": "L2",
+        "ui_target": "L2",
+    }
+    agent.extra["/clients"] = lambda body: (200, {"clients": [row]})
+    answers: list = [(409, {"error": "no desktop window is attached"}), (200, {"approved": False, "lock_hash": None})]
+
+    def ask(body):
+        if answers:
+            return answers.pop(0)
+        row.update(ui_failed={}, ui_approvals={})  # approved: the agent builds it
+        return 200, {"approved": True, "lock_hash": "L2"}
+
+    agent.extra["/policy/ask-approval"] = ask
+    await user.open("/apps/manage/updates")
+    await user.should_see(url, marker="updates-approval-index", retries=60)
+    await user.should_not_see(marker="updates-failed")
+    await user.should_not_see(marker="updates-restart")
+    user.find(marker="updates-approve").click()
+    await user.should_see(f"tgzr approve {url}", marker="updates-message", retries=30)  # no window to ask
+    user.find(marker="updates-approve").click()
+    await user.should_see("keeps running the current version", marker="updates-message", retries=30)
+    user.find(marker="updates-approve").click()
+    await user.should_see(marker="updates-building", retries=30)
+    await user.should_not_see(marker="updates-approval")
+    await user.should_not_see(marker="updates-restart")
+    row["pending"] = "L2"
+    await user.should_see(marker="updates-restart", retries=60)  # the page follows the agent
+    await user.should_not_see(marker="updates-building")
+    assert agent.ops("/policy/ask-approval") == [{"org": rt.org_url}] * 3
+
+
 async def test_the_attention_page_explains_the_badge(user: User, started):
     """Manage > Attention: the badge's number and each module's part (org.attention)."""
     await user.open("/apps/manage/attention")

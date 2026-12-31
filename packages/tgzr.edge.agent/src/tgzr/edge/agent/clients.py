@@ -24,6 +24,7 @@ environments of the store). The process interface is in
 
 from __future__ import annotations
 
+import logging
 import os
 import queue
 import re
@@ -69,8 +70,11 @@ __all__ = [
 CLIENT_DIST = "tgzr.edge.nice_client"
 CLIENT_START_TIMEOUT = 90.0
 STOP_GRACE = 5.0
+log = logging.getLogger("tgzr.edge.agent.clients")
+
 HOST_OPS = ("notify", "set_badge", "open", "pick_files", "pick_folder", "reveal", "set_title")
-HOST_WAITING_OPS = ("pick_files", "pick_folder")
+APPROVE_OP = "approve_indexes"  # asked by the agent itself (ask_approval), never by a client
+HOST_WAITING_OPS = ("pick_files", "pick_folder", APPROVE_OP)
 HOST_TIMEOUT = 600.0
 
 
@@ -220,8 +224,6 @@ class HostRequests:
         self._lock = threading.Lock()
 
     def request(self, org: str, op: str, args: dict[str, Any], timeout: float = HOST_TIMEOUT) -> Any:
-        if op not in HOST_OPS:
-            raise ValueError(f"unknown host operation {op!r}")
         if not self.hub.listeners:
             raise NoDesktop("no desktop window is attached")
         rid = _secrets.token_hex(8)
@@ -434,7 +436,8 @@ class ClientManager:
             notes.append(message)
             progress(message)
 
-        lock_hash = self.refresh_ui_lock(org, note)
+        self.agent.publisher_policy.invalidate()  # the managing org may accept more since
+        lock_hash = self.refresh_ui_lock(org, note, again=True)
         if lock_hash is None:
             raise ValueError("; ".join(notes) or f"{org} gave no UI lock")
         if packages and any("your own packages" in n and "left out" in n for n in notes):
@@ -534,15 +537,24 @@ class ClientManager:
         """Every known org's client; ``pending``: a UI environment built and
         waiting for a restart (an update, the user's packages, a new executable)."""
         rows = []
+        client = f"{CLIENT_DIST}=={client_version()}"
         for o in self.known_orgs():
             chain = self.agent.ui.chain(o)
-            # ``ui_failed``: UI environments that could not be built (lock hash -> why).
-            failed = {h: why for h, why in chain.build_errors.items() if h not in (chain.current, chain.pending)}
+            # ``ui_failed``: the UI environment wanted now could not be built (lock hash -> why). What
+            # failed for a list of packages or an org's lock since replaced says nothing any more.
+            old = {chain.current, chain.pending}
+            wanted = [h for h in chain.build_errors if h not in old and chain.target in (None, h)]
+            failed = {h: chain.build_errors[h] for h in wanted}
+            # ``ui_approvals``: the indexes the user may approve to have it (lock hash -> name, url).
+            approvals = {h: r["indexes"] for h, r in chain.refused.items() if h in wanted and r["approvable"]}
             rows.append(
                 {
                     **self.client(o).row(),
                     "pending": chain.pending,
                     "ui_failed": failed,
+                    "ui_approvals": approvals,
+                    # The client this agent installs: the running one can be older (an update waits).
+                    "ui_client": client,
                     # The org's UI lock the agent last used, and the environment it means here
                     # (with the user's own packages): what the client compares against.
                     "ui_org_lock": chain.org_lock,
@@ -572,7 +584,7 @@ class ClientManager:
             interpreter=target.python_version,
             org=org,
             target={"python_version": target.python_version, "python_platform": target.python_platform},
-            what=f"the {org} client",
+            what="the client",
         )
 
     def overlay(self, lock_text: str, user: Sequence[str], indexes: Sequence[str]) -> tuple[str, str]:
@@ -593,12 +605,55 @@ class ClientManager:
             "python_platform": target.python_platform,
         }
 
-    def refresh_ui_lock(self, org: str, progress: Progress = lambda _m: None, *, required: bool = False) -> str | None:
+    def policy_changed(self) -> threading.Thread | None:
+        """The home's publisher policy changed (its managing org, an approval): forget what it
+        refused before, and try those orgs' UI environments again in the background."""
+        refused = [org for org in self.known_orgs() if self.agent.ui.forget_refusals(org)]
+        if not refused:
+            return None
+        self._changed()
+
+        def work() -> None:
+            for org in refused:
+                try:
+                    self.refresh_ui_lock(org)
+                except Exception as e:  # noqa: BLE001 - tried again at the client's next start
+                    log.warning("the UI environment of %s could not be tried again: %s", org, e)
+
+        thread = threading.Thread(target=work, name="ui-policy-changed", daemon=True)
+        thread.start()
+        return thread
+
+    def ask_approval(self, org: str) -> dict[str, Any]:
+        """An org's client asks for the indexes its update needs (``POST /policy/ask-approval``).
+        The user answers in the desktop's own dialog: a client runs the org's packages, which
+        must not approve an index by themselves. The indexes are the ones the agent recorded,
+        never the client's. Returns ``approved`` and the ``lock_hash`` now being built."""
+        org = _norm(org)
+        chain = self.agent.ui.chain(org)
+        refused = chain.refused.get(chain.target or "") or {}
+        if not refused.get("approvable"):
+            raise ValueError(f"the client of {org} waits for no approval on this computer")
+        indexes = refused["indexes"]
+        if self.host.request(org, APPROVE_OP, {"indexes": indexes}) is not True:
+            return {"approved": False, "lock_hash": None}
+        for index in indexes:
+            self.agent.publisher_policy.approve(index["url"])
+        self.agent.ui.forget_refusals(org)
+        lock_hash = self.refresh_ui_lock(org)
+        self.policy_changed()  # the other orgs that waited for the same indexes
+        self._changed()
+        return {"approved": True, "lock_hash": lock_hash}
+
+    def refresh_ui_lock(
+        self, org: str, progress: Progress = lambda _m: None, *, required: bool = False, again: bool = False
+    ) -> str | None:
         """Ask the org for its UI lock and apply it to the chain: made current
         when there is none yet, else built in the background and offered
         (``pending``). Returns the org's (or overlay's) hash, None when the
         org cannot answer (not signed in, offline, conflict). ``required``: there is no
-        environment to fall back on, so not signed in, unreachable and refused are raised."""
+        environment to fall back on, so not signed in, unreachable and refused are raised.
+        ``again``: the user asked for it, so what failed before is tried again now."""
         org = _norm(org)
         try:
             answer = self.agent.org_api.edge_requirements(org, self.edge_params())
@@ -638,6 +693,8 @@ class ClientManager:
             except Exception as e:  # noqa: BLE001 - the user's packages must not block the client
                 progress(f"your own packages do not resolve with the org's lock, left out: {e}")
         self.agent.ui.set_target(org, str(org_lock), str(lock_hash))
+        if again:
+            self.agent.ui.forget_failure(org, str(lock_hash))
         chain = self.agent.ui.chain(org)
         req = self._request(org, str(lock_hash), str(lock_text))
         if chain.current is None:
@@ -954,6 +1011,8 @@ class ClientManager:
         c = self._find(principal)
         if c is None:
             raise PermissionError("only a managed org client may call the Host service")
+        if op not in HOST_OPS:
+            raise ValueError(f"unknown host operation {op!r}")
         if op == "set_badge":
             count = args.get("count")
             c.host_badge = None if count is None else int(count)
