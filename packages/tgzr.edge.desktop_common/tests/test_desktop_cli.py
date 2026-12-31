@@ -149,11 +149,9 @@ def test_orgs_to_open(tmp_path):
     assert orgs_to_open(linked, known)[1] == "https://a.example"
 
 
-def test_self_update():
-    calls = []
-    assert cli.self_update({}, run=calls.append) == 2
-    assert cli.self_update({"PYAPP": "C:/tgzr.exe"}, run=lambda argv: calls.append(argv) or 0) == 0
-    assert calls == [["C:/tgzr.exe", "self", "update"]]
+def test_self_update_is_the_executables(capsys):
+    assert main(["self", "update"]) == 2
+    assert "not the tgzr executable" in capsys.readouterr().err
 
 
 class FakeAgent:
@@ -266,7 +264,7 @@ def test_help_lists_home_dir_and_every_command(capsys):
     assert "--home-dir PATH" in out and "TGZR_HOME" in out
     for name in cli.AGENT_COMMANDS:
         assert f"\n  {name} " in out, name
-    assert "self update" not in out  # PyApp's, pinned to the built version (see the WORKLOG)
+    assert "self update" in out
     with pytest.raises(SystemExit) as e:  # through main too: --home-dir first is fine
         main(["--home-dir", "x", "--help"])
     assert e.value.code == 0 and "--home-dir PATH" in capsys.readouterr().out

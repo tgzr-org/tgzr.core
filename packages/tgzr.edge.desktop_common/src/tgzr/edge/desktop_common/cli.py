@@ -6,7 +6,7 @@
     tgzr --headless                         # the agent only, no window
     tgzr --web [--reload] [--org URL|NAME]  # development: org clients in browser tabs
     tgzr agent|signin|signout|run|python|envs|approve|managed-by ...   # handed to tgzr.edge.agent.cli
-    tgzr self update                        # PyApp's self-update
+    tgzr self update                        # the executable: the newest version (tgzr.edge.bootstrap)
 
 Logic only: each window package (``tgzr.edge.desktop_qt``, ``tgzr.edge.desktop_rust``) calls
 :func:`main` with its own :class:`DesktopWindow`, whose ``run`` imports the window when needed.
@@ -15,8 +15,6 @@ Logic only: each window package (``tgzr.edge.desktop_qt``, ``tgzr.edge.desktop_r
 from __future__ import annotations
 
 import argparse
-import os
-import subprocess
 import sys
 import urllib.parse
 import webbrowser
@@ -100,7 +98,7 @@ def split_home(argv: Sequence[str]) -> tuple[str | None, list[str]]:
 def _parser() -> argparse.ArgumentParser:
     from tgzr.edge.agent.cli import commands
 
-    rows = commands()
+    rows = [*commands(), ("self update", "install the newest TGZR (the tgzr executable only)")]
     width = max(len(name) for name, _ in rows)
     listed = "\n".join(f"  {name:<{width}}  {help}" for name, help in rows)
     p = argparse.ArgumentParser(
@@ -264,13 +262,11 @@ def allow_foreground() -> None:
         ctypes.windll.user32.AllowSetForegroundWindow(-1)  # type: ignore[attr-defined]
 
 
-def self_update(environ: dict[str, str] | None = None, run: Callable[..., Any] = subprocess.call) -> int:
-    env = os.environ if environ is None else environ
-    exe = env.get("PYAPP")
-    if not exe or exe == "1":
-        print("tgzr self update: this tgzr is not the tgzr executable (update it with uv instead)", file=sys.stderr)
-        return 2
-    return int(run([exe, "self", "update"]))
+def self_update() -> int:
+    """The executable's launcher answers ``tgzr self update`` before the desktop is loaded
+    (tgzr.edge.bootstrap.update): here, this ``tgzr`` is not the executable."""
+    print("tgzr self update: this tgzr is not the tgzr executable (update it with uv instead)", file=sys.stderr)
+    return 2
 
 
 def not_reloading(opts: DesktopOptions, org: str, row: dict[str, Any]) -> str:

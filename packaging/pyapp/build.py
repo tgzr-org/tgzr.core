@@ -136,6 +136,8 @@ def build(args: argparse.Namespace) -> Path:
             "PYAPP_PYTHON_VERSION": args.python,
             "PYAPP_UV_ENABLED": "1",
             "PYAPP_PASS_LOCATION": "1",  # PYAPP=<executable path>: the tgzr:// registration uses it
+            # PyApp's "self update" installs the built version again: the launcher has its own.
+            "PYAPP_SELF_COMMAND": "none",
         }
     )
     if sys.platform == "win32":

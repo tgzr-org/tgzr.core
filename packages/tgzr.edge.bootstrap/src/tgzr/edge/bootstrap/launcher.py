@@ -22,7 +22,7 @@ __all__ = ["DESKTOPS", "InstallLock", "SplashProcess", "install", "installed", "
 DESKTOPS = {"qt": "tgzr.edge.desktop_qt", "rust": "tgzr.edge.desktop_rust"}
 DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta/+simple/"
 # The desktop's commands (tgzr.edge.desktop_common.cli.AGENT_COMMANDS, which cannot be imported yet)
-# and PyApp's "self": they print to a console, never behind a splash.
+# and the launcher's own "self update": they print to a console, never behind a splash.
 CONSOLE_COMMANDS = frozenset({"agent", "signin", "signout", "envs", "approve", "managed-by", "reactors", "self"})
 CONSOLE_FLAGS = frozenset({"--headless", "--web", "-h", "--help"})
 HEARTBEAT = 2.0  # seconds between touches of the install lock
@@ -51,16 +51,23 @@ def wants_console(argv: Sequence[str], environ: dict[str, str] | None = None) ->
     env = os.environ if environ is None else environ
     if env.get("TGZR_NO_SPLASH", "").strip().lower() in ("1", "true", "yes"):
         return True
+    rest = without_home(argv)
+    return bool(rest) and rest[0] in CONSOLE_COMMANDS or any(a in CONSOLE_FLAGS for a in rest)
+
+
+def without_home(argv: Sequence[str]) -> list[str]:
+    """``argv`` without ``--home-dir PATH``, which may come before a command
+    (tgzr.edge.desktop_common.cli.split_home)."""
     rest: list[str] = []
     skip = False
-    for arg in argv:  # --home-dir PATH may come before a command (tgzr.edge.desktop_common.cli.split_home)
+    for arg in argv:
         if skip:
             skip = False
         elif arg == "--home-dir":
             skip = True
         elif not arg.startswith("--home-dir="):
             rest.append(arg)
-    return bool(rest) and rest[0] in CONSOLE_COMMANDS or any(a in CONSOLE_FLAGS for a in rest)
+    return rest
 
 
 def log_file() -> Path:
@@ -286,11 +293,15 @@ def main(
     ``window``: the desktop window this executable is for, ``"qt"`` or ``"rust"``."""
     desktop = DESKTOPS[window]
     argv = list(sys.argv[1:] if argv is None else argv)
+    index = index_url or os.environ.get("TGZR_INDEX_URL") or DEFAULT_INDEX
+    links = [*find_links, *os.environ.get("TGZR_FIND_LINKS", "").split()]
+    if without_home(argv) == ["self", "update"]:  # before the desktop: its files are replaced
+        from .update import self_update
+
+        return self_update(desktop, index, links)
     version = own_version()
     if installed(desktop) == version:
         return run_desktop(desktop, argv)
-    index = index_url or os.environ.get("TGZR_INDEX_URL") or DEFAULT_INDEX
-    links = [*find_links, *os.environ.get("TGZR_FIND_LINKS", "").split()]
     if not wants_console(argv) and (splash := SplashProcess.start(version, log_file())) is not None:
         return _with_splash(splash, desktop, version, index, links, argv)
     _console_progress(f"first start: installing TGZR {version} (log: {log_file()})")

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
-from tgzr.edge.bootstrap import launcher
+from tgzr.edge.bootstrap import launcher, update
 
 QT = launcher.DESKTOPS["qt"]
 REPO = Path(__file__).resolve().parents[3]
@@ -331,3 +331,79 @@ def test_without_a_splash_the_install_shows_on_the_console(desktop, tmp_path, mo
 def test_uv_compiles_bytecode_during_the_install():
     assert "--compile-bytecode" in launcher.install_command(QT, "0.309", "https://idx/simple", [])
     assert launcher.friendly("Installed 92 packages in 2.1s") == "Installed 92 packages, compiling..."
+
+
+# -- tgzr self update --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def updating(monkeypatch, tmp_path):
+    """``uv pip install --upgrade`` recorded; it makes the newest version 0.309."""
+    state = {"version": "0.308", "commands": [], "code": 0}
+
+    def run_uv(cmd, progress, log):
+        assert Path(cmd[0]).is_file() and Path(cmd[0]).parent != Path(real_uv).parent  # a copy
+        state["commands"].append(cmd[1:])
+        state["version"] = "0.309" if state["code"] == 0 else state["version"]
+        return state["code"]
+
+    from uv import find_uv_bin
+
+    real_uv = find_uv_bin()
+    monkeypatch.setattr(launcher, "run_uv", run_uv)
+    monkeypatch.setattr(launcher, "installed", lambda dist: state["version"])
+    monkeypatch.setattr(launcher, "log_file", lambda: tmp_path / "tgzr-install.log")
+    monkeypatch.setattr(launcher, "run_desktop", lambda *a: pytest.fail("the desktop is not loaded"))
+    monkeypatch.setattr(update, "running_here", lambda: False)
+    return state
+
+
+def test_self_update_installs_the_newest_with_the_same_window(updating, capsys):
+    for argv in (["self", "update"], ["--home-dir", "/h", "self", "update"]):
+        assert launcher.main("rust", index_url="https://i.example/", find_links=["/w"], argv=argv) == 0
+    cmd = updating["commands"][0]
+    assert cmd[:2] == ["pip", "install"] and "--upgrade" in cmd
+    assert "tgzr.edge.bootstrap" in cmd and "tgzr.edge.desktop_rust" in cmd and "tgzr.edge.desktop_qt" not in cmd
+    assert cmd[cmd.index("--index-url") + 1] == "https://i.example/" and cmd[cmd.index("--find-links") + 1] == "/w"
+    err = capsys.readouterr().err
+    assert "TGZR 0.308 is now TGZR 0.309" in err and "0.309 is already the newest" in err
+
+
+def test_self_update_failing_says_where_to_look(updating, capsys, tmp_path):
+    updating["code"] = 2
+    assert launcher.main("qt", argv=["self", "update"]) == 2
+    assert f"see {tmp_path / 'tgzr-install.log'}" in capsys.readouterr().err
+    assert not (tmp_path / "tgzr-install.log.lock").exists()
+
+
+def test_self_update_refuses_while_tgzr_runs(updating, monkeypatch, capsys):
+    monkeypatch.setattr(update, "running_here", lambda: True)
+    assert launcher.main("qt", argv=["self", "update"]) == 1
+    assert updating["commands"] == [] and "quit it" in capsys.readouterr().err
+
+
+def test_running_here_sees_only_other_processes_of_the_environment(tmp_path):
+    here = tmp_path / "env"
+    inside, outside = str(here / "bin" / "python"), str(tmp_path / "env2" / "bin" / "python")
+    assert update.running_here(str(here), lambda: [(-5, inside)])
+    assert not update.running_here(str(here), lambda: [(os.getpid(), inside), (-5, outside)])
+
+
+def test_running_here_sees_a_real_process_of_a_virtual_environment(tmp_path):
+    import subprocess
+    import venv
+
+    venv.create(tmp_path / "env", with_pip=False)  # as PyApp makes it: its python is a link, or a starter
+    folder = "Scripts" if sys.platform == "win32" else "bin"
+    python = tmp_path / "env" / folder / ("python.exe" if sys.platform == "win32" else "python")
+    assert not update.running_here(str(tmp_path / "env"))
+    process = subprocess.Popen([str(python), "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        for _ in range(50):
+            if update.running_here(str(tmp_path / "env")):
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("not seen")
+    finally:
+        process.communicate(b"\n")
