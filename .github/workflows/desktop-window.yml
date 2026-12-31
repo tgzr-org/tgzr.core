@@ -42,7 +42,7 @@ jobs:
         if: matrix.system == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb libxtst6
+          sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb libxtst6 gdb
       - uses: actions/cache@v6
         with:
           path: |
@@ -65,4 +65,7 @@ jobs:
       - name: test
         run: |
           run=(uv run --no-sync python -m pytest -v -s --tb=long -o addopts=--import-mode=importlib packages/tgzr.edge.desktop_common/tests packages/tgzr.edge.desktop_rust/tests)
+          if [ "${{ matrix.system }}" = linux ]; then  # TEMPORARY: where it stops
+            printf '#!/bin/sh\nexec gdb -q -batch -ex run -ex "bt 40" --args %s\n' "$TGZR_DESKTOP_WINDOW" > /tmp/debugged; chmod +x /tmp/debugged; export TGZR_DESKTOP_WINDOW=/tmp/debugged
+          fi
           if [ "${{ matrix.system }}" = linux ]; then xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "${run[@]}"; else "${run[@]}"; fi

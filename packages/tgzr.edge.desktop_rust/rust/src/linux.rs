@@ -43,14 +43,20 @@ pub fn rules(app: &AppHandle, view: &Webview, _origin: Arc<Mutex<String>>) {
         });
         let (entering, name) = (app.clone(), label.clone());
         native.connect_enter_fullscreen(move |_| {
-            windows_of_tgzr::page_fullscreen(&entering, &name, true);
+            later(&entering, &name, true);
             false
         });
         native.connect_leave_fullscreen(move |_| {
-            windows_of_tgzr::page_fullscreen(&app, &label, false);
+            later(&app, &label, false);
             false
         });
     });
+}
+
+/// Not inside WebKitGTK's own signal: resizing its view there stops the program (2.50).
+fn later(app: &AppHandle, label: &str, on: bool) {
+    let (app, label) = (app.clone(), label.to_string());
+    gtk::glib::idle_add_local_once(move || windows_of_tgzr::page_fullscreen(&app, &label, on));
 }
 
 pub fn set_fullscreen(_window: &Window, _on: bool) {} // done by WebKitGTK
