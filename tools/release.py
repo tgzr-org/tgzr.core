@@ -12,12 +12,17 @@ Commands (run from the repository root with ``uv run python tools/release.py``):
     Rewrites what ``check`` refuses and can be fixed mechanically: the root
     sources and version specifiers on siblings.
 
-``build --version X.Y.Z [--publish] [--in-place]``
+``build --version X.Y.Z --window-programs FOLDER [--publish] [--in-place]``
     Pins every sibling to ``==X.Y.Z``, builds every wheel and sdist with
     ``uv build --all-packages`` and checks each wheel's ``METADATA``. By default
     the pinning happens in a temporary copy of the repository, so the working
     tree is never changed; CI passes ``--in-place`` because its checkout is
     thrown away. Nothing is uploaded unless ``--publish`` is given.
+
+    ``FOLDER`` holds the Rust window's two programs, built and tested by
+    ``.github/workflows/desktop-window.yml`` (``gh run download <run> --dir FOLDER``):
+    tgzr.edge.desktop_rust gets one wheel per system, each with its program.
+    ``--no-window-programs`` instead makes a trial build: its Rust window does not open.
 
 Releases are made by hand (the WORKLOG's "Releases", in tgzr.pm.claude): build, upload the wheels, then push the
 tag ``v<version>``; a GitHub release on that tag builds the tgzr executables.
@@ -47,6 +52,9 @@ from packaging.version import InvalidVersion, Version
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta"
 SIBLING_PREFIX = "tgzr."
+WINDOW_PACKAGE = "tgzr.edge.desktop_rust"
+# Its program per wheel platform. Linux: built on Ubuntu 22.04 (glibc 2.35).
+WINDOW_PROGRAMS = {"win_amd64": "tgzr-desktop-window.exe", "manylinux_2_35_x86_64": "tgzr-desktop-window"}
 
 
 @dataclass(frozen=True)
@@ -202,7 +210,7 @@ def pin_siblings(root: Path, version: str) -> None:
 def _copy_repo(dest: Path) -> None:
     """Copy what a build needs: the root files and every member, without caches."""
     ignore = shutil.ignore_patterns(
-        ".venv", "__pycache__", "*.pyc", ".pytest_cache", ".ruff_cache", "dist", "build", "_version.py", ".nicegui"
+        ".venv", "__pycache__", "*.pyc", ".pytest_cache", ".ruff_cache", "dist", "build", "target", "_version.py", ".nicegui"
     )
     for item in ("pyproject.toml", "README.md", "LICENSE", ".python-version"):
         if (ROOT / item).exists():
@@ -241,11 +249,44 @@ def verify_wheels(dist: Path, version: str, expected_names: Set[str]) -> list[st
     return problems
 
 
-def build(version: str, out: Path, publish: bool, in_place: bool, index: str) -> int:
+def window_programs(folder: Path) -> dict[str, Path]:
+    """The program for each wheel platform, anywhere in ``folder``; raises when one is missing."""
+    found = {}
+    for platform, name in WINDOW_PROGRAMS.items():
+        files = sorted(p for p in folder.rglob(name) if p.is_file())
+        if len(files) != 1:
+            raise FileNotFoundError(f"{folder} must hold one {name} (found {len(files)})")
+        found[platform] = files[0]
+    return found
+
+
+def build_window_wheels(work: Path, out: Path, programs: dict[str, Path], env: dict[str, str]) -> None:
+    """Replace the window package's wheel without a program by one wheel per system."""
+    for wheel in out.glob(f"{WINDOW_PACKAGE.replace('.', '_')}-*.whl"):
+        wheel.unlink()
+    with tempfile.TemporaryDirectory(prefix="tgzr-window-") as folder:
+        for platform, program in programs.items():
+            copy = Path(shutil.copy2(program, folder))
+            copy.chmod(0o755)  # GitHub's artifacts lose it
+            more = {"TGZR_WINDOW_PROGRAM": str(copy), "TGZR_WINDOW_PLATFORM": platform}
+            cmd = ["uv", "build", "--package", WINDOW_PACKAGE, "--wheel", "--out-dir", str(out), "--no-sources"]
+            print("+", " ".join(cmd), f"({platform})")
+            subprocess.run(cmd, cwd=work, env={**env, **more}, check=True)
+
+
+def build(version: str, out: Path, publish: bool, in_place: bool, index: str, programs_dir: Path | None) -> int:
     try:
         Version(version)
     except InvalidVersion:
         print(f"error: {version!r} is not a PEP 440 version", file=sys.stderr)
+        return 2
+    try:
+        programs = window_programs(programs_dir) if programs_dir is not None else {}
+    except FileNotFoundError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if publish and not programs:
+        print("error: --publish needs --window-programs", file=sys.stderr)
         return 2
     problems = check(ROOT)
     if problems:
@@ -271,6 +312,8 @@ def build(version: str, out: Path, publish: bool, in_place: bool, index: str) ->
         cmd = ["uv", "build", "--all-packages", "--out-dir", str(out), "--no-sources"]
         print("+", " ".join(cmd), f"(in {work})")
         subprocess.run(cmd, cwd=work, env=env, check=True)
+        if programs:
+            build_window_wheels(work, out, programs, env)
         problems = verify_wheels(out, version, expected)
         if problems:
             print("error: the built wheels are wrong:", file=sys.stderr)
@@ -279,6 +322,8 @@ def build(version: str, out: Path, publish: bool, in_place: bool, index: str) ->
             return 1
         wheels = sorted(out.glob("*.whl"))
         print(f"ok: {len(wheels)} wheels at {version}, siblings pinned =={version}, no path references")
+        if not programs:
+            print(f"trial build: {WINDOW_PACKAGE} has no program, its window does not open")
         if publish:
             cmd = ["uv", "publish", "--publish-url", index, *map(str, sorted(out.iterdir()))]
             print("+", " ".join(cmd[:4]), "...")
@@ -302,6 +347,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--publish", action="store_true", help="upload with uv publish after the checks")
     b.add_argument("--in-place", action="store_true", help="pin in this checkout (CI only)")
     b.add_argument("--index", default=DEFAULT_INDEX)
+    w = b.add_mutually_exclusive_group(required=True)
+    w.add_argument("--window-programs", type=Path, metavar="FOLDER", help="the Rust window's programs (GitHub's)")
+    w.add_argument("--no-window-programs", action="store_true", help="a trial build without them")
     args = parser.parse_args(argv)
 
     if args.cmd in ("check", "fix"):
@@ -312,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"ok: {len(members(ROOT))} members consistent")
         return 0
-    return build(args.version, args.out, args.publish, args.in_place, args.index)
+    return build(args.version, args.out, args.publish, args.in_place, args.index, args.window_programs)
 
 
 if __name__ == "__main__":

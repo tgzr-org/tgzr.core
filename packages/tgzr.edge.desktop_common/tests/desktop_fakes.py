@@ -168,7 +168,9 @@ def unreachable(url, timeout=5.0):
     raise OrgUnreachable(f"{url}: no network in the tests")
 
 
-def make_desktop(home_path, agent=None, *, orgs=((A, "Alpha"), (B, "Beta")), fetch_info=unreachable, pid=None, **opts):
+def make_desktop(
+    home_path, agent=None, *, orgs=((A, "Alpha"), (B, "Beta")), fetch_info=unreachable, pid=None, **opts
+) -> Any:
     home = Home.create(home_path)
     for url, name in orgs:
         home.add_org(url, name)

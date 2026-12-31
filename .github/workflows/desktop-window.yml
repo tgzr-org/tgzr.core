@@ -58,5 +58,5 @@ jobs:
           uv pip install pytest -e packages/tgzr.edge.desktop_common -e packages/tgzr.edge.desktop_rust
       - name: test
         run: |
-          run=(uv run --no-sync python -m pytest -v --tb=long -o addopts=--import-mode=importlib packages/tgzr.edge.desktop_common/tests packages/tgzr.edge.desktop_rust/tests)
+          run=(uv run --no-sync python -m pytest -v -s --tb=long -o addopts=--import-mode=importlib packages/tgzr.edge.desktop_common/tests packages/tgzr.edge.desktop_rust/tests)
           if [ "${{ matrix.system }}" = linux ]; then xvfb-run -a -s "-screen 0 1500x1000x24" dbus-run-session -- "${run[@]}"; else "${run[@]}"; fi

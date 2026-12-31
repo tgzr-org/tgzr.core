@@ -1,4 +1,5 @@
-# The `tgzr` executables (desktop.md, V3-D21): PyApp stubs built with packaging/pyapp/build.py.
+# The `tgzr` executables (desktop.md, V3-D21): PyApp stubs built with packaging/pyapp/build.py,
+# one per window (tgzr-qt-... and tgzr-rust-...) for each system.
 #
 # - On a published GitHub release (tag v<version>, for example v0.300), the Linux and Windows
 #   executables are built for that version and attached to the release.
@@ -6,8 +7,8 @@
 #
 # The packages are released by hand to the index (the WORKLOG's "Releases", in tgzr.pm.claude); this workflow only builds
 # the stubs. A stub embeds Python and installs the launcher tgzr.edge.bootstrap==<version>, which
-# installs tgzr.edge.desktop==<version> behind a splash on the first run: both must be on the index
-# first. The workflow checks them and refuses otherwise.
+# installs its window (tgzr.edge.desktop_qt or tgzr.edge.desktop_rust) ==<version> behind a splash on
+# the first run: they must be on the index first. The workflow checks them and refuses otherwise.
 #
 # Linux is built in a manylinux_2_28 container so the stub runs on glibc 2.28 and newer
 # (Rocky/RHEL 8, Ubuntu 20.04+); built on a newer system it would need that system's glibc.
@@ -19,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "tgzr.edge.desktop version on the index (for example 0.300)"
+        description: "TGZR version on the index (for example 0.300)"
         required: true
 
 permissions:
@@ -53,7 +54,7 @@ jobs:
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          for dist in tgzr_edge_desktop tgzr_edge_bootstrap; do
+          for dist in tgzr_edge_desktop_qt tgzr_edge_desktop_rust tgzr_edge_bootstrap; do
             page="$(curl -fsS "$INDEX/+simple/${dist//_/-}/")"
             if ! printf '%s' "$page" | grep -q "$dist-$VERSION-"; then
               echo "::error::${dist//_/.} $VERSION is not on $INDEX: upload the packages first (the WORKLOG's \"Releases\", in tgzr.pm.claude)"
@@ -69,10 +70,13 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust
         run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-      - name: build the executable
+      - name: build the executables
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: /opt/python/cp312-cp312/bin/python packaging/pyapp/build.py --version "$VERSION" --index-url "$INDEX" --cargo "$HOME/.cargo/bin/cargo" --out dist/pyapp
+        run: |
+          for window in qt rust; do
+            /opt/python/cp312-cp312/bin/python packaging/pyapp/build.py --window "$window" --version "$VERSION" --index-url "$INDEX" --cargo "$HOME/.cargo/bin/cargo" --out dist/pyapp
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: tgzr-linux
@@ -87,11 +91,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: build the executable (MSVC and Rust come with the runner)
+      - name: build the executables (MSVC and Rust come with the runner)
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: python packaging/pyapp/build.py --version "$VERSION" --index-url "$INDEX" --out dist/pyapp
+        run: |
+          for window in qt rust; do
+            python packaging/pyapp/build.py --window "$window" --version "$VERSION" --index-url "$INDEX" --out dist/pyapp
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: tgzr-windows

@@ -113,6 +113,15 @@ def test_verify_wheels(tmp_path):
     assert release.verify_wheels(dist, "3.0.0", names | {"tgzr-d"})[-1] == "no wheel was built for tgzr-d"
 
 
+def test_both_window_programs_are_needed(tmp_path, capsys):
+    (tmp_path / "tgzr-desktop-window").write_bytes(b"")
+    with pytest.raises(FileNotFoundError, match="tgzr-desktop-window.exe"):
+        release.window_programs(tmp_path)
+    with pytest.raises(SystemExit):  # said, never forgotten
+        release.main(["build", "--version", "3.0.0"])
+    assert "--window-programs" in capsys.readouterr().err
+
+
 @pytest.mark.slow
 def test_dry_run_release_builds_every_wheel_without_touching_the_checkout(tmp_path):
     # What a release could change in the checkout: the members' pyproject files and the root's.
@@ -123,8 +132,13 @@ def test_dry_run_release_builds_every_wheel_without_touching_the_checkout(tmp_pa
 
     before = pyprojects()
     out = tmp_path / "dist"
+    programs = tmp_path / "programs"
+    for name in release.WINDOW_PROGRAMS.values():
+        (programs / name).mkdir(parents=True)  # as `gh run download` leaves them: a folder each
+        (programs / name / name).write_bytes(b"a program")
+    command = [sys.executable, str(ROOT / "tools" / "release.py"), "build", "--version", "3.0.0.dev0"]
     proc = subprocess.run(
-        [sys.executable, str(ROOT / "tools" / "release.py"), "build", "--version", "3.0.0.dev0", "--out", str(out)],
+        [*command, "--window-programs", str(programs), "--out", str(out)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -132,5 +146,12 @@ def test_dry_run_release_builds_every_wheel_without_touching_the_checkout(tmp_pa
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "nothing uploaded" in proc.stdout
     wheels = list(out.glob("*.whl"))
-    assert len(wheels) == len(release.members(ROOT))
+    assert len(wheels) == len(release.members(ROOT)) + 1  # the Rust window: one per system
+    window = {w.name.split("-", 2)[2]: w for w in wheels if w.name.startswith("tgzr_edge_desktop_rust-")}
+    assert set(window) == {"py3-none-win_amd64.whl", "py3-none-manylinux_2_35_x86_64.whl"}
+    for wheel in window.values():
+        with zipfile.ZipFile(wheel) as zf:
+            [program] = [i for i in zf.infolist() if "/bin/" in i.filename]
+            assert program.filename.endswith(".exe") == ("win_amd64" in wheel.name)
+            assert program.external_attr >> 16 & 0o111  # it can be run
     assert pyprojects() == before

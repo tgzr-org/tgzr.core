@@ -2,14 +2,16 @@
 
 The executable is a Rust stub with Python embedded. On its first run PyApp
 unpacks Python and installs the small launcher ``tgzr.edge.bootstrap==<version>``
-(with uv); the launcher then installs ``tgzr.edge.desktop==<version>`` from the
+(with uv); the launcher then installs the desktop's window from the
 index baked in here behind a splash (PyApp shows nothing on Windows), and runs
 the desktop: the `tgzr` command (V3-D21). Later starts run the desktop at once.
+There is one executable per window: `--window qt` (tgzr.edge.desktop_qt) or
+`--window rust` (tgzr.edge.desktop_rust).
 
 Needs cargo (https://rustup.rs). Standard library only, so CI can run it
 with any Python >= 3.11:
 
-    python packaging/pyapp/build.py --version 3.0.0
+    python packaging/pyapp/build.py --window rust --version 0.402
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]  # the tgzr.core repository
+WINDOWS = ("qt", "rust")  # tgzr.edge.bootstrap.launcher.DESKTOPS
 DISTRIBUTION = "tgzr.edge.bootstrap"  # what PyApp installs: the launcher, which installs the desktop
 DEFAULT_INDEX = "https://pi.public.tgzr.net/tgzr/beta"
 DEFAULT_PYAPP = "0.31.0"
@@ -94,20 +97,20 @@ def simple_index(index_url: str) -> str:
     return url + "/" if url.endswith("/simple") or url.endswith("+simple") else url + "/+simple/"
 
 
-def exec_code(index_url: str, find_links: list[str]) -> str:
+def exec_code(window: str, index_url: str, find_links: list[str]) -> str:
     """The code PyApp runs: the launcher, with this build's index (the user's arguments follow)."""
     return (
         "import sys; from tgzr.edge.bootstrap import main; "
-        f"sys.exit(main(index_url={simple_index(index_url)!r}, find_links={link_urls(find_links)!r}))"
+        f"sys.exit(main({window!r}, index_url={simple_index(index_url)!r}, find_links={link_urls(find_links)!r}))"
     )
 
 
-def target_name(version: str) -> str:
+def target_name(window: str, version: str) -> str:
     system = {"linux": "linux", "win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
     machine = platform.machine().lower()
     machine = {"amd64": "x86_64", "x64": "x86_64", "arm64": "aarch64"}.get(machine, machine)
     suffix = ".exe" if sys.platform == "win32" else ""
-    return f"tgzr-{version}-{system}-{machine}{suffix}"
+    return f"tgzr-{window}-{version}-{system}-{machine}{suffix}"
 
 
 def build(args: argparse.Namespace) -> Path:
@@ -128,17 +131,17 @@ def build(args: argparse.Namespace) -> Path:
             "PYAPP_PROJECT_NAME": DISTRIBUTION,
             "PYAPP_PROJECT_VERSION": version,
             "PYAPP_PROJECT_DEPENDENCY_FILE": str(reqs_file),
-            "PYAPP_EXEC_CODE": exec_code(args.index_url, args.find_links),
+            "PYAPP_EXEC_CODE": exec_code(args.window, args.index_url, args.find_links),
             "PYAPP_DISTRIBUTION_EMBED": "1",  # Python in the executable: no download before the splash
             "PYAPP_PYTHON_VERSION": args.python,
             "PYAPP_UV_ENABLED": "1",
-            "PYAPP_PASS_LOCATION": "1",  # PYAPP=<executable path>: "tgzr self update" and the tgzr:// registration use it
+            "PYAPP_PASS_LOCATION": "1",  # PYAPP=<executable path>: the tgzr:// registration uses it
         }
     )
     if sys.platform == "win32":
         env["PYAPP_IS_GUI"] = "1"  # no console window
     print(
-        f"building {DISTRIBUTION}=={version} (PyApp {args.pyapp_version}, Python {args.python})\nrequirements:\n{reqs}",
+        f"building the {args.window} executable: {DISTRIBUTION}=={version} (PyApp {args.pyapp_version}, Python {args.python})\nrequirements:\n{reqs}",
         flush=True,
     )
     res = subprocess.run([cargo, "build", "--release", "--locked"], cwd=src, env=env)
@@ -148,7 +151,7 @@ def build(args: argparse.Namespace) -> Path:
     binary = src / "target" / "release" / ("pyapp.exe" if sys.platform == "win32" else "pyapp")
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / target_name(version)
+    out = out_dir / target_name(args.window, version)
     shutil.copy2(binary, out)
     out.chmod(0o755)
     print(f"built {out} ({out.stat().st_size / 1e6:.1f} MB)", flush=True)
@@ -157,7 +160,8 @@ def build(args: argparse.Namespace) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--version", help="the tgzr.edge.desktop version to install (default: the tag on HEAD)")
+    p.add_argument("--window", required=True, choices=WINDOWS, help="the desktop's window: Qt, or Rust")
+    p.add_argument("--version", help="the TGZR version to install (default: the tag on HEAD)")
     p.add_argument("--index-url", default=DEFAULT_INDEX, help=f"the package index (default {DEFAULT_INDEX})")
     p.add_argument(
         "--find-links",
